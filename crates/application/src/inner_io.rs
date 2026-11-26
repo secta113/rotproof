@@ -203,7 +203,7 @@ pub(crate) fn of_files(
     let Some(layout) = &declared.layout else {
         return Ok(found);
     };
-    if files.is_empty() || layout.language == Language::Rust {
+    if files.is_empty() || !layout.language.reads_moving_imports() {
         return Ok(found);
     }
     // The methods the project defines are those of every file of it, the code that is moving included

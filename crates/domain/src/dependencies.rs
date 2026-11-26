@@ -124,37 +124,16 @@ pub enum Problem {
     TestsOnly { dep: Dep },
 }
 
-/// How a language is judged.
-struct Rules {
-    /// Whether the code needs a package the manifest does not list
-    missing: bool,
-    /// Whether a development dependency may be used anywhere, and not only in a test
-    dev_everywhere: bool,
-    /// Whether a test is told from the code of a layer
-    tests: bool,
-}
-
-impl Rules {
-    fn of(language: Language) -> Rules {
-        match language {
-            Language::Python => Rules {
-                missing: true,
-                dev_everywhere: false,
-                tests: true,
-            },
-            // A test is told by its name, as the layout says (`*.test.*`, `__tests__/`)
-            Language::TypeScript => Rules {
-                missing: true,
-                dev_everywhere: false,
-                tests: true,
-            },
-            // Cargo stops a crate that uses one it does not list, and a dependency of tests is listed apart
-            Language::Rust => Rules {
-                missing: false,
-                dev_everywhere: true,
-                tests: false,
-            },
-        }
+/// Whether a test is told from the code of a layer in `language`. Where it is, the code is judged against the manifest
+/// in full: a package it needs that the manifest does not list is a problem, a development dependency may be used in a
+/// test and not elsewhere, and a runtime dependency that only tests import is one. Where it is not, none of these
+/// is.
+fn has_tests(language: Language) -> bool {
+    match language {
+        // A test is told by its name, as the layout says (`*.test.*`, `__tests__/`)
+        Language::Python | Language::TypeScript => true,
+        // Cargo stops a crate that uses one it does not list, and a dependency of tests is listed apart
+        Language::Rust => false,
     }
 }
 
@@ -181,7 +160,7 @@ pub fn judge_with_moving(
     moved: &[Use],
     without_import: &[String],
 ) -> Vec<Problem> {
-    let rules = Rules::of(language);
+    let has_tests = has_tests(language);
     let mut problems = Vec::new();
     // Each package in the order it is first needed, with the places that need it
     let mut needed: Vec<(&str, Vec<&Use>)> = Vec::new();
@@ -205,7 +184,7 @@ pub fn judge_with_moving(
         }
         if let Some(dep) = listing.find(package, &[Kind::Development]) {
             // Types are erased when the code is built, so a package of them is no dependency of the code that names it
-            if rules.dev_everywhere || types_only(language, package) {
+            if !has_tests || types_only(language, package) {
                 continue;
             }
             let outside: Vec<&&Use> = places.iter().filter(|used| !used.test).collect();
@@ -218,12 +197,12 @@ pub fn judge_with_moving(
             }
             continue;
         }
-        if rules.missing {
+        if has_tests {
             problems.push(Problem::Missing {
                 package: package.to_string(),
                 first: places[0].clone(),
                 more: places.len() - 1,
-                tests_only: rules.tests && places.iter().all(|used| used.test),
+                tests_only: places.iter().all(|used| used.test),
             });
         }
     }
@@ -244,7 +223,7 @@ pub fn judge_with_moving(
             .collect();
         if places.is_empty() {
             problems.push(Problem::Unused { dep: dep.clone() });
-        } else if rules.tests && places.iter().all(|used| used.test) {
+        } else if has_tests && places.iter().all(|used| used.test) {
             problems.push(Problem::TestsOnly { dep: dep.clone() });
         }
     }
@@ -350,7 +329,7 @@ impl Problem {
 /// after a space. Nothing where a test is a place (Python's `tests/`) or Cargo keeps its own.
 fn what_a_test_is(language: Language) -> String {
     let tests = match language {
-        Language::TypeScript => layout("typescript", NO_UI).and_then(|layout| layout.tests),
+        Language::TypeScript => layout(language.stack(), NO_UI).and_then(|layout| layout.tests),
         Language::Python | Language::Rust => None,
     };
     tests.map_or_else(String::new, |tests| {

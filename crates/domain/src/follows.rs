@@ -45,6 +45,7 @@ use sha2::{Digest, Sha256};
 
 use toml_edit::{Document, Item, Table, Value};
 
+use crate::bundle::{DOCS, KNOWLEDGE};
 use crate::definitions::{Definition, Kind, Shape, selected};
 use crate::frontmatter::yaml_quoted;
 use crate::layers::Language;
@@ -368,9 +369,9 @@ pub fn drifted(doc: &str, key: &str, pinned: &str, now: Option<&str>) -> Option<
 /// `Err` when it names no document of `docs/knowledge/`, such as a key passed first.
 pub fn document_name(arg: &str) -> Result<String, String> {
     let path = arg.replace('\\', "/");
-    path.strip_prefix("docs/")
+    path.strip_prefix(&format!("{DOCS}/"))
         .unwrap_or(&path)
-        .strip_prefix("knowledge/")
+        .strip_prefix(&format!("{KNOWLEDGE}/"))
         .filter(|name| name.ends_with(".md") && name.len() > 3 && !name.contains('/'))
         .map(str::to_string)
         .ok_or_else(|| {

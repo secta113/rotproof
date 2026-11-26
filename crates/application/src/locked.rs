@@ -17,6 +17,7 @@ use domain::declaration::Declared;
 use domain::layers::Language;
 use domain::locked::{CONFIG, Environment, VENV, is_lock, no_lock, no_manifest};
 use domain::paths::{file_name, join, parent};
+use domain::units::Unit;
 use protocol::outbound::Tree;
 
 /// Every finding of the check, in the byte order of the path each is about. Nothing for a project that is not
@@ -37,17 +38,7 @@ pub fn problems(tree: &dyn Tree, declared: &Declared) -> io::Result<Vec<String>>
     // Each finding with the path it is about, which sorts them
     let mut found: Vec<(String, String)> = Vec::new();
     // The manifest of each distinct root of a unit (the project's root when it declares none)
-    let roots: BTreeSet<&str> = declared
-        .units
-        .iter()
-        .map(|unit| {
-            if unit.declared {
-                unit.root.as_str()
-            } else {
-                ""
-            }
-        })
-        .collect();
+    let roots: BTreeSet<&str> = declared.units.iter().map(Unit::manifest_dir).collect();
     for root in roots {
         let manifest = join(root, &layout.manifest);
         if !is_file(tree, &manifest) {

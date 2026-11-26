@@ -17,7 +17,7 @@ use domain::outside::{asks, outside as outside_of};
 use domain::paths::{join, parent, relative};
 use domain::readers::read_of;
 use domain::text::line_of;
-use domain::units::Unit;
+use domain::units::{Unit, declared_roots};
 use domain::units_doc::link;
 use domain::vocabulary;
 use protocol::outbound::Parsers;
@@ -48,11 +48,7 @@ pub(super) fn typescript<'a>(
     let mut links = Vec::new();
     let mut outside = Vec::new();
     // The packages are the declared units': the implicit unit of a project that declares none is no package
-    let roots: Vec<String> = units
-        .iter()
-        .filter(|unit| unit.declared)
-        .map(|unit| unit.root.clone())
-        .collect();
+    let roots = declared_roots(units);
     let aliases = parsers.typescript_aliases(tree, &roots)?;
     let mut found: Vec<String> = aliases
         .problems

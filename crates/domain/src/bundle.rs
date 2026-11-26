@@ -15,8 +15,12 @@ use crate::schema::{
 use crate::sentence::first_sentence;
 use yaml_rust2::Yaml;
 
+/// The directory of `docs/` that holds the knowledge documents.
+pub const KNOWLEDGE: &str = "knowledge";
+/// The name of the log, in `docs/`.
+pub const LOG_FILE: &str = "log.md";
 /// File names OKF reserves. Never used for a document
-pub const RESERVED: [&str; 2] = ["index.md", "log.md"];
+pub const RESERVED: [&str; 2] = ["index.md", LOG_FILE];
 /// The notice at the top of every generated index. An HTML comment, so OKF readers do not see it
 pub const GENERATED: &str = "<!-- Generated from the frontmatter by `rotproof index`. Do not edit: `rotproof check` \
                              fails when this file differs from what `rotproof index` writes. -->";
@@ -25,11 +29,6 @@ pub const GENERATED: &str = "<!-- Generated from the frontmatter by `rotproof in
 pub const KNOWLEDGE_RULES: &str = include_str!("../../../records/knowledge-rules.md");
 /// The log as `rotproof create` makes it. From then on it is the project's
 pub const LOG: &str = include_str!("../../../records/log.md");
-/// The bundle-root index links to these, in this order
-const ROOT_ENTRIES: [(&str, &str, &str); 2] = [
-    ("Knowledge", "knowledge/", "How things are now, and why."),
-    ("Log", "log.md", "What was done, newest first."),
-];
 
 /// File name -> text.
 pub type Docs = BTreeMap<String, String>;
@@ -85,6 +84,16 @@ pub fn in_docs(rest: &str) -> String {
     format!("{DOCS}/{rest}")
 }
 
+/// The path of the document `name` in `docs/knowledge/`, from the root of the repository.
+pub fn in_knowledge(name: &str) -> String {
+    in_docs(&format!("{KNOWLEDGE}/{name}"))
+}
+
+/// The path of the log, from the root of the repository.
+pub fn log_path() -> String {
+    in_docs(LOG_FILE)
+}
+
 /// Whether the entry `name` of a directory of the bundle is a document: a `.md` file with a name OKF does not reserve.
 pub fn is_document(name: &str, is_dir: bool) -> bool {
     name.ends_with(".md") && !RESERVED.contains(&name) && !is_dir
@@ -96,16 +105,16 @@ pub fn expected(knowledge_docs: &Docs, areas: &[String]) -> (Vec<(String, String
     let read = knowledge_with_rules(knowledge_docs, areas);
     let files = vec![
         (in_docs("index.md"), render_root()),
-        (in_docs("knowledge/rules.md"), KNOWLEDGE_RULES.into()),
+        (in_knowledge("rules.md"), KNOWLEDGE_RULES.into()),
         (
-            in_docs("knowledge/index.md"),
+            in_knowledge("index.md"),
             render_knowledge(&read.documents, &read.guides, &read.problems, areas),
         ),
     ];
     let problems = read
         .problems
         .into_iter()
-        .map(|(name, why)| (format!("knowledge/{name}"), why))
+        .map(|(name, why)| (format!("{KNOWLEDGE}/{name}"), why))
         .collect();
     (files, problems)
 }
@@ -263,8 +272,17 @@ pub fn render_root() -> String {
     ]
     .map(String::from)
     .into();
+    // The bundle-root index links to these, in this order
+    let entries = [
+        (
+            "Knowledge",
+            format!("{KNOWLEDGE}/"),
+            "How things are now, and why.",
+        ),
+        ("Log", LOG_FILE.to_string(), "What was done, newest first."),
+    ];
     out.extend(
-        ROOT_ENTRIES
+        entries
             .iter()
             .map(|(title, target, description)| format!("* [{title}]({target}) - {description}")),
     );

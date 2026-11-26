@@ -11,8 +11,9 @@ use std::io;
 
 use crate::direction::{present_places, test_dirs};
 use crate::tree::{exactly, is_file, program_files, program_files_in, read_code};
-use domain::declaration::Declared;
+use domain::declaration::{Declared, MOVING, UNCHECKED};
 use domain::definitions::Kind;
+use domain::direction::DOMAIN;
 use domain::layers::{Language, Layout, table};
 use domain::paths::{file_name, inside, within};
 use domain::sizes::{lines_of_code, spans};
@@ -55,7 +56,7 @@ pub fn measure(tree: &dyn Tree, parsers: &dyn Parsers, declared: &Declared) -> i
             .filter(|p| p.is_layer() && p.unit.name == unit.name)
         {
             let files = program_files(tree, layout, layer, WHAT, &mut unread)?;
-            if layer.name == "domain" {
+            if layer.name == DOMAIN {
                 domain_defines = Some(definitions(parsers, layout, &files));
             }
             let counts: Vec<Counted> = files
@@ -123,12 +124,12 @@ fn outside_parts(
     let mut parts = Vec::new();
     let listed = [
         (
-            "moving",
+            MOVING,
             Part::Moving,
             !declared.declaration.moving.is_empty(),
         ),
         (
-            "unchecked",
+            UNCHECKED,
             Part::Unchecked,
             !declared.declaration.unchecked.is_empty(),
         ),

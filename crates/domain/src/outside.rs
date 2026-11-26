@@ -11,7 +11,7 @@
 //! their levels) is read; a path in `unchecked` or `moving` that holds or sits in a layer switches nothing off and is
 //! not one.
 
-use crate::declaration::Declared;
+use crate::declaration::{Declared, MOVING, UNCHECKED};
 use crate::inner_io::is_judged;
 use crate::layers::Place;
 
@@ -60,9 +60,9 @@ pub fn outside(
         return None;
     }
     let listed = if lands.iter().any(|path| declared.is_unchecked(path)) {
-        "unchecked"
+        UNCHECKED
     } else if lands.iter().any(|path| declared.is_moving(path)) {
-        "moving"
+        MOVING
     } else {
         return None;
     };

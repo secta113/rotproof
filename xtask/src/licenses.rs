@@ -11,6 +11,8 @@
 
 use std::collections::BTreeSet;
 
+use crate::drift::DOCKERFILE;
+
 pub const FILE: &str = "THIRD-PARTY-LICENSES.txt";
 
 /// The workflow that installs cargo-about and checks the text
@@ -77,7 +79,7 @@ pub fn pinned_version(dockerfile: &str, workflow: &str) -> Result<String, Vec<St
     };
     let (docker, workflow) = (versions(dockerfile), versions(workflow));
     let mut found = Vec::new();
-    for (file, v) in [("Dockerfile", &docker), (WORKFLOW, &workflow)] {
+    for (file, v) in [(DOCKERFILE, &docker), (WORKFLOW, &workflow)] {
         if v.len() != 1 {
             found.push(format!(
                 "{file} should install one version of cargo-about (cargo-about@<version>), and names {v:?}"

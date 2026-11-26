@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use crate::bundle::Bundle;
 use crate::tree::{exactly, read_text, read_written};
-use domain::bundle::in_docs;
+use domain::bundle::{KNOWLEDGE, in_knowledge};
 use domain::definitions::selected;
 use domain::follows::content_hash;
 use domain::follows::{
@@ -118,7 +118,7 @@ pub fn drift(
         .into_iter()
         .filter_map(|d| match &d.now {
             Ok(now) => drifted(&d.doc, &d.key, &d.pinned, now.as_deref()),
-            Err(why) => Some(format!("knowledge/{} follows {}: {why}", d.doc, d.key)),
+            Err(why) => Some(format!("{KNOWLEDGE}/{} follows {}: {why}", d.doc, d.key)),
         })
         .collect()
 }
@@ -135,7 +135,7 @@ pub fn pin(
     keys: &[String],
 ) -> Result<Pinned, String> {
     let name = document_name(document)?;
-    let path = in_docs(&format!("knowledge/{name}"));
+    let path = in_knowledge(&name);
     let areas = crate::layers::areas(tree).map_err(|e| e.to_string())??;
     let folder = Bundle::new(tree, areas)
         .read_knowledge()

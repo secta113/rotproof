@@ -36,7 +36,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::crossing::{ONION, retired};
-use crate::declaration::{DECLARATION, Declared};
+use crate::declaration::{DECLARATION, Declared, MOVING, UNCHECKED};
 use crate::layers::{Layout, Place};
 use crate::paths::{Miswritten, file_name, inside, join, miswritten, parent, within};
 use crate::units::Unit;
@@ -300,8 +300,8 @@ fn unchecked_paths<'a>(declared: &'a Declared, seen: &Seen) -> (Vec<String>, Vec
     let mut kept = Vec::new();
     let listed = declared
         .unchecked()
-        .map(|path| ("unchecked", path))
-        .chain(declared.moving().map(|path| ("moving", path)));
+        .map(|path| (UNCHECKED, path))
+        .chain(declared.moving().map(|path| (MOVING, path)));
     for (field, path) in listed {
         if let Some(why) = miswritten(path) {
             found.push(match why {
@@ -330,7 +330,7 @@ fn unchecked_paths<'a>(declared: &'a Declared, seen: &Seen) -> (Vec<String>, Vec
                 "{field} lists {path}, which holds or sits in the layer {} ({}/): a layer cannot be switched off",
                 place.name, place.path
             ));
-        } else if field == "moving" && declared.is_tests(path) {
+        } else if field == MOVING && declared.is_tests(path) {
             // Tests are no code to move into a layer: the layout keeps them where they are, and `unchecked` is the
             // field for a place whose code no check reads
             found.push(format!(

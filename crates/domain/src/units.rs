@@ -45,6 +45,12 @@ impl Unit {
         }
     }
 
+    /// The directory, from the root, where the manifest of the unit's package is: its `root` when the project declares
+    /// it, and the project's root, "", for the implicit unit.
+    pub fn manifest_dir(&self) -> &str {
+        if self.declared { &self.root } else { "" }
+    }
+
     /// What a place says of the unit it sits in.
     pub fn tag(&self) -> UnitTag {
         UnitTag {
@@ -100,6 +106,16 @@ impl Unit {
             .map(|path| layout.entry_at(table, path, &tag))
             .collect()
     }
+}
+
+/// The roots of the units that the project declares, in their order: the implicit unit of a project that declares none
+/// is no package.
+pub fn declared_roots(units: &[Unit]) -> Vec<String> {
+    units
+        .iter()
+        .filter(|unit| unit.declared)
+        .map(|unit| unit.root.clone())
+        .collect()
 }
 
 /// The units `declarations` name, and every reason they cannot be read with `layout` of the stack `stack`: each a line

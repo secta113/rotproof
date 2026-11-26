@@ -8,13 +8,11 @@ use crate::bundle::Bundle;
 use crate::finding::{under, warn};
 use crate::links::broken;
 use crate::tree::{exactly, read_text};
-use domain::bundle::{DOCS, Docs, in_docs};
+use domain::bundle::{DOCS, Docs, KNOWLEDGE, LOG_FILE, in_docs, log_path};
 use domain::declaration::{DECLARATION, area_problems};
 use domain::markdown;
 use domain::paths::join;
-use domain::records::{
-    DUE_HEADING, KNOWLEDGE, floor, log_days_to_come, log_problems, unread_paths,
-};
+use domain::records::{DUE_HEADING, floor, log_days_to_come, log_problems, unread_paths};
 use domain::schema::Time;
 use protocol::inbound::{Finding, Warning};
 use protocol::outbound::{Parsers, Tree};
@@ -25,7 +23,6 @@ const SEEN: &str = "the bundle is seen";
 const STRUCTURE: &str = "the log keeps its structure";
 /// The check of the days written in the records
 const NOT_COME: &str = "no day in the log is later than today";
-const LOG: &str = "docs/log.md";
 
 /// What the checks of the records found.
 #[derive(Debug, Default)]
@@ -75,7 +72,7 @@ pub fn problems(
     let written = read_log(tree)?;
     let bundle = Bundle::new(tree, areas);
     // Read once, and judged three ways below. An error names the file, as `rotproof index` and `rotproof create` say it
-    let docs = bundle.read_folder("knowledge")?;
+    let docs = bundle.read_folder(KNOWLEDGE)?;
     found.extend(links(tree, parsers, &docs, written.as_ref().ok()));
     found.extend(log(&written, now));
     let knowledge = knowledge(tree, parsers, &bundle, &docs, now)?;
@@ -89,9 +86,10 @@ pub fn problems(
 
 /// The text of the log, or why it cannot be read as a file.
 fn read_log(tree: &dyn Tree) -> io::Result<Result<String, String>> {
-    Ok(match exactly(tree, LOG) {
+    let log = log_path();
+    Ok(match exactly(tree, &log) {
         Ok((path, false)) => Ok(read_text(tree, &path)?),
-        Ok((_, true)) => Err(format!("{LOG} is not a file")),
+        Ok((_, true)) => Err(format!("{log} is not a file")),
         Err(why) => Err(why),
     })
 }
@@ -106,7 +104,7 @@ fn links(
 ) -> Vec<Finding> {
     let mut documents = concepts(docs);
     if let Some(log) = log {
-        documents.insert("log.md".into(), log.clone());
+        documents.insert(LOG_FILE.into(), log.clone());
     }
     under(
         "every link in docs/knowledge/ and the log resolves",

@@ -309,6 +309,22 @@ pub enum Language {
 }
 
 impl Language {
+    /// The name of the stack that is read in this language: the name of its layout, and what a message calls it.
+    pub fn stack(self) -> &'static str {
+        match self {
+            Language::Python => "python",
+            Language::TypeScript => "typescript",
+            Language::Rust => "rust",
+        }
+    }
+
+    /// Whether the imports of the files that are moving are read: Python and TypeScript read them. Rust files that are
+    /// moving are counted and not read, as the imports of a Rust project are its crates' dependencies, which are no
+    /// files'.
+    pub fn reads_moving_imports(self) -> bool {
+        self != Language::Rust
+    }
+
     /// What the guide calls a test that the checks of what the program does (the environment, the I/O of the inner
     /// layers) do not judge, in this language.
     pub fn tests_in_the_guide(self) -> &'static str {
@@ -392,6 +408,16 @@ impl Place {
     /// The layer this place is, or sits in: the name of a layer, or of the layer of a level.
     pub fn layer_name(&self) -> &str {
         self.parent.as_deref().unwrap_or(&self.name)
+    }
+}
+
+/// The place `place` of the unit `unit`, as a message says it: `domain of unit billing`. The implicit unit has no name,
+/// and the place stands alone.
+pub fn of_unit(place: &str, unit: &str) -> String {
+    if unit.is_empty() {
+        place.to_string()
+    } else {
+        format!("{place} of unit {unit}")
     }
 }
 

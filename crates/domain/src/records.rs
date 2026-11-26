@@ -7,6 +7,7 @@ use std::sync::LazyLock;
 use chrono::NaiveDate;
 use regex::Regex;
 
+use crate::bundle::{KNOWLEDGE, LOG_FILE, in_docs, in_knowledge};
 use crate::markdown::{heading, visible};
 use crate::paths::{file_name, parent};
 use crate::schema::{Knowledge, Status, Time};
@@ -132,7 +133,7 @@ pub fn unread_paths(paths: &[String]) -> BTreeMap<String, String> {
                     ),
                 );
             }
-        } else if name == "log.md" {
+        } else if name == LOG_FILE {
             bad.insert(
                 path.clone(),
                 format!(
@@ -150,16 +151,13 @@ pub fn unread_paths(paths: &[String]) -> BTreeMap<String, String> {
     bad
 }
 
-/// The directory of `docs/` that holds the knowledge documents.
-pub const KNOWLEDGE: &str = "knowledge";
-
 /// The directories and files `docs/` has to hold for the checks of the records to see anything (paths from the root):
 /// if a move or a rename makes the scan come back empty, the checks see nothing and pass.
 pub fn floor() -> Vec<String> {
     [
-        format!("docs/{KNOWLEDGE}"),
-        "docs/index.md".into(),
-        format!("docs/{KNOWLEDGE}/rules.md"),
+        in_docs(KNOWLEDGE),
+        in_docs("index.md"),
+        in_knowledge("rules.md"),
     ]
     .into()
 }

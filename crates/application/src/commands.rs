@@ -7,7 +7,7 @@ use domain::approvals::{APPROVALS, Approved, Kept};
 use domain::baseline::BASELINE;
 use domain::declaration::{DECLARATION, Declared, MISSING};
 use domain::layers::RECORDS_ONLY;
-use domain::markers::{MARKERS, either};
+use domain::markers::{MARKERS, joined_with_or};
 use domain::readers::FILE;
 use domain::version::VERSION;
 use protocol::inbound::{
@@ -54,7 +54,7 @@ impl Commands for Rotproof<'_> {
             approvals: APPROVALS,
             baseline: BASELINE,
             records_only: RECORDS_ONLY,
-            markers: either(&MARKERS),
+            markers: joined_with_or(&MARKERS),
         }
     }
 

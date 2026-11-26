@@ -142,14 +142,7 @@ pub(super) fn python(
 ) -> io::Result<Read> {
     let units = &declared.units;
     let entries = declared.entries(&table());
-    let manifest_of = |unit: &Unit| {
-        let dir = if unit.declared {
-            unit.root.as_str()
-        } else {
-            ""
-        };
-        join(dir, &layout.manifest)
-    };
+    let manifest_of = |unit: &Unit| join(unit.manifest_dir(), &layout.manifest);
     let mut listings: BTreeMap<String, Listing> = BTreeMap::new();
     let mut tried: BTreeSet<String> = BTreeSet::new();
     for unit in units {

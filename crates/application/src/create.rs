@@ -11,7 +11,7 @@
 use crate::bundle::Bundle;
 use crate::layers::{Source, source};
 use crate::tree::{read_text, read_written};
-use domain::bundle::{LOG, in_docs, record_tags as tags_in};
+use domain::bundle::{KNOWLEDGE, LOG, in_docs, log_path, record_tags as tags_in};
 use domain::declaration::{
     DECLARATION, Declared, First, MISSING, completed, fields, lacking, parse_declaration,
     unreadable,
@@ -265,10 +265,11 @@ fn write_packages(
 
 /// The records skeleton: the directory of the knowledge documents, and the log when there is none.
 fn write_records(tree: &dyn Tree, out: &dyn Writer, made: &mut Made) -> Result<(), String> {
-    let dir = in_docs("knowledge");
+    let dir = in_docs(KNOWLEDGE);
     out.make_dir(&dir).map_err(|e| format!("{dir}: {e}"))?;
-    if tree.found(&in_docs("log.md")).is_none() {
-        write(out, "docs/log.md", LOG, made)?;
+    let log = log_path();
+    if tree.found(&log).is_none() {
+        write(out, &log, LOG, made)?;
     }
     Ok(())
 }
@@ -479,11 +480,11 @@ pub fn ui_in_tree(tree: &dyn Tree, stack: &str) -> String {
 /// Every tag the knowledge documents use, sorted by name: the first value of `areas`, so the documents that fit their
 /// one-area rule keep fitting once the field exists.
 fn record_tags(tree: &dyn Tree) -> Result<Vec<String>, String> {
-    if tree.found(&in_docs("knowledge")) != Some(true) {
+    if tree.found(&in_docs(KNOWLEDGE)) != Some(true) {
         return Ok(Vec::new());
     }
     let docs = Bundle::new(tree, Vec::new())
-        .read_folder("knowledge")
+        .read_folder(KNOWLEDGE)
         .map_err(|e| e.to_string())?;
     Ok(tags_in(&docs).into_iter().collect())
 }

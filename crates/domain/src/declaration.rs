@@ -34,6 +34,11 @@ pub const MISSING: &str = "missing: .config/rotproof.toml. Write it with `rotpro
 pub const INIT_OR_CREATE: &str =
     "run `rotproof init` after an upgrade of Rotproof, `rotproof create` otherwise";
 
+/// The field of the declaration that lists the paths whose code no check reads, as a message names it.
+pub const UNCHECKED: &str = "unchecked";
+/// The field of the declaration that lists the paths of the code that is moving into the layers, as a message names it.
+pub const MOVING: &str = "moving";
+
 /// What every command says of a declaration that cannot be read, for `why`.
 pub fn unreadable(why: &str) -> String {
     format!("{DECLARATION}: {why}")
@@ -570,8 +575,8 @@ impl Declared {
             let mut found = Vec::new();
             for (field, values) in [
                 ("absent", &declaration.absent),
-                ("unchecked", &declaration.unchecked),
-                ("moving", &declaration.moving),
+                (UNCHECKED, &declaration.unchecked),
+                (MOVING, &declaration.moving),
             ] {
                 if !values.is_empty() {
                     found.push(format!(

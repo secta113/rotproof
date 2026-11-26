@@ -71,15 +71,14 @@ pub enum TodoLink {
 
 impl TodoLink {
     /// The values `todo_link` takes, in the order a message names them
-    pub const KNOWN: [&'static str; 2] = ["number", "key"];
+    pub const KNOWN: [&'static str; 2] =
+        [Self::Number.reference_name(), Self::Key.reference_name()];
 
     /// The link a declaration's `value` names, or `None` for a value that is none of [`TodoLink::KNOWN`].
     pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "number" => Some(Self::Number),
-            "key" => Some(Self::Key),
-            _ => None,
-        }
+        [Self::Number, Self::Key]
+            .into_iter()
+            .find(|link| link.reference_name() == value)
     }
 
     /// The accepted form as a comment writes it, with a reference that stands for any
@@ -91,7 +90,7 @@ impl TodoLink {
     }
 
     /// What the reference is called in a sentence: the issue's number, or its key
-    pub fn reference_name(self) -> &'static str {
+    pub const fn reference_name(self) -> &'static str {
         match self {
             Self::Number => "number",
             Self::Key => "key",
@@ -170,7 +169,7 @@ impl Markers {
         format!(
             "no comment holds {} (fix the finding now, write it as one line in the task's issue, or let it go; \
              then take the comment out. Why the code is written so stays, without the word{tracked})",
-            either(words)
+            joined_with_or(words)
         )
     }
 
@@ -217,7 +216,7 @@ impl Markers {
 }
 
 /// Markers as a sentence says any of them: the words joined with commas, and the last with "or".
-pub fn either(words: &[&str]) -> String {
+pub fn joined_with_or(words: &[&str]) -> String {
     match words {
         [one] => one.to_string(),
         [rest @ .., last] => format!("{} or {last}", rest.join(", ")),

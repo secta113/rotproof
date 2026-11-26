@@ -90,7 +90,7 @@ pub fn problems(
     }?;
     // What each file that is moving does that the check of the I/O of the inner layers fails, which narrows the layers
     // it could go in. Rust files are counted and not read
-    if layout.language != Language::Rust {
+    if layout.language.reads_moving_imports() {
         moving.does(crate::inner_io::of_files(
             tree,
             parsers,
@@ -100,7 +100,7 @@ pub fn problems(
     }
     // The imports of the files of a Rust project are its crates' dependencies, which are no files'
     direction.moving = moving.order(
-        layout.language != Language::Rust,
+        layout.language.reads_moving_imports(),
         &places,
         &entries,
         &declared.units,
