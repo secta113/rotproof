@@ -547,7 +547,7 @@ impl Aliases {
     /// Where `specifier`, imported by the file at `file` (from the root), lands, in the order TypeScript tries: a
     /// relative path, a path from the root, `paths`, then each `baseUrl`.
     pub fn resolve(&self, file: &str, specifier: &str) -> Landing {
-        let specifier = specifier.split('?').next().unwrap_or(specifier);
+        let specifier = without_query(specifier);
         if is_relative(specifier) {
             return Landing::At(normalize(&join(parent(file), specifier)));
         }
@@ -575,7 +575,7 @@ impl Aliases {
     /// The package of a unit whose name `specifier` starts with (the longest, when two do), and the subpath that is
     /// left of it (`protocol/inbound`; "" for the package itself).
     pub fn package_of<'a>(&'a self, specifier: &'a str) -> Option<(&'a Package, &'a str)> {
-        let specifier = specifier.split('?').next().unwrap_or(specifier);
+        let specifier = without_query(specifier);
         self.packages
             .iter()
             .filter_map(|package| {
@@ -598,6 +598,11 @@ impl Aliases {
             .max_by_key(|(length, _)| *length)
             .map(|(_, target)| target)
     }
+}
+
+/// `specifier` without a query: the part before the first `?`.
+pub fn without_query(specifier: &str) -> &str {
+    specifier.split('?').next().unwrap_or(specifier)
 }
 
 /// Whether `specifier` is relative to the file that imports it: `.`, `..`, or a path that starts with either.

@@ -18,6 +18,7 @@ use crate::inner_io::Allowlist;
 use crate::layers::{Layout, NO_UI, Place, RECORDS_ONLY, Table, known_stacks, layout, table, uis};
 use crate::markers::TodoLink;
 use crate::paths::within;
+use crate::toml_text::replace_value;
 use crate::units::{self, Unit};
 use crate::version::VERSION;
 
@@ -299,6 +300,11 @@ pub fn renamed_ui(text: &str) -> Option<String> {
 /// be read, so the words are those of every other file that is missing.
 fn missing_field(why: &str) -> String {
     format!("{why}: {INIT_OR_CREATE}; either adds it")
+}
+
+/// The paths of `list`, as compared: without a `/` at the end.
+fn compared(list: &[String]) -> impl Iterator<Item = &str> {
+    list.iter().map(|path| path.trim_end_matches('/'))
 }
 
 /// A layer that holds only its levels, with every one of them in the `absent` of a unit and the layer itself not: the
@@ -748,18 +754,12 @@ impl Declared {
 
     /// The paths in `unchecked`, as compared: without a `/` at the end.
     pub fn unchecked(&self) -> impl Iterator<Item = &str> {
-        self.declaration
-            .unchecked
-            .iter()
-            .map(|path| path.trim_end_matches('/'))
+        compared(&self.declaration.unchecked)
     }
 
     /// The paths in `moving`, as compared: without a `/` at the end.
     pub fn moving(&self) -> impl Iterator<Item = &str> {
-        self.declaration
-            .moving
-            .iter()
-            .map(|path| path.trim_end_matches('/'))
+        compared(&self.declaration.moving)
     }
 
     /// The layer or level a path in `unchecked` or `moving` holds or sits in. Such a path switches nothing off: a
@@ -773,17 +773,21 @@ impl Declared {
     /// Whether the file at `path` sits in a path the project lists in `unchecked`. A path that holds or sits in a layer
     /// switches nothing off, as the structure check says of it: the code in that layer is read all the same.
     pub fn is_unchecked(&self, path: &str) -> bool {
-        self.unchecked()
-            .filter(|skip| self.overlapped(skip).is_none())
-            .any(|skip| within(path, skip))
+        self.is_in(self.unchecked(), path)
     }
 
     /// Whether the file at `path` sits in a path the project lists in `moving`, with the same limit as
     /// [`Declared::is_unchecked`]: a path that holds or sits in a layer switches nothing off.
     pub fn is_moving(&self, path: &str) -> bool {
-        self.moving()
-            .filter(|moving| self.overlapped(moving).is_none())
-            .any(|moving| within(path, moving))
+        self.is_in(self.moving(), path)
+    }
+
+    /// Whether the file at `path` sits in one of `listed`, the paths of `unchecked` or of `moving`, leaving out those
+    /// that hold or sit in a layer.
+    fn is_in<'a>(&self, listed: impl Iterator<Item = &'a str>, path: &str) -> bool {
+        listed
+            .filter(|kept| self.overlapped(kept).is_none())
+            .any(|kept| within(path, kept))
     }
 
     /// Whether `path` is, or lies in, a place the layout reads as tests: a path that is not a layer and holds tests
@@ -869,14 +873,8 @@ pub fn with_files(text: &str, running: &str) -> Result<(String, Vec<String>), St
         .map_err(|e| format!("{DECLARATION}: {}", e.message()))?;
     let mut added = Vec::new();
     match document.get_mut("files") {
-        Some(item) => {
-            // The value changes, its comment and place stay
-            let decor = item.as_value().map(|v| v.decor().clone());
-            *item = toml_edit::value(running);
-            if let (Some(decor), Some(value)) = (decor, item.as_value_mut()) {
-                *value.decor_mut() = decor;
-            }
-        }
+        // The value changes, its comment and place stay
+        Some(item) => replace_value(item, running),
         None => added.push(add_field(
             &mut document,
             "files",

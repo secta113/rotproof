@@ -110,6 +110,11 @@ pub fn first_heading(text: &str) -> Option<String> {
     })
 }
 
+/// `text` as a YAML scalar in double quotes, with `\` and `"` escaped, which YAML reads back as it is.
+pub fn yaml_quoted(text: &str) -> String {
+    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

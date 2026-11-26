@@ -46,6 +46,7 @@ use sha2::{Digest, Sha256};
 use toml_edit::{Document, Item, Table, Value};
 
 use crate::definitions::{Definition, Kind, Shape, selected};
+use crate::frontmatter::yaml_quoted;
 use crate::layers::Language;
 use crate::text::line_of;
 
@@ -404,7 +405,7 @@ fn yaml_key(key: &str) -> String {
     if plain {
         key.to_string()
     } else {
-        format!("\"{}\"", key.replace('\\', "\\\\").replace('"', "\\\""))
+        yaml_quoted(key)
     }
 }
 

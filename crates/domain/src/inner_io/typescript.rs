@@ -27,7 +27,7 @@ use crate::code::{How, Use, split_typescript_name, typescript_name};
 use crate::environment;
 
 use super::groups::Group;
-use super::{Cause, Found};
+use super::{Cause, Found, backticked};
 
 /// The globals that are pure: ECMAScript's, and the few web values that read nothing from outside. `Date` and `Math`
 /// are here and have a clock and a source of randomness among their names, which [`verdict`] takes first.
@@ -226,13 +226,6 @@ pub fn judge(used: &Use) -> Option<Found> {
 
 /// What the guide says of the globals of TypeScript: the allowlist in full, the groups and what fails.
 pub fn listing() -> String {
-    let join = |names: &[&str]| {
-        names
-            .iter()
-            .map(|name| format!("`{name}`"))
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
     let mut text = String::from(
         "  What a global does only in part, and every global that is not on the list below, is judged by the name used: the \
          lists are Rotproof's, a project cannot change them, and a name taken from a module is judged by the table above \
@@ -246,7 +239,7 @@ pub fn listing() -> String {
          `Worker`, the observers, `window` itself, `Buffer`, `require`, `module` and the rest). Constructing `Request`, \
          `Response` and `Headers` is pure; `fetch` is not. `Temporal` is not on the list, so `Temporal.PlainDate` fails; \
          `Temporal.Now` is the clock.\n",
-        join(GLOBALS_PURE)
+        backticked(GLOBALS_PURE)
     ));
     text.push_str(
         "  - **A reference counts as a call,** and a name in a type position (`let x: Date`, `type T = typeof window`) or \
@@ -261,7 +254,7 @@ pub fn listing() -> String {
     text.push_str(&format!(
         "  - **Randomness** (`random`): `Math.random`, and {} of `crypto`; the rest of `crypto` (`crypto.subtle`) is I/O \
          under the entry `crypto`.\n",
-        join(&CRYPTO_RANDOM)
+        backticked(&CRYPTO_RANDOM)
     ));
     text.push_str(&format!(
         "  - **The terminal** (`terminal`): all of `console` (`console.log`, `console.error`, ...) and {} of `process`.\n",

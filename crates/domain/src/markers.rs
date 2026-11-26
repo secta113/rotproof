@@ -30,7 +30,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use crate::declaration::Declared;
-use crate::text::line_of;
+use crate::text::{line_of, line_text};
 
 /// The words that fail in a comment: the first four put off a finding, and the last, at [`KNOWLEDGE`], keeps
 /// knowledge in the code.
@@ -254,7 +254,6 @@ pub fn in_file(
     comments: &[(usize, String)],
     link: Option<TodoLink>,
 ) -> Vec<Line> {
-    let lines: Vec<&str> = source.lines().collect();
     let mut found: BTreeMap<usize, Line> = BTreeMap::new();
     for (at, comment) in comments {
         // Where the reference last taken ends: a word inside it is no marker. A comment of several lines is named at
@@ -269,7 +268,7 @@ pub fn in_file(
             let line = found.entry(number).or_insert_with(|| Line {
                 path: path.to_string(),
                 number,
-                text: lines[number - 1].trim().to_string(),
+                text: line_text(source, number).to_string(),
                 positions: Vec::new(),
                 linked: Vec::new(),
             });

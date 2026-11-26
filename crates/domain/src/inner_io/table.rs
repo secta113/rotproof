@@ -7,6 +7,8 @@
 
 use crate::layers::Language;
 
+use super::backticked;
+
 /// Python's modules, matched by their dotted name as a prefix of what an import names (`urllib.request` is matched by
 /// `import urllib.request`, `from urllib import request` and `from urllib.request import urlopen`, and not by `from
 /// urllib import parse`), and the functions of `asyncio` that start a process or a connection, matched when imported
@@ -265,13 +267,6 @@ pub const RUST_IO_KEY: &str = "std::io";
 
 /// The table of a stack as the guide writes it: what is listed, in Markdown, one list item for each part.
 pub fn listing(language: Language) -> String {
-    let join = |names: &[&str]| {
-        names
-            .iter()
-            .map(|name| format!("`{name}`"))
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
     match language {
         Language::Python => {
             let (twins, public): (Vec<&str>, Vec<&str>) = PYTHON
@@ -283,8 +278,8 @@ pub fn listing(language: Language) -> String {
                  `from urllib import request` and `from urllib.request import urlopen`, and `from urllib import \
                  parse` is not): {}.\n  - The private modules of the standard library that these are made of, and \
                  the like: {}.\n",
-                join(&public),
-                join(&twins)
+                backticked(&public),
+                backticked(&twins)
             )
         }
         Language::TypeScript => format!(
@@ -292,15 +287,15 @@ pub fn listing(language: Language) -> String {
              are `dns`, `readline` and `readline/promises` are `readline`), and a bare name is Node's even when a \
              package of that name is listed in `package.json`: {}; and, with `node:` alone, {}.\n  - Any other scheme \
              (`bun:`, `npm:`, `jsr:`, a URL): what it names cannot be judged, so it fails too.\n",
-            join(NODE),
-            join(NODE_PREFIXED)
+            backticked(NODE),
+            backticked(NODE_PREFIXED)
         ),
         Language::Rust => {
             let rows: Vec<String> = RUST
                 .iter()
                 .map(|row| match row.names {
                     None => format!("`{}` (all of it)", row.key),
-                    Some(names) => format!("`{}`: {}", row.key, join(names)),
+                    Some(names) => format!("`{}`: {}", row.key, backticked(names)),
                 })
                 .collect();
             format!(

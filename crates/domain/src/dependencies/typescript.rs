@@ -6,6 +6,8 @@
 //! package when the manifest lists it ([`Specifier::Bare`]). A specifier that names a package is its name and not its
 //! subpath: `lodash/fp` is `lodash`, and `@shop/kernel/utils` is `@shop/kernel`.
 
+use crate::code::without_query;
+
 /// What a specifier of an import needs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Specifier {
@@ -81,7 +83,7 @@ const BUILTINS: [&str; 56] = [
 
 /// What `specifier`, as an import writes it, needs. A relative path, a path from the root and a query are no package.
 pub fn specifier(specifier: &str) -> Specifier {
-    let specifier = specifier.split('?').next().unwrap_or(specifier);
+    let specifier = without_query(specifier);
     if specifier.is_empty()
         || specifier.starts_with(['.', '/', '#', '~'])
         || specifier.starts_with("@/")

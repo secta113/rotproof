@@ -47,6 +47,7 @@ pub mod structure;
 pub mod suppressions;
 pub mod templates;
 pub mod text;
+pub mod toml_text;
 pub mod tree;
 pub mod units;
 pub mod units_doc;

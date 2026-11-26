@@ -25,6 +25,7 @@ use crate::declaration::{Allowed, DECLARATION, Declaration};
 use crate::dependencies::python::normalize;
 use crate::direction::{Forbidden, Rule};
 use crate::layers::{Language, Layout, Place, table};
+use crate::text::line_text;
 use crate::units::Unit;
 
 /// What the guide says of this rule in the section on the layers, for a project of `language`.
@@ -440,7 +441,7 @@ impl Allowlist {
                          check): imports {}, of the package {package}, which {whose} may not import{}\n{}",
                         shown.join(", "),
                         super::on_lines(&lines),
-                        source.lines().nth(line - 1).unwrap_or("").trim()
+                        line_text(source, line)
                     ),
                     rule: Rule::InnerIo {
                         names: shown.iter().map(|name| name.to_string()).collect(),

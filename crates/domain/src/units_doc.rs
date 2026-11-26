@@ -12,6 +12,7 @@ use std::collections::BTreeSet;
 
 use crate::declaration::DECLARATION;
 use crate::direction::Landing;
+use crate::frontmatter::yaml_quoted;
 use crate::layers::Place;
 use crate::units::Unit;
 
@@ -105,7 +106,7 @@ pub fn draft(units: &[Unit], links: &[Link], area: &str, hash: &str) -> String {
          \n\
          ```mermaid\n\
          flowchart LR\n",
-        quoted(area)
+        yaml_quoted(area)
     );
     for (unit, id) in units.iter().zip(&ids) {
         let node = match (unit.shared, unit.entries.is_empty()) {
@@ -135,11 +136,6 @@ fn node_id(name: &str, units: &[Unit]) -> String {
         id.push('_');
     }
     id
-}
-
-/// `value` as a YAML double-quoted scalar, so that whatever an area holds reads back as it is.
-fn quoted(value: &str) -> String {
-    format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
 #[cfg(test)]

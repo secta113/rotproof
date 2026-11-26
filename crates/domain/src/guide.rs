@@ -12,6 +12,7 @@ use crate::layers::{
     Language, Layout, RECORDS_ONLY, chosen_ui, fullest_ui, importable, known_stacks, layout,
     listed, table,
 };
+use crate::version::VERSION;
 
 /// Rotproof's guide, from the root
 pub const GUIDE: &str = ".rotproof/AGENTS.md";
@@ -64,7 +65,7 @@ pub fn guide(stack: &str, layout: Option<&Layout>) -> String {
         ),
     };
     GUIDE_TEXT
-        .replace("{version}", env!("CARGO_PKG_VERSION"))
+        .replace("{version}", VERSION)
         .replace("{stack}", stack)
         .replace("{kept}", &kept)
         .replace("{layers}", &layers)

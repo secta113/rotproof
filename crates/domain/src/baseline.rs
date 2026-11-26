@@ -17,10 +17,11 @@
 use std::collections::BTreeSet;
 
 use serde::Deserialize;
-use toml_edit::{DocumentMut, value};
+use toml_edit::DocumentMut;
 
 use crate::approvals::remove_entries;
 use crate::direction::Forbidden;
+use crate::toml_text::replace_value;
 
 /// The baseline file, from the root.
 pub const BASELINE: &str = ".config/rotproof-baseline.toml";
@@ -207,14 +208,7 @@ pub fn without(text: &str, gone: &[&Entry]) -> Result<String, String> {
         .map_or(0, |entries| entries.len());
     let count = i64::try_from(left).unwrap_or(i64::MAX);
     match document.get_mut("count") {
-        Some(item) => {
-            let decor = item.as_value().map(|v| v.decor().clone());
-            let mut counted = value(count);
-            if let (Some(decor), Some(new)) = (decor, counted.as_value_mut()) {
-                *new.decor_mut() = decor;
-            }
-            *item = counted;
-        }
+        Some(item) => replace_value(item, count),
         None => return Err(format!("{BASELINE}: count is missing")),
     }
     Ok(document.to_string())

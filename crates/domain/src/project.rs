@@ -15,6 +15,7 @@
 
 use crate::declaration::{DECLARATION, Declared};
 use crate::locked::{LOCK_NAMES, Locked, Tool};
+use crate::version::VERSION;
 
 const README_TEXT: &str = include_str!("../../../project/README.md.in");
 const GITATTRIBUTES_TEXT: &str = include_str!("../../../project/gitattributes.in");
@@ -103,7 +104,7 @@ pub fn project_files<'a>(
     let fill = |text: &str| {
         text.replace("{name}", name)
             .replace("{stack}", stack)
-            .replace("{version}", env!("CARGO_PKG_VERSION"))
+            .replace("{version}", VERSION)
             .replace("{lock}", &python.locked.file)
     };
     let channel = channel(stack);
@@ -162,7 +163,7 @@ pub fn project_files<'a>(
                 Some(format!(
                     "the pin in package.json, which is the project's: until it pins Rotproof \
                      (`npm install -D -E rotproof@{}`), the CI workflow fails",
-                    env!("CARGO_PKG_VERSION")
+                    VERSION
                 )),
             );
         }
@@ -203,7 +204,7 @@ impl PythonTree {
             left.push(format!(
                 "the pin in pyproject.toml, which is the project's: until `dev` of its [dependency-groups] pins \
                  Rotproof (rotproof=={}), the CI workflow fails",
-                env!("CARGO_PKG_VERSION")
+                VERSION
             ));
         }
         if !self.has_lock {

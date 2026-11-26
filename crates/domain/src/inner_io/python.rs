@@ -22,7 +22,7 @@ use crate::code::{Defined, First, How, Method, Use};
 use crate::environment::{owns_python, owns_python_star};
 
 use super::groups::{Excluded, Group};
-use super::{Cause, Found, python_entry};
+use super::{Cause, Found, backticked, python_entry};
 
 /// The names of `os` that are pure: they turn a path into text or bytes and name the values that never change.
 pub const OS_PURE: [&str; 9] = [
@@ -515,13 +515,6 @@ pub fn excluded(defined: &[Defined]) -> Excluded {
 
 /// What the guide says of the names of Python: the allowlists in full, the groups, `Path` and the net.
 pub fn listing() -> String {
-    let join = |names: &[&str]| {
-        names
-            .iter()
-            .map(|name| format!("`{name}`"))
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
     let pairs = |pairs: &[(&str, &str)]| {
         pairs
             .iter()
@@ -537,33 +530,33 @@ pub fn listing() -> String {
         "  - **`os`** (and `posix` and `nt`, which it takes its names from): pure are {} and nothing else; `os.sep`, \
          `os.name`, `os.getcwd`, `os.listdir` and every other name of it is I/O (`os.urandom` and `os.getrandom` are \
          `random`).\n",
-        join(&OS_PURE)
+        backticked(&OS_PURE)
     ));
     text.push_str(&format!(
         "  - **`os.path`** (and `posixpath`, `ntpath` and `genericpath`): pure are {} and nothing else; `exists`, \
          `isfile`, `getsize`, `realpath`, `abspath`, `relpath` and every other name of it is I/O.\n",
-        join(&PATH_PURE)
+        backticked(&PATH_PURE)
     ));
     text.push_str(&format!(
         "  - **`sys`**: pure are {} and nothing else. `sys.stdin`, `sys.stdout`, `sys.stderr` and the `sys.__std*__` are \
          `terminal`, `sys.argv` and `sys.orig_argv` are `argv`, and every other name of it (`sys.exit`, `sys.path`, \
          `sys.modules`, `sys.platform`, `sys.getrecursionlimit`) is I/O.\n",
-        join(&SYS_PURE)
+        backticked(&SYS_PURE)
     ));
     text.push_str(&format!(
         "  - **`time`**: pure are {} (`sleep` waits and reads nothing), `gmtime`, `localtime`, `ctime` and `asctime` \
          with an argument that is not `None`, and `strftime` with two arguments. The clock is `time.time`, `time.time_ns` \
          and the rest of {}, and those four without an argument or with `None`, and `strftime` with one, and a reference \
          to one of them; every other name (`mktime`, `tzset`, `timezone`, `tzname`, `clock_settime`) is I/O.\n",
-        join(&TIME_PURE),
-        join(&TIME_CLOCK)
+        backticked(&TIME_PURE),
+        backticked(&TIME_CLOCK)
     ));
     text.push_str(&format!(
         "  - **`logging`**: pure are {} and nothing else; `basicConfig`, the functions of the root logger (`debug`, `info`, \
          `warning`, `warn`, `error`, `exception`, `critical`, `fatal`, `log`), every handler class, `disable`, \
          `shutdown`, `captureWarnings`, `config` and `handlers` are I/O. A method of a logger (`logger.info`) is not \
          seen, and is free.\n",
-        join(&LOGGING_PURE)
+        backticked(&LOGGING_PURE)
     ));
     text.push_str(&format!(
         "  - **The clock** (`clock`): {} and the names of `time` above, called or taken as a value \
@@ -575,14 +568,14 @@ pub fn listing() -> String {
         "  - **Randomness** (`random`): the functions of `random` ({}), `random.SystemRandom`, `random.Random()` without \
          a seed (with one, `random.Random(1)` is pure), all of `secrets`, {} of `uuid` (`uuid3`, `uuid5` and `uuid.UUID(...)` \
          are pure) and `os.urandom`.\n",
-        join(&RANDOM_FUNCTIONS),
-        join(&UUID_RANDOM)
+        backticked(&RANDOM_FUNCTIONS),
+        backticked(&UUID_RANDOM)
     ));
     text.push_str(&format!(
         "  - **The terminal and the files a builtin opens** (`terminal`): the builtins {} (a name no scope of the file \
          binds: a parameter called `input` is its own), `io.open`, `io.FileIO`, `io.open_code`, `codecs.open` and the \
          streams of `sys`. Archives (`zipfile`, `tarfile`, `gzip.open`) are not I/O here.\n",
-        join(&BUILTINS_TERMINAL)
+        backticked(&BUILTINS_TERMINAL)
     ));
     text.push_str("  - **The command-line arguments** (`argv`): `sys.argv` and `sys.orig_argv`.\n");
     text.push_str(&format!(
@@ -593,7 +586,7 @@ pub fn listing() -> String {
          too. `Path` written in a type position alone (`def load(path: str | Path)`, `-> list[Path]`) is not judged, and \
          neither is its import then, also under `if TYPE_CHECKING:` and as `from pathlib import Path as P`, whose uses of \
          `P` count.\n",
-        join(&PATHLIB_CLASSES.map(|name| format!("pathlib.{name}")).iter().map(String::as_str).collect::<Vec<_>>())
+        backticked(&PATHLIB_CLASSES.map(|name| format!("pathlib.{name}")).iter().map(String::as_str).collect::<Vec<_>>())
     ));
     text.push_str(&format!(
         "  - **A module used as a value**, and so what is done through it unread (`sh = os`, `getattr(os, \"system\")`, \
@@ -601,7 +594,7 @@ pub fn listing() -> String {
          `codecs`, `builtins` and `pathlib`; so does a star import of {} (the star import of `os`, `os.path` and \
          `pathlib` is the environment check's), and `eval`, `exec` and `importlib.import_module` or `__import__` with a \
          name that is no string literal.\n",
-        join(&STAR_MODULES)
+        backticked(&STAR_MODULES)
     ));
     text.push_str(&format!(
         "  - **A method of a path, on any receiver** (the type of what a method is called on cannot be read, so its name is \
@@ -609,9 +602,9 @@ pub fn listing() -> String {
          `x.open(name)` is not judged), with a string literal, or with a keyword of {}. A name is left out of this net when the project defines a method (a `def` in a class) of the same name and the \
          same number of parameters, not counting `self`, anywhere in it; `rotproof check` prints each name left out on every \
          run.\n",
-        join(&NET_ALWAYS),
-        join(&NET_NO_ARGUMENT),
-        join(&NET_OPEN_KEYWORDS)
+        backticked(&NET_ALWAYS),
+        backticked(&NET_NO_ARGUMENT),
+        backticked(&NET_OPEN_KEYWORDS)
     ));
     text
 }

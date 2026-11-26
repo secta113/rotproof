@@ -53,7 +53,7 @@ use crate::code::{How, Import, Method, Use, split_typescript_name};
 use crate::direction::{Forbidden, Rule};
 use crate::layers::{Language, Place};
 use crate::rust::{Item, Token, code, items, paths, tokens, without_tests};
-use crate::text::line_of;
+use crate::text::{line_of, line_text};
 use table::{
     NODE, NODE_PREFIXED, NODE_SUBPATHS, PYTHON, RUST, RUST_IO_KEY, RUST_MACROS, RUST_OS_MODULES,
     RUST_PLATFORMS,
@@ -263,6 +263,15 @@ fn is_scheme(text: &str) -> bool {
     let mut chars = text.chars();
     chars.next().is_some_and(|c| c.is_ascii_alphabetic())
         && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+}
+
+/// `names`, each in backticks, separated by commas: `` `a`, `b` ``.
+fn backticked(names: &[&str]) -> String {
+    names
+        .iter()
+        .map(|name| format!("`{name}`"))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// The module of Node's table that `name` is, with `node:` in front of it or not.
@@ -598,7 +607,7 @@ pub fn findings(
                 Cause::Group(group) => group.remedy(layer, language),
                 _ => remedy(layer, language).to_string(),
             };
-            let text = source.lines().nth(line - 1).unwrap_or("").trim();
+            let text = line_text(source, line);
             let what = format!("{what}{}", on_lines(&lines));
             Forbidden {
                 file: path.to_string(),

@@ -24,11 +24,11 @@
 
 use crate::code::Defined;
 use crate::environment;
-use crate::rust::{Item, Token, bound_names, code, items, tokens};
+use crate::rust::{Item, Token, bound_names, code, is_arrow, items, tokens};
 use crate::text::line_of;
 
 use super::groups::{Excluded, Group};
-use super::{Cause, Found};
+use super::{Cause, Found, backticked};
 
 /// The names of `std::env` that are pure: the constants of the platform, and the functions and the types that only
 /// work on the text of a path list.
@@ -246,7 +246,7 @@ fn call_open(tokens: &[(usize, Token)], i: usize) -> Option<usize> {
             for (j, (_, token)) in tokens.iter().enumerate().skip(i + 1) {
                 match token {
                     Token::Punct('<') => angles += 1,
-                    Token::Punct('>') if !arrow(tokens, j) => {
+                    Token::Punct('>') if !is_arrow(tokens, j) => {
                         angles = angles.saturating_sub(1);
                         if angles == 0 {
                             return matches!(tokens.get(j + 1), Some((_, Token::Punct('('))))
@@ -260,11 +260,6 @@ fn call_open(tokens: &[(usize, Token)], i: usize) -> Option<usize> {
         }
         _ => None,
     }
-}
-
-/// Whether the `>` at token `j` ends `->`, which closes no angle group.
-fn arrow(tokens: &[(usize, Token)], j: usize) -> bool {
-    j > 0 && tokens[j - 1].1 == Token::Punct('-') && tokens[j - 1].0 + 1 == tokens[j].0
 }
 
 /// How many arguments the call that opens at the token `open` has: the pieces between the commas outside any group,
@@ -352,7 +347,7 @@ fn body_open(tokens: &[(usize, Token)], from: usize) -> Option<usize> {
     for (j, (_, token)) in tokens.iter().enumerate().skip(from) {
         match token {
             Token::Punct('<') => angles += 1,
-            Token::Punct('>') if !arrow(tokens, j) => angles = angles.saturating_sub(1),
+            Token::Punct('>') if !is_arrow(tokens, j) => angles = angles.saturating_sub(1),
             Token::Punct('(' | '[') => nested += 1,
             Token::Punct(')' | ']') => nested = nested.saturating_sub(1),
             Token::Punct('{') if angles == 0 && nested == 0 => return Some(j),
@@ -375,7 +370,7 @@ fn signature(tokens: &[(usize, Token)], at: usize) -> Option<Defined> {
         while i < tokens.len() {
             match &tokens[i].1 {
                 Token::Punct('<') => angles += 1,
-                Token::Punct('>') if !arrow(tokens, i) => {
+                Token::Punct('>') if !is_arrow(tokens, i) => {
                     angles -= 1;
                     if angles == 0 {
                         i += 1;
@@ -400,7 +395,7 @@ fn signature(tokens: &[(usize, Token)], at: usize) -> Option<Defined> {
             Token::Punct(')' | ']' | '}') if depth == 0 => break,
             Token::Punct(')' | ']' | '}') => depth -= 1,
             Token::Punct('<') if depth == 0 => angles += 1,
-            Token::Punct('>') if depth == 0 && !arrow(tokens, j) => {
+            Token::Punct('>') if depth == 0 && !is_arrow(tokens, j) => {
                 angles = angles.saturating_sub(1);
             }
             Token::Punct(',') if depth == 0 && angles == 0 => {
@@ -445,13 +440,6 @@ pub fn excluded(defined: &[Defined]) -> Excluded {
 
 /// What the guide says of the names of Rust: the allowlist of `std::env` in full, the clocks, the net and what fails.
 pub fn listing() -> String {
-    let join = |names: &[&str]| {
-        names
-            .iter()
-            .map(|name| format!("`{name}`"))
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
     let mut text = String::from(
         "  What the standard library does only in part is judged by the name used: the lists below are Rotproof's, a \
          project cannot change them, and a name in none of them is not I/O. Names are found as the items of a module are: \
@@ -462,7 +450,7 @@ pub fn listing() -> String {
          the functions of the environment (`var`, `vars`, `set_var`, `home_dir`, `temp_dir`, ...) are the environment \
          check's, which is not approved and not reported twice; every other name (`current_dir`, `set_current_dir`, \
          `current_exe`, `Args`) is I/O, an entry of its own by its name, `std::env`. A glob of `std::env` fails.\n",
-        join(&ENV_PURE)
+        backticked(&ENV_PURE)
     ));
     text.push_str(
         "  - **The clock** (`clock`): `std::time::SystemTime::now`, `std::time::Instant::now`, and `UNIX_EPOCH.elapsed()` \
@@ -481,8 +469,8 @@ pub fn listing() -> String {
          net, and `rotproof check` prints every name left out on every run, so that it is not silent. `Path::exists` and \
          the like, named by their path (`.filter(Path::is_file)`), are the standard library's and are judged whatever \
          the project defines.\n",
-        join(&NET_ALWAYS),
-        join(&NET_NO_ARGUMENT)
+        backticked(&NET_ALWAYS),
+        backticked(&NET_NO_ARGUMENT)
     ));
     text.push_str(
         "  - **What cannot be read fails:** an `extern` block (`extern \"C\"` and `unsafe extern \"C\"`, with a body of declarations) \

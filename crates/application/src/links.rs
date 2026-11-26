@@ -4,8 +4,9 @@
 use crate::tree::{Lookup, lookup, read_text};
 use domain::definitions::Definition;
 use domain::links::{
-    Target, file_name, missing, named, names_file, target as pointed, to_definition, to_heading,
+    Target, missing, named, names_file, target as pointed, to_definition, to_heading,
 };
+use domain::paths::file_name;
 use protocol::outbound::Parsers;
 use protocol::outbound::Tree;
 

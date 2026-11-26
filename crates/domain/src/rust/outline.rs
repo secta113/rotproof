@@ -37,7 +37,7 @@
 //! - **Not seen:** what a macro defines, a `mod name;` without a body, an `extern` block, the fields of a struct, and
 //!   whatever a function holds (an item inside a body).
 
-use super::{Token, code, comments, tokens};
+use super::{Token, code, comments, is_arrow, tokens};
 use crate::definitions::{Definition, Impl, Kind, Shape};
 
 /// Every definition of a Rust file, a container before what it holds. A name defined more than once appears once for
@@ -170,11 +170,6 @@ impl Reader {
         self.tokens.len()
     }
 
-    /// Whether the `>` at token `j` is the end of `->`, which closes no angle group.
-    fn arrow(&self, j: usize) -> bool {
-        j > 0 && self.punct(j - 1, '-') && self.tokens[j - 1].0 + 1 == self.tokens[j].0
-    }
-
     /// The index after the item whose head ends at token `from`: past the first `;` outside any group, or, when
     /// `brace_ends`, past the first `{ }` group outside any other (a body ends the item; a braced value does not).
     /// The `< >` of generics are a group too: a `{` between them is a const argument or a default, not a body.
@@ -188,7 +183,7 @@ impl Reader {
                     angles += 1;
                     j += 1;
                 }
-                Token::Punct('>') if !self.arrow(j) => {
+                Token::Punct('>') if !is_arrow(&self.tokens, j) => {
                     angles = angles.saturating_sub(1);
                     j += 1;
                 }
@@ -217,7 +212,7 @@ impl Reader {
                     angles += 1;
                     j += 1;
                 }
-                Token::Punct('>') if !self.arrow(j) => {
+                Token::Punct('>') if !is_arrow(&self.tokens, j) => {
                     angles = angles.saturating_sub(1);
                     j += 1;
                 }
@@ -579,7 +574,7 @@ impl Reader {
                         continue;
                     }
                     Token::Punct('<') => depth += 1,
-                    Token::Punct('>') if !self.arrow(j) => {
+                    Token::Punct('>') if !is_arrow(&self.tokens, j) => {
                         depth = depth.saturating_sub(1);
                         if depth == 0 {
                             j += 1;
@@ -614,7 +609,7 @@ impl Reader {
                     continue;
                 }
                 Token::Punct('<') => depth += 1,
-                Token::Punct('>') if !self.arrow(k) => depth = depth.saturating_sub(1),
+                Token::Punct('>') if !is_arrow(&self.tokens, k) => depth = depth.saturating_sub(1),
                 _ => {}
             }
             k += 1;
