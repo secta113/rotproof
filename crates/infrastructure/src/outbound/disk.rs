@@ -5,7 +5,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use domain::paths::{relative_path, within};
-use protocol::outbound::{Tree, Writer};
+use protocol::outbound::{Files, Tree, Writer};
 
 /// A project's files, from its root directory.
 #[derive(Debug, Clone)]
@@ -19,6 +19,19 @@ impl Disk {
             root: root.to_path_buf(),
         }
     }
+}
+
+/// A walk of `root` by the project's own `.gitignore` files only: it needs no git repository, and reads no ignore file
+/// of a parent directory, no other ignore file and none of git's own.
+fn walker(root: &Path) -> ignore::WalkBuilder {
+    let mut walker = ignore::WalkBuilder::new(root);
+    walker
+        .require_git(false)
+        .parents(false)
+        .ignore(false)
+        .git_global(false)
+        .git_exclude(false);
+    walker
 }
 
 impl Tree for Disk {
@@ -41,12 +54,7 @@ impl Tree for Disk {
 
     fn files(&self, dir: &str) -> io::Result<Vec<String>> {
         let root = &self.root;
-        let walk = ignore::WalkBuilder::new(root)
-            .require_git(false)
-            .parents(false)
-            .ignore(false)
-            .git_global(false)
-            .git_exclude(false)
+        let walk = walker(root)
             // From the root, so its `.gitignore` applies to `dir` too; into `dir` only
             .filter_entry({
                 let root = root.clone();
@@ -77,13 +85,8 @@ impl Tree for Disk {
         // The walk of `files` with the hidden ones kept, down the path alone: the entry is yielded unless an ignore
         // file leaves it out, or one of the directories above it
         let root = &self.root;
-        let walk = ignore::WalkBuilder::new(root)
+        let walk = walker(root)
             .hidden(false)
-            .require_git(false)
-            .parents(false)
-            .ignore(false)
-            .git_global(false)
-            .git_exclude(false)
             .filter_entry({
                 let root = root.clone();
                 let target = path.to_string();
@@ -132,9 +135,9 @@ impl Writer for Disk {
     }
 }
 
-impl Disk {
+impl Files for Disk {
     /// The project's name: the name of its root directory, which `--root .` gives only once resolved.
-    pub fn name(&self) -> Result<String, String> {
+    fn name(&self) -> Result<String, String> {
         let full = self
             .root
             .canonicalize()

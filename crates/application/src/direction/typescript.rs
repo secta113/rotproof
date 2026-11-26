@@ -4,7 +4,7 @@ use std::io;
 
 use super::moving::Moving;
 use super::{Direction, Landings, entry_files, layer_files, misread};
-use crate::code::{is_test_module, lands, module_candidates};
+use crate::code::{is_test_module, lands, module_candidates, module_file};
 use crate::tree::{read_code, resolved};
 use domain::code::{Aliases, Reach, is_source, without_extension};
 use domain::declaration::Declared;
@@ -16,6 +16,7 @@ use domain::layers::{Language, Layout, Place};
 use domain::outside::{asks, outside as outside_of};
 use domain::paths::{join, parent, relative};
 use domain::readers::read_of;
+use domain::text::line_of;
 use domain::units::Unit;
 use domain::units_doc::link;
 use domain::vocabulary;
@@ -78,8 +79,7 @@ pub(super) fn typescript<'a>(
         // cannot read is the walk's finding above, and gives no second one
         if let Ok(outline) = parsers.outline(Language::TypeScript, &source, &path) {
             for definition in outline.iter().filter(|d| d.shape == Shape::Enum) {
-                let before = source.get(..definition.start).unwrap_or_default();
-                let line = before.matches('\n').count() + 1;
+                let line = line_of(&source, definition.start);
                 forbidden.push(enum_written(&path, line, &definition.names.join(".")));
             }
         }
@@ -154,7 +154,7 @@ pub(super) fn typescript<'a>(
             };
             // A `protocol.inbound` importing the `domain` of its own unit is judged by what the file it lands in
             // defines, and by the table when that cannot be told: no file is there, or it cannot be parsed
-            let finding = match (to, landing_file(tree, &target)) {
+            let finding = match (to, module_file(tree, &target)) {
                 (Landing::Place(place), Some(file)) if vocabulary::applies(from, place) => {
                     match landings.defined(&file)? {
                         Some(defined) => vocabulary::judged(
@@ -194,14 +194,6 @@ pub(super) fn typescript<'a>(
         templates: None,
         outside,
     })
-}
-
-/// The file a module that an import lands at is, `target` being the path from the root as the import writes it: the
-/// first of the files that can make it ([`module_candidates`]) that is there. `None` when none is.
-fn landing_file(tree: &dyn Tree, target: &str) -> Option<String> {
-    module_candidates(target)
-        .into_iter()
-        .find(|file| tree.found(file) == Some(false))
 }
 
 /// What each of the files that are moving imports, resolved as it is for the files in the layers: a file that is

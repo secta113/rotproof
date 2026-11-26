@@ -47,9 +47,15 @@ pub fn lands(tree: &dyn Tree, aliases: &Aliases, file: &str, specifier: &str) ->
 /// Whether a module is at `path`: a file of that name, one with an extension of source (`.ts`, `.d.ts`, ...), an
 /// `index` in a directory of that name, or, for a path written with `.js`, the source it is built from.
 fn is_there(tree: &dyn Tree, path: &str) -> bool {
+    module_file(tree, path).is_some()
+}
+
+/// The file a module at `path` is, `path` being from the root as an import writes it: the first of the files that can
+/// make it ([`module_candidates`]) that is there. `None` when none is.
+pub fn module_file(tree: &dyn Tree, path: &str) -> Option<String> {
     module_candidates(path)
-        .iter()
-        .any(|file| tree.found(file) == Some(false))
+        .into_iter()
+        .find(|file| tree.found(file) == Some(false))
 }
 
 /// Whether the module an import lands at, `path` from the root, is a test of the layout ([`Layout::is_test_file`]): a

@@ -72,7 +72,7 @@ use oxc_semantic::{ReferenceId, Scoping, SymbolId};
 use domain::code::{First, How, Use, typescript_name};
 use domain::text::line_of;
 
-use super::literal;
+use super::{literal, module_argument};
 
 /// The names of the global object: what it holds is a global, so `window.fetch` is `fetch`.
 const GLOBAL_OBJECTS: [&str; 4] = ["globalThis", "window", "self", "global"];
@@ -143,10 +143,7 @@ fn required(scoping: &Scoping, expression: &Expression) -> Option<(String, Vec<S
                     .reference_id
                     .get()
                     .is_some_and(|id| scoping.get_reference(id).symbol_id().is_none());
-            let [argument] = call.arguments.as_slice() else {
-                return None;
-            };
-            let module = argument.as_expression().and_then(literal)?;
+            let module = module_argument(&call.arguments)?;
             global.then(|| (module.to_string(), Vec::new()))
         }
         Expression::ImportExpression(import) => {
@@ -435,9 +432,7 @@ impl Reader<'_> {
         let name = resolved.parts[0].as_str();
         let read = match name {
             "eval" | "Function" => false,
-            "require" => {
-                arguments.len() == 1 && arguments[0].as_expression().and_then(literal).is_some()
-            }
+            "require" => module_argument(arguments).is_some(),
             _ => return,
         };
         if !read {

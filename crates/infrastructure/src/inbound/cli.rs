@@ -17,7 +17,7 @@ use protocol::inbound::{
     MovingFile, Names, NewDocument, Templates, TestFiles, Warning,
 };
 
-use super::sizes;
+use super::{counted, sizes};
 
 /// What every help says after the commands: how to start, where the rules are, and the exit codes. An agent with only
 /// the binary reads its way from here to a checked project.
@@ -657,12 +657,7 @@ fn ask(made: &Made) {
 
 /// Say what `rotproof create`, or an upgrade (its refresh, and `files` set), wrote and added.
 fn report_made(names: &Names, made: &Made) {
-    for path in &made.written {
-        println!("wrote {path}");
-    }
-    for path in &made.removed {
-        println!("removed {path}");
-    }
+    report_written(&made.written, &made.removed);
     for field in &made.added {
         println!("added to {}: {field}", names.declaration);
     }
@@ -672,7 +667,22 @@ fn report_made(names: &Names, made: &Made) {
     if let Some(why) = &made.not_written {
         println!("not written: {why}");
     }
-    for (name, why) in &made.left_out {
+    report_left_out(&made.left_out);
+}
+
+/// One line for each file written, then one for each file removed.
+fn report_written(written: &[String], removed: &[String]) {
+    for path in written {
+        println!("wrote {path}");
+    }
+    for path in removed {
+        println!("removed {path}");
+    }
+}
+
+/// One line for each record left out of the index, with why.
+fn report_left_out(left_out: &[(String, String)]) {
+    for (name, why) in left_out {
         println!("left out of the index, fix it: {name}: {why}");
     }
 }
@@ -857,10 +867,7 @@ fn template_lines(templates: &Templates) -> Vec<String> {
 
 /// What `check` prints of the files it read as tests: how many, and by which names. Nothing fails for it.
 fn test_line(tests: &TestFiles) -> String {
-    let count = match tests.count {
-        1 => "1 file read as a test".to_string(),
-        n => format!("{n} files read as tests"),
-    };
+    let count = counted(tests.count, "file read as a test", "files read as tests");
     format!("tests: {count} ({})", tests.patterns.join(", "))
 }
 
@@ -874,10 +881,7 @@ fn moving_lines(moving: &Moving, declaration: &str) -> Vec<String> {
             "moving: no code is left in the paths `moving` lists in {declaration}: take them out"
         )];
     }
-    let count = match total {
-        1 => "1 file is".to_string(),
-        _ => format!("{total} files are"),
-    };
+    let count = counted(total, "file is", "files are");
     let head = format!("moving: {count} not in a layer yet, and none is checked");
     if !moving.ordered {
         return vec![format!(
@@ -1005,10 +1009,7 @@ fn approve(
 /// Freeze the violations there are, once, and say what was written and what stays to fix.
 fn baseline(commands: &dyn Commands, root: &Path) -> Result<(), String> {
     let Baselined { path, entries } = commands.baseline(root)?;
-    let count = match entries {
-        1 => "1 entry".to_string(),
-        n => format!("{n} entries"),
-    };
+    let count = counted(entries, "entry", "entries");
     println!(
         "wrote {path}: {count}, one for each forbidden import or entry of the table of I/O of the inner layers that \
          `rotproof check` found in a file and no approval covers"
@@ -1148,14 +1149,7 @@ fn index(commands: &dyn Commands, root: &Path) -> Result<(), String> {
     if indexed.written.is_empty() && indexed.removed.is_empty() {
         println!("nothing written: every index file is up to date");
     }
-    for path in indexed.written {
-        println!("wrote {path}");
-    }
-    for path in indexed.removed {
-        println!("removed {path}");
-    }
-    for (name, why) in indexed.left_out {
-        println!("left out of the index, fix it: {name}: {why}");
-    }
+    report_written(&indexed.written, &indexed.removed);
+    report_left_out(&indexed.left_out);
     Ok(())
 }

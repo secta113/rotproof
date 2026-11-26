@@ -27,12 +27,6 @@ pub struct Local {
     readers: Remembering<Readers>,
 }
 
-impl Files for Disk {
-    fn name(&self) -> Result<String, String> {
-        Disk::name(self)
-    }
-}
-
 impl Machine for Local {
     fn files(&self, root: &Path) -> Box<dyn Files> {
         Box::new(Disk::new(root))

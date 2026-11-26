@@ -4,6 +4,8 @@
 
 use protocol::inbound::{Defined, Part, Size, UnitSizes};
 
+use super::counted;
+
 /// The lines of `rotproof check` for the units of a project: for each, one line with the share of its lines of code
 /// that each layer holds (the layers with code, the larger first, then `moving` and `unchecked` when they hold some),
 /// and a line for what is nothing: the layers with no code at all, and a `domain` that defines types and no function
@@ -147,16 +149,15 @@ fn domain_fact(unit: &UnitSizes) -> Option<String> {
     let Defined { functions, types } = unit.domain_defines?;
     match (functions, types) {
         (0, 0) if domain.lines > 0 => {
-            let lines = match domain.lines {
-                1 => "1 line".to_string(),
-                n => format!("{n} lines"),
-            };
+            let lines = counted(domain.lines, "line", "lines");
             Some(format!(
                 "domain holds {lines} of code and defines no function or type"
             ))
         }
-        (0, 1) => Some("domain defines 1 type and no function".to_string()),
-        (0, n) if n > 1 => Some(format!("domain defines {n} types and no function")),
+        (0, n) if n > 0 => Some(format!(
+            "domain defines {} and no function",
+            counted(n, "type", "types")
+        )),
         _ => None,
     }
 }
