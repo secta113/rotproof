@@ -180,23 +180,24 @@ pub(super) fn typescript(
         }
         Ok(moved)
     };
-    if let Ask::Moving(moving) = ask {
-        // The code of the layers is no part of what was asked for
-        return Ok(Read {
-            moving: moved(moving)?
-                .into_iter()
-                .map(|(_, used)| used)
-                .filter(|used| used.unit.is_none())
-                .collect(),
-            ..Read::default()
-        });
-    }
+    let moving = match ask {
+        Ask::Moving(moving) => {
+            // The code of the layers is no part of what was asked for
+            return Ok(Read {
+                moving: moved(moving)?
+                    .into_iter()
+                    .map(|(_, used)| used)
+                    .filter(|used| used.unit.is_none())
+                    .collect(),
+                ..Read::default()
+            });
+        }
+        Ask::Whole(moving) => moving,
+    };
     // Where a runtime dependency is used by the files that are moving, which count for that and nothing else
     let mut moved_by: BTreeMap<String, Vec<domain::dependencies::Use>> = BTreeMap::new();
-    if let Ask::Whole(moving) = ask {
-        for (manifest, used) in moved(moving)? {
-            moved_by.entry(manifest).or_default().push(used);
-        }
+    for (manifest, used) in moved(moving)? {
+        moved_by.entry(manifest).or_default().push(used);
     }
     let mut files: Vec<(String, String)> = layer_files(tree, layout, places, str::to_string)?
         .into_iter()

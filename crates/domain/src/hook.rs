@@ -15,7 +15,7 @@
 //! the rule that denied editing the approvals file, which `rotproof init` takes out as well (`settings.rs`).
 
 /// The command of the stop hook Rotproof wrote before 1.0.
-pub const COMMAND: &str = "rotproof stop-hook";
+pub const STOP_COMMAND: &str = "rotproof stop-hook";
 
 /// The command of the hook Rotproof wrote beside the stop hook in 0.4.0, which said so when `rotproof` was not on the
 /// `PATH` the agent runs hooks with.

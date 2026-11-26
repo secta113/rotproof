@@ -168,23 +168,20 @@ impl<'a> StatementVisitor<'a> for Imports<'_> {
                 }
             }
             Stmt::ImportFrom(import) => {
-                let Some(base) = base_of(self.package, import.level, import.module.as_deref())
-                else {
-                    // Above the top package: Python fails on it, so it imports nothing
-                    walk_stmt(self, stmt);
-                    return;
-                };
-                for alias in &import.names {
-                    let mut module = base.clone();
-                    if alias.name.as_str() != "*" {
-                        module.push(alias.name.to_string());
+                // Above the top package: Python fails on it, so it imports nothing
+                if let Some(base) = base_of(self.package, import.level, import.module.as_deref()) {
+                    for alias in &import.names {
+                        let mut module = base.clone();
+                        if alias.name.as_str() != "*" {
+                            module.push(alias.name.to_string());
+                        }
+                        let form = Form {
+                            module: base.clone(),
+                            name: Some(alias.name.to_string()),
+                        };
+                        self.found
+                            .push((self.line(alias.range.start().to_usize()), module, form));
                     }
-                    let form = Form {
-                        module: base.clone(),
-                        name: Some(alias.name.to_string()),
-                    };
-                    self.found
-                        .push((self.line(alias.range.start().to_usize()), module, form));
                 }
             }
             _ => {}

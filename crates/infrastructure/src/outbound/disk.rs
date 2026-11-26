@@ -130,10 +130,6 @@ impl Writer for Disk {
     fn remove(&self, path: &str) -> io::Result<()> {
         fs::remove_file(self.root.join(path))
     }
-
-    fn remove_dir(&self, dir: &str) -> io::Result<()> {
-        fs::remove_dir(self.root.join(dir))
-    }
 }
 
 impl Disk {

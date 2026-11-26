@@ -42,13 +42,9 @@ pub fn guide_named(stack: &str, ui: Option<&str>) -> Result<String, String> {
     if stack == RECORDS_ONLY {
         return Ok(guide(stack, None));
     }
-    match layout(stack, &ui) {
-        Some(layout) => Ok(guide(stack, Some(&layout))),
-        None => Err(format!(
-            "unknown stack {stack:?} (known: {})",
-            known_stacks().join(", ")
-        )),
-    }
+    // The stack is known, and the UI is one it offers: chosen_ui or fullest_ui gave it
+    let layout = layout(stack, &ui).expect("a known stack has a layout for a UI it offers");
+    Ok(guide(stack, Some(&layout)))
 }
 
 /// The guide for a project of `stack`, whose layout is `layout` (`None` for a repository of records only).

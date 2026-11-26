@@ -49,11 +49,9 @@ pub trait Writer {
     fn write(&self, path: &str, text: &str) -> io::Result<()>;
     /// Make the directory `dir`, and the ones it sits in.
     fn make_dir(&self, dir: &str) -> io::Result<()>;
-    /// Remove the file at `path`. Only `rotproof init` removes, when it moves a project's records, and `rotproof index`
-    /// and `rotproof create`, the list of who reads the shared units once no unit is shared.
+    /// Remove the file at `path`. Only `rotproof index` and `rotproof create` remove, the list of who reads the shared
+    /// units once no unit is shared.
     fn remove(&self, path: &str) -> io::Result<()>;
-    /// Remove the directory `dir`, which is empty: an error when it is not, so nothing is removed unseen.
-    fn remove_dir(&self, dir: &str) -> io::Result<()>;
 }
 
 /// The readers of code: the port the checks read code through.

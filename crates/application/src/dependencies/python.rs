@@ -192,23 +192,24 @@ pub(super) fn python(
     };
     // The files that are moving, for the packages they import alone: no manifest is compared with them, as none is with
     // the code outside the layers
-    if let Ask::Moving(moving) = ask {
-        // The code of the layers is no part of what was asked for
-        return Ok(Read {
-            moving: moved(tree, parsers, units, &imports, moving, &manifest_of)?
-                .into_iter()
-                .map(|(_, used)| used)
-                .filter(|used| used.unit.is_none())
-                .collect(),
-            ..Read::default()
-        });
-    }
+    let moving = match ask {
+        Ask::Moving(moving) => {
+            // The code of the layers is no part of what was asked for
+            return Ok(Read {
+                moving: moved(tree, parsers, units, &imports, moving, &manifest_of)?
+                    .into_iter()
+                    .map(|(_, used)| used)
+                    .filter(|used| used.unit.is_none())
+                    .collect(),
+                ..Read::default()
+            });
+        }
+        Ask::Whole(moving) => moving,
+    };
     // Where a runtime dependency is used by the files that are moving, which count for that and nothing else
     let mut moved_by: BTreeMap<String, Vec<Use>> = BTreeMap::new();
-    if let Ask::Whole(moving) = ask {
-        for (manifest, used) in moved(tree, parsers, units, &imports, moving, &manifest_of)? {
-            moved_by.entry(manifest).or_default().push(used);
-        }
+    for (manifest, used) in moved(tree, parsers, units, &imports, moving, &manifest_of)? {
+        moved_by.entry(manifest).or_default().push(used);
     }
     let mut files: Vec<File> = Vec::new();
     let package_files = package_files(tree, layout, &table(), units)?;
