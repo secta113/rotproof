@@ -257,14 +257,10 @@ fn own(
         } else {
             root_fit = false;
         }
-        found.push(unreadable(&match why {
-            Miswritten::Backslash => format!(
-                "unit {name:?} has {field} {raw:?}: separate a path with /, which every platform reads"
-            ),
-            Miswritten::NotFromRoot => format!(
-                "unit {name:?} has {field} {raw:?}: write a path from the root, such as {example}"
-            ),
-        }));
+        found.push(unreadable(&format!(
+            "unit {name:?} has {field} {raw:?}: {}",
+            why.advice(example)
+        )));
     }
     if fit && !unit.path.is_empty() {
         let directory = file_name(&unit.path);
@@ -306,7 +302,8 @@ fn own(
     for entry in &declaration.entry.to_vec() {
         if miswritten(entry).is_some() {
             found.push(unreadable(&format!(
-                "unit {name:?} has entry {entry:?}: write a path from the root, such as apps/cli/{example}"
+                "unit {name:?} has entry {entry:?}: {}",
+                Miswritten::NotFromRoot.advice(&format!("apps/cli/{example}"))
             )));
         } else if !layout.has_comments(file_name(entry)) {
             found.push(unreadable(&format!(

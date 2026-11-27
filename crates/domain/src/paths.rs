@@ -57,6 +57,18 @@ pub enum Miswritten {
     NotFromRoot,
 }
 
+impl Miswritten {
+    /// What to do about it, as a message says it: `example` is the path from the root it gives as one.
+    pub fn advice(self, example: &str) -> String {
+        match self {
+            Miswritten::Backslash => {
+                "separate a path with /, which every platform reads".to_string()
+            }
+            Miswritten::NotFromRoot => format!("write a path from the root, such as {example}"),
+        }
+    }
+}
+
 /// Whether `path`, as the declaration writes it (`unchecked`, a unit's `path`), is fit to be compared with the paths
 /// Rotproof reads, and if not, why.
 pub fn miswritten(path: &str) -> Option<Miswritten> {

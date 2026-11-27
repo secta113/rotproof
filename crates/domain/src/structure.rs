@@ -38,7 +38,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::crossing::{ONION, retired};
 use crate::declaration::{DECLARATION, Declared, MOVING, UNCHECKED};
 use crate::layers::{Layout, Place};
-use crate::paths::{Miswritten, file_name, inside, join, miswritten, parent, within};
+use crate::paths::{file_name, inside, join, miswritten, parent, within};
 use crate::units::Unit;
 
 /// What the structure check reads from the tree.
@@ -304,16 +304,11 @@ fn unchecked_paths<'a>(declared: &'a Declared, seen: &Seen) -> (Vec<String>, Vec
         .chain(declared.moving().map(|path| (MOVING, path)));
     for (field, path) in listed {
         if let Some(why) = miswritten(path) {
-            found.push(match why {
-                Miswritten::Backslash => format!(
-                    "{field} lists {path:?}: separate a path with /, which every platform reads"
-                ),
-                // `./scripts` would never equal the paths Rotproof compares it with, and would switch nothing off
-                // silently
-                Miswritten::NotFromRoot => format!(
-                    "{field} lists {path:?}: write a path from the root, such as scripts or src/generated"
-                ),
-            });
+            // `./scripts` would never equal the paths Rotproof compares it with, and would switch nothing off silently
+            found.push(format!(
+                "{field} lists {path:?}: {}",
+                why.advice("scripts or src/generated")
+            ));
         } else if let Some(unit) = declared
             .units
             .iter()

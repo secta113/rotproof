@@ -76,7 +76,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
-use crate::layers::{Place, importable, of_unit};
+use crate::layers::{Place, importable, is_or_holds, of_unit};
 use crate::paths::{parent, within};
 use crate::units::Unit;
 
@@ -190,14 +190,7 @@ impl Way {
 /// `absent` does not take out, as the place or as the layer around it (a unit that lacks `protocol` has no
 /// `protocol.inbound`). A unit that lacks them all is given the first.
 pub fn example_of(unit: &Unit) -> &'static str {
-    let lacks = |place: &str| {
-        unit.absent.iter().any(|absent| {
-            place == absent
-                || place
-                    .split_once('.')
-                    .is_some_and(|(layer, _)| layer == absent)
-        })
-    };
+    let lacks = |place: &str| unit.absent.iter().any(|absent| is_or_holds(absent, place));
     EXAMPLES
         .into_iter()
         .find(|place| !lacks(place))

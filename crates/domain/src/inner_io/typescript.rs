@@ -27,7 +27,7 @@ use crate::code::{How, Use, split_typescript_name, typescript_name};
 use crate::environment;
 
 use super::groups::Group;
-use super::{Cause, Found, backticked};
+use super::{Found, Judgement, backticked};
 
 /// The globals that are pure: ECMAScript's, and the few web values that read nothing from outside. `Date` and `Math`
 /// are here and have a clock and a source of randomness among their names, which [`verdict`] takes first.
@@ -121,20 +121,8 @@ pub const CRYPTO_RANDOM: [&str; 2] = ["randomUUID", "getRandomValues"];
 /// The streams of `process`: the terminal.
 pub const PROCESS_TERMINAL: [&str; 3] = ["stdin", "stdout", "stderr"];
 
-/// What a name comes to.
-enum Verdict {
-    /// An entry of its own, with the name used under it
-    Entry(String, Option<String>),
-    /// A group's act, by this name
-    Group(Group, String),
-    /// A module used as a value
-    Module(String),
-    /// What cannot be read
-    Unread(String),
-}
-
 /// What the global `used` is, by the allowlist and the groups.
-fn verdict(used: &Use) -> Option<Verdict> {
+fn verdict(used: &Use) -> Option<Judgement> {
     let (None, parts) = split_typescript_name(&used.name) else {
         return None;
     };
@@ -143,7 +131,7 @@ fn verdict(used: &Use) -> Option<Verdict> {
     let first = names.get(1).copied();
     // The first `n` names, as written
     let named = |n: usize| typescript_name(None, &parts[..n.min(parts.len())]);
-    let group = |group: Group, n: usize| Some(Verdict::Group(group, named(n)));
+    let group = |group: Group, n: usize| Some(Judgement::Group(group, named(n)));
     let called = matches!(used.how, How::Called { .. });
     let constructed = matches!(used.how, How::Constructed { .. });
     match root {
@@ -159,27 +147,29 @@ fn verdict(used: &Use) -> Option<Verdict> {
         "Date" if first == Some("now") => group(Group::Clock, 2),
         // `Date()` is the time now as text whatever it is given; `new Date()` the time now, and `new Date(...a)` may
         // be (`new Date(x)` is the moment `x`)
-        "Date" if first.is_none() && called => Some(Verdict::Group(Group::Clock, "Date()".into())),
+        "Date" if first.is_none() && called => {
+            Some(Judgement::Group(Group::Clock, "Date()".into()))
+        }
         "Date" if first.is_none() && matches!(used.how, How::Constructed { positional: 0, .. }) => {
-            Some(Verdict::Group(Group::Clock, "new Date()".into()))
+            Some(Judgement::Group(Group::Clock, "new Date()".into()))
         }
         "process" => match first {
-            None => Some(Verdict::Module("process".into())),
+            None => Some(Judgement::Module("process".into())),
             // The environment check's
             Some("env") => None,
             Some("argv") => group(Group::Argv, 2),
             Some("hrtime") => group(Group::Clock, 2),
             Some(name) if PROCESS_TERMINAL.contains(&name) => group(Group::Terminal, 2),
-            Some(_) => Some(Verdict::Entry(named(2), None)),
+            Some(_) => Some(Judgement::Entry(named(2), None)),
         },
         // What they run is unknown: calling or constructing them is what the reader says it cannot read
         "eval" | "Function" if names.len() == 1 && (called || constructed) => None,
-        "eval" | "Function" => Some(Verdict::Unread(root.to_string())),
+        "eval" | "Function" => Some(Judgement::Unread(root.to_string())),
         // `require("m")` with a literal is the table's, a name it binds is judged where it is used, and one with no
         // literal is what the reader says it cannot read
         "require" if names.len() == 1 && called => None,
         _ if GLOBALS_PURE.contains(&root) => None,
-        _ => Some(Verdict::Entry(
+        _ => Some(Judgement::Entry(
             root.to_string(),
             (names.len() > 1).then(|| named(2)),
         )),
@@ -195,33 +185,7 @@ pub fn judge(used: &Use) -> Option<Found> {
     {
         return None;
     }
-    let line = used.line;
-    Some(match verdict(used)? {
-        Verdict::Entry(entry, name) => Found {
-            line,
-            entry,
-            name,
-            cause: Cause::Used,
-        },
-        Verdict::Group(group, name) => Found {
-            line,
-            entry: group.key().to_string(),
-            name: Some(name),
-            cause: Cause::Group(group),
-        },
-        Verdict::Module(module) => Found {
-            line,
-            entry: module,
-            name: None,
-            cause: Cause::Module,
-        },
-        Verdict::Unread(what) => Found {
-            line,
-            entry: what.clone(),
-            name: None,
-            cause: Cause::Unread(what),
-        },
-    })
+    Some(verdict(used)?.found(used.line))
 }
 
 /// What the guide says of the globals of TypeScript: the allowlist in full, the groups and what fails.
@@ -295,6 +259,7 @@ pub fn listing() -> String {
 mod tests {
     use super::*;
     use crate::code::First;
+    use crate::inner_io::Cause;
 
     fn used(name: &str, how: How) -> Use {
         Use {

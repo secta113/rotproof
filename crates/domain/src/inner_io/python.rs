@@ -22,7 +22,7 @@ use crate::code::{Defined, First, How, Method, Use};
 use crate::environment::{owns_python, owns_python_star};
 
 use super::groups::{Excluded, Group};
-use super::{Cause, Found, backticked, python_entry};
+use super::{Cause, Found, Judgement, backticked, python_entry};
 
 /// The names of `os` that are pure: they turn a path into text or bytes and name the values that never change.
 pub const OS_PURE: [&str; 9] = [
@@ -274,24 +274,14 @@ fn split(name: &str) -> Option<(Module, String, Vec<&str>)> {
     })
 }
 
-/// What a name comes to.
-enum Verdict {
-    /// An entry of its own, with the name used under it
-    Entry(String, Option<String>),
-    /// A group's act, by this name
-    Group(Group, String),
-    /// A module used as a value
-    Module(String),
-}
-
 /// What `used` is, by the allowlists and the groups.
-fn verdict(used: &Use) -> Option<Verdict> {
+fn verdict(used: &Use) -> Option<Judgement> {
     let (module, written, rest) = split(&used.name)?;
     let Some((first, rest)) = rest.split_first() else {
         // The module itself: `from os import path` takes the module `os.path`, which is no use of it as a value
         return match used.how {
             How::Imported => None,
-            _ => Some(Verdict::Module(written)),
+            _ => Some(Judgement::Module(written)),
         };
     };
     let key = format!("{written}.{first}");
@@ -305,8 +295,8 @@ fn verdict(used: &Use) -> Option<Verdict> {
         _ => (None, false, First::Other),
     };
     let imported = used.how == How::Imported;
-    let in_group = |group: Group| Some(Verdict::Group(group, key.clone()));
-    let own = || Some(Verdict::Entry(key.clone(), None));
+    let in_group = |group: Group| Some(Judgement::Group(group, key.clone()));
+    let own = || Some(Judgement::Entry(key.clone(), None));
     match module {
         Module::Os if OS_RANDOM.contains(first) => in_group(Group::Random),
         Module::Os if OS_PURE.contains(first) => None,
@@ -338,7 +328,7 @@ fn verdict(used: &Use) -> Option<Verdict> {
             DATETIME_CLOCK
                 .iter()
                 .any(|(class, name)| class == first && name == method)
-                .then(|| Verdict::Group(Group::Clock, format!("{key}.{method}")))
+                .then(|| Judgement::Group(Group::Clock, format!("{key}.{method}")))
         }
         Module::Random if *first == RANDOM_CLASS => {
             // `random.Random(seed)` is pure; unseeded, `random.Random()` draws on the system
@@ -355,21 +345,23 @@ fn verdict(used: &Use) -> Option<Verdict> {
         }
         Module::Random => RANDOM_FUNCTIONS
             .contains(first)
-            .then(|| Verdict::Group(Group::Random, key.clone())),
+            .then(|| Judgement::Group(Group::Random, key.clone())),
         Module::Secrets => in_group(Group::Random),
         Module::Uuid => UUID_RANDOM
             .contains(first)
-            .then(|| Verdict::Group(Group::Random, key.clone())),
+            .then(|| Judgement::Group(Group::Random, key.clone())),
         Module::Io => IO_OPEN
             .contains(first)
-            .then(|| Verdict::Group(Group::Terminal, key.clone())),
-        Module::Codecs => (*first == "open").then(|| Verdict::Group(Group::Terminal, key.clone())),
+            .then(|| Judgement::Group(Group::Terminal, key.clone())),
+        Module::Codecs => {
+            (*first == "open").then(|| Judgement::Group(Group::Terminal, key.clone()))
+        }
         Module::Builtins => BUILTINS_TERMINAL
             .contains(first)
-            .then(|| Verdict::Group(Group::Terminal, (*first).to_string())),
+            .then(|| Judgement::Group(Group::Terminal, (*first).to_string())),
         Module::Pathlib => PATHLIB_CLASSES
             .contains(first)
-            .then(|| Verdict::Entry(key.clone(), rest.first().map(|name| name.to_string()))),
+            .then(|| Judgement::Entry(key.clone(), rest.first().map(|name| name.to_string()))),
     }
 }
 
@@ -379,27 +371,7 @@ pub fn judge(used: &Use) -> Option<Found> {
     if used.in_type || used.how == How::Star || owns_python(&used.name) {
         return None;
     }
-    let line = used.line;
-    Some(match verdict(used)? {
-        Verdict::Entry(entry, name) => Found {
-            line,
-            entry,
-            name,
-            cause: Cause::Used,
-        },
-        Verdict::Group(group, name) => Found {
-            line,
-            entry: group.key().to_string(),
-            name: Some(name),
-            cause: Cause::Group(group),
-        },
-        Verdict::Module(module) => Found {
-            line,
-            entry: module,
-            name: None,
-            cause: Cause::Module,
-        },
-    })
+    Some(verdict(used)?.found(used.line))
 }
 
 /// The classes of `pathlib` (as `pathlib.Path`) that the file imports and then uses in a type position alone, or not at
@@ -439,11 +411,13 @@ fn is_pathlib_class(name: &str) -> bool {
 /// The import of the module `module` (its dotted parts): `secrets` is randomness whole, so it is found where it is
 /// imported, as a module of the table is.
 pub fn judge_import(line: usize, parts: &[String]) -> Option<Found> {
-    (parts.first().map(String::as_str) == Some("secrets")).then(|| Found {
-        line,
-        entry: Group::Random.key().to_string(),
-        name: Some(parts.join(".")),
-        cause: Cause::Group(Group::Random),
+    (parts.first().map(String::as_str) == Some("secrets")).then(|| {
+        Found::new(
+            line,
+            Group::Random.key(),
+            Some(parts.join(".")),
+            Cause::Group(Group::Random),
+        )
     })
 }
 
@@ -453,11 +427,13 @@ pub fn judge_star(used: &Use) -> Option<Found> {
     (used.how == How::Star
         && STAR_MODULES.contains(&used.name.as_str())
         && !owns_python_star(&used.name))
-    .then(|| Found {
-        line: used.line,
-        entry: used.name.clone(),
-        name: None,
-        cause: Cause::Star(used.name.clone()),
+    .then(|| {
+        Found::new(
+            used.line,
+            used.name.clone(),
+            None,
+            Cause::Star(used.name.clone()),
+        )
     })
 }
 
@@ -487,12 +463,7 @@ pub fn net(method: &Method, excluded: &Excluded) -> Option<Found> {
     if !judged || (!method.unpacked && excluded.contains(name, given)) {
         return None;
     }
-    Some(Found {
-        line: method.line,
-        entry: name.to_string(),
-        name: None,
-        cause: Cause::Method,
-    })
+    Some(Found::new(method.line, name, None, Cause::Method))
 }
 
 /// The methods of the project that the net leaves out, from the methods its classes define: the ones the net would

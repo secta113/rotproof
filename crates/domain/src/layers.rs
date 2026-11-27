@@ -411,6 +411,16 @@ impl Place {
     }
 }
 
+/// The layer a place named `name` is or sits in: `ui` for the layer `ui` and for its level `ui.pages`.
+pub fn layer_of(name: &str) -> &str {
+    name.split_once('.').map_or(name, |(layer, _)| layer)
+}
+
+/// Whether `key` is the place named `name`, or the layer it sits in: `ui` is `ui` and `ui.pages`, `ui.pages` is itself.
+pub fn is_or_holds(key: &str, name: &str) -> bool {
+    key == name || key == layer_of(name)
+}
+
 /// The place `place` of the unit `unit`, as a message says it: `domain of unit billing`. The implicit unit has no name,
 /// and the place stands alone.
 pub fn of_unit(place: &str, unit: &str) -> String {
@@ -525,10 +535,7 @@ impl Layout {
             imports.iter().filter(|n| has(n)).cloned().collect()
         };
         let lacks = |place: &Place| -> Vec<String> {
-            let gone = |name: &&String| {
-                let layer = name.split('.').next().unwrap_or(name);
-                absent.iter().any(|a| a == *name || a == layer)
-            };
+            let gone = |name: &&String| absent.iter().any(|a| is_or_holds(a, name));
             place
                 .imports
                 .iter()
@@ -670,8 +677,7 @@ impl Layout {
     /// Whether this layout has no place by the name `name`, a layer or a level (`ui`, `ui.pages`), because the layer it
     /// sits in is of a UI this layout is not for.
     pub fn leaves_out(&self, name: &str) -> bool {
-        let layer = name.split_once('.').map_or(name, |(layer, _)| layer);
-        self.without.iter().any(|w| w == layer)
+        self.without.iter().any(|w| w == layer_of(name))
     }
 
     /// Whether a file name is code in this stack.
