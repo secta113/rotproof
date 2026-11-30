@@ -8,6 +8,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use crate::bundle::RESERVED;
+use crate::frontmatter::yaml_quoted;
 use crate::schema::{DO_SECTION, WHEN_SECTION};
 
 // Lower-case words of letters and digits joined by single hyphens, as the slugs of a repository read in a list
@@ -95,13 +96,8 @@ fn scalar(text: &str) -> String {
     if plain {
         text.to_string()
     } else {
-        quoted(text)
+        yaml_quoted(text)
     }
-}
-
-/// `text` in double quotes, with `\` and `"` escaped, which YAML reads back as it is.
-fn quoted(text: &str) -> String {
-    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
 /// The strings of `match`, trimmed, each on one line and named once, or why they cannot be written: `match` is read by
@@ -143,7 +139,7 @@ pub fn document(slug: &str, area: &str, alarm: Option<&[String]>) -> Result<Stri
     if let Some(strings) = alarm {
         let strings = match_strings(strings)?;
         if !strings.is_empty() {
-            let list: Vec<String> = strings.iter().map(|s| quoted(s)).collect();
+            let list: Vec<String> = strings.iter().map(|s| yaml_quoted(s)).collect();
             text.push_str(&format!("match: [{}]\n", list.join(", ")));
         }
     }

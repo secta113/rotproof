@@ -64,15 +64,7 @@ impl Group {
     /// What to do about it in `layer` of a project in `language`: the first thing a finding of the group says.
     pub fn remedy(self, layer: &str, language: Language) -> String {
         if layer == "presentation" {
-            let hook = match language {
-                Language::TypeScript => ", through a hook in `ui.atoms`",
-                Language::Python | Language::Rust => "",
-            };
-            return format!(
-                "a screen's model does no I/O: it gets {} from its page{hook}, or through a use case of \
-                 protocol.inbound it is given",
-                self.value()
-            );
+            return presentation_remedy(self.value(), language);
         }
         let what = match self {
             Group::Clock => "pass the time now in as an argument",
@@ -118,13 +110,29 @@ impl Group {
     }
 }
 
+/// What a screen's model of a project in `language` is told besides to get a value from its page: in TypeScript, from a
+/// hook in `ui.atoms`.
+pub fn hook(language: Language) -> &'static str {
+    match language {
+        Language::TypeScript => ", through a hook in `ui.atoms`",
+        Language::Python | Language::Rust => "",
+    }
+}
+
+/// What a screen's model of a project in `language` does about I/O: it gets `value` from its page, and through a use
+/// case of `protocol.inbound` it is given.
+pub fn presentation_remedy(value: &str, language: Language) -> String {
+    format!(
+        "a screen's model does no I/O: it gets {value} from its page{}, or through a use case of protocol.inbound it is \
+         given",
+        hook(language)
+    )
+}
+
 /// What the guide says of a value that the clock, randomness, the terminal or the command line gives, for a project in
 /// `language`: it is passed in.
 pub fn passed_in(language: Language) -> String {
-    let hook = match language {
-        Language::TypeScript => ", through a hook in `ui.atoms`",
-        Language::Python | Language::Rust => "",
-    };
+    let hook = hook(language);
     format!(
         " **A value that the clock, randomness, the terminal or the command line gives is passed in:** as an argument \
          (the time now, the id, the value), or from a port, which may be a callable alias ({}); a screen's model gets it \

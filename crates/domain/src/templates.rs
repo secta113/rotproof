@@ -18,6 +18,7 @@
 
 use std::cmp::Ordering;
 
+use crate::dependencies::python::normalize;
 use crate::layers::{TemplateLanguage, Templates};
 
 /// The tags a layout may name: every tag Rotproof reads a reference from.
@@ -267,7 +268,7 @@ enum Asked {
 }
 
 fn asked_of(language: &TemplateLanguage, requirements: &[Requirement]) -> Asked {
-    let package = normalized(&language.package);
+    let package = normalize(&language.package);
     let mut outside = Vec::new();
     let mut unreadable = Vec::new();
     for requirement in requirements.iter().filter(|r| r.name == package) {
@@ -288,28 +289,10 @@ fn asked_of(language: &TemplateLanguage, requirements: &[Requirement]) -> Asked 
     }
 }
 
-/// A package name as PEP 503 normalizes it: lower case, a run of `-`, `_` and `.` as one `-`.
-fn normalized(name: &str) -> String {
-    let mut out = String::new();
-    let mut dash = false;
-    for c in name.chars() {
-        if matches!(c, '-' | '_' | '.') {
-            dash = true;
-        } else {
-            if dash && !out.is_empty() {
-                out.push('-');
-            }
-            dash = false;
-            out.push(c.to_ascii_lowercase());
-        }
-    }
-    out
-}
-
 /// One requirement of a manifest, such as `jinja2>=3,<4`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Requirement {
-    /// The package, as [`normalized`]
+    /// The package, as [`normalize`] gives it
     pub name: String,
     /// As written, without its marker and spaces around it
     pub text: String,
@@ -385,7 +368,7 @@ fn requirement(text: &str) -> Option<Requirement> {
         .and_then(|inner| inner.strip_suffix(')'))
         .unwrap_or(rest);
     Some(Requirement {
-        name: normalized(name),
+        name: normalize(name),
         text: written.to_string(),
         range: range_of(rest),
     })
@@ -772,7 +755,7 @@ mod tests {
             Some(("jinja2-extra".into(), "Jinja2_Extra[i18n] (>=3)".into()))
         );
         assert_eq!(name("  "), None);
-        assert_eq!(normalized("Flask.Cors__x"), "flask-cors-x");
+        assert_eq!(normalize("Flask.Cors__x"), "flask-cors-x");
     }
 
     #[test]

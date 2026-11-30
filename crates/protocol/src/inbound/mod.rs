@@ -343,7 +343,7 @@ pub struct Logged {
 
 /// An approval `rotproof approve --prune` removed: what it kept, and in which file.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Removed {
+pub struct PrunedEntry {
     pub import: String,
     pub from: String,
 }
@@ -361,7 +361,7 @@ pub struct Baselined {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BaselinePruned {
     /// The entries removed
-    pub removed: Vec<Removed>,
+    pub removed: Vec<PrunedEntry>,
     /// `count` before and after, which is the number of entries left
     pub count: (usize, usize),
 }
@@ -405,7 +405,7 @@ pub trait Commands {
         by: &str,
     ) -> Result<String, String>;
     /// Remove every approval that matches no forbidden import.
-    fn prune(&self, root: &Path) -> Result<Vec<Removed>, String>;
+    fn prune(&self, root: &Path) -> Result<Vec<PrunedEntry>, String>;
     /// Freeze every violation there is that no approval covers, once, in the baseline file. `Err`, writing nothing,
     /// when the file is there, `moving` lists a path, or there is none to freeze.
     fn baseline(&self, root: &Path) -> Result<Baselined, String>;

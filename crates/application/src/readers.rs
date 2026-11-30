@@ -2,8 +2,8 @@
 //! `rotproof index` and `rotproof create` from the imports the direction check reads, and compared by `rotproof
 //! check`.
 
-use crate::direction::problems as direction;
-use crate::layers::read;
+use crate::declaration::declared;
+use crate::direction;
 use crate::tree::{exactly, read_text};
 use domain::declaration::Declared;
 use domain::readers::{FILE, Read, changes, render};
@@ -22,17 +22,26 @@ pub enum Change {
 /// run, and under it what changed in the names when there is a list to compare with. It is the list that is out of
 /// date when it is missing, or there with no unit shared.
 pub fn problems(tree: &dyn Tree, declared: &Declared, reads: &[Read]) -> Vec<String> {
-    let expected = render(&declared.units, reads);
+    out_of_date(tree, declared, reads, &render(&declared.units, reads))
+}
+
+/// [`problems`] for the list Rotproof writes, `expected`, which the caller has made already.
+fn out_of_date(
+    tree: &dyn Tree,
+    declared: &Declared,
+    reads: &[Read],
+    expected: &Option<String>,
+) -> Vec<String> {
     let found = exactly(tree, FILE)
         .ok()
         .map(|(path, _)| read_text(tree, &path).ok());
-    match (&expected, &found) {
+    match (expected, &found) {
         (None, None) => Vec::new(),
         (Some(text), Some(Some(found))) if text == found => Vec::new(),
         _ => {
             let mut said = format!("out of date, run `rotproof index`: {FILE}");
             // What changed in the names, under the finding, when there is a list to compare with and a list to write
-            if let (Some(_), Some(Some(written))) = (&expected, &found) {
+            if let (Some(_), Some(Some(written))) = (expected, &found) {
                 for change in changes(&declared.units, reads, written) {
                     said.push('\n');
                     said.push_str(&change);
@@ -51,20 +60,18 @@ pub fn refresh(
     parsers: &dyn Parsers,
     out: &dyn Writer,
 ) -> Result<Option<Change>, String> {
-    let Ok(declaration) = read(tree).map_err(|e| e.to_string())? else {
-        return Ok(None);
-    };
-    let Ok(declared) = Declared::new(declaration) else {
+    let Ok(declared) = declared(tree).map_err(|e| e.to_string())? else {
         return Ok(None);
     };
     if declared.layout.is_none() {
         return Ok(None);
     }
-    let direction = direction(tree, parsers, &declared).map_err(|e| e.to_string())?;
-    if problems(tree, &declared, &direction.reads).is_empty() {
+    let direction = direction::read(tree, parsers, &declared).map_err(|e| e.to_string())?;
+    let expected = render(&declared.units, &direction.reads);
+    if out_of_date(tree, &declared, &direction.reads, &expected).is_empty() {
         return Ok(None);
     }
-    match render(&declared.units, &direction.reads) {
+    match expected {
         Some(text) => {
             out.write(FILE, &text).map_err(|e| format!("{FILE}: {e}"))?;
             Ok(Some(Change::Written))
@@ -114,7 +121,7 @@ mod tests {
     }
 
     fn reads(tree: &Fake, declared: &Declared) -> Vec<Read> {
-        direction(tree, &Readers, declared).unwrap().reads
+        direction::read(tree, &Readers, declared).unwrap().reads
     }
 
     #[test]

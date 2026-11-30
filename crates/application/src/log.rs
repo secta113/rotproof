@@ -1,6 +1,6 @@
 //! `rotproof log`: an entry added to `docs/log.md`, read as the file was written and written back as it was.
 
-use domain::bundle::in_docs;
+use domain::bundle::log_path;
 use domain::log::{Entry, entry, inserted};
 use domain::schema::Time;
 use protocol::inbound::{LogEntry, Logged};
@@ -25,7 +25,7 @@ pub fn write(
         problems: &new.problems,
         lessons: &new.lessons,
     })?;
-    let path = in_docs("log.md");
+    let path = log_path();
     let path = match exactly(tree, &path) {
         Ok((found, false)) => found,
         Ok((_, true)) => return Err(format!("{path} is not a file")),
@@ -97,7 +97,7 @@ mod tests {
         let text = tree.text(LOG).unwrap();
         assert_eq!(text.matches("## 2026-11-16").count(), 1, "{text}");
         assert!(text.find("**Second**").unwrap() < text.find("**First**").unwrap());
-        assert!(domain::records::log_problems(&text).is_empty(), "{text}");
+        assert!(domain::log::log_problems(&text).is_empty(), "{text}");
     }
 
     #[test]

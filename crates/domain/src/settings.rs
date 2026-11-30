@@ -1,5 +1,5 @@
-//! The edits an update makes to Claude Code's settings, `.claude/settings.json`, as a JSON object. The settings
-//! `rotproof create` writes and the commands of the hooks Rotproof wrote are in `hook.rs`; which update asks for which
+//! The edits an update makes to Claude Code's settings, `.claude/settings.json`, as a JSON object. The commands
+//! of the hooks Rotproof wrote, which `rotproof create` no longer writes, are in `hook.rs`; which update asks for which
 //! edit, and what a person is told when one cannot be made, is in `upgrade.rs`.
 //!
 //! - **An edit only takes out what Rotproof wrote and no longer keeps (the hooks, the rule that denied editing the
@@ -8,7 +8,7 @@
 //! - **An edit says what it came to and nothing about the update that asked for it.** It gives the settings' new text,
 //!   `None` when they have it already, or why a person has to make the edit.
 
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
 use crate::approvals::APPROVALS;
 use crate::hook;
@@ -51,12 +51,12 @@ pub fn remove_deny_approvals(text: Option<&str>) -> Edited {
     Ok(Some(written(settings)))
 }
 
-/// Take the stop hook ([`hook::COMMAND`]) and the hook beside it ([`hook::ON_PATH`]) out of Claude Code's settings,
-/// `text`: each hook that runs one of them exactly, a group left with no hook, `Stop` when no group is left, and
-/// `hooks` when no event is left. A hook the project changed (another command that runs `rotproof stop-hook`) is not
-/// Rotproof's text, and stays: the command fails with exit 1 on every stop, saying it was removed.
+/// Take the stop hook ([`hook::STOP_COMMAND`]) and the hook beside it ([`hook::ON_PATH`]) out of Claude Code's
+/// settings, `text`: each hook that runs one of them exactly, a group left with no hook, `Stop` when no group is left,
+/// and `hooks` when no event is left. A hook the project changed (another command that runs `rotproof stop-hook`) is
+/// not Rotproof's text, and stays: the command fails with exit 1 on every stop, saying it was removed.
 pub fn remove_stop_hook(text: Option<&str>) -> Edited {
-    remove(text, &["Stop"], &[hook::COMMAND, hook::ON_PATH])
+    remove(text, &["Stop"], &[hook::STOP_COMMAND, hook::ON_PATH])
 }
 
 /// Take the time hook ([`hook::TIME_COMMAND`]) out of Claude Code's settings, `text`: each hook that runs it exactly
@@ -136,11 +136,6 @@ fn is_one_of(candidate: &Value, commands: &[&str]) -> bool {
         .any(|command| candidate["command"] == *command)
 }
 
-/// A hook group of its own that runs `command`, as `rotproof create` writes one.
-pub fn group(command: &str) -> Value {
-    json!({ "hooks": [{ "type": "command", "command": command }] })
-}
-
 /// The settings as the file's text, as `rotproof create` writes it: indented, keys in their order, ending in a newline.
 fn written(settings: Map<String, Value>) -> String {
     let mut text = serde_json::to_string_pretty(&Value::Object(settings))
@@ -152,6 +147,7 @@ fn written(settings: Map<String, Value>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     /// Every edit reads the settings the same way, and says why when it cannot.
     #[test]

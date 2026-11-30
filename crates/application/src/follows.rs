@@ -4,8 +4,8 @@
 use std::collections::BTreeMap;
 
 use crate::bundle::Bundle;
-use crate::tree::{exactly, read_text, read_written};
-use domain::bundle::in_docs;
+use crate::tree::{exactly, is_dir, read_text, read_written};
+use domain::bundle::{KNOWLEDGE, in_knowledge};
 use domain::definitions::selected;
 use domain::follows::content_hash;
 use domain::follows::{
@@ -20,7 +20,7 @@ use protocol::outbound::{Tree, Writer};
 /// The hash of what `key` names as it is now: `Ok(None)` when it is not there, `Err` when it cannot be read. Every
 /// file is read as `read_text` reads it, so a checkout with CRLF or a byte order mark hashes as one with LF, a
 /// definition or a table too, as it is cut out of that text.
-pub fn current(
+pub fn hash_now(
     tree: &dyn Tree,
     parsers: &dyn Parsers,
     key: &str,
@@ -62,7 +62,7 @@ pub fn current(
             Ok(table.map(|text| content_hash(&text)))
         }
         Followed::Directory(dir) => {
-            if !matches!(exactly(tree, &dir), Ok((_, true))) {
+            if !is_dir(tree, &dir) {
                 return Ok(None);
             }
             let paths = tree
@@ -94,7 +94,7 @@ fn drifts(
             continue;
         }
         for (key, pinned) in &doc.follows {
-            let now = current(tree, parsers, key);
+            let now = hash_now(tree, parsers, key);
             if now.as_ref().ok().and_then(|n| n.as_deref()) != Some(pinned.as_str()) {
                 found.push(Drift {
                     doc: name.clone(),
@@ -118,7 +118,7 @@ pub fn drift(
         .into_iter()
         .filter_map(|d| match &d.now {
             Ok(now) => drifted(&d.doc, &d.key, &d.pinned, now.as_deref()),
-            Err(why) => Some(format!("knowledge/{} follows {}: {why}", d.doc, d.key)),
+            Err(why) => Some(format!("{KNOWLEDGE}/{} follows {}: {why}", d.doc, d.key)),
         })
         .collect()
 }
@@ -135,8 +135,8 @@ pub fn pin(
     keys: &[String],
 ) -> Result<Pinned, String> {
     let name = document_name(document)?;
-    let path = in_docs(&format!("knowledge/{name}"));
-    let areas = crate::layers::areas(tree).map_err(|e| e.to_string())??;
+    let path = in_knowledge(&name);
+    let areas = crate::declaration::areas(tree).map_err(|e| e.to_string())??;
     let folder = Bundle::new(tree, areas)
         .read_knowledge()
         .map_err(|e| e.to_string())?;
@@ -166,7 +166,7 @@ pub fn pin(
     let mut pinned = Vec::new();
     let mut failed = Vec::new();
     for key in unique {
-        match current(tree, parsers, key) {
+        match hash_now(tree, parsers, key) {
             Ok(Some(now)) => {
                 let before = doc
                     .follows
@@ -236,7 +236,7 @@ mod tests {
 
     /// Every key whose code is not as pinned, in the knowledge documents of the project `tree` holds.
     fn changed(tree: &dyn Tree, parsers: &dyn Parsers) -> Result<Vec<Drift>, String> {
-        let areas = crate::layers::areas(tree).map_err(|e| e.to_string())??;
+        let areas = crate::declaration::areas(tree).map_err(|e| e.to_string())??;
         let documents = Bundle::new(tree, areas)
             .read_knowledge()
             .map_err(|e| e.to_string())?
@@ -287,7 +287,7 @@ mod tests {
         let keys = ["domain/model.py", "domain/model.py::play", "domain/"];
         let hashes = |tree: &Fake| -> Vec<Option<String>> {
             keys.iter()
-                .map(|key| current(tree, &Readers, key).unwrap())
+                .map(|key| hash_now(tree, &Readers, key).unwrap())
                 .collect()
         };
         let lf = hashes(&tree);
@@ -303,7 +303,7 @@ mod tests {
         let source = "export function a(x: string): void;\nexport function a(x: number): void;\n\
                       export function a(x: any) { return 1; }\nexport function b() { return 1; }\n";
         tree.write("domain/api.ts", source).unwrap();
-        let now = |tree: &Fake, key: &str| current(tree, &Readers, key).unwrap();
+        let now = |tree: &Fake, key: &str| hash_now(tree, &Readers, key).unwrap();
         let (a, b, file) = (
             now(&tree, "domain/api.ts::a"),
             now(&tree, "domain/api.ts::b"),
@@ -335,7 +335,7 @@ mod tests {
         // The definition above the error is not read either: oxc gives an empty program
         tree.write("domain/api.ts", "export function a() {}\nconst = ;\n")
             .unwrap();
-        let why = current(&tree, &Readers, "domain/api.ts::a").unwrap_err();
+        let why = hash_now(&tree, &Readers, "domain/api.ts::a").unwrap_err();
         assert!(
             why.starts_with(
                 "domain/api.ts cannot be parsed, so its definitions cannot be read: line 2:"
@@ -343,7 +343,11 @@ mod tests {
             "{why}"
         );
         // The file as a whole is still followed
-        assert!(current(&tree, &Readers, "domain/api.ts").unwrap().is_some());
+        assert!(
+            hash_now(&tree, &Readers, "domain/api.ts")
+                .unwrap()
+                .is_some()
+        );
     }
 
     #[test]
@@ -355,7 +359,7 @@ mod tests {
             .unwrap();
         tree.write("domain/Old.PY", "x = 1\n").unwrap();
         tree.write("domain/notes.md", "notes\n").unwrap();
-        let now = |tree: &Fake| current(tree, &Readers, "domain/").unwrap().unwrap();
+        let now = |tree: &Fake| hash_now(tree, &Readers, "domain/").unwrap().unwrap();
         let before = now(&tree);
 
         // What is not code is not read
@@ -387,7 +391,7 @@ mod tests {
         let source = "areas = [\"a\"]\nfiles = \"1\"\n\n[[unit]]\nname = \"x\"\n\n[[unit]]\nname = \"y\"\n\n\
                       [other]\nk = 1\n";
         tree.write("domain/units.toml", source).unwrap();
-        let now = |tree: &Fake, key: &str| current(tree, &Readers, key).unwrap();
+        let now = |tree: &Fake, key: &str| hash_now(tree, &Readers, key).unwrap();
         let (unit, other, file) = (
             now(&tree, "domain/units.toml::unit"),
             now(&tree, "domain/units.toml::other"),
@@ -436,7 +440,7 @@ mod tests {
         // What is not TOML cannot be read, and is not a table gone
         tree.write("domain/units.toml", "[[unit]\nname = 1\n")
             .unwrap();
-        let why = current(&tree, &Readers, "domain/units.toml::unit").unwrap_err();
+        let why = hash_now(&tree, &Readers, "domain/units.toml::unit").unwrap_err();
         assert!(
             why.starts_with(
                 "domain/units.toml cannot be parsed as TOML, so its tables cannot be read: line 1:"
@@ -450,12 +454,12 @@ mod tests {
         let tree = project(&[]);
         tree.write("domain/units.toml", "[[unit]]\nname = \"x\"\n")
             .unwrap();
-        let directory = current(&tree, &Readers, "domain/").unwrap();
+        let directory = hash_now(&tree, &Readers, "domain/").unwrap();
         // The hash of a directory is what it was before a table could be named: no `.toml` file is in it
         tree.write("domain/units.toml", "[[unit]]\nname = \"changed\"\n")
             .unwrap();
         tree.write("domain/more.toml", "[a]\n").unwrap();
-        assert_eq!(current(&tree, &Readers, "domain/").unwrap(), directory);
+        assert_eq!(hash_now(&tree, &Readers, "domain/").unwrap(), directory);
 
         let keys = ["domain/units.toml::unit".to_string()];
         let done = pin(&tree, &tree, &Readers, "knowledge/model.md", &keys).unwrap();
@@ -470,7 +474,7 @@ mod tests {
         );
         assert!(changed(&tree, &Readers).unwrap().is_empty());
         let found = |tree: &Fake| {
-            let documents = Bundle::new(tree, crate::layers::areas(tree).unwrap().unwrap())
+            let documents = Bundle::new(tree, crate::declaration::areas(tree).unwrap().unwrap())
                 .read_knowledge()
                 .unwrap()
                 .documents
@@ -511,7 +515,7 @@ mod tests {
                       pub fn add(&self) -> u8 {\n        1\n    }\n}\n\nstruct Other;\n\nimpl Default for Table \
                       {\n    fn default() -> Self {\n        Table { rows: 0 }\n    }\n}\n";
         tree.write("domain/table.rs", source).unwrap();
-        let now = |tree: &Fake, key: &str| current(tree, &Readers, key).unwrap();
+        let now = |tree: &Fake, key: &str| hash_now(tree, &Readers, key).unwrap();
         let (table, add, other) = (
             now(&tree, "domain/table.rs::Table"),
             now(&tree, "domain/table.rs::Table.add"),
@@ -563,7 +567,7 @@ mod tests {
         first.write("domain/g.rs", source).unwrap();
         let hashes: Vec<String> = edits
             .iter()
-            .map(|(key, ..)| current(&first, &Readers, key).unwrap().unwrap())
+            .map(|(key, ..)| hash_now(&first, &Readers, key).unwrap().unwrap())
             .collect();
         let pins: Vec<(&str, &str)> = edits
             .iter()
@@ -592,7 +596,7 @@ mod tests {
         let source = "pub fn r#match() -> u8 {\n    1\n}\n\npub struct r#type;\n\nimpl r#type {\n    \
                       pub fn r#fn(&self) -> u8 {\n        2\n    }\n}\n";
         tree.write("domain/raw.rs", source).unwrap();
-        let now = |tree: &Fake, key: &str| current(tree, &Readers, key);
+        let now = |tree: &Fake, key: &str| hash_now(tree, &Readers, key);
         let (matcher, kind, method) = (
             now(&tree, "domain/raw.rs::match").unwrap().unwrap(),
             now(&tree, "domain/raw.rs::type").unwrap().unwrap(),
@@ -623,7 +627,7 @@ mod tests {
             format!("class C:\n    {getter}\n\n    {setter}\n\n\ndef other():\n    pass\n")
         };
         tree.write("domain/model.py", &source(setter)).unwrap();
-        let size = || current(&tree, &Readers, "domain/model.py::C.size").unwrap();
+        let size = || hash_now(&tree, &Readers, "domain/model.py::C.size").unwrap();
         // The pieces in the order they appear, joined with a line break
         assert_eq!(size(), Some(content_hash(&format!("{getter}\n{setter}"))));
 

@@ -3,7 +3,7 @@
 
 use std::io;
 
-use crate::tree::{is_file, program_files, read_code};
+use crate::tree::{entry_files, program_files, read_code};
 use domain::declaration::Declared;
 use domain::environment::{finding, in_python, in_rust, in_typescript, is_judged};
 use domain::layers::{Language, table};
@@ -40,14 +40,9 @@ pub fn problems(
             &mut found,
         )?);
     }
-    for entry in declared
-        .entries(&table())
-        .into_iter()
-        .filter(|entry| is_file(tree, &entry.path))
-    {
-        if let Some(source) = read_code(tree, &entry.path, "reads of the environment", &mut found)?
-        {
-            files.push((entry.path, source));
+    for (path, _) in entry_files(tree, &declared.entries(&table())) {
+        if let Some(source) = read_code(tree, &path, "reads of the environment", &mut found)? {
+            files.push((path, source));
         }
     }
     for (path, source) in files {

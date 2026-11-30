@@ -53,7 +53,7 @@ use crate::code::{How, Import, Method, Use, split_typescript_name};
 use crate::direction::{Forbidden, Rule};
 use crate::layers::{Language, Place};
 use crate::rust::{Item, Token, code, items, paths, tokens, without_tests};
-use crate::text::line_of;
+use crate::text::{line_of, line_text};
 use table::{
     NODE, NODE_PREFIXED, NODE_SUBPATHS, PYTHON, RUST, RUST_IO_KEY, RUST_MACROS, RUST_OS_MODULES,
     RUST_PLATFORMS,
@@ -103,13 +103,9 @@ pub fn guide(language: Language) -> String {
             groups::KEYS_RUST.to_string(),
         ),
     };
-    let hook = match language {
-        Language::TypeScript => ", through a hook in `ui.atoms`",
-        Language::Python | Language::Rust => "",
-    };
     GUIDE_TEXT
         .replace("{tests}", tests)
-        .replace("{hook}", hook)
+        .replace("{hook}", groups::hook(language))
         .replace("{table}", &listing(language))
         .replace("{names}", &names)
         .replace("{passed}", &passed)
@@ -149,6 +145,44 @@ pub struct Found {
     /// The name used under the entry (`copyfile` of `shutil`), when one is
     pub name: Option<String>,
     pub cause: Cause,
+}
+
+impl Found {
+    /// The finding of `entry` at `line`, with the name used under it, and how.
+    fn new(line: usize, entry: impl Into<String>, name: Option<String>, cause: Cause) -> Found {
+        Found {
+            line,
+            entry: entry.into(),
+            name,
+            cause,
+        }
+    }
+}
+
+/// What the use of a name comes to, before the line it is on: what each language's reader of a name decides.
+enum Judgement {
+    /// An entry of its own, with the name used under it
+    Entry(String, Option<String>),
+    /// A group's act, by this name
+    Group(Group, String),
+    /// A module used as a value
+    Module(String),
+    /// What cannot be read
+    Unread(String),
+}
+
+impl Judgement {
+    /// The finding it comes to on `line`.
+    fn found(self, line: usize) -> Found {
+        match self {
+            Judgement::Entry(entry, name) => Found::new(line, entry, name, Cause::Used),
+            Judgement::Group(group, name) => {
+                Found::new(line, group.key(), Some(name), Cause::Group(group))
+            }
+            Judgement::Module(module) => Found::new(line, module, None, Cause::Module),
+            Judgement::Unread(what) => Found::new(line, what.clone(), None, Cause::Unread(what)),
+        }
+    }
 }
 
 /// The entry of Python's table that a dotted name is, or is under, and the first name under it (`shutil` and `rmtree`
@@ -223,12 +257,7 @@ pub fn unread(unread: &[(usize, String)]) -> Vec<Found> {
         .iter()
         .map(|(line, what)| {
             let what = what.strip_prefix("builtins.").unwrap_or(what);
-            Found {
-                line: *line,
-                entry: what.to_string(),
-                name: None,
-                cause: Cause::Unread(what.to_string()),
-            }
+            Found::new(*line, what, None, Cause::Unread(what.to_string()))
         })
         .collect();
     sorted(found)
@@ -236,12 +265,7 @@ pub fn unread(unread: &[(usize, String)]) -> Vec<Found> {
 
 fn python_found(line: usize, dotted: &str) -> Option<Found> {
     let (entry, name) = python_entry(dotted)?;
-    Some(Found {
-        line,
-        entry: entry.to_string(),
-        name,
-        cause: Cause::Used,
-    })
+    Some(Found::new(line, entry, name, Cause::Used))
 }
 
 /// The entry of Node's table a specifier is, with `node:` or without it, and what it is of when it is another scheme.
@@ -263,6 +287,15 @@ fn is_scheme(text: &str) -> bool {
     let mut chars = text.chars();
     chars.next().is_some_and(|c| c.is_ascii_alphabetic())
         && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+}
+
+/// `names`, each in backticks, separated by commas: `` `a`, `b` ``.
+fn backticked(names: &[&str]) -> String {
+    names
+        .iter()
+        .map(|name| format!("`{name}`"))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// The module of Node's table that `name` is, with `node:` in front of it or not.
@@ -309,12 +342,7 @@ pub fn in_typescript(imports: &[(usize, Import)], uses: &[Use]) -> Vec<Found> {
             names.push(None);
         }
         for name in names {
-            found.push(Found {
-                line: *line,
-                entry: entry.clone(),
-                name,
-                cause: cause.clone(),
-            });
+            found.push(Found::new(*line, entry.clone(), name, cause.clone()));
         }
     }
     for used in uses {
@@ -335,12 +363,7 @@ pub fn in_typescript(imports: &[(usize, Import)], uses: &[Use]) -> Vec<Found> {
             .unwrap_or(&parts)
             .first()
             .map(|name| name.to_string());
-        found.push(Found {
-            line: used.line,
-            entry,
-            name,
-            cause,
-        });
+        found.push(Found::new(used.line, entry, name, cause));
     }
     sorted(found)
 }
@@ -362,12 +385,7 @@ pub fn in_rust(source: &str, excluded: &Excluded) -> Vec<Found> {
             let line = line_of(source, at);
             match item {
                 Item::Named(name) if names.is_none_or(|names| names.contains(&name.as_str())) => {
-                    found.push(Found {
-                        line,
-                        entry: key.to_string(),
-                        name: Some(name),
-                        cause: Cause::Used,
-                    });
+                    found.push(Found::new(line, key, Some(name), Cause::Used));
                 }
                 Item::Named(_) => {}
                 Item::Glob(of) => {
@@ -378,12 +396,7 @@ pub fn in_rust(source: &str, excluded: &Excluded) -> Vec<Found> {
                     } else {
                         format!("{joined}::*")
                     };
-                    found.push(Found {
-                        line,
-                        entry,
-                        name: None,
-                        cause: Cause::Glob(joined),
-                    });
+                    found.push(Found::new(line, entry, None, Cause::Glob(joined)));
                 }
             }
         }
@@ -412,12 +425,7 @@ pub fn in_rust(source: &str, excluded: &Excluded) -> Vec<Found> {
                 None => continue,
             },
         };
-        found.push(Found {
-            line: line_of(source, at),
-            entry: key,
-            name: None,
-            cause: Cause::Used,
-        });
+        found.push(Found::new(line_of(source, at), key, None, Cause::Used));
     }
     let tokens = tokens(&code);
     // `std::os::<platform>::fs` is a long list of paths; a file that has no `os` in it names none of them
@@ -442,12 +450,12 @@ pub fn in_rust(source: &str, excluded: &Excluded) -> Vec<Found> {
         if let Item::Named(name) = item
             && RUST_MACROS.contains(&name.as_str())
         {
-            found.push(Found {
-                line: line_of(source, at),
-                entry: RUST_IO_KEY.to_string(),
-                name: Some(format!("{name}!")),
-                cause: Cause::Used,
-            });
+            found.push(Found::new(
+                line_of(source, at),
+                RUST_IO_KEY,
+                Some(format!("{name}!")),
+                Cause::Used,
+            ));
         }
     }
     for (i, (at, token)) in tokens.iter().enumerate() {
@@ -465,12 +473,12 @@ pub fn in_rust(source: &str, excluded: &Excluded) -> Vec<Found> {
         {
             continue;
         }
-        found.push(Found {
-            line: line_of(source, *at),
-            entry: RUST_IO_KEY.to_string(),
-            name: Some(format!("{name}!")),
-            cause: Cause::Used,
-        });
+        found.push(Found::new(
+            line_of(source, *at),
+            RUST_IO_KEY,
+            Some(format!("{name}!")),
+            Cause::Used,
+        ));
     }
     found.extend(rust::judge(source, &code, excluded));
     sorted(found)
@@ -485,19 +493,12 @@ fn sorted(mut found: Vec<Found>) -> Vec<Found> {
 /// What to do about I/O in a layer of a project in `language`, the first thing a finding says. A screen's model in
 /// TypeScript gets what the browser gives (`matchMedia`, `localStorage`, `document.title`) from a hook in `ui.atoms`
 /// that its page uses, or through a use case.
-fn remedy(layer: &str, language: Language) -> &'static str {
-    match (layer, language) {
-        ("presentation", Language::TypeScript) => {
-            "a screen's model does no I/O: it gets what it needs from its page, through a hook in `ui.atoms`, or through a \
-             use case of protocol.inbound it is given"
-        }
-        ("presentation", _) => {
-            "a screen's model does no I/O: it gets what it needs from its page, or through a use case of protocol.inbound it \
-             is given"
-        }
-        _ => {
-            "move the I/O into infrastructure.outbound, behind a port in protocol.outbound that the use case is given"
-        }
+fn remedy(layer: &str, language: Language) -> String {
+    if layer == "presentation" {
+        groups::presentation_remedy("what it needs", language)
+    } else {
+        "move the I/O into infrastructure.outbound, behind a port in protocol.outbound that the use case is given"
+            .to_string()
     }
 }
 
@@ -596,9 +597,9 @@ pub fn findings(
             };
             let first = match cause {
                 Cause::Group(group) => group.remedy(layer, language),
-                _ => remedy(layer, language).to_string(),
+                _ => remedy(layer, language),
             };
-            let text = source.lines().nth(line - 1).unwrap_or("").trim();
+            let text = line_text(source, line);
             let what = format!("{what}{}", on_lines(&lines));
             Forbidden {
                 file: path.to_string(),

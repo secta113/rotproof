@@ -19,7 +19,7 @@ use domain::units::Unit;
 
 /// What is read of one file that is moving.
 #[derive(Debug, Default)]
-struct Read<'a> {
+struct FileRead<'a> {
     /// The files that are moving that it imports
     needs: BTreeSet<String>,
     /// Where its other imports land
@@ -38,7 +38,7 @@ pub(super) struct Moving<'a> {
     /// Whether the declaration lists a path at all: nothing is said of a project that lists none
     listed: bool,
     /// Every code file in the paths listed, by path
-    files: BTreeMap<String, Read<'a>>,
+    files: BTreeMap<String, FileRead<'a>>,
 }
 
 impl<'a> Moving<'a> {
@@ -70,11 +70,11 @@ impl<'a> Moving<'a> {
             if is_dir {
                 for file in code_files(tree, &path, is_code)? {
                     if !declared.is_tests(&file) {
-                        moving.files.insert(file, Read::default());
+                        moving.files.insert(file, FileRead::default());
                     }
                 }
             } else if is_code(file_name(&path)) && !declared.is_tests(&path) {
-                moving.files.insert(path, Read::default());
+                moving.files.insert(path, FileRead::default());
             }
         }
         Ok(moving)

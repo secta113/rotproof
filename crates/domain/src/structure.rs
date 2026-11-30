@@ -36,9 +36,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::crossing::{ONION, retired};
-use crate::declaration::{DECLARATION, Declared};
+use crate::declaration::{DECLARATION, Declared, MOVING, UNCHECKED};
 use crate::layers::{Layout, Place};
-use crate::paths::{Miswritten, file_name, inside, join, miswritten, parent, within};
+use crate::paths::{file_name, inside, join, miswritten, parent, within};
 use crate::units::Unit;
 
 /// What the structure check reads from the tree.
@@ -148,7 +148,7 @@ fn with_levels<'a>(declared: &'a Declared, seen: &Seen) -> Vec<(&'a Place, Vec<&
 /// that holds none, code beside the levels of a layer, and the manifests that belong to no unit.
 pub fn problems(declared: &Declared, layout: &Layout, seen: &Seen) -> Vec<String> {
     let mut found = presence(declared, layout, seen);
-    let (unchecked, kept) = unchecked_paths(declared, seen);
+    let (unchecked, kept) = kept_out_paths(declared, seen);
     found.extend(unchecked);
     found.extend(outside_layers(declared, layout, seen, &kept));
     found.extend(views(declared, layout, seen));
@@ -295,25 +295,20 @@ fn places_of(declared: &Declared, unit: &Unit, seen: &Seen) -> Vec<String> {
 /// How `unchecked` and `moving` are written, one finding for each path that is not fit to be read as it is, and the
 /// paths that are: the ones that switch the check of code off. The two fields are judged alike: they differ in what
 /// `rotproof check` says of the code in them, not in what they keep out of the checks.
-fn unchecked_paths<'a>(declared: &'a Declared, seen: &Seen) -> (Vec<String>, Vec<&'a str>) {
+fn kept_out_paths<'a>(declared: &'a Declared, seen: &Seen) -> (Vec<String>, Vec<&'a str>) {
     let mut found = Vec::new();
     let mut kept = Vec::new();
     let listed = declared
         .unchecked()
-        .map(|path| ("unchecked", path))
-        .chain(declared.moving().map(|path| ("moving", path)));
+        .map(|path| (UNCHECKED, path))
+        .chain(declared.moving().map(|path| (MOVING, path)));
     for (field, path) in listed {
         if let Some(why) = miswritten(path) {
-            found.push(match why {
-                Miswritten::Backslash => format!(
-                    "{field} lists {path:?}: separate a path with /, which every platform reads"
-                ),
-                // `./scripts` would never equal the paths Rotproof compares it with, and would switch nothing off
-                // silently
-                Miswritten::NotFromRoot => format!(
-                    "{field} lists {path:?}: write a path from the root, such as scripts or src/generated"
-                ),
-            });
+            // `./scripts` would never equal the paths Rotproof compares it with, and would switch nothing off silently
+            found.push(format!(
+                "{field} lists {path:?}: {}",
+                why.advice("scripts or src/generated")
+            ));
         } else if let Some(unit) = declared
             .units
             .iter()
@@ -330,7 +325,7 @@ fn unchecked_paths<'a>(declared: &'a Declared, seen: &Seen) -> (Vec<String>, Vec
                 "{field} lists {path}, which holds or sits in the layer {} ({}/): a layer cannot be switched off",
                 place.name, place.path
             ));
-        } else if field == "moving" && declared.is_tests(path) {
+        } else if field == MOVING && declared.is_tests(path) {
             // Tests are no code to move into a layer: the layout keeps them where they are, and `unchecked` is the
             // field for a place whose code no check reads
             found.push(format!(
@@ -350,7 +345,7 @@ fn unchecked_paths<'a>(declared: &'a Declared, seen: &Seen) -> (Vec<String>, Vec
 
 /// The code outside the layers, one finding for each entry of each unit's path (of the layout's scope, and of each
 /// directory it also looks in, for the implicit unit) that holds some. Not counted: the paths that are not layers
-/// (`tests/`), the unit's own entry files, `unchecked_paths`, the ones `unchecked` keeps, the paths of the units inside
+/// (`tests/`), the unit's own entry files, `kept_out_paths`, the ones `unchecked` keeps, the paths of the units inside
 /// this one, which are judged by their own, and the files the layout lets a unit's own directory hold (a Python
 /// package's `__init__.py`), which a unit at the root has none of.
 fn outside_layers(
@@ -701,7 +696,7 @@ mod tests {
         }
         seen.named
             .insert("gone".into(), Err("missing: gone".into()));
-        let (found, kept) = unchecked_paths(&declared, &seen);
+        let (found, kept) = kept_out_paths(&declared, &seen);
         assert_eq!(
             found,
             [
@@ -727,7 +722,7 @@ mod tests {
         }
         seen.named
             .insert("gone".into(), Err("missing: gone".into()));
-        let (found, kept) = unchecked_paths(&declared, &seen);
+        let (found, kept) = kept_out_paths(&declared, &seen);
         assert_eq!(
             found,
             [
@@ -752,7 +747,7 @@ mod tests {
         for path in named(&python) {
             seen.named.insert(path, Ok(()));
         }
-        let (found, kept) = unchecked_paths(&python, &seen);
+        let (found, kept) = kept_out_paths(&python, &seen);
         assert_eq!(
             found,
             [
@@ -772,7 +767,7 @@ mod tests {
         for path in named(&typescript) {
             seen.named.insert(path, Ok(()));
         }
-        let (found, kept) = unchecked_paths(&typescript, &seen);
+        let (found, kept) = kept_out_paths(&typescript, &seen);
         assert_eq!(found.len(), 2, "{found:?}");
         assert!(
             found[1].starts_with("moving lists src/old/__tests__, which the layout reads as tests")

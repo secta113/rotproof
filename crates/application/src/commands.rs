@@ -5,14 +5,14 @@ use std::path::Path;
 
 use domain::approvals::{APPROVALS, Approved, Kept};
 use domain::baseline::BASELINE;
-use domain::declaration::{DECLARATION, Declared, MISSING};
+use domain::declaration::{DECLARATION, MISSING};
 use domain::layers::RECORDS_ONLY;
-use domain::markers::{MARKERS, either};
+use domain::markers::{MARKERS, joined_with_or};
 use domain::readers::FILE;
 use domain::version::VERSION;
 use protocol::inbound::{
     BaselinePruned, Baselined, Commands, Indexed, Initialized, LogEntry, Logged, Made, Names,
-    NewDocument, Pinned, Removed, Report, Sizes, Started,
+    NewDocument, Pinned, PrunedEntry, Report, Sizes, Started,
 };
 use protocol::outbound::{Files, Machine};
 
@@ -54,7 +54,7 @@ impl Commands for Rotproof<'_> {
             approvals: APPROVALS,
             baseline: BASELINE,
             records_only: RECORDS_ONLY,
-            markers: either(&MARKERS),
+            markers: joined_with_or(&MARKERS),
         }
     }
 
@@ -89,7 +89,7 @@ impl Commands for Rotproof<'_> {
         let files = self.machine.files(root);
         // Without a declaration nothing can be checked against it: that is no broken rule, as a file that cannot be
         // read is none, and CI tells a project that has not adopted Rotproof from one that breaks its rules
-        if crate::layers::declaration(&*files)
+        if crate::declaration::parsed(&*files)
             .map_err(|e| e.to_string())?
             .is_none()
         {
@@ -101,8 +101,7 @@ impl Commands for Rotproof<'_> {
 
     fn sizes(&self, root: &Path) -> Result<Sizes, String> {
         let files = self.machine.files(root);
-        let declaration = crate::layers::read(&*files).map_err(|e| e.to_string())??;
-        let declared = Declared::new(declaration).map_err(|found| found.join("\n"))?;
+        let declared = crate::declaration::declared(&*files).map_err(|e| e.to_string())??;
         crate::sizes::measure(&*files, self.machine.parsers(), &declared).map_err(|e| e.to_string())
     }
 
@@ -155,12 +154,12 @@ impl Commands for Rotproof<'_> {
         crate::approvals::approve(&*files, &*files, &entries).map(String::from)
     }
 
-    fn prune(&self, root: &Path) -> Result<Vec<Removed>, String> {
+    fn prune(&self, root: &Path) -> Result<Vec<PrunedEntry>, String> {
         let files = self.machine.files(root);
         let removed = crate::approvals::prune(&*files, self.machine.parsers(), &*files)?;
         Ok(removed
             .into_iter()
-            .map(|entry| Removed {
+            .map(|entry| PrunedEntry {
                 import: entry.import,
                 from: entry.from,
             })
@@ -183,7 +182,7 @@ impl Commands for Rotproof<'_> {
             removed: pruned
                 .removed
                 .into_iter()
-                .map(|entry| Removed {
+                .map(|entry| PrunedEntry {
                     import: entry.import,
                     from: entry.from,
                 })

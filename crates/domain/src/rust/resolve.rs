@@ -117,11 +117,6 @@ impl Names {
         &self.modules
     }
 
-    /// Whether `path` is a module of the crate.
-    pub fn is_module(&self, path: &[String]) -> bool {
-        self.modules.contains(path)
-    }
-
     /// The path of every item of the crate, in any module, that is named `name`.
     pub fn items_named(&self, name: &str) -> Vec<Vec<String>> {
         self.defined
@@ -312,7 +307,9 @@ mod tests {
             resolved(&names, "", "song"),
             [Resolved::Module(path("song"))]
         );
-        assert!(names.is_module(&path("inner")) && !names.is_module(&path("Top")));
+        assert!(
+            names.modules().contains(&path("inner")) && !names.modules().contains(&path("Top"))
+        );
     }
 
     #[test]
@@ -396,7 +393,7 @@ mod tests {
             "pub mod inner { pub enum Deep { A } mod more { pub struct E; } }\nuse inner::Deep as D;\n\
              enum Top { A }\nimpl Top {}\n",
         )]);
-        assert!(names.is_module(&path("song::inner::more")));
+        assert!(names.modules().contains(&path("song::inner::more")));
         assert_eq!(resolved(&names, "song", "D"), [item("song::inner::Deep")]);
         assert_eq!(
             resolved(&names, "song::inner", "more::E"),

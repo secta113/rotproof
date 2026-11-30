@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::io;
 
-use crate::layers::read;
+use crate::declaration::read;
 use crate::tree::{code_files, exactly};
 use domain::code::is_source;
 use domain::declaration::{DECLARATION, Declared};

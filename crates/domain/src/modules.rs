@@ -37,7 +37,7 @@ use std::collections::BTreeMap;
 /// What the reading of one crate with levels found: what sits beside the levels or cannot be judged, and every path
 /// the table forbids.
 #[derive(Debug, Default)]
-pub struct Found {
+pub struct Judged {
     pub problems: Vec<String>,
     pub forbidden: Vec<Forbidden>,
 }
@@ -62,8 +62,8 @@ pub fn judged_crate(
     layer: &Place,
     levels: &[&Place],
     dependencies: &[Dependency],
-) -> Found {
-    let mut found = Found::default();
+) -> Judged {
+    let mut found = Judged::default();
     let mut roots = vec!["crate", "super", "self"];
     roots.extend(dependencies.iter().map(|d| d.name.as_str()));
     let src = format!("{}/src/", layer.path);
@@ -377,7 +377,7 @@ mod tests {
         (layer, levels)
     }
 
-    fn found(files: &[(&str, &str)]) -> Found {
+    fn found(files: &[(&str, &str)]) -> Judged {
         let (layer, levels) = infrastructure();
         let levels: Vec<&Place> = levels.iter().collect();
         let files: Vec<(String, String)> = files
@@ -433,7 +433,7 @@ mod tests {
         assert_eq!(said.len(), 4, "{said:#?}");
     }
 
-    fn details(found: &Found) -> Vec<String> {
+    fn details(found: &Judged) -> Vec<String> {
         found
             .forbidden
             .iter()
@@ -601,7 +601,7 @@ mod tests {
 
     /// What the Rust layout makes of `protocol` read as a crate whose `src/` holds `files`, with a dependency on the
     /// `domain` of its own unit, which defines `domain` (`None`: a `domain` that could not be read).
-    fn protocol(files: &[(&str, &str)], domain: Option<&[(&str, &str)]>) -> Found {
+    fn protocol(files: &[(&str, &str)], domain: Option<&[(&str, &str)]>) -> Judged {
         let places = layout("rust", "none").unwrap().places(&table());
         let place = |name: &str| places.iter().find(|p| p.name == name).unwrap();
         let levels = [place("protocol.inbound"), place("protocol.outbound")];

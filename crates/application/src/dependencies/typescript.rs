@@ -19,17 +19,17 @@
 use std::collections::BTreeMap;
 use std::io;
 
-use super::{Ask, Read, holder, listing, without_import};
+use super::{Ask, ManifestsRead, holder, listing, without_import};
 use crate::code::lands;
-use crate::direction::{entry_files, layer_files};
-use crate::tree::{code_files, read_code};
+use crate::direction::layer_files;
+use crate::tree::{code_files, entry_files, read_code};
 use domain::code::{Aliases, Package, Reach, is_source};
 use domain::declaration::Declared;
 use domain::dependencies::typescript::{Specifier, specifier};
 use domain::dependencies::{Dep, Kind, Listing, judge_with_moving};
 use domain::layers::{Language, Layout, Place, table};
 use domain::paths::{join, within};
-use domain::units::Unit;
+use domain::units::{Unit, declared_roots};
 use protocol::outbound::{Parsers, Tree};
 
 /// What the code of one unit needs of a specifier it imports.
@@ -95,17 +95,10 @@ pub(super) fn typescript(
     places: &[&Place],
     ask: Ask,
     found: &mut Vec<String>,
-) -> io::Result<Read> {
+) -> io::Result<ManifestsRead> {
     let units = &declared.units;
     let entries = declared.entries(&table());
-    let directory_of = |unit: &Unit| {
-        if unit.declared {
-            unit.root.clone()
-        } else {
-            String::new()
-        }
-    };
-    let manifest_of = |unit: &Unit| join(&directory_of(unit), &layout.manifest);
+    let manifest_of = |unit: &Unit| join(unit.manifest_dir(), &layout.manifest);
     let mut listings: BTreeMap<String, Listing> = BTreeMap::new();
     let mut tried: Vec<String> = Vec::new();
     for unit in units {
@@ -121,16 +114,12 @@ pub(super) fn typescript(
     let root_manifest = layout.manifest.clone();
     let root = match listings.get(&root_manifest) {
         Some(root) => Some(root.clone()),
-        None if units.iter().any(|unit| !directory_of(unit).is_empty()) => {
+        None if units.iter().any(|unit| !unit.manifest_dir().is_empty()) => {
             listing(tree, parsers, Language::TypeScript, &root_manifest, found)?
         }
         None => None,
     };
-    let roots: Vec<String> = units
-        .iter()
-        .filter(|unit| unit.declared)
-        .map(|unit| unit.root.clone())
-        .collect();
+    let roots = declared_roots(units);
     let aliases = parsers.typescript_aliases(tree, &roots)?;
     let nothing = Listing::default();
     // The files that are moving, for the packages they import alone: no manifest is compared with them, as none is with
@@ -157,7 +146,7 @@ pub(super) fn typescript(
                     &aliases,
                     units,
                     own,
-                    &directory_of(unit),
+                    unit.manifest_dir(),
                     path,
                     &import.specifier,
                 ) {
@@ -180,23 +169,24 @@ pub(super) fn typescript(
         }
         Ok(moved)
     };
-    if let Ask::Moving(moving) = ask {
-        // The code of the layers is no part of what was asked for
-        return Ok(Read {
-            moving: moved(moving)?
-                .into_iter()
-                .map(|(_, used)| used)
-                .filter(|used| used.unit.is_none())
-                .collect(),
-            ..Read::default()
-        });
-    }
+    let moving = match ask {
+        Ask::Moving(moving) => {
+            // The code of the layers is no part of what was asked for
+            return Ok(ManifestsRead {
+                moving: moved(moving)?
+                    .into_iter()
+                    .map(|(_, used)| used)
+                    .filter(|used| used.unit.is_none())
+                    .collect(),
+                ..ManifestsRead::default()
+            });
+        }
+        Ask::Whole(moving) => moving,
+    };
     // Where a runtime dependency is used by the files that are moving, which count for that and nothing else
     let mut moved_by: BTreeMap<String, Vec<domain::dependencies::Use>> = BTreeMap::new();
-    if let Ask::Whole(moving) = ask {
-        for (manifest, used) in moved(moving)? {
-            moved_by.entry(manifest).or_default().push(used);
-        }
+    for (manifest, used) in moved(moving)? {
+        moved_by.entry(manifest).or_default().push(used);
     }
     let mut files: Vec<(String, String)> = layer_files(tree, layout, places, str::to_string)?
         .into_iter()
@@ -243,7 +233,7 @@ pub(super) fn typescript(
                 &aliases,
                 units,
                 own,
-                &directory_of(unit),
+                unit.manifest_dir(),
                 path,
                 &import.specifier,
             ) {
@@ -266,9 +256,9 @@ pub(super) fn typescript(
         }
     }
     let without = without_import(declared, Language::TypeScript);
-    let mut read = Read {
+    let mut read = ManifestsRead {
         packages,
-        ..Read::default()
+        ..ManifestsRead::default()
     };
     for (manifest, own) in &listings {
         read.any = true;

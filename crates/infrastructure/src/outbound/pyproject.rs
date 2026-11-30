@@ -13,24 +13,16 @@
 //! A requirement that names no distribution (a path, a URL) is left out. Names are compared as PEP 503 says, and the
 //! line is the one the requirement is written on.
 
-use toml_edit::{Document, Item, TableLike};
+use toml_edit::{Item, TableLike};
 
+use super::toml_read::{key_line, parse, table};
 use domain::dependencies::python::{normalize, requirement_name};
 use domain::dependencies::{Dep, Kind, Listing};
 use domain::text::line_of;
 
-fn table(item: Option<&Item>) -> Option<&dyn TableLike> {
-    item.and_then(Item::as_table_like)
-}
-
 /// Read one `pyproject.toml`, or `Err` with the line of the first error and what the parser says.
 pub fn read(source: &str) -> Result<Listing, (usize, String)> {
-    let document = Document::parse(source).map_err(|e| {
-        (
-            line_of(source, e.span().map_or(0, |span| span.start)),
-            e.message().trim().to_string(),
-        )
-    })?;
+    let document = parse(source)?;
     let top = document.as_table();
     let at = |path: &[&str]| -> Option<&Item> {
         let mut item = top.get(path[0])?;
@@ -122,12 +114,8 @@ impl Reader<'_> {
             if name == "python" {
                 continue;
             }
-            let at = keys
-                .get_key_value(name)
-                .and_then(|(key, _)| key.span())
-                .or_else(|| item.span())
-                .map_or(0, |span| span.start);
-            self.push(name.to_string(), line_of(self.source, at), kind, group);
+            let line = key_line(self.source, keys, name, item);
+            self.push(name.to_string(), line, kind, group);
         }
     }
 

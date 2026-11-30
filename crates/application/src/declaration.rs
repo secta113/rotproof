@@ -3,8 +3,17 @@
 use std::io;
 
 use crate::tree::{Lookup, exactly, lookup};
-use domain::declaration::{DECLARATION, Declaration, MISSING, parse_declaration, unreadable};
+use domain::declaration::{
+    DECLARATION, Declaration, Declared, MISSING, parse_declaration, unreadable,
+};
 use protocol::outbound::Tree;
+
+/// The declaration with the layout it names, or what every command says when it is missing, cannot be read or does not
+/// fit its stack (every reason, one to a line).
+pub fn declared(tree: &dyn Tree) -> io::Result<Result<Declared, String>> {
+    Ok(read(tree)?
+        .and_then(|declaration| Declared::new(declaration).map_err(|found| found.join("\n"))))
+}
 
 /// The areas a project declares, or why the declaration cannot be read.
 pub fn areas(tree: &dyn Tree) -> io::Result<Result<Vec<String>, String>> {
@@ -13,7 +22,7 @@ pub fn areas(tree: &dyn Tree) -> io::Result<Result<Vec<String>, String>> {
 
 /// The declaration, or what every command says when it is missing or cannot be read.
 pub fn read(tree: &dyn Tree) -> io::Result<Result<Declaration, String>> {
-    Ok(match declaration(tree)? {
+    Ok(match parsed(tree)? {
         None => Err(MISSING.into()),
         Some(Err(why)) => Err(unreadable(&why)),
         Some(Ok(declaration)) => Ok(declaration),
@@ -21,7 +30,7 @@ pub fn read(tree: &dyn Tree) -> io::Result<Result<Declaration, String>> {
 }
 
 /// The declaration, or why it cannot be read. `Ok(None)` when the file does not exist.
-pub fn declaration(tree: &dyn Tree) -> io::Result<Option<Result<Declaration, String>>> {
+pub fn parsed(tree: &dyn Tree) -> io::Result<Option<Result<Declaration, String>>> {
     Ok(match source(tree)? {
         Source::Missing => None,
         Source::Spelled(why) => Some(Err(why)),

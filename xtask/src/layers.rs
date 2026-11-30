@@ -106,7 +106,7 @@ pub fn problems(root: &Path) -> Result<Vec<String>, String> {
         return Ok(found);
     };
     let direction =
-        application::direction::problems(&tree, &Readers, &declared).map_err(|e| e.to_string())?;
+        application::direction::read(&tree, &Readers, &declared).map_err(|e| e.to_string())?;
     // Rotproof keeps no approvals: every forbidden import fails
     found.extend(
         direction
@@ -220,7 +220,7 @@ mod tests {
         assert_eq!(tree.read("README.md").unwrap(), "# Readme\n");
         assert!(tree.entries("nowhere").is_err());
         // Read as Rotproof reads it, by its exact name
-        let declaration = application::layers::declaration(&tree).unwrap();
+        let declaration = application::declaration::parsed(&tree).unwrap();
         assert_eq!(declaration.unwrap().unwrap().stack, "rust");
     }
 }

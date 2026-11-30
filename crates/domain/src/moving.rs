@@ -24,7 +24,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::direction::{Landing, Verdict, Way, verdict};
 use crate::inner_io::{Allowlist, is_judged};
-use crate::layers::Place;
+use crate::layers::{Place, of_unit};
 use crate::paths::within;
 use crate::units::Unit;
 
@@ -204,10 +204,7 @@ fn candidates(file: &File, places: &[&Place], units: &[Unit], allowed: &Allowlis
         passing
             .iter()
             .rev()
-            .map(|place| match place.unit.name.as_str() {
-                "" => place.name.clone(),
-                unit => format!("{} of unit {unit}", place.name),
-            })
+            .map(|place| of_unit(&place.name, &place.unit.name))
             .collect(),
     )
 }

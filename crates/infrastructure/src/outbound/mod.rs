@@ -9,6 +9,7 @@ pub mod git;
 pub mod pyproject;
 pub mod python;
 pub mod readers;
+mod toml_read;
 pub mod typescript;
 
 use std::path::Path;
@@ -25,12 +26,6 @@ use crate::outbound::readers::{Readers, Remembering};
 #[derive(Default)]
 pub struct Local {
     readers: Remembering<Readers>,
-}
-
-impl Files for Disk {
-    fn name(&self) -> Result<String, String> {
-        Disk::name(self)
-    }
 }
 
 impl Machine for Local {

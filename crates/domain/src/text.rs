@@ -9,6 +9,15 @@ pub fn line_of(source: &str, at: usize) -> usize {
         + 1
 }
 
+/// The text of the line (from 1) of `source`, trimmed, as a message shows it under a finding: empty when `source` has
+/// no such line.
+pub fn line_text(source: &str, line: usize) -> &str {
+    line.checked_sub(1)
+        .and_then(|before| source.lines().nth(before))
+        .unwrap_or("")
+        .trim()
+}
+
 /// The line breaks of a text, found once, for a reader that asks the line of many offsets of the same text: each answer
 /// is the one [`line_of`] gives, found by a search instead of a count from the start, so that a file is read in a time
 /// that grows with its size and not with its size times the names it uses.
@@ -45,6 +54,14 @@ mod tests {
         assert_eq!(line_of("a\nb\nc", 0), 1);
         assert_eq!(line_of("a\nb\nc", 2), 2);
         assert_eq!(line_of("a\nb\nc", 99), 3);
+    }
+
+    #[test]
+    fn the_text_of_a_line_is_trimmed_and_empty_where_there_is_no_line() {
+        assert_eq!(line_text("a\n  b \r\nc", 2), "b");
+        assert_eq!(line_text("a\n  b \r\nc", 3), "c");
+        assert_eq!(line_text("a\n", 2), "");
+        assert_eq!(line_text("a", 0), "");
     }
 
     #[test]

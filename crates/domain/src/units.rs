@@ -45,6 +45,12 @@ impl Unit {
         }
     }
 
+    /// The directory, from the root, where the manifest of the unit's package is: its `root` when the project declares
+    /// it, and the project's root, "", for the implicit unit.
+    pub fn manifest_dir(&self) -> &str {
+        if self.declared { &self.root } else { "" }
+    }
+
     /// What a place says of the unit it sits in.
     pub fn tag(&self) -> UnitTag {
         UnitTag {
@@ -100,6 +106,16 @@ impl Unit {
             .map(|path| layout.entry_at(table, path, &tag))
             .collect()
     }
+}
+
+/// The roots of the units that the project declares, in their order: the implicit unit of a project that declares none
+/// is no package.
+pub fn declared_roots(units: &[Unit]) -> Vec<String> {
+    units
+        .iter()
+        .filter(|unit| unit.declared)
+        .map(|unit| unit.root.clone())
+        .collect()
 }
 
 /// The units `declarations` name, and every reason they cannot be read with `layout` of the stack `stack`: each a line
@@ -241,14 +257,10 @@ fn own(
         } else {
             root_fit = false;
         }
-        found.push(unreadable(&match why {
-            Miswritten::Backslash => format!(
-                "unit {name:?} has {field} {raw:?}: separate a path with /, which every platform reads"
-            ),
-            Miswritten::NotFromRoot => format!(
-                "unit {name:?} has {field} {raw:?}: write a path from the root, such as {example}"
-            ),
-        }));
+        found.push(unreadable(&format!(
+            "unit {name:?} has {field} {raw:?}: {}",
+            why.advice(example)
+        )));
     }
     if fit && !unit.path.is_empty() {
         let directory = file_name(&unit.path);
@@ -290,7 +302,8 @@ fn own(
     for entry in &declaration.entry.to_vec() {
         if miswritten(entry).is_some() {
             found.push(unreadable(&format!(
-                "unit {name:?} has entry {entry:?}: write a path from the root, such as apps/cli/{example}"
+                "unit {name:?} has entry {entry:?}: {}",
+                Miswritten::NotFromRoot.advice(&format!("apps/cli/{example}"))
             )));
         } else if !layout.has_comments(file_name(entry)) {
             found.push(unreadable(&format!(

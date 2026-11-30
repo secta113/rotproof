@@ -24,7 +24,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::declaration::{Allowed, DECLARATION, Declaration};
 use crate::dependencies::python::normalize;
 use crate::direction::{Forbidden, Rule};
-use crate::layers::{Language, Layout, Place, table};
+use crate::layers::{Language, Layout, Place, of_unit, table};
+use crate::text::line_text;
 use crate::units::Unit;
 
 /// What the guide says of this rule in the section on the layers, for a project of `language`.
@@ -132,15 +133,6 @@ fn compared(language: Language, name: &str) -> String {
     }
 }
 
-/// The name a stack goes by in a message.
-fn stack_name(language: Language) -> &'static str {
-    match language {
-        Language::Python => "python",
-        Language::TypeScript => "typescript",
-        Language::Rust => "rust",
-    }
-}
-
 /// The layers and levels `allowed` may be written for: those of the table the rule judges.
 fn judged_keys() -> Vec<String> {
     let mut keys = Vec::new();
@@ -241,7 +233,7 @@ impl Allowlist {
         let mut entries = Vec::new();
         for (key, names) in &layout.allowed {
             entries.push(Entry {
-                scope: Scope::Layout(stack_name(language).to_string()),
+                scope: Scope::Layout(language.stack().to_string()),
                 key: key.clone(),
                 names: names
                     .iter()
@@ -417,11 +409,7 @@ impl Allowlist {
             slot.0.insert(one.line);
             slot.1.insert(&one.shown);
         }
-        let whose = if unit.is_empty() {
-            place.to_string()
-        } else {
-            format!("{place} of unit {unit}")
-        };
+        let whose = of_unit(place, unit);
         let mut packages: Vec<_> = packages.into_iter().collect();
         packages.sort_by_key(|(package, (lines, _))| (lines.first().copied(), *package));
         packages
@@ -440,7 +428,7 @@ impl Allowlist {
                          check): imports {}, of the package {package}, which {whose} may not import{}\n{}",
                         shown.join(", "),
                         super::on_lines(&lines),
-                        source.lines().nth(line - 1).unwrap_or("").trim()
+                        line_text(source, line)
                     ),
                     rule: Rule::InnerIo {
                         names: shown.iter().map(|name| name.to_string()).collect(),

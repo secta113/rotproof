@@ -30,7 +30,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use crate::declaration::Declared;
-use crate::text::line_of;
+use crate::text::{line_of, line_text};
 
 /// The words that fail in a comment: the first four put off a finding, and the last, at [`KNOWLEDGE`], keeps
 /// knowledge in the code.
@@ -71,15 +71,14 @@ pub enum TodoLink {
 
 impl TodoLink {
     /// The values `todo_link` takes, in the order a message names them
-    pub const KNOWN: [&'static str; 2] = ["number", "key"];
+    pub const KNOWN: [&'static str; 2] =
+        [Self::Number.reference_name(), Self::Key.reference_name()];
 
     /// The link a declaration's `value` names, or `None` for a value that is none of [`TodoLink::KNOWN`].
     pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "number" => Some(Self::Number),
-            "key" => Some(Self::Key),
-            _ => None,
-        }
+        [Self::Number, Self::Key]
+            .into_iter()
+            .find(|link| link.reference_name() == value)
     }
 
     /// The accepted form as a comment writes it, with a reference that stands for any
@@ -91,7 +90,7 @@ impl TodoLink {
     }
 
     /// What the reference is called in a sentence: the issue's number, or its key
-    pub fn reference_name(self) -> &'static str {
+    pub const fn reference_name(self) -> &'static str {
         match self {
             Self::Number => "number",
             Self::Key => "key",
@@ -170,7 +169,7 @@ impl Markers {
         format!(
             "no comment holds {} (fix the finding now, write it as one line in the task's issue, or let it go; \
              then take the comment out. Why the code is written so stays, without the word{tracked})",
-            either(words)
+            joined_with_or(words)
         )
     }
 
@@ -217,7 +216,7 @@ impl Markers {
 }
 
 /// Markers as a sentence says any of them: the words joined with commas, and the last with "or".
-pub fn either(words: &[&str]) -> String {
+pub fn joined_with_or(words: &[&str]) -> String {
     match words {
         [one] => one.to_string(),
         [rest @ .., last] => format!("{} or {last}", rest.join(", ")),
@@ -254,7 +253,6 @@ pub fn in_file(
     comments: &[(usize, String)],
     link: Option<TodoLink>,
 ) -> Vec<Line> {
-    let lines: Vec<&str> = source.lines().collect();
     let mut found: BTreeMap<usize, Line> = BTreeMap::new();
     for (at, comment) in comments {
         // Where the reference last taken ends: a word inside it is no marker. A comment of several lines is named at
@@ -269,7 +267,7 @@ pub fn in_file(
             let line = found.entry(number).or_insert_with(|| Line {
                 path: path.to_string(),
                 number,
-                text: lines[number - 1].trim().to_string(),
+                text: line_text(source, number).to_string(),
                 positions: Vec::new(),
                 linked: Vec::new(),
             });

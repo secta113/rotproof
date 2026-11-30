@@ -139,9 +139,10 @@ struct Call {
     positional: usize,
     keywords: Vec<String>,
     unpacked: bool,
-    first: Argument,
+    /// The module an import by a call names, the argument `name` of `__import__` and of `import_module`
+    module: Argument,
     /// What the first positional argument is, for the rules that ask whether it is `None` or a string
-    lead: First,
+    first: First,
     /// The line of its arguments, which is where an import by a call is said to be
     arguments_line: usize,
 }
@@ -251,7 +252,7 @@ impl Reader<'_> {
             .keywords
             .iter()
             .any(|keyword| keyword.arg.is_none());
-        let first = match arguments.find_argument_value("name", 0) {
+        let module = match arguments.find_argument_value("name", 0) {
             Some(Expr::StringLiteral(module)) => {
                 Argument::Literal(module.value.to_str().to_string())
             }
@@ -259,13 +260,13 @@ impl Reader<'_> {
             None if starred || kwargs => Argument::Other,
             None => Argument::Absent,
         };
-        let lead = match arguments.args.first() {
+        let first = match arguments.args.first() {
             Some(Expr::NoneLiteral(_)) => First::Null,
             Some(Expr::StringLiteral(_)) => First::Text,
             _ => First::Other,
         };
         Call {
-            lead,
+            first,
             positional: arguments
                 .args
                 .iter()
@@ -277,7 +278,7 @@ impl Reader<'_> {
                 .filter_map(|keyword| keyword.arg.as_ref().map(|name| name.to_string()))
                 .collect(),
             unpacked: starred || kwargs,
-            first,
+            module,
             arguments_line: self.line(arguments.range.start().to_usize()),
         }
     }
@@ -497,25 +498,7 @@ impl Reader<'_> {
                 }
                 Entry::Pending(pending) => pending,
             };
-            let Some((first, rest)) = pending.chain.split_first() else {
-                continue;
-            };
-            let names: Vec<String> = match self.resolve(pending.scope, first) {
-                Resolved::Imports(targets) => targets
-                    .into_iter()
-                    .map(|target| {
-                        std::iter::once(target.as_str())
-                            .chain(rest.iter().map(String::as_str))
-                            .collect::<Vec<_>>()
-                            .join(".")
-                    })
-                    .collect(),
-                Resolved::Unbound if is_builtin(first) => {
-                    vec![format!("builtins.{}", pending.chain.join("."))]
-                }
-                Resolved::Unbound | Resolved::Own => continue,
-            };
-            for name in names {
+            for name in self.names_of(pending.scope, &pending.chain) {
                 // Code that is run from what is no code a reader can read, whether it is called or handed on
                 if RUNS_CODE.contains(&name.as_str()) && !pending.in_type {
                     unread.push((pending.line, name.clone()));
@@ -523,7 +506,7 @@ impl Reader<'_> {
                 if let Some(call) = &pending.call
                     && IMPORTS.contains(&name.as_str())
                 {
-                    match &call.first {
+                    match &call.module {
                         Argument::Literal(module) => {
                             let parts: Vec<String> = module.split('.').map(String::from).collect();
                             // A relative name (`".x"`) has an empty part: it needs the package it is taken from
@@ -542,7 +525,7 @@ impl Reader<'_> {
                         positional: call.positional,
                         keywords: call.keywords.clone(),
                         unpacked: call.unpacked,
-                        first: call.lead,
+                        first: call.first,
                     },
                     None => How::Value,
                 };
@@ -567,7 +550,7 @@ impl Reader<'_> {
                 positional: pending.call.positional,
                 keywords: pending.call.keywords.clone(),
                 unpacked: pending.call.unpacked,
-                first: pending.call.lead,
+                first: pending.call.first,
             })
             .collect();
         methods.sort_by_key(|method| method.line);
@@ -582,11 +565,17 @@ impl Reader<'_> {
 
     /// What the callee of a call of an attribute resolves to, when its chain starts at an import or at a builtin.
     fn callee(&self, pending: &PendingMethod) -> Vec<String> {
-        let Some((first, rest)) = pending.chain.as_ref().and_then(|chain| chain.split_first())
-        else {
+        self.names_of(pending.scope, pending.chain.as_deref().unwrap_or_default())
+    }
+
+    /// The dotted names a chain of attributes stands for in `scope`, when its first name is an import (one name for
+    /// each module it binds, in the order of the bindings) or an unbound builtin (`builtins.<chain>`); none for a name
+    /// the file defines, an unbound name that is no builtin, and an empty chain.
+    fn names_of(&self, scope: usize, chain: &[String]) -> Vec<String> {
+        let Some((first, rest)) = chain.split_first() else {
             return Vec::new();
         };
-        match self.resolve(pending.scope, first) {
+        match self.resolve(scope, first) {
             Resolved::Imports(targets) => targets
                 .into_iter()
                 .map(|target| {
@@ -597,11 +586,7 @@ impl Reader<'_> {
                 })
                 .collect(),
             Resolved::Unbound if is_builtin(first) => {
-                let whole = std::iter::once(first.as_str())
-                    .chain(rest.iter().map(String::as_str))
-                    .collect::<Vec<_>>()
-                    .join(".");
-                vec![format!("builtins.{whole}")]
+                vec![format!("builtins.{}", chain.join("."))]
             }
             Resolved::Unbound | Resolved::Own => Vec::new(),
         }

@@ -3,8 +3,8 @@
 //! answered if its agent reads the guide, which `rotproof create` and `rotproof init` ask and `rotproof check` fails
 //! on.
 
-use crate::layers::declaration;
-use crate::tree::{exactly, read_text};
+use crate::declaration::parsed;
+use crate::tree::{exactly, read_exact, read_text};
 use domain::declaration::{DECLARATION, Declared, unreadable};
 use domain::guide::guide_named;
 use domain::layers::known_stacks;
@@ -22,7 +22,7 @@ pub fn guide_for(tree: &dyn Tree, stack: Option<&str>, ui: Option<&str>) -> Resu
         Some(stack) => (stack.to_string(), ui.map(str::to_string)),
         None => {
             let stacks = known_stacks().join(", ");
-            match declaration(tree).map_err(|e| e.to_string())? {
+            match parsed(tree).map_err(|e| e.to_string())? {
                 Some(Ok(declaration)) => (declaration.stack, declaration.ui),
                 None => {
                     return Err(format!(
@@ -50,10 +50,7 @@ pub fn map_problems(tree: &dyn Tree, declared: &Declared) -> Vec<String> {
     if declared.layout.is_none() {
         return Vec::new();
     }
-    let Some(text) = exactly(tree, AGENTS)
-        .ok()
-        .and_then(|(path, _)| read_text(tree, &path).ok())
-    else {
+    let Some(text) = read_exact(tree, AGENTS) else {
         return Vec::new();
     };
     stale_map(declared, &text)

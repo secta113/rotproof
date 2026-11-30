@@ -22,10 +22,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
 use super::venv::Venv;
-use super::{Ask, Read, holder, listing, without_import};
+use super::{Ask, ManifestsRead, holder, listing, without_import};
+use crate::direction::layer_files;
 use crate::direction::python::{package_files, path_of};
-use crate::direction::{entry_files, layer_files};
-use crate::tree::{Resolver, code_files, read_code};
+use crate::tree::{Resolver, code_files, entry_files, read_code};
 use domain::code::module_parts;
 use domain::declaration::{DECLARATION, Declared};
 use domain::dependencies::python::{distribution_of, normalize};
@@ -139,17 +139,10 @@ pub(super) fn python(
     places: &[&Place],
     ask: Ask,
     found: &mut Vec<String>,
-) -> io::Result<Read> {
+) -> io::Result<ManifestsRead> {
     let units = &declared.units;
     let entries = declared.entries(&table());
-    let manifest_of = |unit: &Unit| {
-        let dir = if unit.declared {
-            unit.root.as_str()
-        } else {
-            ""
-        };
-        join(dir, &layout.manifest)
-    };
+    let manifest_of = |unit: &Unit| join(unit.manifest_dir(), &layout.manifest);
     let mut listings: BTreeMap<String, Listing> = BTreeMap::new();
     let mut tried: BTreeSet<String> = BTreeSet::new();
     for unit in units {
@@ -192,23 +185,24 @@ pub(super) fn python(
     };
     // The files that are moving, for the packages they import alone: no manifest is compared with them, as none is with
     // the code outside the layers
-    if let Ask::Moving(moving) = ask {
-        // The code of the layers is no part of what was asked for
-        return Ok(Read {
-            moving: moved(tree, parsers, units, &imports, moving, &manifest_of)?
-                .into_iter()
-                .map(|(_, used)| used)
-                .filter(|used| used.unit.is_none())
-                .collect(),
-            ..Read::default()
-        });
-    }
+    let moving = match ask {
+        Ask::Moving(moving) => {
+            // The code of the layers is no part of what was asked for
+            return Ok(ManifestsRead {
+                moving: moved(tree, parsers, units, &imports, moving, &manifest_of)?
+                    .into_iter()
+                    .map(|(_, used)| used)
+                    .filter(|used| used.unit.is_none())
+                    .collect(),
+                ..ManifestsRead::default()
+            });
+        }
+        Ask::Whole(moving) => moving,
+    };
     // Where a runtime dependency is used by the files that are moving, which count for that and nothing else
     let mut moved_by: BTreeMap<String, Vec<Use>> = BTreeMap::new();
-    if let Ask::Whole(moving) = ask {
-        for (manifest, used) in moved(tree, parsers, units, &imports, moving, &manifest_of)? {
-            moved_by.entry(manifest).or_default().push(used);
-        }
+    for (manifest, used) in moved(tree, parsers, units, &imports, moving, &manifest_of)? {
+        moved_by.entry(manifest).or_default().push(used);
     }
     let mut files: Vec<File> = Vec::new();
     let package_files = package_files(tree, layout, &table(), units)?;
@@ -279,9 +273,9 @@ pub(super) fn python(
         }
     }
     let without = without_import(declared, Language::Python);
-    let mut read = Read {
+    let mut read = ManifestsRead {
         packages,
-        ..Read::default()
+        ..ManifestsRead::default()
     };
     let mut venvs = Venvs::new(tree);
     for (manifest, listing) in &listings {

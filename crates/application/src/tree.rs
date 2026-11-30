@@ -128,6 +128,60 @@ pub fn is_file(tree: &dyn Tree, path: &str) -> bool {
     exactly(tree, path).is_ok_and(|(_, is_dir)| !is_dir)
 }
 
+/// Whether `path` names a directory exactly, as [`exactly`] reads it.
+pub fn is_dir(tree: &dyn Tree, path: &str) -> bool {
+    exactly(tree, path).is_ok_and(|(_, is_dir)| is_dir)
+}
+
+/// The text of the file `path` names exactly, as [`read_text`] reads it: `None` when it does not, or it cannot be read.
+pub fn read_exact(tree: &dyn Tree, path: &str) -> Option<String> {
+    let (found, _) = exactly(tree, path).ok()?;
+    read_text(tree, &found).ok()
+}
+
+/// What a file that is read by its exact name holds.
+pub enum Named {
+    /// Its text, as [`read_written`] gives it, with how it was written
+    Text { text: String, was: Written },
+    /// Why it is not read: a directory, or there only under another spelling
+    Problem(String),
+    /// There is no such file
+    Missing,
+}
+
+/// The file `path` (from the root), which `noun` names in what is said of it (`approvals`): read by its exact name, as
+/// a file Linux would not find approves or freezes nothing there, so it does so nowhere. An error is a file that is
+/// there and could not be read.
+pub fn named_file(tree: &dyn Tree, path: &str, noun: &str) -> io::Result<Named> {
+    let found = match lookup(tree, "", path) {
+        Lookup::Found {
+            path,
+            is_dir: false,
+        } => path,
+        Lookup::Found { is_dir: true, .. } => {
+            return Ok(Named::Problem(format!("{path} is a directory")));
+        }
+        Lookup::Spelled(on_disk) => {
+            return Ok(Named::Problem(format!(
+                "{on_disk} is not read: the {noun} file is {path}, by its exact name"
+            )));
+        }
+        Lookup::Missing => return Ok(Named::Missing),
+    };
+    let (text, was) = read_written(tree, &found)?;
+    Ok(Named::Text { text, was })
+}
+
+/// The entry files that are there as files, each with itself as its place. They are code outside the layers, so the
+/// walk of the layers does not find them.
+pub(crate) fn entry_files<'a>(tree: &dyn Tree, entries: &'a [Place]) -> Vec<(String, &'a Place)> {
+    entries
+        .iter()
+        .filter(|entry| is_file(tree, &entry.path))
+        .map(|entry| (entry.path.clone(), entry))
+        .collect()
+}
+
 /// Where `path` (from the root) lands as the operating system resolves it ([`Tree::landed`]): the longest beginning of
 /// it that lands inside the root, with the rest as written, so an import that names a module without its extension, or
 /// a name inside a file, lands by the directory it is in. On Windows, a directory in another case, with dots or spaces
@@ -182,7 +236,7 @@ pub fn code_files(
     dir: &str,
     is_code: impl Fn(&str) -> bool,
 ) -> io::Result<Vec<String>> {
-    if !exactly(tree, dir).is_ok_and(|(_, is_dir)| is_dir) {
+    if !is_dir(tree, dir) {
         return Ok(Vec::new());
     }
     Ok(tree
@@ -430,25 +484,6 @@ pub mod fake {
                 .remove(path)
                 .map(|_| ())
                 .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, path.to_string()))
-        }
-
-        fn remove_dir(&self, dir: &str) -> io::Result<()> {
-            let inside = format!("{dir}/");
-            let holds = self
-                .files
-                .borrow()
-                .keys()
-                .any(|path| path.starts_with(&inside))
-                || self
-                    .dirs
-                    .borrow()
-                    .iter()
-                    .any(|path| path.starts_with(&inside));
-            if holds {
-                return Err(io::Error::other(format!("{dir} is not empty")));
-            }
-            self.dirs.borrow_mut().remove(dir);
-            Ok(())
         }
     }
 }

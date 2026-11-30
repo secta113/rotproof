@@ -126,6 +126,11 @@ fn report(name: &str, problems: Result<Vec<String>, String>) -> bool {
     problems.is_empty()
 }
 
+/// An in-process check under its name: what it found is printed ([`report`]), and the name goes with whether it passed.
+fn check(name: &str, problems: Result<Vec<String>, String>) -> (&str, bool) {
+    (name, report(name, problems))
+}
+
 fn read(root: &Path, file: &str) -> Result<String, String> {
     fs::read_to_string(root.join(file)).map_err(|e| format!("cannot read {file}: {e}"))
 }
@@ -182,21 +187,36 @@ fn map(root: &Path) -> Result<Vec<String>, String> {
 fn toolchain(root: &Path) -> Result<Vec<String>, String> {
     Ok(drift::toolchain_problems(
         &read(root, "rust-toolchain.toml")?,
-        &read(root, "Dockerfile")?,
-        &read(root, ".github/workflows/ci.yml")?,
+        &read(root, drift::DOCKERFILE)?,
+        &read(root, drift::CI_WORKFLOW)?,
     ))
 }
 
+const README: &str = "README.md";
+const SPECIFICATION: &str = "SPECIFICATION.md";
+const TRANSLATION: &str = "README.ja.md";
+
+/// The README, the specification and the Japanese README, each with its name and text. The README is first: the
+/// checks of `drift` that read them take the first for the README.
+fn docs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
+    [README, SPECIFICATION, TRANSLATION]
+        .into_iter()
+        .map(|name| Ok((name, read(root, name)?)))
+        .collect()
+}
+
+/// `docs` as the checks of `drift` take them: each name with its text.
+fn named<'a>(docs: &'a [(&'static str, String)]) -> Vec<(&'static str, &'a str)> {
+    docs.iter()
+        .map(|(name, text)| (*name, text.as_str()))
+        .collect()
+}
+
 fn install_version(root: &Path) -> Result<Vec<String>, String> {
-    let (readme, specification) = (read(root, "README.md")?, read(root, "SPECIFICATION.md")?);
-    let japanese = read(root, "README.ja.md")?;
+    let docs = docs(root)?;
     Ok(drift::install_problems(
         &read(root, "Cargo.toml")?,
-        &[
-            ("README.md", &readme),
-            ("SPECIFICATION.md", &specification),
-            ("README.ja.md", &japanese),
-        ],
+        &named(&docs),
     ))
 }
 
@@ -204,24 +224,16 @@ fn install_version(root: &Path) -> Result<Vec<String>, String> {
 /// npm, so its links to another file are full URLs, and a link inside the page or into this repository names a file
 /// that is tracked and a heading that is there
 fn doc_links(root: &Path) -> Result<Vec<String>, String> {
-    let (readme, specification) = (read(root, "README.md")?, read(root, "SPECIFICATION.md")?);
-    let japanese = read(root, "README.ja.md")?;
-    Ok(drift::link_problems(
-        &tracked(root)?,
-        &[
-            ("README.md", &readme),
-            ("SPECIFICATION.md", &specification),
-            ("README.ja.md", &japanese),
-        ],
-    ))
+    let docs = docs(root)?;
+    Ok(drift::link_problems(&tracked(root)?, &named(&docs)))
 }
 
 /// Where the Japanese README was left behind the README it translates: it pins the README's hash
 fn translation(root: &Path) -> Result<Vec<String>, String> {
     Ok(drift::translation_problems(
-        &read(root, "README.md")?,
-        "README.ja.md",
-        &read(root, "README.ja.md")?,
+        &read(root, README)?,
+        TRANSLATION,
+        &read(root, TRANSLATION)?,
     ))
 }
 
@@ -289,8 +301,11 @@ fn comment_width(root: &Path) -> Result<Vec<String>, String> {
 
 /// The version of cargo-about the Dockerfile and the licenses workflow install
 fn pinned_about(root: &Path) -> Result<String, String> {
-    licenses::pinned_version(&read(root, "Dockerfile")?, &read(root, licenses::WORKFLOW)?)
-        .map_err(|problems| problems.join("\n"))
+    licenses::pinned_version(
+        &read(root, drift::DOCKERFILE)?,
+        &read(root, licenses::WORKFLOW)?,
+    )
+    .map_err(|problems| problems.join("\n"))
 }
 
 /// The crates the binary links: normal dependencies on every platform, as in about.toml
@@ -417,40 +432,16 @@ fn main() -> ExitCode {
         .iter()
         .map(|(name, limit, args)| (*name, run(&cargo, name, *limit, args)))
         .collect();
-    results.push(("Map (AGENTS.md)", report("Map (AGENTS.md)", map(root))));
-    results.push((
-        "Toolchain version",
-        report("Toolchain version", toolchain(root)),
-    ));
-    results.push((
-        "Install version (README)",
-        report("Install version (README)", install_version(root)),
-    ));
-    results.push(("Links (README)", report("Links (README)", doc_links(root))));
-    results.push((
-        "Translation (README)",
-        report("Translation (README)", translation(root)),
-    ));
-    results.push((
-        "Dependencies (workspace)",
-        report("Dependencies (workspace)", dependencies(root)),
-    ));
-    results.push((
-        "Third-party licenses",
-        report("Third-party licenses", licenses_list(&cargo, root)),
-    ));
-    results.push((
-        "Layers (Rotproof)",
-        report("Layers (Rotproof)", layers::problems(root)),
-    ));
-    results.push((
-        "Domain calls no port",
-        report("Domain calls no port", domain_pure(root)),
-    ));
-    results.push((
-        "Comment width",
-        report("Comment width", comment_width(root)),
-    ));
+    results.push(check("Map (AGENTS.md)", map(root)));
+    results.push(check("Toolchain version", toolchain(root)));
+    results.push(check("Install version (README)", install_version(root)));
+    results.push(check("Links (README)", doc_links(root)));
+    results.push(check("Translation (README)", translation(root)));
+    results.push(check("Dependencies (workspace)", dependencies(root)));
+    results.push(check("Third-party licenses", licenses_list(&cargo, root)));
+    results.push(check("Layers (Rotproof)", layers::problems(root)));
+    results.push(check("Domain calls no port", domain_pure(root)));
+    results.push(check("Comment width", comment_width(root)));
     println!("\n{}", "=".repeat(40));
     for (name, ok) in &results {
         println!(" {name:<24}: {}", if *ok { "PASSED" } else { "FAILED" });

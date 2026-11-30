@@ -76,7 +76,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
-use crate::layers::{Place, importable};
+use crate::layers::{Place, importable, is_or_holds, of_unit};
 use crate::paths::{parent, within};
 use crate::units::Unit;
 
@@ -90,7 +90,7 @@ const PROTOCOL: &str = "protocol";
 /// (`domain::vocabulary`).
 pub(crate) const PROTOCOL_INBOUND: &str = "protocol.inbound";
 /// The layer of the concepts, which `protocol.inbound` and every `composition` read in a shared unit.
-pub(crate) const DOMAIN: &str = "domain";
+pub const DOMAIN: &str = "domain";
 /// The places the example of a layer to import in a finding is taken from, the first that the unit holds: the input
 /// ports first, since that is what another unit is read for, then the rest in the order of the table.
 const EXAMPLES: [&str; 9] = [
@@ -190,14 +190,7 @@ impl Way {
 /// `absent` does not take out, as the place or as the layer around it (a unit that lacks `protocol` has no
 /// `protocol.inbound`). A unit that lacks them all is given the first.
 pub fn example_of(unit: &Unit) -> &'static str {
-    let lacks = |place: &str| {
-        unit.absent.iter().any(|absent| {
-            place == absent
-                || place
-                    .split_once('.')
-                    .is_some_and(|(layer, _)| layer == absent)
-        })
-    };
+    let lacks = |place: &str| unit.absent.iter().any(|absent| is_or_holds(absent, place));
     EXAMPLES
         .into_iter()
         .find(|place| !lacks(place))
@@ -377,7 +370,7 @@ pub fn verdict(from: &Place, to: Landing, way: &Way) -> Verdict {
         }
     };
     let refuse = |reason: String| Verdict::Forbidden {
-        described: format!("in {} of unit {t}", to.name),
+        described: format!("in {}", of_unit(&to.name, t)),
         reason,
     };
     let wires = from.name == COMPOSITION && from.unit.app;

@@ -37,15 +37,11 @@ pub fn comments(source: &str) -> Vec<(usize, String)> {
 /// The source with every comment and every string or character literal blanked with spaces, its line breaks kept: the
 /// code alone, at the same byte offsets and on the same lines.
 pub fn code(source: &str) -> String {
-    let mut bytes = source.as_bytes().to_vec();
-    for (_, start, end) in spans(source) {
-        for byte in &mut bytes[start..end] {
-            if *byte != b'\n' {
-                *byte = b' ';
-            }
-        }
-    }
-    String::from_utf8(bytes).expect("only whole characters are blanked, each byte with a space")
+    let ranges: Vec<(usize, usize)> = spans(source)
+        .into_iter()
+        .map(|(_, start, end)| (start, end))
+        .collect();
+    blanked(source, &ranges)
 }
 
 /// One token of the code alone, as [`code`] leaves it: an identifier or a keyword, `::`, or any other byte that is not
@@ -79,6 +75,11 @@ pub fn tokens(code: &str) -> Vec<(usize, Token)> {
         }
     }
     out
+}
+
+/// Whether the `>` at token `j` of `tokens` ends `->`, which closes no angle group.
+pub(crate) fn is_arrow(tokens: &[(usize, Token)], j: usize) -> bool {
+    j > 0 && tokens[j - 1].1 == Token::Punct('-') && tokens[j - 1].0 + 1 == tokens[j].0
 }
 
 /// Every path the code alone ([`code`]) names from one of the words `starts` (such as `crate`, `super`, `self` or the
@@ -276,11 +277,10 @@ fn alias_of(tokens: &[(usize, Token)], i: usize) -> Option<(String, Vec<String>)
     let mut j = i + 2;
     if tokens.get(j).map(|(_, t)| t) == Some(&Token::Punct('<')) {
         let mut depth = 0usize;
-        while let Some((at, token)) = tokens.get(j) {
-            let arrow = j > 0 && tokens[j - 1].1 == Token::Punct('-') && tokens[j - 1].0 + 1 == *at;
+        while let Some((_, token)) = tokens.get(j) {
             match token {
                 Token::Punct('<') => depth += 1,
-                Token::Punct('>') if !arrow => {
+                Token::Punct('>') if !is_arrow(tokens, j) => {
                     depth = depth.saturating_sub(1);
                     if depth == 0 {
                         j += 1;

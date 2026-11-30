@@ -283,7 +283,7 @@ mod tests {
 
     use super::*;
     use crate::outbound::disk::Disk;
-    use domain::code::Landing;
+    use domain::code::SpecifierLanding;
 
     fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
         let root = tempfile::tempdir().unwrap();
@@ -316,14 +316,14 @@ mod tests {
         let aliases = aliases(&tree).unwrap();
         assert_eq!(aliases.problems, Vec::<String>::new());
         let at = |s: &str| aliases.resolve("src/ui/pages/home.tsx", s);
-        let at_path = |path: &str| Landing::At(Some(path.into()));
+        let at_path = |path: &str| SpecifierLanding::At(Some(path.into()));
         assert_eq!(at("@/domain/song"), at_path("src/domain/song"));
         assert_eq!(at("#theme"), at_path("src/ui/atoms/theme"));
         assert_eq!(at("~/application/play"), at_path("src/application/play"));
         // Through baseUrl when a module is there, which the caller asks the tree
         assert_eq!(
             at("domain/song"),
-            Landing::UnderBaseUrl(vec!["src/domain/song".into()])
+            SpecifierLanding::UnderBaseUrl(vec!["src/domain/song".into()])
         );
     }
 

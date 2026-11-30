@@ -3,9 +3,9 @@
 use std::io;
 
 use super::moving::Moving;
-use super::{Direction, Landings, entry_files, layer_files, misread};
-use crate::code::{is_test_module, lands, module_candidates};
-use crate::tree::{read_code, resolved};
+use super::{Direction, Landings, layer_files, misread};
+use crate::code::{is_test_module, lands, module_candidates, module_file};
+use crate::tree::{entry_files, read_code, resolved};
 use domain::code::{Aliases, Reach, is_source, without_extension};
 use domain::declaration::Declared;
 use domain::definitions::Shape;
@@ -16,7 +16,8 @@ use domain::layers::{Language, Layout, Place};
 use domain::outside::{asks, outside as outside_of};
 use domain::paths::{join, parent, relative};
 use domain::readers::read_of;
-use domain::units::Unit;
+use domain::text::line_of;
+use domain::units::{Unit, declared_roots};
 use domain::units_doc::link;
 use domain::vocabulary;
 use protocol::outbound::Parsers;
@@ -47,11 +48,7 @@ pub(super) fn typescript<'a>(
     let mut links = Vec::new();
     let mut outside = Vec::new();
     // The packages are the declared units': the implicit unit of a project that declares none is no package
-    let roots: Vec<String> = units
-        .iter()
-        .filter(|unit| unit.declared)
-        .map(|unit| unit.root.clone())
-        .collect();
+    let roots = declared_roots(units);
     let aliases = parsers.typescript_aliases(tree, &roots)?;
     let mut found: Vec<String> = aliases
         .problems
@@ -78,8 +75,7 @@ pub(super) fn typescript<'a>(
         // cannot read is the walk's finding above, and gives no second one
         if let Ok(outline) = parsers.outline(Language::TypeScript, &source, &path) {
             for definition in outline.iter().filter(|d| d.shape == Shape::Enum) {
-                let before = source.get(..definition.start).unwrap_or_default();
-                let line = before.matches('\n').count() + 1;
+                let line = line_of(&source, definition.start);
                 forbidden.push(enum_written(&path, line, &definition.names.join(".")));
             }
         }
@@ -154,7 +150,7 @@ pub(super) fn typescript<'a>(
             };
             // A `protocol.inbound` importing the `domain` of its own unit is judged by what the file it lands in
             // defines, and by the table when that cannot be told: no file is there, or it cannot be parsed
-            let finding = match (to, landing_file(tree, &target)) {
+            let finding = match (to, module_file(tree, &target)) {
                 (Landing::Place(place), Some(file)) if vocabulary::applies(from, place) => {
                     match landings.defined(&file)? {
                         Some(defined) => vocabulary::judged(
@@ -194,14 +190,6 @@ pub(super) fn typescript<'a>(
         templates: None,
         outside,
     })
-}
-
-/// The file a module that an import lands at is, `target` being the path from the root as the import writes it: the
-/// first of the files that can make it ([`module_candidates`]) that is there. `None` when none is.
-fn landing_file(tree: &dyn Tree, target: &str) -> Option<String> {
-    module_candidates(target)
-        .into_iter()
-        .find(|file| tree.found(file) == Some(false))
 }
 
 /// What each of the files that are moving imports, resolved as it is for the files in the layers: a file that is
@@ -272,7 +260,6 @@ fn way_of(to: Landing, aliases: &Aliases, from: &str) -> Way {
 
 #[cfg(test)]
 mod tests {
-    use super::super::problems;
     use crate::tree::fake::Fake;
     use domain::declaration::{Declared, parse_declaration};
     use infrastructure::outbound::readers::Readers;
@@ -311,7 +298,7 @@ mod tests {
         ];
         all.extend_from_slice(files);
         let declared = Declared::new(parse_declaration(DECLARATION).unwrap()).unwrap();
-        problems(&Fake::new(&all), &Readers, &declared).unwrap()
+        crate::direction::read(&Fake::new(&all), &Readers, &declared).unwrap()
     }
 
     fn details(direction: &super::Direction) -> Vec<&str> {
@@ -479,7 +466,7 @@ mod tests {
                 "import { x } from \"../../../db/src/index\";\n",
             ),
         ]);
-        let found = problems(&tree, &Readers, &declared).unwrap();
+        let found = crate::direction::read(&tree, &Readers, &declared).unwrap();
         assert_eq!(found.problems, Vec::<String>::new());
         assert_eq!(
             details(&found),
@@ -549,7 +536,7 @@ mod tests {
                  import f from \"@acme/db/domain/invoice\";\n",
             ),
         ]);
-        let found = problems(&tree, &Readers, &declared).unwrap();
+        let found = crate::direction::read(&tree, &Readers, &declared).unwrap();
         // `invoice.ts/index.ts` is no file, and `invoice/index.ts` is none either. What `./dist/` leads to is not in
         // the tree and lands in no unit, so it is not judged; `x.js` is built from `x.ts`, and `y` is `y.d.ts`
         let said = |file: &str, line: usize, specifier: &str, package: &str, leads: &str| {
@@ -671,7 +658,7 @@ mod tests {
             ("packages/billing/src/domain/index.ts", ""),
             ("packages/db/src/domain/index.ts", ""),
         ]);
-        let found = problems(&tree, &Readers, &declared).unwrap();
+        let found = crate::direction::read(&tree, &Readers, &declared).unwrap();
         assert_eq!(found.problems.len(), 1, "{:?}", found.problems);
         assert!(
             found.problems[0].starts_with("packages/db/package.json: exports holds 3"),
@@ -703,7 +690,7 @@ mod tests {
             ),
             ("src/application/play.ts", ""),
         ]);
-        let found = problems(&tree, &Readers, &declared).unwrap();
+        let found = crate::direction::read(&tree, &Readers, &declared).unwrap();
         assert!(
             found.problems.is_empty() && found.forbidden.is_empty(),
             "{found:?}"
@@ -747,7 +734,7 @@ mod tests {
             ("src/domain/song.test.json", "{}"),
             ("src/domain/song.ts", ""),
         ]);
-        let found = problems(&tree, &Readers, &declared).unwrap();
+        let found = crate::direction::read(&tree, &Readers, &declared).unwrap();
         assert!(found.problems.is_empty(), "{:?}", found.problems);
         let said: Vec<&str> = found.forbidden.iter().map(|f| f.detail.as_str()).collect();
         let at = |line: usize, import: &str, target: &str| {

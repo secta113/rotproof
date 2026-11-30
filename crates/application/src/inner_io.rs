@@ -33,7 +33,7 @@ pub struct Judged {
 }
 
 /// A file of an inner layer, read.
-struct Read {
+struct LayerFile {
     path: String,
     source: String,
     layer: String,
@@ -83,7 +83,7 @@ pub fn problems(tree: &dyn Tree, parsers: &dyn Parsers, declared: &Declared) -> 
                 Language::TypeScript => Parsed::TypeScript(parsers.typescript(&source, &path)),
                 Language::Rust => Parsed::Rust,
             };
-            files.push(Read {
+            files.push(LayerFile {
                 place: place_of(declared, layer, &path),
                 path,
                 source,
@@ -203,7 +203,7 @@ pub(crate) fn of_files(
     let Some(layout) = &declared.layout else {
         return Ok(found);
     };
-    if files.is_empty() || layout.language == Language::Rust {
+    if files.is_empty() || !layout.language.reads_moving_imports() {
         return Ok(found);
     }
     // The methods the project defines are those of every file of it, the code that is moving included
@@ -254,7 +254,7 @@ fn defined_in(
     parsers: &dyn Parsers,
     declared: &Declared,
     layout: &Layout,
-    read: &[Read],
+    read: &[LayerFile],
 ) -> io::Result<Vec<Defined>> {
     let mut defined: Vec<Defined> = read
         .iter()

@@ -86,7 +86,7 @@ pub struct File {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Shape {
+pub struct Placing {
     /// `{name}` is the layer's name
     pub path: String,
     pub files: Vec<File>,
@@ -229,10 +229,10 @@ pub struct Layout {
     /// sets
     #[serde(skip)]
     pub without: Vec<String>,
-    pub layer: Shape,
+    pub layer: Placing,
     /// The levels of the layers that have them: in `path`, `{layer}` is the layer's name and `{name}` the level's.
     /// Required while this stack has a layer with levels
-    pub level: Option<Shape>,
+    pub level: Option<Placing>,
     /// Layer -> files that replace the ones in `layer`
     #[serde(default)]
     pub layers: BTreeMap<String, Override>,
@@ -309,6 +309,22 @@ pub enum Language {
 }
 
 impl Language {
+    /// The name of the stack that is read in this language: the name of its layout, and what a message calls it.
+    pub fn stack(self) -> &'static str {
+        match self {
+            Language::Python => "python",
+            Language::TypeScript => "typescript",
+            Language::Rust => "rust",
+        }
+    }
+
+    /// Whether the imports of the files that are moving are read: Python and TypeScript read them. Rust files that are
+    /// moving are counted and not read, as the imports of a Rust project are its crates' dependencies, which are no
+    /// files'.
+    pub fn reads_moving_imports(self) -> bool {
+        self != Language::Rust
+    }
+
     /// What the guide calls a test that the checks of what the program does (the environment, the I/O of the inner
     /// layers) do not judge, in this language.
     pub fn tests_in_the_guide(self) -> &'static str {
@@ -392,6 +408,26 @@ impl Place {
     /// The layer this place is, or sits in: the name of a layer, or of the layer of a level.
     pub fn layer_name(&self) -> &str {
         self.parent.as_deref().unwrap_or(&self.name)
+    }
+}
+
+/// The layer a place named `name` is or sits in: `ui` for the layer `ui` and for its level `ui.pages`.
+pub fn layer_of(name: &str) -> &str {
+    name.split_once('.').map_or(name, |(layer, _)| layer)
+}
+
+/// Whether `key` is the place named `name`, or the layer it sits in: `ui` is `ui` and `ui.pages`, `ui.pages` is itself.
+pub fn is_or_holds(key: &str, name: &str) -> bool {
+    key == name || key == layer_of(name)
+}
+
+/// The place `place` of the unit `unit`, as a message says it: `domain of unit billing`. The implicit unit has no name,
+/// and the place stands alone.
+pub fn of_unit(place: &str, unit: &str) -> String {
+    if unit.is_empty() {
+        place.to_string()
+    } else {
+        format!("{place} of unit {unit}")
     }
 }
 
@@ -499,10 +535,7 @@ impl Layout {
             imports.iter().filter(|n| has(n)).cloned().collect()
         };
         let lacks = |place: &Place| -> Vec<String> {
-            let gone = |name: &&String| {
-                let layer = name.split('.').next().unwrap_or(name);
-                absent.iter().any(|a| a == *name || a == layer)
-            };
+            let gone = |name: &&String| absent.iter().any(|a| is_or_holds(a, name));
             place
                 .imports
                 .iter()
@@ -644,8 +677,7 @@ impl Layout {
     /// Whether this layout has no place by the name `name`, a layer or a level (`ui`, `ui.pages`), because the layer it
     /// sits in is of a UI this layout is not for.
     pub fn leaves_out(&self, name: &str) -> bool {
-        let layer = name.split_once('.').map_or(name, |(layer, _)| layer);
-        self.without.iter().any(|w| w == layer)
+        self.without.iter().any(|w| w == layer_of(name))
     }
 
     /// Whether a file name is code in this stack.

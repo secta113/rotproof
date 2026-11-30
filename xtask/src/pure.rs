@@ -174,7 +174,7 @@ static DECLARED: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 /// What the forms are read in, in one file of `domain`
-struct Read {
+struct Scanned {
     /// The code, with the tests and the trait blocks blanked too
     code: String,
     /// The traits the file declares
@@ -185,7 +185,7 @@ struct Read {
     reached: Vec<(usize, usize)>,
 }
 
-fn read(source: &str) -> Read {
+fn scan(source: &str) -> Scanned {
     // The items under `#[cfg(test)]` are blanked by the reading `rotproof check` uses for the inner layers' I/O
     let code = domain::rust::without_tests(&domain::rust::code(source));
     let mut skipped: Vec<(usize, usize)> = Vec::new();
@@ -219,7 +219,7 @@ fn read(source: &str) -> Read {
         reached.push((start, end));
     }
     reached.extend(PUBLIC_FIELD.find_iter(&code).map(|m| (m.start(), m.end())));
-    Read {
+    Scanned {
         code,
         traits,
         declared,
@@ -239,7 +239,7 @@ fn own_type(text: &str, declared: &BTreeSet<String>) -> bool {
 }
 
 /// The findings in one file of `domain` at `path`: on each line, the first form found.
-fn in_file(path: &str, source: &str, read: &Read, ports: &[Form]) -> Vec<String> {
+fn in_file(path: &str, source: &str, read: &Scanned, ports: &[Form]) -> Vec<String> {
     let mut problems = Vec::new();
     let mut at = 0;
     for (number, line) in read.code.split('\n').enumerate() {
@@ -281,10 +281,10 @@ fn signature_end(code: &str, start: usize) -> usize {
 /// Every finding in `files` (path, text) of `domain`, beside the files of the ports `ports`, with the floor: at least
 /// one file of each read, and every port Rotproof has found as a trait among the ports.
 pub fn problems(files: &[(String, String)], ports: &[(String, String)]) -> Vec<String> {
-    let read: Vec<Read> = files.iter().map(|(_, source)| read(source)).collect();
+    let read: Vec<Scanned> = files.iter().map(|(_, source)| scan(source)).collect();
     let declared: BTreeSet<String> = ports
         .iter()
-        .flat_map(|(_, source)| self::read(source).traits)
+        .flat_map(|(_, source)| scan(source).traits)
         .collect();
     let traits: BTreeSet<String> = read
         .iter()

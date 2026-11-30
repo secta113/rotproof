@@ -8,6 +8,12 @@ use domain::markdown;
 /// Fewer table rows than this means the map's format changed and nothing was read, not that the repository shrank
 pub const MIN_ROWS: usize = 10;
 
+/// The file whose base image names the toolchain version, from the root.
+pub const DOCKERFILE: &str = "Dockerfile";
+
+/// The CI workflow, from the root, whose container names the toolchain version.
+pub const CI_WORKFLOW: &str = ".github/workflows/ci.yml";
+
 /// The map in `AGENTS.md` (the `## Map` section).
 #[derive(Debug, Default)]
 pub struct Map {
@@ -151,8 +157,8 @@ pub fn toolchain_problems(toolchain: &str, dockerfile: &str, ci: &str) -> Vec<St
     };
     let mut found = Vec::new();
     for (file, versions) in [
-        ("Dockerfile", images(dockerfile, "FROM rust:")),
-        (".github/workflows/ci.yml", images(ci, "container: rust:")),
+        (DOCKERFILE, images(dockerfile, "FROM rust:")),
+        (CI_WORKFLOW, images(ci, "container: rust:")),
     ] {
         if versions.is_empty() {
             found.push(format!("{file} names no rust image"));

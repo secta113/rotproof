@@ -103,7 +103,7 @@ impl Update {
         match self {
             Update::RemoveStopHook => format!(
                 "Remove the Stop hooks that run {:?} and {:?}",
-                hook::COMMAND,
+                hook::STOP_COMMAND,
                 hook::ON_PATH
             ),
             Update::RemoveTimeHook => format!(
@@ -206,8 +206,13 @@ pub fn guide_command(files: Option<&str>, running: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::settings::{deny_rule, group};
+    use crate::settings::deny_rule;
     use serde_json::{Value, json};
+
+    /// A hook group of its own that runs `command`.
+    fn group(command: &str) -> Value {
+        json!({ "hooks": [{ "type": "command", "command": command }] })
+    }
 
     #[test]
     fn a_pre_release_of_rotproof_upgrades_and_checks_a_project() {
@@ -414,7 +419,7 @@ mod tests {
     fn settings_0_4() -> String {
         let mut settings: Value = serde_json::from_str(DENY_ONLY).unwrap();
         settings["hooks"] = json!({
-            "Stop": [group(hook::COMMAND), group(hook::ON_PATH)],
+            "Stop": [group(hook::STOP_COMMAND), group(hook::ON_PATH)],
             "SessionStart": [group(hook::TIME_COMMAND)],
             "UserPromptSubmit": [group(hook::TIME_COMMAND)],
         });

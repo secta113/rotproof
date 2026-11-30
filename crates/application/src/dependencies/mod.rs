@@ -29,7 +29,7 @@ pub const HEADING: &str = "the manifests list the dependencies the code imports"
 
 /// What one run read of the manifests of the project, for the check of the declaration that names them.
 #[derive(Debug, Default)]
-struct Read {
+struct ManifestsRead {
     /// Whether any manifest was read: a project whose manifests are all missing has nothing to compare
     any: bool,
     /// The runtime dependencies every manifest read lists, as the language compares names
@@ -99,9 +99,10 @@ pub fn problems(
     let mut found = Vec::new();
     // The files that are moving are read for one rule: a runtime dependency only they import is used. Rust has none to
     // read, as a crate that is moving is no crate of a layer or an entry file, which are the ones compared
-    let moving = match layout.language {
-        Language::Rust => Vec::new(),
-        Language::Python | Language::TypeScript => crate::direction::moving_files(tree, declared)?,
+    let moving = if layout.language.reads_moving_imports() {
+        crate::direction::moving_files(tree, declared)?
+    } else {
+        Vec::new()
     };
     let read = read_all(tree, parsers, declared, Ask::Whole(&moving), &mut found)?;
     if read.any {
@@ -136,9 +137,9 @@ fn read_all(
     declared: &Declared,
     ask: Ask,
     found: &mut Vec<String>,
-) -> io::Result<Read> {
+) -> io::Result<ManifestsRead> {
     let Some(layout) = &declared.layout else {
-        return Ok(Read::default());
+        return Ok(ManifestsRead::default());
     };
     let places = present_places(tree, declared);
     match layout.language {

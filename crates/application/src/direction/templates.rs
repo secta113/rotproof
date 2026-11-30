@@ -95,7 +95,7 @@ pub(super) fn templates(
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Direction, problems};
+    use super::super::{Direction, read};
     use crate::tree::fake::Fake;
     use domain::declaration::{Declared, parse_declaration};
     use infrastructure::outbound::readers::Readers;
@@ -106,7 +106,7 @@ mod tests {
     fn run(declaration: &str, files: &[(&str, &str)]) -> Direction {
         let declared = Declared::new(parse_declaration(declaration).unwrap())
             .unwrap_or_else(|e| panic!("{e:#?}"));
-        problems(&Fake::new(files), &Readers, &declared).unwrap()
+        read(&Fake::new(files), &Readers, &declared).unwrap()
     }
 
     fn forbidden(direction: &Direction) -> Vec<&str> {

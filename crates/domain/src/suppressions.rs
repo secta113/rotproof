@@ -17,7 +17,7 @@
 //! The comments are the ones the marker check reads, in the same files (`markers.rs`).
 
 use crate::layers::Language;
-use crate::text::line_of;
+use crate::text::{line_of, line_text};
 
 /// The Python type checkers whose comments are read: `# <checker>: ...`.
 pub const CHECKERS: [&str; 4] = ["mypy", "pyright", "pyrefly", "ty"];
@@ -64,13 +64,15 @@ pub fn in_file(
     source: &str,
     comments: &[(usize, String)],
 ) -> Vec<(String, Effect)> {
-    let lines: Vec<&str> = source.lines().collect();
     comments
         .iter()
         .filter_map(|(at, comment)| {
             let (offset, effect) = judged(language, comment)?;
             let line = line_of(source, at + offset);
-            Some((format!("{path}:{line}\n{}", lines[line - 1].trim()), effect))
+            Some((
+                format!("{path}:{line}\n{}", line_text(source, line)),
+                effect,
+            ))
         })
         .collect()
 }

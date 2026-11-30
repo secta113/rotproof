@@ -22,7 +22,7 @@ use crate::code::{Defined, First, How, Method, Use};
 use crate::environment::{owns_python, owns_python_star};
 
 use super::groups::{Excluded, Group};
-use super::{Cause, Found, python_entry};
+use super::{Cause, Found, Judgement, backticked, python_entry};
 
 /// The names of `os` that are pure: they turn a path into text or bytes and name the values that never change.
 pub const OS_PURE: [&str; 9] = [
@@ -274,24 +274,14 @@ fn split(name: &str) -> Option<(Module, String, Vec<&str>)> {
     })
 }
 
-/// What a name comes to.
-enum Verdict {
-    /// An entry of its own, with the name used under it
-    Entry(String, Option<String>),
-    /// A group's act, by this name
-    Group(Group, String),
-    /// A module used as a value
-    Module(String),
-}
-
 /// What `used` is, by the allowlists and the groups.
-fn verdict(used: &Use) -> Option<Verdict> {
+fn verdict(used: &Use) -> Option<Judgement> {
     let (module, written, rest) = split(&used.name)?;
     let Some((first, rest)) = rest.split_first() else {
         // The module itself: `from os import path` takes the module `os.path`, which is no use of it as a value
         return match used.how {
             How::Imported => None,
-            _ => Some(Verdict::Module(written)),
+            _ => Some(Judgement::Module(written)),
         };
     };
     let key = format!("{written}.{first}");
@@ -305,8 +295,8 @@ fn verdict(used: &Use) -> Option<Verdict> {
         _ => (None, false, First::Other),
     };
     let imported = used.how == How::Imported;
-    let in_group = |group: Group| Some(Verdict::Group(group, key.clone()));
-    let own = || Some(Verdict::Entry(key.clone(), None));
+    let in_group = |group: Group| Some(Judgement::Group(group, key.clone()));
+    let own = || Some(Judgement::Entry(key.clone(), None));
     match module {
         Module::Os if OS_RANDOM.contains(first) => in_group(Group::Random),
         Module::Os if OS_PURE.contains(first) => None,
@@ -338,7 +328,7 @@ fn verdict(used: &Use) -> Option<Verdict> {
             DATETIME_CLOCK
                 .iter()
                 .any(|(class, name)| class == first && name == method)
-                .then(|| Verdict::Group(Group::Clock, format!("{key}.{method}")))
+                .then(|| Judgement::Group(Group::Clock, format!("{key}.{method}")))
         }
         Module::Random if *first == RANDOM_CLASS => {
             // `random.Random(seed)` is pure; unseeded, `random.Random()` draws on the system
@@ -355,21 +345,23 @@ fn verdict(used: &Use) -> Option<Verdict> {
         }
         Module::Random => RANDOM_FUNCTIONS
             .contains(first)
-            .then(|| Verdict::Group(Group::Random, key.clone())),
+            .then(|| Judgement::Group(Group::Random, key.clone())),
         Module::Secrets => in_group(Group::Random),
         Module::Uuid => UUID_RANDOM
             .contains(first)
-            .then(|| Verdict::Group(Group::Random, key.clone())),
+            .then(|| Judgement::Group(Group::Random, key.clone())),
         Module::Io => IO_OPEN
             .contains(first)
-            .then(|| Verdict::Group(Group::Terminal, key.clone())),
-        Module::Codecs => (*first == "open").then(|| Verdict::Group(Group::Terminal, key.clone())),
+            .then(|| Judgement::Group(Group::Terminal, key.clone())),
+        Module::Codecs => {
+            (*first == "open").then(|| Judgement::Group(Group::Terminal, key.clone()))
+        }
         Module::Builtins => BUILTINS_TERMINAL
             .contains(first)
-            .then(|| Verdict::Group(Group::Terminal, (*first).to_string())),
+            .then(|| Judgement::Group(Group::Terminal, (*first).to_string())),
         Module::Pathlib => PATHLIB_CLASSES
             .contains(first)
-            .then(|| Verdict::Entry(key.clone(), rest.first().map(|name| name.to_string()))),
+            .then(|| Judgement::Entry(key.clone(), rest.first().map(|name| name.to_string()))),
     }
 }
 
@@ -379,27 +371,7 @@ pub fn judge(used: &Use) -> Option<Found> {
     if used.in_type || used.how == How::Star || owns_python(&used.name) {
         return None;
     }
-    let line = used.line;
-    Some(match verdict(used)? {
-        Verdict::Entry(entry, name) => Found {
-            line,
-            entry,
-            name,
-            cause: Cause::Used,
-        },
-        Verdict::Group(group, name) => Found {
-            line,
-            entry: group.key().to_string(),
-            name: Some(name),
-            cause: Cause::Group(group),
-        },
-        Verdict::Module(module) => Found {
-            line,
-            entry: module,
-            name: None,
-            cause: Cause::Module,
-        },
-    })
+    Some(verdict(used)?.found(used.line))
 }
 
 /// The classes of `pathlib` (as `pathlib.Path`) that the file imports and then uses in a type position alone, or not at
@@ -439,11 +411,13 @@ fn is_pathlib_class(name: &str) -> bool {
 /// The import of the module `module` (its dotted parts): `secrets` is randomness whole, so it is found where it is
 /// imported, as a module of the table is.
 pub fn judge_import(line: usize, parts: &[String]) -> Option<Found> {
-    (parts.first().map(String::as_str) == Some("secrets")).then(|| Found {
-        line,
-        entry: Group::Random.key().to_string(),
-        name: Some(parts.join(".")),
-        cause: Cause::Group(Group::Random),
+    (parts.first().map(String::as_str) == Some("secrets")).then(|| {
+        Found::new(
+            line,
+            Group::Random.key(),
+            Some(parts.join(".")),
+            Cause::Group(Group::Random),
+        )
     })
 }
 
@@ -453,11 +427,13 @@ pub fn judge_star(used: &Use) -> Option<Found> {
     (used.how == How::Star
         && STAR_MODULES.contains(&used.name.as_str())
         && !owns_python_star(&used.name))
-    .then(|| Found {
-        line: used.line,
-        entry: used.name.clone(),
-        name: None,
-        cause: Cause::Star(used.name.clone()),
+    .then(|| {
+        Found::new(
+            used.line,
+            used.name.clone(),
+            None,
+            Cause::Star(used.name.clone()),
+        )
     })
 }
 
@@ -487,12 +463,7 @@ pub fn net(method: &Method, excluded: &Excluded) -> Option<Found> {
     if !judged || (!method.unpacked && excluded.contains(name, given)) {
         return None;
     }
-    Some(Found {
-        line: method.line,
-        entry: name.to_string(),
-        name: None,
-        cause: Cause::Method,
-    })
+    Some(Found::new(method.line, name, None, Cause::Method))
 }
 
 /// The methods of the project that the net leaves out, from the methods its classes define: the ones the net would
@@ -515,13 +486,6 @@ pub fn excluded(defined: &[Defined]) -> Excluded {
 
 /// What the guide says of the names of Python: the allowlists in full, the groups, `Path` and the net.
 pub fn listing() -> String {
-    let join = |names: &[&str]| {
-        names
-            .iter()
-            .map(|name| format!("`{name}`"))
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
     let pairs = |pairs: &[(&str, &str)]| {
         pairs
             .iter()
@@ -537,33 +501,33 @@ pub fn listing() -> String {
         "  - **`os`** (and `posix` and `nt`, which it takes its names from): pure are {} and nothing else; `os.sep`, \
          `os.name`, `os.getcwd`, `os.listdir` and every other name of it is I/O (`os.urandom` and `os.getrandom` are \
          `random`).\n",
-        join(&OS_PURE)
+        backticked(&OS_PURE)
     ));
     text.push_str(&format!(
         "  - **`os.path`** (and `posixpath`, `ntpath` and `genericpath`): pure are {} and nothing else; `exists`, \
          `isfile`, `getsize`, `realpath`, `abspath`, `relpath` and every other name of it is I/O.\n",
-        join(&PATH_PURE)
+        backticked(&PATH_PURE)
     ));
     text.push_str(&format!(
         "  - **`sys`**: pure are {} and nothing else. `sys.stdin`, `sys.stdout`, `sys.stderr` and the `sys.__std*__` are \
          `terminal`, `sys.argv` and `sys.orig_argv` are `argv`, and every other name of it (`sys.exit`, `sys.path`, \
          `sys.modules`, `sys.platform`, `sys.getrecursionlimit`) is I/O.\n",
-        join(&SYS_PURE)
+        backticked(&SYS_PURE)
     ));
     text.push_str(&format!(
         "  - **`time`**: pure are {} (`sleep` waits and reads nothing), `gmtime`, `localtime`, `ctime` and `asctime` \
          with an argument that is not `None`, and `strftime` with two arguments. The clock is `time.time`, `time.time_ns` \
          and the rest of {}, and those four without an argument or with `None`, and `strftime` with one, and a reference \
          to one of them; every other name (`mktime`, `tzset`, `timezone`, `tzname`, `clock_settime`) is I/O.\n",
-        join(&TIME_PURE),
-        join(&TIME_CLOCK)
+        backticked(&TIME_PURE),
+        backticked(&TIME_CLOCK)
     ));
     text.push_str(&format!(
         "  - **`logging`**: pure are {} and nothing else; `basicConfig`, the functions of the root logger (`debug`, `info`, \
          `warning`, `warn`, `error`, `exception`, `critical`, `fatal`, `log`), every handler class, `disable`, \
          `shutdown`, `captureWarnings`, `config` and `handlers` are I/O. A method of a logger (`logger.info`) is not \
          seen, and is free.\n",
-        join(&LOGGING_PURE)
+        backticked(&LOGGING_PURE)
     ));
     text.push_str(&format!(
         "  - **The clock** (`clock`): {} and the names of `time` above, called or taken as a value \
@@ -575,14 +539,14 @@ pub fn listing() -> String {
         "  - **Randomness** (`random`): the functions of `random` ({}), `random.SystemRandom`, `random.Random()` without \
          a seed (with one, `random.Random(1)` is pure), all of `secrets`, {} of `uuid` (`uuid3`, `uuid5` and `uuid.UUID(...)` \
          are pure) and `os.urandom`.\n",
-        join(&RANDOM_FUNCTIONS),
-        join(&UUID_RANDOM)
+        backticked(&RANDOM_FUNCTIONS),
+        backticked(&UUID_RANDOM)
     ));
     text.push_str(&format!(
         "  - **The terminal and the files a builtin opens** (`terminal`): the builtins {} (a name no scope of the file \
          binds: a parameter called `input` is its own), `io.open`, `io.FileIO`, `io.open_code`, `codecs.open` and the \
          streams of `sys`. Archives (`zipfile`, `tarfile`, `gzip.open`) are not I/O here.\n",
-        join(&BUILTINS_TERMINAL)
+        backticked(&BUILTINS_TERMINAL)
     ));
     text.push_str("  - **The command-line arguments** (`argv`): `sys.argv` and `sys.orig_argv`.\n");
     text.push_str(&format!(
@@ -593,7 +557,7 @@ pub fn listing() -> String {
          too. `Path` written in a type position alone (`def load(path: str | Path)`, `-> list[Path]`) is not judged, and \
          neither is its import then, also under `if TYPE_CHECKING:` and as `from pathlib import Path as P`, whose uses of \
          `P` count.\n",
-        join(&PATHLIB_CLASSES.map(|name| format!("pathlib.{name}")).iter().map(String::as_str).collect::<Vec<_>>())
+        backticked(&PATHLIB_CLASSES.map(|name| format!("pathlib.{name}")).iter().map(String::as_str).collect::<Vec<_>>())
     ));
     text.push_str(&format!(
         "  - **A module used as a value**, and so what is done through it unread (`sh = os`, `getattr(os, \"system\")`, \
@@ -601,7 +565,7 @@ pub fn listing() -> String {
          `codecs`, `builtins` and `pathlib`; so does a star import of {} (the star import of `os`, `os.path` and \
          `pathlib` is the environment check's), and `eval`, `exec` and `importlib.import_module` or `__import__` with a \
          name that is no string literal.\n",
-        join(&STAR_MODULES)
+        backticked(&STAR_MODULES)
     ));
     text.push_str(&format!(
         "  - **A method of a path, on any receiver** (the type of what a method is called on cannot be read, so its name is \
@@ -609,9 +573,9 @@ pub fn listing() -> String {
          `x.open(name)` is not judged), with a string literal, or with a keyword of {}. A name is left out of this net when the project defines a method (a `def` in a class) of the same name and the \
          same number of parameters, not counting `self`, anywhere in it; `rotproof check` prints each name left out on every \
          run.\n",
-        join(&NET_ALWAYS),
-        join(&NET_NO_ARGUMENT),
-        join(&NET_OPEN_KEYWORDS)
+        backticked(&NET_ALWAYS),
+        backticked(&NET_NO_ARGUMENT),
+        backticked(&NET_OPEN_KEYWORDS)
     ));
     text
 }

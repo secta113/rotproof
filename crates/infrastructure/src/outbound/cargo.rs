@@ -18,18 +18,16 @@
 //! Not read: `[patch]` and `[replace]`, which can point a dependency from a registry to a path, and source files
 //! taken from another crate's directory (`#[path]`, `include!`, `[lib] path`).
 
-use toml_edit::{Document, Item, TableLike};
+use toml_edit::{Item, TableLike};
 
+use super::toml_read::{key_line, parse, table};
 use domain::code::{Dependency, Manifest, Origin};
 use domain::dependencies::rust::normalize;
 use domain::dependencies::{Dep, Kind, Listing};
-use domain::text::line_of;
 
-/// The tables of dependencies that are read, at the top or under `[target.<cfg>]`.
-const READ: [&str; 3] = ["dependencies", "build-dependencies", "build_dependencies"];
-
-/// The tables [`listing`] reads, with the kind each lists: the build dependencies are optional, as only a build script
-/// uses them, which the check does not read.
+/// The tables of dependencies, at the top or under `[target.<cfg>]`, with the kind each lists: the build dependencies
+/// are optional, as only a build script uses them, which the check does not read. [`read`] reads the ones that are not
+/// for development, which serve the tests.
 const LISTED: [(&str, Kind); 5] = [
     ("dependencies", Kind::Runtime),
     ("build-dependencies", Kind::Optional),
@@ -42,40 +40,22 @@ const LISTED: [(&str, Kind); 5] = [
 /// its package. `Err` with the line of the first error and what the parser says. A `[workspace.dependencies]` entry
 /// is no dependency of a crate, and is not listed.
 pub fn listing(source: &str) -> Result<Listing, (usize, String)> {
-    let document = Document::parse(source).map_err(|e| {
-        (
-            line_of(source, e.span().map_or(0, |span| span.start)),
-            e.message().trim().to_string(),
-        )
-    })?;
+    let document = parse(source)?;
     let top = document.as_table();
     let mut deps = Vec::new();
-    let mut add = |tables: &dyn TableLike| {
-        for (table, kind) in LISTED {
-            let Some(entries) = tables.get(table).and_then(Item::as_table_like) else {
+    for scope in scopes(top) {
+        for (name, kind) in LISTED {
+            let Some(entries) = table(scope.get(name)) else {
                 continue;
             };
             for (name, item) in entries.iter() {
-                let at = entries
-                    .get_key_value(name)
-                    .and_then(|(key, _)| key.span())
-                    .or_else(|| item.span())
-                    .map_or(0, |span| span.start);
                 deps.push(Dep {
                     name: normalize(name),
                     shown: name.to_string(),
-                    line: line_of(source, at),
+                    line: key_line(source, entries, name, item),
                     kind,
                     group: String::new(),
                 });
-            }
-        }
-    };
-    add(top);
-    if let Some(targets) = top.get("target").and_then(Item::as_table_like) {
-        for (_, target) in targets.iter() {
-            if let Some(target) = target.as_table_like() {
-                add(target);
             }
         }
     }
@@ -88,42 +68,38 @@ pub fn listing(source: &str) -> Result<Listing, (usize, String)> {
     Ok(Listing { name, deps })
 }
 
+/// The top table of a manifest, and each table under `[target.<cfg>]`: the scopes a table of dependencies sits in.
+fn scopes(top: &dyn TableLike) -> Vec<&dyn TableLike> {
+    let mut scopes = vec![top];
+    if let Some(targets) = table(top.get("target")) {
+        scopes.extend(targets.iter().filter_map(|(_, target)| table(Some(target))));
+    }
+    scopes
+}
+
 /// Read one manifest, or `Err` with the line of the first error and what the parser says.
 pub fn read(source: &str) -> Result<Manifest, (usize, String)> {
-    let document = Document::parse(source).map_err(|e| {
-        (
-            line_of(source, e.span().map_or(0, |span| span.start)),
-            e.message().trim().to_string(),
-        )
-    })?;
+    let document = parse(source)?;
     let top = document.as_table();
-    fn table(item: Option<&Item>) -> Option<&dyn TableLike> {
-        item.and_then(Item::as_table_like)
-    }
-    let mut tables: Vec<&dyn TableLike> = READ.iter().filter_map(|k| table(top.get(k))).collect();
-    if let Some(targets) = table(top.get("target")) {
-        for (_, target) in targets.iter() {
-            if let Some(target) = target.as_table_like() {
-                tables.extend(READ.iter().filter_map(|k| table(target.get(k))));
-            }
-        }
-    }
     let mut dependencies = Vec::new();
-    for deps in tables {
-        for (name, item) in deps.iter() {
-            let Some(origin) = origin(item) else {
+    for scope in scopes(top) {
+        for (name, _) in LISTED
+            .iter()
+            .filter(|(_, kind)| matches!(kind, Kind::Runtime | Kind::Optional))
+        {
+            let Some(deps) = table(scope.get(name)) else {
                 continue;
             };
-            let at = deps
-                .get_key_value(name)
-                .and_then(|(key, _)| key.span())
-                .or_else(|| item.span())
-                .map_or(0, |span| span.start);
-            dependencies.push(Dependency {
-                line: line_of(source, at),
-                name: name.to_string(),
-                origin,
-            });
+            for (name, item) in deps.iter() {
+                let Some(origin) = origin(item) else {
+                    continue;
+                };
+                dependencies.push(Dependency {
+                    line: key_line(source, deps, name, item),
+                    name: name.to_string(),
+                    origin,
+                });
+            }
         }
     }
     let workspace = table(top.get("workspace"));

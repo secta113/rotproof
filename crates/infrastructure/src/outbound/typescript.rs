@@ -32,9 +32,9 @@ pub use outline::outline;
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
-    CallExpression, ExportAllDeclaration, ExportFromDeclaration, Expression, ImportDeclaration,
-    ImportDeclarationSpecifier, ImportExpression, TSImportEqualsDeclaration, TSImportType,
-    TSModuleReference,
+    Argument, CallExpression, ExportAllDeclaration, ExportFromDeclaration, Expression,
+    ImportDeclaration, ImportDeclarationSpecifier, ImportExpression, TSImportEqualsDeclaration,
+    TSImportType, TSModuleReference,
 };
 use oxc_ast_visit::{Visit, walk};
 use oxc_parser::{Parser, ParserReturn};
@@ -159,10 +159,7 @@ impl<'a> Visit<'a> for Imports<'_> {
         let names_a_module = matches!(&it.callee, Expression::Identifier(id) if id.name == "require")
             || matches!(&it.callee, Expression::StaticMemberExpression(member)
                 if member.property.name == "resolve" && matches!(member.object, Expression::ImportMeta(_)));
-        if names_a_module
-            && it.arguments.len() == 1
-            && let Some(specifier) = it.arguments[0].as_expression().and_then(literal)
-        {
+        if names_a_module && let Some(specifier) = module_argument(&it.arguments) {
             self.add(it.span.start, specifier);
         }
         walk::walk_call_expression(self, it);
@@ -192,6 +189,15 @@ fn literal<'b>(expression: &'b Expression) -> Option<&'b str> {
             .map(|cooked| cooked.as_str()),
         _ => None,
     }
+}
+
+/// The module a call names with its one argument, when that is a literal string (`require("m")`): `None` for any other
+/// arguments.
+fn module_argument<'b>(arguments: &'b [Argument]) -> Option<&'b str> {
+    let [argument] = arguments else {
+        return None;
+    };
+    argument.as_expression().and_then(literal)
 }
 
 /// The line of the first syntax error of a parse, and what the parser says of it.

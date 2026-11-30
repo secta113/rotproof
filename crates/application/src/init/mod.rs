@@ -22,12 +22,10 @@ mod updates;
 pub use draft::draft;
 
 use crate::create::refresh;
-use crate::layers::read;
+use crate::declaration::declared;
 use crate::project::map_problems;
 use crate::tree::{exactly, read_written};
-use domain::declaration::{
-    DECLARATION, Declared, declaration_text, fields, renamed_ui, with_files,
-};
+use domain::declaration::{DECLARATION, declaration_text, fields, renamed_ui, with_files};
 use domain::layers::{chosen_ui, known_stacks};
 use domain::upgrade::{FIRST, pending};
 use protocol::inbound::{Initialized, Upgraded};
@@ -139,10 +137,7 @@ fn upgrade(
 /// absent and made later, or a unit added, would be told of nowhere else when the project is up to date. Nothing for a
 /// declaration that cannot be read.
 pub fn note_map(tree: &dyn Tree, upgraded: &mut Upgraded) {
-    let Ok(Ok(declaration)) = read(tree) else {
-        return;
-    };
-    if let Ok(declared) = Declared::new(declaration) {
+    if let Ok(Ok(declared)) = declared(tree) {
         upgraded.stale_map = map_problems(tree, &declared);
     }
 }

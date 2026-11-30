@@ -143,11 +143,6 @@ pub fn named(text: &str, target: &str, fragment: &str) -> Result<String, String>
     Ok(name.to_string())
 }
 
-/// The name of the file a path from a directory ends in: `lib.rs` for `../src/lib.rs`.
-pub fn file_name(rel: &str) -> &str {
-    rel.rsplit('/').next().unwrap_or(rel)
-}
-
 /// Whether `name` is the file `rel` names, or a path that ends in it: its parts are the last parts of `rel`, matched
 /// at the boundaries of the directories and spelled exactly (`lib.rs`, `src/lib.rs` and `rotproof/src/lib.rs` for
 /// `../rotproof/src/lib.rs`; not `rc/lib.rs`, `Lib.rs` or `/src/lib.rs`). A part that is empty, `.` or `..` is no part
@@ -363,12 +358,6 @@ mod tests {
         let many: BTreeSet<String> = (0..25).map(|n| format!("f{n:02}")).collect();
         assert!(how_to_name("x", &many, "x.py").contains("(25 defined: f00, f01,"));
         assert!(how_to_name("x", &many, "x.py").ends_with("f19, ...)"));
-    }
-
-    #[test]
-    fn a_file_is_named_by_its_last_part() {
-        assert_eq!(file_name("../src/lib.rs"), "lib.rs");
-        assert_eq!(file_name("lib.rs"), "lib.rs");
     }
 
     #[test]

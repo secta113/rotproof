@@ -17,8 +17,8 @@ use std::io;
 
 use super::moving::{Moving, python_files};
 use super::templates::templates;
-use super::{Direction, Landings, entry_files, layer_files, misread, test_dirs};
-use crate::tree::{Resolver, exactly, is_file, read_code};
+use super::{Direction, Landings, layer_files, misread, test_dirs};
+use crate::tree::{Resolver, entry_files, is_dir, is_file, read_code};
 use domain::code::{Form, module_parts};
 use domain::declaration::Declared;
 use domain::direction::{Landing, Way, edge, imports_test, judged_landing, landing_of};
@@ -257,7 +257,7 @@ pub(crate) fn package_files(
         .iter()
         .filter(|unit| unit.declared && !unit.path.is_empty())
     {
-        if !exactly(tree, &unit.path).is_ok_and(|(_, is_dir)| is_dir) {
+        if !is_dir(tree, &unit.path) {
             continue;
         }
         for (name, is_dir) in tree.entries(&unit.path)? {
@@ -273,7 +273,7 @@ pub(crate) fn package_files(
 
 #[cfg(test)]
 mod tests {
-    use super::super::problems;
+    use super::super::read;
     use crate::tree::fake::Fake;
     use domain::declaration::{Declared, parse_declaration};
     use domain::direction::Rule;
@@ -334,7 +334,7 @@ mod tests {
         }
         tree.extend(files.iter().map(|(path, text)| (path.to_string(), *text)));
         let tree: Vec<(&str, &str)> = tree.iter().map(|(p, t)| (p.as_str(), *t)).collect();
-        let found = problems(&Fake::new(&tree), &Readers, &declared).unwrap();
+        let found = read(&Fake::new(&tree), &Readers, &declared).unwrap();
         // By file, as the layers' files come before the entry files
         let mut forbidden: Vec<String> = found.forbidden.into_iter().map(|f| f.detail).collect();
         forbidden.sort();
@@ -1034,7 +1034,7 @@ mod tests {
             "from billing.domain.song import Song as S\n",
         ));
         let tree: Vec<(&str, &str)> = tree.iter().map(|(p, t)| (p.as_str(), *t)).collect();
-        let found = problems(&Fake::new(&tree), &Readers, &declared).unwrap();
+        let found = read(&Fake::new(&tree), &Readers, &declared).unwrap();
         let [one] = found.forbidden.as_slice() else {
             panic!("{:#?}", found.forbidden);
         };
