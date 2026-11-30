@@ -97,7 +97,7 @@ mod tests {
         let text = tree.text(LOG).unwrap();
         assert_eq!(text.matches("## 2026-11-16").count(), 1, "{text}");
         assert!(text.find("**Second**").unwrap() < text.find("**First**").unwrap());
-        assert!(domain::records::log_problems(&text).is_empty(), "{text}");
+        assert!(domain::log::log_problems(&text).is_empty(), "{text}");
     }
 
     #[test]

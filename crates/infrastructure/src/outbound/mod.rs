@@ -9,6 +9,7 @@ pub mod git;
 pub mod pyproject;
 pub mod python;
 pub mod readers;
+mod toml_read;
 pub mod typescript;
 
 use std::path::Path;
