@@ -5,7 +5,7 @@ use std::path::Path;
 
 use domain::approvals::{APPROVALS, Approved, Kept};
 use domain::baseline::BASELINE;
-use domain::declaration::{DECLARATION, Declared, MISSING};
+use domain::declaration::{DECLARATION, MISSING};
 use domain::layers::RECORDS_ONLY;
 use domain::markers::{MARKERS, joined_with_or};
 use domain::readers::FILE;
@@ -101,8 +101,7 @@ impl Commands for Rotproof<'_> {
 
     fn sizes(&self, root: &Path) -> Result<Sizes, String> {
         let files = self.machine.files(root);
-        let declaration = crate::layers::read(&*files).map_err(|e| e.to_string())??;
-        let declared = Declared::new(declaration).map_err(|found| found.join("\n"))?;
+        let declared = crate::layers::declared(&*files).map_err(|e| e.to_string())??;
         crate::sizes::measure(&*files, self.machine.parsers(), &declared).map_err(|e| e.to_string())
     }
 

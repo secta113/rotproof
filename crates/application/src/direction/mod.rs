@@ -11,7 +11,7 @@ mod typescript;
 use std::collections::BTreeMap;
 use std::io;
 
-use crate::tree::{code_files, exactly, is_file, program_files, read_text};
+use crate::tree::{code_files, exactly, is_dir, program_files, read_text};
 use domain::declaration::Declared;
 use domain::definitions::Definition;
 use domain::direction::{Edge, Forbidden, cycles, place_of};
@@ -153,16 +153,6 @@ pub(crate) fn layer_files<'a>(
     Ok(files)
 }
 
-/// The entry files that are there as files, each with itself as its place. They are code outside the layers, so the
-/// walk of the layers does not find them.
-pub(crate) fn entry_files<'a>(tree: &dyn Tree, entries: &'a [Place]) -> Vec<(String, &'a Place)> {
-    entries
-        .iter()
-        .filter(|entry| is_file(tree, &entry.path))
-        .map(|entry| (entry.path.clone(), entry))
-        .collect()
-}
-
 /// The directories of the project that hold tests and are no layer (`tests/` in Python, at the root of the project and
 /// in the directory and the root of each unit), those that are there. An import that lands in one is an import of a
 /// test.
@@ -174,7 +164,7 @@ pub(crate) fn test_dirs(tree: &dyn Tree, layout: &Layout, units: &[Unit]) -> Vec
     }
     dirs.sort();
     dirs.dedup();
-    dirs.retain(|dir| exactly(tree, dir).is_ok_and(|(_, is_dir)| is_dir));
+    dirs.retain(|dir| is_dir(tree, dir));
     dirs
 }
 

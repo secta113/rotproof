@@ -3,7 +3,7 @@
 //! check`.
 
 use crate::direction::problems as direction;
-use crate::layers::read;
+use crate::layers::declared;
 use crate::tree::{exactly, read_text};
 use domain::declaration::Declared;
 use domain::readers::{FILE, Read, changes, render};
@@ -60,10 +60,7 @@ pub fn refresh(
     parsers: &dyn Parsers,
     out: &dyn Writer,
 ) -> Result<Option<Change>, String> {
-    let Ok(declaration) = read(tree).map_err(|e| e.to_string())? else {
-        return Ok(None);
-    };
-    let Ok(declared) = Declared::new(declaration) else {
+    let Ok(declared) = declared(tree).map_err(|e| e.to_string())? else {
         return Ok(None);
     };
     if declared.layout.is_none() {

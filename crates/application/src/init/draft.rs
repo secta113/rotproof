@@ -4,8 +4,8 @@
 use crate::bundle::Bundle;
 use crate::direction::problems as direction;
 use crate::follows::current;
-use crate::layers::read;
-use domain::declaration::{DECLARATION, Declared};
+use crate::layers::declared;
+use domain::declaration::DECLARATION;
 use domain::units_doc::{self, DOCUMENT, FILE, KEY};
 use protocol::inbound::Upgraded;
 use protocol::outbound::{Parsers, Tree, Writer};
@@ -24,13 +24,10 @@ pub fn draft(
     out: &dyn Writer,
     upgraded: &mut Upgraded,
 ) -> Result<(), String> {
-    let Ok(declaration) = read(tree).map_err(|e| e.to_string())? else {
+    let Ok(declared) = declared(tree).map_err(|e| e.to_string())? else {
         return Ok(());
     };
-    let areas = declaration.areas.clone();
-    let Ok(declared) = Declared::new(declaration) else {
-        return Ok(());
-    };
+    let areas = declared.declaration.areas.clone();
     let units: Vec<_> = declared
         .units
         .iter()

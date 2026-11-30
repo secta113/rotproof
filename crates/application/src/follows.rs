@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use crate::bundle::Bundle;
-use crate::tree::{exactly, read_text, read_written};
+use crate::tree::{exactly, is_dir, read_text, read_written};
 use domain::bundle::{KNOWLEDGE, in_knowledge};
 use domain::definitions::selected;
 use domain::follows::content_hash;
@@ -62,7 +62,7 @@ pub fn current(
             Ok(table.map(|text| content_hash(&text)))
         }
         Followed::Directory(dir) => {
-            if !matches!(exactly(tree, &dir), Ok((_, true))) {
+            if !is_dir(tree, &dir) {
                 return Ok(None);
             }
             let paths = tree

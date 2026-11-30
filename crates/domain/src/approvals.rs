@@ -18,6 +18,8 @@ use toml_edit::{ArrayOfTables, DocumentMut, InlineTable, Item, Table, value};
 
 use crate::declaration::DECLARATION;
 use crate::direction::{Forbidden, Rule};
+use crate::entries::{Key, empty_fields, key_of, named, two_entries, unmatched};
+use crate::toml_text::{remove_entries, trailing};
 
 /// The approvals file, from the root.
 pub const APPROVALS: &str = ".config/rotproof-approved.toml";
@@ -72,27 +74,28 @@ pub fn problems(entries: &[Kept]) -> Vec<String> {
     let mut found = Vec::new();
     let mut seen = BTreeSet::new();
     for entry in entries {
-        let key = format!("{} in {}", entry.import, entry.from);
+        let key = entry.key();
+        found.extend(empty_fields(APPROVALS, key));
         for (field, text) in [
-            ("from", &entry.from),
-            ("import", &entry.import),
             ("reason", &entry.reason),
             ("approved.by", &entry.approved.by),
         ] {
             if text.trim().is_empty() {
-                found.push(format!("{APPROVALS}: the entry for {key} has no {field}"));
+                found.push(format!(
+                    "{APPROVALS}: the entry for {} has no {field}",
+                    named(key)
+                ));
             }
         }
         if DateTime::parse_from_rfc3339(&entry.approved.at).is_err() {
             found.push(format!(
-                "{APPROVALS}: the entry for {key} has approved.at {:?}, not a datetime with a time zone \
+                "{APPROVALS}: the entry for {} has approved.at {:?}, not a datetime with a time zone \
                  (2026-10-06T09:00:00+09:00)",
+                named(key),
                 entry.approved.at
             ));
         }
-        if !seen.insert((entry.from.as_str(), entry.import.as_str())) {
-            found.push(format!("{APPROVALS}: two entries for {key}"));
-        }
+        found.extend(two_entries(APPROVALS, &mut seen, key));
     }
     found
 }
@@ -111,11 +114,7 @@ pub struct Sorted<'a> {
 /// Sort `found` by the approvals `entries`: an entry approves every forbidden import of its import in its file, on any
 /// line.
 pub fn sort<'a>(found: &'a [Forbidden], entries: &'a [Kept]) -> Sorted<'a> {
-    let entry_for = |f: &Forbidden| {
-        entries
-            .iter()
-            .find(|entry| entry.from == f.file && entry.import == f.import)
-    };
+    let entry_for = |f: &Forbidden| entries.iter().find(|entry| entry.key() == key_of(f));
     let mut sorted = Sorted {
         approved: Vec::new(),
         forbidden: Vec::new(),
@@ -127,13 +126,11 @@ pub fn sort<'a>(found: &'a [Forbidden], entries: &'a [Kept]) -> Sorted<'a> {
             None => sorted.forbidden.push(f),
         }
     }
-    sorted.stale = entries
-        .iter()
-        .filter(|entry| {
-            !found
-                .iter()
-                .any(|f| entry.from == f.file && entry.import == f.import)
-        })
+    let keys: Vec<Key> = entries.iter().map(Kept::key).collect();
+    let found_keys: Vec<Key> = found.iter().map(key_of).collect();
+    sorted.stale = unmatched(&keys, &found_keys)
+        .into_iter()
+        .map(|at| &entries[at])
         .collect();
     sorted
 }
@@ -254,58 +251,11 @@ pub fn without(text: &str, gone: &[&Kept]) -> Result<String, String> {
     Ok(document.to_string())
 }
 
-/// The entries of the array of tables `array` in `document` that `gone` names, each by its `from` and its `import`,
-/// taken out. The baseline's file is edited the same way, so a comment above an entry is carried as the approvals'
-/// is.
-pub(crate) fn remove_entries(document: &mut DocumentMut, array: &str, gone: &[(&str, &str)]) {
-    let Some(Item::ArrayOfTables(kept)) = document.get(array) else {
-        return;
-    };
-    let mut left = ArrayOfTables::new();
-    let mut carried = String::new();
-    for table in kept.iter() {
-        let field = |name: &str| table.get(name).and_then(|item| item.as_str());
-        let prefix = table
-            .decor()
-            .prefix()
-            .and_then(|p| p.as_str())
-            .unwrap_or("")
-            .to_string();
-        if gone
-            .iter()
-            .any(|(from, import)| field("from") == Some(from) && field("import") == Some(import))
-        {
-            carried.push_str(prefix.trim_end_matches('\n'));
-            if !carried.is_empty() {
-                carried.push('\n');
-            }
-            continue;
-        }
-        let mut table = table.clone();
-        if !carried.is_empty() {
-            table
-                .decor_mut()
-                .set_prefix(format!("{carried}{}", prefix.trim_start_matches('\n')));
-            carried.clear();
-        }
-        left.push(table);
+impl Kept {
+    /// The key the entry is matched by: its file and its import.
+    pub fn key(&self) -> Key<'_> {
+        (&self.from, &self.import)
     }
-    if left.is_empty() {
-        document.remove(array);
-        let end = trailing(document);
-        document.set_trailing(format!("{carried}{end}"));
-    } else {
-        document.insert(array, Item::ArrayOfTables(left));
-        if !carried.is_empty() {
-            let end = trailing(document);
-            document.set_trailing(format!("{end}{carried}"));
-        }
-    }
-}
-
-/// What `document` holds after its last item: comments and blank lines.
-fn trailing(document: &DocumentMut) -> String {
-    document.trailing().as_str().unwrap_or("").to_string()
 }
 
 #[cfg(test)]

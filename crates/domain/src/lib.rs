@@ -13,6 +13,7 @@ pub mod declaration;
 pub mod definitions;
 pub mod dependencies;
 pub mod direction;
+pub mod entries;
 pub mod environment;
 pub mod follows;
 pub mod frontmatter;

@@ -7,7 +7,7 @@
 use std::io;
 
 use crate::approvals::{project, read as read_approvals};
-use crate::tree::{Lookup, lookup, read_written};
+use crate::tree::{Named, named_file};
 use domain::approvals::{APPROVALS, sort as sort_approved};
 use domain::baseline::{BASELINE, Baseline, Entry, parse, problems, sort, without, written};
 use domain::direction::Forbidden;
@@ -33,33 +33,28 @@ impl Frozen {
     pub fn entries(&self) -> &[Entry] {
         self.baseline.as_ref().map_or(&[], |b| &b.entries)
     }
+
+    /// What to say when the file has a problem, which is to fix it first: `None` when it has none.
+    pub fn fix_first(&self) -> Option<String> {
+        self.problems
+            .first()
+            .map(|why| format!("fix the baseline file first: {why}"))
+    }
 }
 
 /// The baseline of the project `tree` holds. An error is a file that is there and could not be read.
 pub fn read(tree: &dyn Tree) -> io::Result<Frozen> {
-    let path = match lookup(tree, "", BASELINE) {
-        Lookup::Found {
-            path,
-            is_dir: false,
-        } => path,
-        Lookup::Found { is_dir: true, .. } => {
+    // A baseline Linux would not find freezes nothing there, so it freezes nothing anywhere
+    let (text, was) = match named_file(tree, BASELINE, "baseline")? {
+        Named::Text { text, was } => (text, was),
+        Named::Problem(why) => {
             return Ok(Frozen {
-                problems: vec![format!("{BASELINE} is a directory")],
+                problems: vec![why],
                 ..Frozen::default()
             });
         }
-        // A baseline Linux would not find freezes nothing there, so it freezes nothing anywhere
-        Lookup::Spelled(on_disk) => {
-            return Ok(Frozen {
-                problems: vec![format!(
-                    "{on_disk} is not read: the baseline file is {BASELINE}, by its exact name"
-                )],
-                ..Frozen::default()
-            });
-        }
-        Lookup::Missing => return Ok(Frozen::default()),
+        Named::Missing => return Ok(Frozen::default()),
     };
-    let (text, was) = read_written(tree, &path)?;
     let (baseline, problems) = match parse(&text) {
         Ok(baseline) => {
             let found = problems(&baseline.entries);
@@ -95,8 +90,8 @@ pub fn baseline(tree: &dyn Tree, parsers: &dyn Parsers, out: &dyn Writer) -> Res
              --prune` to remove its entries that match nothing"
         ));
     }
-    if let Some(why) = frozen.problems.first() {
-        return Err(format!("fix the baseline file first: {why}"));
+    if let Some(why) = frozen.fix_first() {
+        return Err(why);
     }
     let Some((declared, found)) = project(tree, parsers)? else {
         return Err(
@@ -112,8 +107,8 @@ pub fn baseline(tree: &dyn Tree, parsers: &dyn Parsers, out: &dyn Writer) -> Res
         ));
     }
     let approvals = read_approvals(tree).map_err(|e| e.to_string())?;
-    if let Some(why) = approvals.problems.first() {
-        return Err(format!("fix the approvals file first: {why}"));
+    if let Some(why) = approvals.fix_first() {
+        return Err(why);
     }
     let sorted = sort_approved(&found, &approvals.entries);
     let Some((text, entries)) = written(&sorted.forbidden) else {
@@ -145,17 +140,17 @@ pub struct Pruned {
 pub fn prune(tree: &dyn Tree, parsers: &dyn Parsers, out: &dyn Writer) -> Result<Pruned, String> {
     let frozen = read(tree).map_err(|e| e.to_string())?;
     let (Some(text), Some(baseline)) = (&frozen.text, &frozen.baseline) else {
-        return match frozen.problems.first() {
-            Some(why) => Err(format!("fix the baseline file first: {why}")),
+        return match frozen.fix_first() {
+            Some(why) => Err(why),
             None => Ok(Pruned::default()),
         };
     };
-    if let Some(why) = frozen.problems.first() {
-        return Err(format!("fix the baseline file first: {why}"));
+    if let Some(why) = frozen.fix_first() {
+        return Err(why);
     }
     let approvals = read_approvals(tree).map_err(|e| e.to_string())?;
-    if let Some(why) = approvals.problems.first() {
-        return Err(format!("fix the approvals file first: {why}"));
+    if let Some(why) = approvals.fix_first() {
+        return Err(why);
     }
     // A repository of records only forbids nothing, so every entry there is stale
     let found: Vec<Forbidden> = project(tree, parsers)?

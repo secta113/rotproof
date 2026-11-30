@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::io;
 
 use super::{Direction, domain_crate, layer_files};
-use crate::tree::{code_files, is_file, read_code};
+use crate::tree::{code_files, entry_files, is_file, read_code};
 use domain::code::{Dependency as ManifestDependency, Manifest, Origin};
 use domain::declaration::Declared;
 use domain::direction::{
@@ -121,8 +121,8 @@ pub(crate) fn crates<'a>(
     found: &mut Vec<String>,
 ) -> io::Result<Vec<(String, &'a Place)>> {
     let mut crates = layer_files(tree, layout, places, str::to_string)?;
-    for entry in entries.iter().filter(|entry| is_file(tree, &entry.path)) {
-        match manifests.package_of(tree, parent(&entry.path), found)? {
+    for (entry_path, entry) in entry_files(tree, entries) {
+        match manifests.package_of(tree, parent(&entry_path), found)? {
             // Entry files of one package, `src/main.rs` and `src/bin/w.rs`, are read through its manifest once
             Some(path) => {
                 if !crates

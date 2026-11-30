@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use std::io;
 
 use crate::direction::{present_places, test_dirs};
-use crate::tree::{exactly, is_file, program_files, program_files_in, read_code};
+use crate::tree::{entry_files, exactly, program_files, program_files_in, read_code};
 use domain::declaration::{Declared, MOVING, UNCHECKED};
 use domain::definitions::Kind;
 use domain::direction::DOMAIN;
@@ -76,20 +76,20 @@ pub fn measure(tree: &dyn Tree, parsers: &dyn Parsers, declared: &Declared) -> i
                 parts.push(size(&level.name, Part::Level, &inner));
             }
         }
-        let mut entry_files = Vec::new();
-        for entry in entries
-            .iter()
-            .filter(|e| e.unit.name == unit.name && is_file(tree, &e.path))
+        let mut counted_entries = Vec::new();
+        for (path, _) in entry_files(tree, &entries)
+            .into_iter()
+            .filter(|(_, entry)| entry.unit.name == unit.name)
         {
-            if let Some(source) = read_code(tree, &entry.path, WHAT, &mut unread)? {
-                entry_files.push(count(parsers, layout, &entry.path, &source));
+            if let Some(source) = read_code(tree, &path, WHAT, &mut unread)? {
+                counted_entries.push(count(parsers, layout, &path, &source));
             }
         }
-        if !entry_files.is_empty() {
+        if !counted_entries.is_empty() {
             parts.push(size(
                 "entry",
                 Part::Entry,
-                &entry_files.iter().collect::<Vec<_>>(),
+                &counted_entries.iter().collect::<Vec<_>>(),
             ));
         }
         let here = |file: &Counted| belongs(declared, &file.path) == Some(i);

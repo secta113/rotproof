@@ -4,7 +4,7 @@
 //! on.
 
 use crate::layers::declaration;
-use crate::tree::{exactly, read_text};
+use crate::tree::{exactly, read_exact, read_text};
 use domain::declaration::{DECLARATION, Declared, unreadable};
 use domain::guide::guide_named;
 use domain::layers::known_stacks;
@@ -50,10 +50,7 @@ pub fn map_problems(tree: &dyn Tree, declared: &Declared) -> Vec<String> {
     if declared.layout.is_none() {
         return Vec::new();
     }
-    let Some(text) = exactly(tree, AGENTS)
-        .ok()
-        .and_then(|(path, _)| read_text(tree, &path).ok())
-    else {
+    let Some(text) = read_exact(tree, AGENTS) else {
         return Vec::new();
     };
     stale_map(declared, &text)

@@ -19,9 +19,9 @@ use std::collections::BTreeSet;
 use serde::Deserialize;
 use toml_edit::DocumentMut;
 
-use crate::approvals::remove_entries;
 use crate::direction::Forbidden;
-use crate::toml_text::replace_value;
+use crate::entries::{Key, empty_fields, key_of, two_entries, unmatched};
+use crate::toml_text::{remove_entries, replace_value};
 
 /// The baseline file, from the root.
 pub const BASELINE: &str = ".config/rotproof-baseline.toml";
@@ -86,17 +86,17 @@ pub fn problems(entries: &[Entry]) -> Vec<String> {
     let mut found = Vec::new();
     let mut seen = BTreeSet::new();
     for entry in entries {
-        let key = format!("{} in {}", entry.import, entry.from);
-        for (field, text) in [("from", &entry.from), ("import", &entry.import)] {
-            if text.trim().is_empty() {
-                found.push(format!("{BASELINE}: the entry for {key} has no {field}"));
-            }
-        }
-        if !seen.insert((entry.from.as_str(), entry.import.as_str())) {
-            found.push(format!("{BASELINE}: two entries for {key}"));
-        }
+        found.extend(empty_fields(BASELINE, entry.key()));
+        found.extend(two_entries(BASELINE, &mut seen, entry.key()));
     }
     found
+}
+
+impl Entry {
+    /// The key the entry is matched by: its file and its import.
+    pub fn key(&self) -> Key<'_> {
+        (&self.from, &self.import)
+    }
 }
 
 /// The forbidden imports `found` against the baseline `entries`.
@@ -119,22 +119,17 @@ pub fn sort<'a>(found: &[&'a Forbidden], entries: &'a [Entry]) -> Sorted<'a> {
         stale: Vec::new(),
     };
     for f in found {
-        let frozen = entries
-            .iter()
-            .any(|entry| entry.from == f.file && entry.import == f.import);
-        if frozen {
+        if entries.iter().any(|entry| entry.key() == key_of(f)) {
             sorted.baselined.push(f);
         } else {
             sorted.forbidden.push(f);
         }
     }
-    sorted.stale = entries
-        .iter()
-        .filter(|entry| {
-            !found
-                .iter()
-                .any(|f| entry.from == f.file && entry.import == f.import)
-        })
+    let keys: Vec<Key> = entries.iter().map(Entry::key).collect();
+    let found_keys: Vec<Key> = found.iter().map(|f| key_of(f)).collect();
+    sorted.stale = unmatched(&keys, &found_keys)
+        .into_iter()
+        .map(|at| &entries[at])
         .collect();
     sorted
 }

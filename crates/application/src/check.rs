@@ -10,7 +10,7 @@
 use std::io;
 
 use crate::finding::{under, warn};
-use crate::tree::{exactly, read_text};
+use crate::tree::read_exact;
 use domain::approvals::{over_limit, shown_all, sort, stale};
 use domain::baseline;
 use domain::declaration::Declared;
@@ -235,9 +235,7 @@ fn rotproof_files(tree: &dyn Tree, declared: &Declared) -> Vec<Finding> {
 /// What is wrong with the file Rotproof generates at `path`, whose text is to be `text`, with the command that writes
 /// it again: nothing when it is that text.
 fn generated(tree: &dyn Tree, path: &str, text: &str, files: Option<&str>) -> Option<String> {
-    let written = exactly(tree, path)
-        .ok()
-        .and_then(|(found, _)| read_text(tree, &found).ok());
+    let written = read_exact(tree, path);
     if written.as_deref() == Some(text) {
         return None;
     }

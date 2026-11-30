@@ -5,7 +5,7 @@
 
 use std::io;
 
-use crate::tree::{Lookup, lookup, read_written};
+use crate::tree::{Named, named_file};
 use domain::approvals::{APPROVALS, Kept, parse, problems, sort, with_kept, without};
 use domain::declaration::Declared;
 use domain::direction::Forbidden;
@@ -25,31 +25,28 @@ pub struct Approvals {
     pub problems: Vec<String>,
 }
 
+impl Approvals {
+    /// What to say when the file has a problem, which is to fix it first: `None` when it has none.
+    pub fn fix_first(&self) -> Option<String> {
+        self.problems
+            .first()
+            .map(|why| format!("fix the approvals file first: {why}"))
+    }
+}
+
 /// The approvals of the project `tree` holds. An error is a file that is there and could not be read.
 pub fn read(tree: &dyn Tree) -> io::Result<Approvals> {
-    let path = match lookup(tree, "", APPROVALS) {
-        Lookup::Found {
-            path,
-            is_dir: false,
-        } => path,
-        Lookup::Found { is_dir: true, .. } => {
+    // An approvals file Linux would not find approves nothing there, so it approves nothing anywhere
+    let (text, was) = match named_file(tree, APPROVALS, "approvals")? {
+        Named::Text { text, was } => (text, was),
+        Named::Problem(why) => {
             return Ok(Approvals {
-                problems: vec![format!("{APPROVALS} is a directory")],
+                problems: vec![why],
                 ..Approvals::default()
             });
         }
-        // An approvals file Linux would not find approves nothing there, so it approves nothing anywhere
-        Lookup::Spelled(on_disk) => {
-            return Ok(Approvals {
-                problems: vec![format!(
-                    "{on_disk} is not read: the approvals file is {APPROVALS}, by its exact name"
-                )],
-                ..Approvals::default()
-            });
-        }
-        Lookup::Missing => return Ok(Approvals::default()),
+        Named::Missing => return Ok(Approvals::default()),
     };
-    let (text, was) = read_written(tree, &path)?;
     let (entries, problems) = match parse(&text) {
         Ok(entries) => {
             let found = problems(&entries);
@@ -112,8 +109,8 @@ pub fn pending(
         "a repository of records only has no layers, so no import to approve".to_string()
     })?;
     let approvals = read(tree).map_err(|e| e.to_string())?;
-    if let Some(why) = approvals.problems.first() {
-        return Err(format!("fix the approvals file first: {why}"));
+    if let Some(why) = approvals.fix_first() {
+        return Err(why);
     }
     let sorted = sort(&found, &approvals.entries);
     if sorted
@@ -151,8 +148,8 @@ pub fn approve(
         return Err("no import to approve".to_string());
     }
     let approvals = read(tree).map_err(|e| e.to_string())?;
-    if let Some(why) = approvals.problems.first() {
-        return Err(format!("fix the approvals file first: {why}"));
+    if let Some(why) = approvals.fix_first() {
+        return Err(why);
     }
     // A file not there yet is started by the first entry, and the next ones go after it
     let mut text = approvals.text;
@@ -177,8 +174,8 @@ pub fn prune(
     let Some(text) = &approvals.text else {
         return Ok(Vec::new());
     };
-    if let Some(why) = approvals.problems.first() {
-        return Err(format!("fix the approvals file first: {why}"));
+    if let Some(why) = approvals.fix_first() {
+        return Err(why);
     }
     // A repository of records only forbids nothing, so every entry there is stale
     let found = forbidden(tree, parsers)?.unwrap_or_default();

@@ -3,8 +3,17 @@
 use std::io;
 
 use crate::tree::{Lookup, exactly, lookup};
-use domain::declaration::{DECLARATION, Declaration, MISSING, parse_declaration, unreadable};
+use domain::declaration::{
+    DECLARATION, Declaration, Declared, MISSING, parse_declaration, unreadable,
+};
 use protocol::outbound::Tree;
+
+/// The declaration with the layout it names, or what every command says when it is missing, cannot be read or does not
+/// fit its stack (every reason, one to a line).
+pub fn declared(tree: &dyn Tree) -> io::Result<Result<Declared, String>> {
+    Ok(read(tree)?
+        .and_then(|declaration| Declared::new(declaration).map_err(|found| found.join("\n"))))
+}
 
 /// The areas a project declares, or why the declaration cannot be read.
 pub fn areas(tree: &dyn Tree) -> io::Result<Result<Vec<String>, String>> {

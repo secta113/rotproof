@@ -7,7 +7,7 @@ use std::io;
 use crate::bundle::Bundle;
 use crate::finding::{under, warn};
 use crate::links::broken;
-use crate::tree::{exactly, read_text};
+use crate::tree::{exactly, read_exact, read_text};
 use domain::bundle::{DOCS, Docs, KNOWLEDGE, LOG_FILE, in_docs, log_path};
 use domain::declaration::{DECLARATION, area_problems};
 use domain::markdown;
@@ -161,13 +161,7 @@ fn generated(tree: &dyn Tree, bundle: &Bundle, docs: &Docs) -> Vec<Finding> {
     let stale: Vec<String> = files
         .into_iter()
         // Compared by the exact name, as the floor is: a `Rules.md` holding the rules is not `rules.md`
-        .filter(|(path, text)| {
-            let found = exactly(tree, path).ok();
-            found
-                .and_then(|(path, _)| read_text(tree, &path).ok())
-                .as_ref()
-                != Some(text)
-        })
+        .filter(|(path, text)| read_exact(tree, path).as_ref() != Some(text))
         .map(|(path, _)| format!("out of date, run `rotproof index`: {path}"))
         .collect();
     under("every generated file is up to date", stale).collect()

@@ -23,9 +23,9 @@ use std::io;
 
 use super::venv::Venv;
 use super::{Ask, Read, holder, listing, without_import};
+use crate::direction::layer_files;
 use crate::direction::python::{package_files, path_of};
-use crate::direction::{entry_files, layer_files};
-use crate::tree::{Resolver, code_files, read_code};
+use crate::tree::{Resolver, code_files, entry_files, read_code};
 use domain::code::module_parts;
 use domain::declaration::{DECLARATION, Declared};
 use domain::dependencies::python::{distribution_of, normalize};

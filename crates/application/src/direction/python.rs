@@ -17,8 +17,8 @@ use std::io;
 
 use super::moving::{Moving, python_files};
 use super::templates::templates;
-use super::{Direction, Landings, entry_files, layer_files, misread, test_dirs};
-use crate::tree::{Resolver, exactly, is_file, read_code};
+use super::{Direction, Landings, layer_files, misread, test_dirs};
+use crate::tree::{Resolver, entry_files, is_dir, is_file, read_code};
 use domain::code::{Form, module_parts};
 use domain::declaration::Declared;
 use domain::direction::{Landing, Way, edge, imports_test, judged_landing, landing_of};
@@ -257,7 +257,7 @@ pub(crate) fn package_files(
         .iter()
         .filter(|unit| unit.declared && !unit.path.is_empty())
     {
-        if !exactly(tree, &unit.path).is_ok_and(|(_, is_dir)| is_dir) {
+        if !is_dir(tree, &unit.path) {
             continue;
         }
         for (name, is_dir) in tree.entries(&unit.path)? {
