@@ -70,7 +70,7 @@ fn code(
     declared: &Declared,
     report: &mut Report,
 ) -> io::Result<Vec<Warning>> {
-    let direction = crate::direction::problems(tree, parsers, declared)?;
+    let direction = crate::direction::read(tree, parsers, declared)?;
     report.moving = direction.moving.map(|order| Moving {
         total: order.total,
         ordered: order.ordered,

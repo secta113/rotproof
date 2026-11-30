@@ -16,7 +16,7 @@
 use std::collections::BTreeSet;
 use std::io;
 
-use super::{Read, listing, without_import};
+use super::{ManifestsRead, listing, without_import};
 use crate::direction::rust::{Manifests, crates};
 use crate::tree::{code_files, read_code};
 use domain::declaration::Declared;
@@ -40,13 +40,13 @@ pub(super) fn rust(
     places: &[&Place],
     entries: &[Place],
     found: &mut Vec<String>,
-) -> io::Result<Read> {
+) -> io::Result<ManifestsRead> {
     // What cannot be read is the direction check's to say: it reads the same files
     let mut ignored = Vec::new();
     let mut manifests = Manifests::new(parsers);
     let crates = crates(tree, layout, places, entries, &mut manifests, &mut ignored)?;
     let without = without_import(declared, Language::Rust);
-    let mut read = Read::default();
+    let mut read = ManifestsRead::default();
     let mut seen: BTreeSet<String> = BTreeSet::new();
     for (path, _) in crates {
         if !seen.insert(path.clone()) {

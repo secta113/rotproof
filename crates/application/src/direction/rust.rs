@@ -456,7 +456,7 @@ mod tests {
         assert!(!dependencies[1].levels.is_empty());
     }
 
-    use crate::direction::problems;
+    use crate::direction::read;
     use crate::tree::fake::Fake;
     use domain::declaration::parse_declaration;
     use domain::units::Unit;
@@ -504,7 +504,7 @@ mod tests {
 
     /// The problems and the details of the forbidden imports the check finds.
     fn details(tree: &Fake, declared: &Declared) -> (Vec<String>, Vec<String>) {
-        let found = problems(tree, &Readers, declared).unwrap();
+        let found = read(tree, &Readers, declared).unwrap();
         let forbidden = found.forbidden.into_iter().map(|f| f.detail).collect();
         (found.problems, forbidden)
     }
@@ -752,7 +752,7 @@ mod tests {
                 ),
             ],
         );
-        let found = problems(&tree, &Readers, &declared).unwrap();
+        let found = read(&tree, &Readers, &declared).unwrap();
         // A crate depending on a crate of another unit is a link, and one depending on a crate of its own unit is none
         let mut links: Vec<(&str, &str)> = found
             .links

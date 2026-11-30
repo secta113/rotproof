@@ -3,7 +3,7 @@
 //! answered if its agent reads the guide, which `rotproof create` and `rotproof init` ask and `rotproof check` fails
 //! on.
 
-use crate::layers::declaration;
+use crate::declaration::parsed;
 use crate::tree::{exactly, read_exact, read_text};
 use domain::declaration::{DECLARATION, Declared, unreadable};
 use domain::guide::guide_named;
@@ -22,7 +22,7 @@ pub fn guide_for(tree: &dyn Tree, stack: Option<&str>, ui: Option<&str>) -> Resu
         Some(stack) => (stack.to_string(), ui.map(str::to_string)),
         None => {
             let stacks = known_stacks().join(", ");
-            match declaration(tree).map_err(|e| e.to_string())? {
+            match parsed(tree).map_err(|e| e.to_string())? {
                 Some(Ok(declaration)) => (declaration.stack, declaration.ui),
                 None => {
                     return Err(format!(

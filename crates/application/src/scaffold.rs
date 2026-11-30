@@ -15,7 +15,7 @@ use protocol::outbound::{Tree, Writer};
 /// until its description is, so it would be listed as left out now and rewritten again then.
 pub fn start(tree: &dyn Tree, out: &dyn Writer, new: &NewDocument) -> Result<Started, String> {
     slug_problem(&new.slug)?;
-    let areas = crate::layers::areas(tree).map_err(|e| e.to_string())??;
+    let areas = crate::declaration::areas(tree).map_err(|e| e.to_string())??;
     let area = pick_area(&areas, new.area.as_deref())?;
     let path = in_knowledge(&format!("{}.md", new.slug));
     let names = tree

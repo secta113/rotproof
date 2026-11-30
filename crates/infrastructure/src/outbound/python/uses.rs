@@ -139,9 +139,10 @@ struct Call {
     positional: usize,
     keywords: Vec<String>,
     unpacked: bool,
-    first: Argument,
+    /// The module an import by a call names, the argument `name` of `__import__` and of `import_module`
+    module: Argument,
     /// What the first positional argument is, for the rules that ask whether it is `None` or a string
-    lead: First,
+    first: First,
     /// The line of its arguments, which is where an import by a call is said to be
     arguments_line: usize,
 }
@@ -251,7 +252,7 @@ impl Reader<'_> {
             .keywords
             .iter()
             .any(|keyword| keyword.arg.is_none());
-        let first = match arguments.find_argument_value("name", 0) {
+        let module = match arguments.find_argument_value("name", 0) {
             Some(Expr::StringLiteral(module)) => {
                 Argument::Literal(module.value.to_str().to_string())
             }
@@ -259,13 +260,13 @@ impl Reader<'_> {
             None if starred || kwargs => Argument::Other,
             None => Argument::Absent,
         };
-        let lead = match arguments.args.first() {
+        let first = match arguments.args.first() {
             Some(Expr::NoneLiteral(_)) => First::Null,
             Some(Expr::StringLiteral(_)) => First::Text,
             _ => First::Other,
         };
         Call {
-            lead,
+            first,
             positional: arguments
                 .args
                 .iter()
@@ -277,7 +278,7 @@ impl Reader<'_> {
                 .filter_map(|keyword| keyword.arg.as_ref().map(|name| name.to_string()))
                 .collect(),
             unpacked: starred || kwargs,
-            first,
+            module,
             arguments_line: self.line(arguments.range.start().to_usize()),
         }
     }
@@ -505,7 +506,7 @@ impl Reader<'_> {
                 if let Some(call) = &pending.call
                     && IMPORTS.contains(&name.as_str())
                 {
-                    match &call.first {
+                    match &call.module {
                         Argument::Literal(module) => {
                             let parts: Vec<String> = module.split('.').map(String::from).collect();
                             // A relative name (`".x"`) has an empty part: it needs the package it is taken from
@@ -524,7 +525,7 @@ impl Reader<'_> {
                         positional: call.positional,
                         keywords: call.keywords.clone(),
                         unpacked: call.unpacked,
-                        first: call.lead,
+                        first: call.first,
                     },
                     None => How::Value,
                 };
@@ -549,7 +550,7 @@ impl Reader<'_> {
                 positional: pending.call.positional,
                 keywords: pending.call.keywords.clone(),
                 unpacked: pending.call.unpacked,
-                first: pending.call.lead,
+                first: pending.call.first,
             })
             .collect();
         methods.sort_by_key(|method| method.line);

@@ -260,7 +260,6 @@ fn way_of(to: Landing, aliases: &Aliases, from: &str) -> Way {
 
 #[cfg(test)]
 mod tests {
-    use super::super::problems;
     use crate::tree::fake::Fake;
     use domain::declaration::{Declared, parse_declaration};
     use infrastructure::outbound::readers::Readers;
@@ -299,7 +298,7 @@ mod tests {
         ];
         all.extend_from_slice(files);
         let declared = Declared::new(parse_declaration(DECLARATION).unwrap()).unwrap();
-        problems(&Fake::new(&all), &Readers, &declared).unwrap()
+        crate::direction::read(&Fake::new(&all), &Readers, &declared).unwrap()
     }
 
     fn details(direction: &super::Direction) -> Vec<&str> {
@@ -467,7 +466,7 @@ mod tests {
                 "import { x } from \"../../../db/src/index\";\n",
             ),
         ]);
-        let found = problems(&tree, &Readers, &declared).unwrap();
+        let found = crate::direction::read(&tree, &Readers, &declared).unwrap();
         assert_eq!(found.problems, Vec::<String>::new());
         assert_eq!(
             details(&found),
@@ -537,7 +536,7 @@ mod tests {
                  import f from \"@acme/db/domain/invoice\";\n",
             ),
         ]);
-        let found = problems(&tree, &Readers, &declared).unwrap();
+        let found = crate::direction::read(&tree, &Readers, &declared).unwrap();
         // `invoice.ts/index.ts` is no file, and `invoice/index.ts` is none either. What `./dist/` leads to is not in
         // the tree and lands in no unit, so it is not judged; `x.js` is built from `x.ts`, and `y` is `y.d.ts`
         let said = |file: &str, line: usize, specifier: &str, package: &str, leads: &str| {
@@ -659,7 +658,7 @@ mod tests {
             ("packages/billing/src/domain/index.ts", ""),
             ("packages/db/src/domain/index.ts", ""),
         ]);
-        let found = problems(&tree, &Readers, &declared).unwrap();
+        let found = crate::direction::read(&tree, &Readers, &declared).unwrap();
         assert_eq!(found.problems.len(), 1, "{:?}", found.problems);
         assert!(
             found.problems[0].starts_with("packages/db/package.json: exports holds 3"),
@@ -691,7 +690,7 @@ mod tests {
             ),
             ("src/application/play.ts", ""),
         ]);
-        let found = problems(&tree, &Readers, &declared).unwrap();
+        let found = crate::direction::read(&tree, &Readers, &declared).unwrap();
         assert!(
             found.problems.is_empty() && found.forbidden.is_empty(),
             "{found:?}"
@@ -735,7 +734,7 @@ mod tests {
             ("src/domain/song.test.json", "{}"),
             ("src/domain/song.ts", ""),
         ]);
-        let found = problems(&tree, &Readers, &declared).unwrap();
+        let found = crate::direction::read(&tree, &Readers, &declared).unwrap();
         assert!(found.problems.is_empty(), "{:?}", found.problems);
         let said: Vec<&str> = found.forbidden.iter().map(|f| f.detail.as_str()).collect();
         let at = |line: usize, import: &str, target: &str| {

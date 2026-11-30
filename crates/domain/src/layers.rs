@@ -86,7 +86,7 @@ pub struct File {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Shape {
+pub struct Placing {
     /// `{name}` is the layer's name
     pub path: String,
     pub files: Vec<File>,
@@ -229,10 +229,10 @@ pub struct Layout {
     /// sets
     #[serde(skip)]
     pub without: Vec<String>,
-    pub layer: Shape,
+    pub layer: Placing,
     /// The levels of the layers that have them: in `path`, `{layer}` is the layer's name and `{name}` the level's.
     /// Required while this stack has a layer with levels
-    pub level: Option<Shape>,
+    pub level: Option<Placing>,
     /// Layer -> files that replace the ones in `layer`
     #[serde(default)]
     pub layers: BTreeMap<String, Override>,

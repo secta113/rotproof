@@ -273,7 +273,7 @@ pub(crate) fn package_files(
 
 #[cfg(test)]
 mod tests {
-    use super::super::problems;
+    use super::super::read;
     use crate::tree::fake::Fake;
     use domain::declaration::{Declared, parse_declaration};
     use domain::direction::Rule;
@@ -334,7 +334,7 @@ mod tests {
         }
         tree.extend(files.iter().map(|(path, text)| (path.to_string(), *text)));
         let tree: Vec<(&str, &str)> = tree.iter().map(|(p, t)| (p.as_str(), *t)).collect();
-        let found = problems(&Fake::new(&tree), &Readers, &declared).unwrap();
+        let found = read(&Fake::new(&tree), &Readers, &declared).unwrap();
         // By file, as the layers' files come before the entry files
         let mut forbidden: Vec<String> = found.forbidden.into_iter().map(|f| f.detail).collect();
         forbidden.sort();
@@ -1034,7 +1034,7 @@ mod tests {
             "from billing.domain.song import Song as S\n",
         ));
         let tree: Vec<(&str, &str)> = tree.iter().map(|(p, t)| (p.as_str(), *t)).collect();
-        let found = problems(&Fake::new(&tree), &Readers, &declared).unwrap();
+        let found = read(&Fake::new(&tree), &Readers, &declared).unwrap();
         let [one] = found.forbidden.as_slice() else {
             panic!("{:#?}", found.forbidden);
         };

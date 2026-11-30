@@ -22,7 +22,7 @@ mod updates;
 pub use draft::draft;
 
 use crate::create::refresh;
-use crate::layers::declared;
+use crate::declaration::declared;
 use crate::project::map_problems;
 use crate::tree::{exactly, read_written};
 use domain::declaration::{DECLARATION, declaration_text, fields, renamed_ui, with_files};

@@ -80,7 +80,7 @@ pub(crate) fn project(
     if declared.layout.is_none() {
         return Ok(None);
     }
-    let mut found = crate::direction::problems(tree, parsers, &declared)
+    let mut found = crate::direction::read(tree, parsers, &declared)
         .map_err(|e| e.to_string())?
         .forbidden;
     // The I/O of the inner layers is approved as an import is, by its file and the entry of the table it uses

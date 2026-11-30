@@ -148,7 +148,7 @@ fn with_levels<'a>(declared: &'a Declared, seen: &Seen) -> Vec<(&'a Place, Vec<&
 /// that holds none, code beside the levels of a layer, and the manifests that belong to no unit.
 pub fn problems(declared: &Declared, layout: &Layout, seen: &Seen) -> Vec<String> {
     let mut found = presence(declared, layout, seen);
-    let (unchecked, kept) = unchecked_paths(declared, seen);
+    let (unchecked, kept) = kept_out_paths(declared, seen);
     found.extend(unchecked);
     found.extend(outside_layers(declared, layout, seen, &kept));
     found.extend(views(declared, layout, seen));
@@ -295,7 +295,7 @@ fn places_of(declared: &Declared, unit: &Unit, seen: &Seen) -> Vec<String> {
 /// How `unchecked` and `moving` are written, one finding for each path that is not fit to be read as it is, and the
 /// paths that are: the ones that switch the check of code off. The two fields are judged alike: they differ in what
 /// `rotproof check` says of the code in them, not in what they keep out of the checks.
-fn unchecked_paths<'a>(declared: &'a Declared, seen: &Seen) -> (Vec<String>, Vec<&'a str>) {
+fn kept_out_paths<'a>(declared: &'a Declared, seen: &Seen) -> (Vec<String>, Vec<&'a str>) {
     let mut found = Vec::new();
     let mut kept = Vec::new();
     let listed = declared
@@ -345,7 +345,7 @@ fn unchecked_paths<'a>(declared: &'a Declared, seen: &Seen) -> (Vec<String>, Vec
 
 /// The code outside the layers, one finding for each entry of each unit's path (of the layout's scope, and of each
 /// directory it also looks in, for the implicit unit) that holds some. Not counted: the paths that are not layers
-/// (`tests/`), the unit's own entry files, `unchecked_paths`, the ones `unchecked` keeps, the paths of the units inside
+/// (`tests/`), the unit's own entry files, `kept_out_paths`, the ones `unchecked` keeps, the paths of the units inside
 /// this one, which are judged by their own, and the files the layout lets a unit's own directory hold (a Python
 /// package's `__init__.py`), which a unit at the root has none of.
 fn outside_layers(
@@ -696,7 +696,7 @@ mod tests {
         }
         seen.named
             .insert("gone".into(), Err("missing: gone".into()));
-        let (found, kept) = unchecked_paths(&declared, &seen);
+        let (found, kept) = kept_out_paths(&declared, &seen);
         assert_eq!(
             found,
             [
@@ -722,7 +722,7 @@ mod tests {
         }
         seen.named
             .insert("gone".into(), Err("missing: gone".into()));
-        let (found, kept) = unchecked_paths(&declared, &seen);
+        let (found, kept) = kept_out_paths(&declared, &seen);
         assert_eq!(
             found,
             [
@@ -747,7 +747,7 @@ mod tests {
         for path in named(&python) {
             seen.named.insert(path, Ok(()));
         }
-        let (found, kept) = unchecked_paths(&python, &seen);
+        let (found, kept) = kept_out_paths(&python, &seen);
         assert_eq!(
             found,
             [
@@ -767,7 +767,7 @@ mod tests {
         for path in named(&typescript) {
             seen.named.insert(path, Ok(()));
         }
-        let (found, kept) = unchecked_paths(&typescript, &seen);
+        let (found, kept) = kept_out_paths(&typescript, &seen);
         assert_eq!(found.len(), 2, "{found:?}");
         assert!(
             found[1].starts_with("moving lists src/old/__tests__, which the layout reads as tests")

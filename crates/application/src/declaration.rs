@@ -22,7 +22,7 @@ pub fn areas(tree: &dyn Tree) -> io::Result<Result<Vec<String>, String>> {
 
 /// The declaration, or what every command says when it is missing or cannot be read.
 pub fn read(tree: &dyn Tree) -> io::Result<Result<Declaration, String>> {
-    Ok(match declaration(tree)? {
+    Ok(match parsed(tree)? {
         None => Err(MISSING.into()),
         Some(Err(why)) => Err(unreadable(&why)),
         Some(Ok(declaration)) => Ok(declaration),
@@ -30,7 +30,7 @@ pub fn read(tree: &dyn Tree) -> io::Result<Result<Declaration, String>> {
 }
 
 /// The declaration, or why it cannot be read. `Ok(None)` when the file does not exist.
-pub fn declaration(tree: &dyn Tree) -> io::Result<Option<Result<Declaration, String>>> {
+pub fn parsed(tree: &dyn Tree) -> io::Result<Option<Result<Declaration, String>>> {
     Ok(match source(tree)? {
         Source::Missing => None,
         Source::Spelled(why) => Some(Err(why)),

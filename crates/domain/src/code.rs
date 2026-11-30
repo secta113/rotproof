@@ -383,7 +383,7 @@ pub struct Aliases {
 
 /// Where a specifier lands, as far as the aliases say.
 #[derive(Debug, PartialEq, Eq)]
-pub enum Landing {
+pub enum SpecifierLanding {
     /// A path from the root, or `None` for a package, or a path above the root
     At(Option<String>),
     /// The first of these paths (from the root, under each `baseUrl` in turn) where a module is, by
@@ -546,18 +546,18 @@ impl Alias {
 impl Aliases {
     /// Where `specifier`, imported by the file at `file` (from the root), lands, in the order TypeScript tries: a
     /// relative path, a path from the root, `paths`, then each `baseUrl`.
-    pub fn resolve(&self, file: &str, specifier: &str) -> Landing {
+    pub fn resolve(&self, file: &str, specifier: &str) -> SpecifierLanding {
         let specifier = without_query(specifier);
         if is_relative(specifier) {
-            return Landing::At(normalize(&join(parent(file), specifier)));
+            return SpecifierLanding::At(normalize(&join(parent(file), specifier)));
         }
         if let Some(from_root) = specifier.strip_prefix('/') {
-            return Landing::At(normalize(from_root));
+            return SpecifierLanding::At(normalize(from_root));
         }
         if let Some(target) = self.mapped(specifier) {
-            return Landing::At(normalize(&target));
+            return SpecifierLanding::At(normalize(&target));
         }
-        Landing::UnderBaseUrl(
+        SpecifierLanding::UnderBaseUrl(
             self.base_urls
                 .iter()
                 .filter_map(|base| normalize(&join(base, specifier)))
@@ -679,7 +679,7 @@ mod tests {
             ..Aliases::default()
         };
         let at = |s: &str| match aliases.resolve("src/a.ts", s) {
-            Landing::At(path) => path,
+            SpecifierLanding::At(path) => path,
             other => panic!("{s}: {other:?}"),
         };
         assert_eq!(at("@/domain/song"), Some("src/domain/song".into()));
@@ -689,11 +689,11 @@ mod tests {
         // A pattern without `*` matches only itself, and one with a suffix only what ends in it
         assert_eq!(
             aliases.resolve("src/a.ts", "#theme/dark"),
-            Landing::UnderBaseUrl(Vec::new())
+            SpecifierLanding::UnderBaseUrl(Vec::new())
         );
         assert_eq!(
             aliases.resolve("src/a.ts", "#styles/main.scss"),
-            Landing::UnderBaseUrl(Vec::new())
+            SpecifierLanding::UnderBaseUrl(Vec::new())
         );
     }
 
@@ -728,7 +728,7 @@ mod tests {
     fn a_relative_or_rooted_specifier_resolves_against_the_file() {
         let aliases = Aliases::default();
         let at = |s: &str| match aliases.resolve("src/ui/atoms/button.tsx", s) {
-            Landing::At(path) => path,
+            SpecifierLanding::At(path) => path,
             other => panic!("{s}: {other:?}"),
         };
         assert_eq!(at("../molecules/row"), Some("src/ui/molecules/row".into()));
@@ -742,7 +742,7 @@ mod tests {
         // Without a baseUrl, nothing to ask about: a package
         assert_eq!(
             aliases.resolve("src/a.ts", "react"),
-            Landing::UnderBaseUrl(Vec::new())
+            SpecifierLanding::UnderBaseUrl(Vec::new())
         );
     }
 
@@ -754,7 +754,10 @@ mod tests {
         };
         assert_eq!(
             aliases.resolve("src/a.ts", "domain/song?raw"),
-            Landing::UnderBaseUrl(vec!["lib/domain/song".into(), "src/domain/song".into()])
+            SpecifierLanding::UnderBaseUrl(vec![
+                "lib/domain/song".into(),
+                "src/domain/song".into()
+            ])
         );
         let files = module_files("src/domain/song");
         assert_eq!(files.len(), 1 + 2 * EXTENSIONS.len());

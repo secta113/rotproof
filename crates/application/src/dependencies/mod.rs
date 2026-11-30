@@ -29,7 +29,7 @@ pub const HEADING: &str = "the manifests list the dependencies the code imports"
 
 /// What one run read of the manifests of the project, for the check of the declaration that names them.
 #[derive(Debug, Default)]
-struct Read {
+struct ManifestsRead {
     /// Whether any manifest was read: a project whose manifests are all missing has nothing to compare
     any: bool,
     /// The runtime dependencies every manifest read lists, as the language compares names
@@ -137,9 +137,9 @@ fn read_all(
     declared: &Declared,
     ask: Ask,
     found: &mut Vec<String>,
-) -> io::Result<Read> {
+) -> io::Result<ManifestsRead> {
     let Some(layout) = &declared.layout else {
-        return Ok(Read::default());
+        return Ok(ManifestsRead::default());
     };
     let places = present_places(tree, declared);
     match layout.language {

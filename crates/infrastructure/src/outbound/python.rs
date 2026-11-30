@@ -207,19 +207,19 @@ fn package(path: &str) -> Vec<String> {
 /// function in a function), each with its names from the outermost and its range from its first decorator to its end,
 /// for a knowledge document that follows it (`follows.rs` in `domain`). What sits in an `if` or a `try` is not in the
 /// outline, as a name after `::` leads through classes and functions alone. A class at the top has the shape
-/// [`Enums::shape`] gives it; every other definition is plain. A file with a syntax error is read as far as the parser
-/// recovers.
+/// [`Bindings::shape`] gives it; every other definition is plain. A file with a syntax error is read as far as the
+/// parser recovers.
 pub fn outline(source: &str) -> Vec<Definition> {
     let module = ruff_python_parser::parse_unchecked_source(source, PySourceType::Python);
     let body = &module.syntax().body;
-    let enums = Enums::of(body);
+    let enums = Bindings::of(body);
     let mut found = Vec::new();
     nested(body, &enums, &mut Vec::new(), &mut found);
     found
 }
 
 /// The definitions in `body`, under the names in `scope`, and in the body of each.
-fn nested(body: &[Stmt], enums: &Enums, scope: &mut Vec<String>, found: &mut Vec<Definition>) {
+fn nested(body: &[Stmt], enums: &Bindings, scope: &mut Vec<String>, found: &mut Vec<Definition>) {
     for stmt in body {
         let (name, range, decorators, inner, kind) = match stmt {
             Stmt::FunctionDef(def) => (
@@ -265,7 +265,7 @@ fn nested(body: &[Stmt], enums: &Enums, scope: &mut Vec<String>, found: &mut Vec
 /// What the top of a module binds, to tell a name of the module `enum` from any other thing of the same name. It is
 /// read from the module's own statements and not from the scopes of `uses.rs`, as a vocabulary is a plain thing: a name
 /// that is bound twice is not told apart, and is not taken for one of `enum`.
-struct Enums {
+struct Bindings {
     /// How many times each name is bound in the module outside any function or class: by an import, an assignment, a
     /// `def`, a `class`, a loop, and so on, in an `if` or a `try` too, as such a statement may rebind it
     bound: HashMap<String, usize>,
@@ -275,9 +275,9 @@ struct Enums {
     members: HashMap<String, String>,
 }
 
-impl Enums {
+impl Bindings {
     fn of(body: &[Stmt]) -> Self {
-        let mut enums = Enums {
+        let mut enums = Bindings {
             bound: HashMap::new(),
             modules: Vec::new(),
             members: HashMap::new(),

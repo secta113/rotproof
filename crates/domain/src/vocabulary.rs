@@ -258,7 +258,7 @@ impl Crate {
 
 /// What the `impl` blocks, derives and hidden code of a crate take out of its enums.
 #[derive(Debug, Default)]
-struct Found {
+struct TakenOut {
     /// The enums, by path from the crate's root, that a block or a derive of the crate takes out, and why
     enums: BTreeMap<Vec<String>, Disqualified>,
     /// Why no enum of the crate can be told a vocabulary, when it holds what cannot be seen
@@ -267,7 +267,7 @@ struct Found {
 
 /// What the files of a crate take out of its enums: from every `impl` block, derive and macro of every file, with each
 /// path resolved in the module it is written in.
-fn disqualified(files: &[Source], names: &Names) -> Found {
+fn disqualified(files: &[Source], names: &Names) -> TakenOut {
     let mut traits: BTreeMap<Vec<String>, bool> = BTreeMap::new();
     for file in files {
         for definition in file.outline {
@@ -301,7 +301,7 @@ fn disqualified(files: &[Source], names: &Names) -> Found {
         }
         found
     };
-    let mut found = Found::default();
+    let mut found = TakenOut::default();
     let mut macros = None;
     let mut calls = None;
     let mut includes = None;

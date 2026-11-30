@@ -2,8 +2,8 @@
 //! `rotproof index` and `rotproof create` from the imports the direction check reads, and compared by `rotproof
 //! check`.
 
-use crate::direction::problems as direction;
-use crate::layers::declared;
+use crate::declaration::declared;
+use crate::direction;
 use crate::tree::{exactly, read_text};
 use domain::declaration::Declared;
 use domain::readers::{FILE, Read, changes, render};
@@ -66,7 +66,7 @@ pub fn refresh(
     if declared.layout.is_none() {
         return Ok(None);
     }
-    let direction = direction(tree, parsers, &declared).map_err(|e| e.to_string())?;
+    let direction = direction::read(tree, parsers, &declared).map_err(|e| e.to_string())?;
     let expected = render(&declared.units, &direction.reads);
     if out_of_date(tree, &declared, &direction.reads, &expected).is_empty() {
         return Ok(None);
@@ -121,7 +121,7 @@ mod tests {
     }
 
     fn reads(tree: &Fake, declared: &Declared) -> Vec<Read> {
-        direction(tree, &Readers, declared).unwrap().reads
+        direction::read(tree, &Readers, declared).unwrap().reads
     }
 
     #[test]

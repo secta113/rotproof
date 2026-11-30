@@ -1,7 +1,7 @@
 //! `rotproof index`: every index file written from the frontmatter.
 
 use crate::bundle::Bundle;
-use crate::layers::areas;
+use crate::declaration::areas;
 use crate::tree::read_text;
 use protocol::inbound::Indexed;
 use protocol::outbound::{Tree, Writer};

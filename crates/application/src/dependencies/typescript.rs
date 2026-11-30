@@ -19,7 +19,7 @@
 use std::collections::BTreeMap;
 use std::io;
 
-use super::{Ask, Read, holder, listing, without_import};
+use super::{Ask, ManifestsRead, holder, listing, without_import};
 use crate::code::lands;
 use crate::direction::layer_files;
 use crate::tree::{code_files, entry_files, read_code};
@@ -95,7 +95,7 @@ pub(super) fn typescript(
     places: &[&Place],
     ask: Ask,
     found: &mut Vec<String>,
-) -> io::Result<Read> {
+) -> io::Result<ManifestsRead> {
     let units = &declared.units;
     let entries = declared.entries(&table());
     let manifest_of = |unit: &Unit| join(unit.manifest_dir(), &layout.manifest);
@@ -172,13 +172,13 @@ pub(super) fn typescript(
     let moving = match ask {
         Ask::Moving(moving) => {
             // The code of the layers is no part of what was asked for
-            return Ok(Read {
+            return Ok(ManifestsRead {
                 moving: moved(moving)?
                     .into_iter()
                     .map(|(_, used)| used)
                     .filter(|used| used.unit.is_none())
                     .collect(),
-                ..Read::default()
+                ..ManifestsRead::default()
             });
         }
         Ask::Whole(moving) => moving,
@@ -256,9 +256,9 @@ pub(super) fn typescript(
         }
     }
     let without = without_import(declared, Language::TypeScript);
-    let mut read = Read {
+    let mut read = ManifestsRead {
         packages,
-        ..Read::default()
+        ..ManifestsRead::default()
     };
     for (manifest, own) in &listings {
         read.any = true;

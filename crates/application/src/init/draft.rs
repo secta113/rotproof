@@ -2,9 +2,9 @@
 //! that declares units, from the imports the direction check reads between them (`domain::units_doc` writes the text).
 
 use crate::bundle::Bundle;
-use crate::direction::problems as direction;
-use crate::follows::current;
-use crate::layers::declared;
+use crate::declaration::declared;
+use crate::direction;
+use crate::follows::hash_now;
 use domain::declaration::DECLARATION;
 use domain::units_doc::{self, DOCUMENT, FILE, KEY};
 use protocol::inbound::Upgraded;
@@ -59,14 +59,14 @@ pub fn draft(
         ));
         return Ok(());
     };
-    let Some(hash) = current(tree, parsers, KEY)? else {
+    let Some(hash) = hash_now(tree, parsers, KEY)? else {
         upgraded.not_drafted = Some(format!(
             "{FILE} is not drafted: {DECLARATION} has no `[[unit]]` table for a document to follow: write the units as \
              tables"
         ));
         return Ok(());
     };
-    let found = direction(tree, parsers, &declared).map_err(|e| e.to_string())?;
+    let found = direction::read(tree, parsers, &declared).map_err(|e| e.to_string())?;
     out.write(FILE, &units_doc::draft(&units, &found.links, area, &hash))
         .map_err(|e| format!("{FILE}: {e}"))?;
     // The document is in the index now
@@ -139,7 +139,7 @@ mod tests {
         let text = tree.text(FILE).unwrap();
         // Tagged with the first area, pinned at the units as the declaration has them now, the edges the imports found
         assert!(text.contains("\ntags: [\"design\"]\n"), "{text}");
-        let hash = current(&tree, &Readers, KEY).unwrap().unwrap();
+        let hash = hash_now(&tree, &Readers, KEY).unwrap().unwrap();
         assert!(
             text.contains(&format!("follows:\n  {KEY}: \"{hash}\"\n")),
             "{text}"

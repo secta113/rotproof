@@ -55,11 +55,7 @@ pub struct Direction {
 
 /// Every import in the layers of `declared` that the table does not allow, and every file that could not be read. An
 /// error is a directory that could not be walked.
-pub fn problems(
-    tree: &dyn Tree,
-    parsers: &dyn Parsers,
-    declared: &Declared,
-) -> io::Result<Direction> {
+pub fn read(tree: &dyn Tree, parsers: &dyn Parsers, declared: &Declared) -> io::Result<Direction> {
     let Some(layout) = &declared.layout else {
         // A repository of records only: the structure check already says that the layers were not checked
         return Ok(Direction::default());
@@ -318,7 +314,7 @@ mod tests {
             ],
             &["core", "steps"],
         );
-        let found = problems(&tree, &Readers, &declared).unwrap();
+        let found = read(&tree, &Readers, &declared).unwrap();
         // Both imports are allowed one by one: it is the two together that fail, once
         assert!(found.forbidden.is_empty(), "{:?}", found.forbidden);
         assert_eq!(
@@ -344,7 +340,7 @@ mod tests {
             // `app` is not shared: `steps` importing it is forbidden, and is no edge between shared units
             &["core", "steps"],
         );
-        let found = problems(&tree, &Readers, &declared).unwrap();
+        let found = read(&tree, &Readers, &declared).unwrap();
         assert!(found.problems.is_empty(), "{:?}", found.problems);
         assert_eq!(found.edges.len(), 1);
         let forbidden: Vec<&str> = found.forbidden.iter().map(|f| f.detail.as_str()).collect();
@@ -405,7 +401,7 @@ import os
             ],
             &["core", "steps"],
         );
-        let found = problems(&tree, &Readers, &declared).unwrap();
+        let found = read(&tree, &Readers, &declared).unwrap();
         assert_eq!(found.forbidden.len(), 2, "{:?}", found.forbidden);
         assert_eq!(
             links(&found),
@@ -423,7 +419,7 @@ import os
             ("application/x.py", "from domain import a\n"),
             ("domain/a.py", ""),
         ]);
-        let found = problems(&tree, &Readers, &declared).unwrap();
+        let found = read(&tree, &Readers, &declared).unwrap();
         assert!(found.problems.is_empty() && found.forbidden.is_empty() && found.edges.is_empty());
         assert!(found.links.is_empty());
     }
@@ -432,7 +428,7 @@ import os
     /// says, over `files`, and the problems it found.
     fn moving(declaration: &str, files: &[(&str, &str)]) -> (Option<Order>, Vec<String>) {
         let declared = Declared::new(parse_declaration(declaration).unwrap()).unwrap();
-        let found = problems(&Fake::new(files), &Readers, &declared).unwrap();
+        let found = read(&Fake::new(files), &Readers, &declared).unwrap();
         assert!(found.forbidden.is_empty(), "{:?}", found.forbidden);
         (found.moving, found.problems)
     }
@@ -1000,7 +996,7 @@ import os
     /// with `files`.
     fn outside_in(declaration: &str, files: &[(&str, &str)]) -> Vec<String> {
         let declared = Declared::new(parse_declaration(declaration).unwrap()).unwrap();
-        let found = problems(&Fake::new(files), &Readers, &declared).unwrap();
+        let found = read(&Fake::new(files), &Readers, &declared).unwrap();
         assert!(found.forbidden.is_empty(), "{:?}", found.forbidden);
         found.outside.iter().map(Outside::said).collect()
     }

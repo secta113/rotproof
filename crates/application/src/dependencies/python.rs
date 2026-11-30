@@ -22,7 +22,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
 use super::venv::Venv;
-use super::{Ask, Read, holder, listing, without_import};
+use super::{Ask, ManifestsRead, holder, listing, without_import};
 use crate::direction::layer_files;
 use crate::direction::python::{package_files, path_of};
 use crate::tree::{Resolver, code_files, entry_files, read_code};
@@ -139,7 +139,7 @@ pub(super) fn python(
     places: &[&Place],
     ask: Ask,
     found: &mut Vec<String>,
-) -> io::Result<Read> {
+) -> io::Result<ManifestsRead> {
     let units = &declared.units;
     let entries = declared.entries(&table());
     let manifest_of = |unit: &Unit| join(unit.manifest_dir(), &layout.manifest);
@@ -188,13 +188,13 @@ pub(super) fn python(
     let moving = match ask {
         Ask::Moving(moving) => {
             // The code of the layers is no part of what was asked for
-            return Ok(Read {
+            return Ok(ManifestsRead {
                 moving: moved(tree, parsers, units, &imports, moving, &manifest_of)?
                     .into_iter()
                     .map(|(_, used)| used)
                     .filter(|used| used.unit.is_none())
                     .collect(),
-                ..Read::default()
+                ..ManifestsRead::default()
             });
         }
         Ask::Whole(moving) => moving,
@@ -273,9 +273,9 @@ pub(super) fn python(
         }
     }
     let without = without_import(declared, Language::Python);
-    let mut read = Read {
+    let mut read = ManifestsRead {
         packages,
-        ..Read::default()
+        ..ManifestsRead::default()
     };
     let mut venvs = Venvs::new(tree);
     for (manifest, listing) in &listings {

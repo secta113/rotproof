@@ -9,7 +9,7 @@
 //! It never runs by itself, so a layer removed by mistake fails the check instead of coming back.
 
 use crate::bundle::Bundle;
-use crate::layers::{Source, source};
+use crate::declaration::{Source, source};
 use crate::tree::{read_text, read_written};
 use domain::bundle::{KNOWLEDGE, LOG, in_docs, log_path, record_tags as tags_in};
 use domain::declaration::{
