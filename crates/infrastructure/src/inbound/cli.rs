@@ -323,31 +323,28 @@ pub fn run(commands: &dyn Commands) -> ExitCode {
         return ExitCode::from(2);
     }
     let root = cli.root.as_path();
+    // Only `check` answers whether the rules are kept: every other command that returns has done its work
+    let mut kept = true;
     let result = match cli.command {
         Command::Init { stack, ui } => {
-            init(commands, &names, root, stack.as_deref(), ui.as_deref()).map(|()| true)
+            init(commands, &names, root, stack.as_deref(), ui.as_deref())
         }
-        Command::Create { yes } => create(commands, &names, root, yes).map(|()| true),
-        Command::Check => check(commands, &names, root),
-        Command::Sizes => measured(commands, &names, root).map(|()| true),
-        Command::Guide { stack, ui } => {
-            commands
-                .guide(root, stack.as_deref(), ui.as_deref())
-                .map(|text| {
-                    print!("{text}");
-                    true
-                })
-        }
-        Command::Index => index(commands, root).map(|()| true),
+        Command::Create { yes } => create(commands, &names, root, yes),
+        Command::Check => check(commands, &names, root).map(|all| kept = all),
+        Command::Sizes => measured(commands, &names, root),
+        Command::Guide { stack, ui } => commands
+            .guide(root, stack.as_deref(), ui.as_deref())
+            .map(|text| print!("{text}")),
+        Command::Index => index(commands, root),
         Command::Approve {
             file,
             imports,
             reason,
             prune,
         } => match (prune, file, reason) {
-            (true, _, _) => approve_prune(commands, &names, root).map(|()| true),
+            (true, _, _) => approve_prune(commands, &names, root),
             (false, Some(file), Some(reason)) if !imports.is_empty() => {
-                approve(commands, root, &file, &imports, &reason).map(|()| true)
+                approve(commands, root, &file, &imports, &reason)
             }
             _ => {
                 unreachable!(
@@ -355,11 +352,9 @@ pub fn run(commands: &dyn Commands) -> ExitCode {
                 )
             }
         },
-        Command::Baseline { prune: true } => baseline_prune(commands, &names, root).map(|()| true),
-        Command::Baseline { prune: false } => baseline(commands, root).map(|()| true),
-        Command::Follows { document, keys } => {
-            follows(commands, root, &document, &keys).map(|()| true)
-        }
+        Command::Baseline { prune: true } => baseline_prune(commands, &names, root),
+        Command::Baseline { prune: false } => baseline(commands, root),
+        Command::Follows { document, keys } => follows(commands, root, &document, &keys),
         Command::New {
             slug,
             area,
@@ -372,7 +367,7 @@ pub fn run(commands: &dyn Commands) -> ExitCode {
                 alarm,
                 matches,
             };
-            new_document(commands, root, &document).map(|()| true)
+            new_document(commands, root, &document)
         }
         Command::Log {
             title,
@@ -386,13 +381,13 @@ pub fn run(commands: &dyn Commands) -> ExitCode {
                 problems,
                 lessons,
             };
-            log(commands, root, &entry).map(|()| true)
+            log(commands, root, &entry)
         }
     };
     match result {
-        Ok(true) => ExitCode::SUCCESS,
+        Ok(()) if kept => ExitCode::SUCCESS,
         // A broken rule: 1. A file that could not be read or written: 2
-        Ok(false) => ExitCode::FAILURE,
+        Ok(()) => ExitCode::FAILURE,
         Err(why) => {
             eprintln!("{why}");
             ExitCode::from(2)
