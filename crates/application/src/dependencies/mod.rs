@@ -17,8 +17,8 @@ use std::io;
 use crate::direction::present_places;
 use crate::tree::{is_file, read_code};
 use domain::declaration::Declared;
-use domain::dependencies::Listing;
 pub use domain::dependencies::Use;
+use domain::dependencies::{Kind, Listing, Problem, judge_with_moving};
 use domain::layers::{Language, Layout, table};
 use domain::paths::{join, within};
 use domain::units::Unit;
@@ -43,6 +43,22 @@ struct ManifestsRead {
     /// Every import of a package in the files that are moving, which the check reads for nothing else: they are no part
     /// of what the manifests are compared with. Only for the files `read_all` was asked for (`Ask::Moving`)
     moving: Vec<Use>,
+}
+
+impl ManifestsRead {
+    /// Takes in a manifest that was read: that there was one, its runtime dependencies and all of them.
+    fn add_listing(&mut self, listing: &Listing) {
+        self.any = true;
+        self.runtime.extend(
+            listing
+                .deps
+                .iter()
+                .filter(|dep| dep.kind == Kind::Runtime)
+                .map(|dep| dep.name.clone()),
+        );
+        self.listed
+            .extend(listing.deps.iter().map(|dep| dep.name.clone()));
+    }
 }
 
 /// The packages the code of a project imports, and what its manifests list: what the allowlist of the inner layers
@@ -222,6 +238,21 @@ fn listing(
             Ok(None)
         }
     }
+}
+
+/// The problems of the manifest at `manifest`, whose dependencies are `listing`, with the imports of the files of its
+/// unit (`uses`) and of the files that are moving (`moved_by`), each by the path of a manifest.
+fn judge_manifest(
+    language: Language,
+    manifest: &str,
+    listing: &Listing,
+    uses: &BTreeMap<String, Vec<Use>>,
+    moved_by: &BTreeMap<String, Vec<Use>>,
+    without: &[String],
+) -> Vec<Problem> {
+    let used = uses.get(manifest).map_or(&[][..], Vec::as_slice);
+    let moving = moved_by.get(manifest).map_or(&[][..], Vec::as_slice);
+    judge_with_moving(language, listing, used, moving, without)
 }
 
 /// The path of the manifest `unit` is compared with.

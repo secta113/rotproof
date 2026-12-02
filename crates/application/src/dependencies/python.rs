@@ -23,8 +23,8 @@ use std::io;
 
 use super::venv::Venv;
 use super::{
-    Ask, ManifestsRead, by_manifest, holder, manifest_of, only_moving, read_listings,
-    without_import,
+    Ask, ManifestsRead, by_manifest, holder, judge_manifest, manifest_of, only_moving,
+    read_listings, without_import,
 };
 use crate::direction::layer_files;
 use crate::direction::python::{package_files, path_of};
@@ -32,7 +32,7 @@ use crate::tree::{Resolver, code_files, entry_files, read_code};
 use domain::code::module_parts;
 use domain::declaration::{DECLARATION, Declared};
 use domain::dependencies::python::{distribution_of, normalize};
-use domain::dependencies::{Kind, Problem, Use, judge_with_moving};
+use domain::dependencies::{Problem, Use};
 use domain::direction::{Landing, landing_of};
 use domain::layers::{Language, Layout, Place, table};
 use domain::paths::{join, parent};
@@ -262,19 +262,15 @@ pub(super) fn python(
     };
     let mut venvs = Venvs::new(tree);
     for (manifest, listing) in &listings {
-        read.any = true;
-        read.runtime.extend(
-            listing
-                .deps
-                .iter()
-                .filter(|dep| dep.kind == Kind::Runtime)
-                .map(|dep| dep.name.clone()),
-        );
-        read.listed
-            .extend(listing.deps.iter().map(|dep| dep.name.clone()));
-        let used = uses.get(manifest).map_or(&[][..], Vec::as_slice);
-        let moving = moved_by.get(manifest).map_or(&[][..], Vec::as_slice);
-        for problem in judge_with_moving(Language::Python, listing, used, moving, &without) {
+        read.add_listing(listing);
+        for problem in judge_manifest(
+            Language::Python,
+            manifest,
+            listing,
+            &uses,
+            &moved_by,
+            &without,
+        ) {
             let hint = match &problem {
                 Problem::Missing { package, .. } => guesses
                     .get(&(manifest.clone(), package.clone()))

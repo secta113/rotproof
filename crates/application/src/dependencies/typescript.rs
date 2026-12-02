@@ -20,8 +20,8 @@ use std::collections::BTreeMap;
 use std::io;
 
 use super::{
-    Ask, ManifestsRead, by_manifest, holder, listing, manifest_of, only_moving, read_listings,
-    without_import,
+    Ask, ManifestsRead, by_manifest, holder, judge_manifest, listing, manifest_of, only_moving,
+    read_listings, without_import,
 };
 use crate::code::lands;
 use crate::direction::layer_files;
@@ -29,7 +29,7 @@ use crate::tree::{code_files, entry_files, read_code};
 use domain::code::{Aliases, Package, Reach, is_source};
 use domain::declaration::Declared;
 use domain::dependencies::typescript::{Specifier, specifier};
-use domain::dependencies::{Dep, Kind, Listing, judge_with_moving};
+use domain::dependencies::{Dep, Kind, Listing};
 use domain::layers::{Language, Layout, Place, table};
 use domain::paths::within;
 use domain::units::{Unit, declared_roots};
@@ -239,15 +239,7 @@ pub(super) fn typescript(
         ..ManifestsRead::default()
     };
     for (manifest, own) in &listings {
-        read.any = true;
-        read.runtime.extend(
-            own.deps
-                .iter()
-                .filter(|dep| dep.kind == Kind::Runtime)
-                .map(|dep| dep.name.clone()),
-        );
-        read.listed
-            .extend(own.deps.iter().map(|dep| dep.name.clone()));
+        read.add_listing(own);
         let mut judged = own.clone();
         if let Some(root) = root.as_ref().filter(|_| *manifest != root_manifest) {
             let own = judged.clone();
@@ -263,9 +255,14 @@ pub(super) fn typescript(
                 });
             }
         }
-        let used = uses.get(manifest).map_or(&[][..], Vec::as_slice);
-        let moving = moved_by.get(manifest).map_or(&[][..], Vec::as_slice);
-        for problem in judge_with_moving(Language::TypeScript, &judged, used, moving, &without) {
+        for problem in judge_manifest(
+            Language::TypeScript,
+            manifest,
+            &judged,
+            &uses,
+            &moved_by,
+            &without,
+        ) {
             found.push(problem.said(Language::TypeScript, manifest, None));
         }
     }
