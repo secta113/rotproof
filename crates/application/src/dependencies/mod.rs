@@ -61,6 +61,43 @@ impl ManifestsRead {
     }
 }
 
+/// What the code of one unit needs of a module it imports.
+enum Needs {
+    /// Nothing: its own code, the standard library, a module of the project, a builtin
+    Nothing,
+    /// Another unit's package, by the name of its distribution, and the name of the unit
+    Unit(String, String),
+    /// A package, by its name and, when the declaration did not map it (Python), the first part of the import
+    Package(String, Option<String>),
+}
+
+impl Needs {
+    /// The import at `line` of `file`, shown as `shown`, as a use, with the first part of the import when it is only
+    /// taken to be of the package; `None` when it needs nothing.
+    fn used(
+        self,
+        file: &str,
+        line: usize,
+        shown: String,
+        test: bool,
+    ) -> Option<(Use, Option<String>)> {
+        let (package, unit, guess) = match self {
+            Needs::Nothing => return None,
+            Needs::Unit(package, name) => (package, Some(name), None),
+            Needs::Package(package, guess) => (package, None, guess),
+        };
+        let used = Use {
+            file: file.to_string(),
+            line,
+            shown,
+            package,
+            test,
+            unit,
+        };
+        Some((used, guess))
+    }
+}
+
 /// The packages the code of a project imports, and what its manifests list: what the allowlist of the inner layers
 /// (`inner_io.rs`) is judged by, read as the dependencies check reads them.
 #[derive(Debug, Default)]

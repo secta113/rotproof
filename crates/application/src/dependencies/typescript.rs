@@ -20,8 +20,8 @@ use std::collections::BTreeMap;
 use std::io;
 
 use super::{
-    Ask, ManifestsRead, by_manifest, holder, judge_manifest, listing, manifest_of, only_moving,
-    read_listings, without_import,
+    Ask, ManifestsRead, Needs, Use, by_manifest, holder, judge_manifest, listing, manifest_of,
+    only_moving, read_listings, without_import,
 };
 use crate::code::lands;
 use crate::direction::layer_files;
@@ -34,15 +34,6 @@ use domain::layers::{Language, Layout, Place, table};
 use domain::paths::within;
 use domain::units::{Unit, declared_roots};
 use protocol::outbound::{Parsers, Tree};
-
-/// What the code of one unit needs of a specifier it imports.
-enum Needs {
-    Nothing,
-    /// Another unit's package, by its name, and the unit that holds it
-    Unit(String, String),
-    /// A package of npm
-    Package(String),
-}
 
 /// What an import needs, from the file at `path` of the unit whose manifest is in `directory`: where it lands says what
 /// it is, as the direction check reads it.
@@ -77,7 +68,7 @@ fn needs(
         Reach::At(None) => match specifier(from) {
             Specifier::Neither => Needs::Nothing,
             Specifier::Bare(name) if listing.find(&name, &ALL).is_none() => Needs::Nothing,
-            Specifier::Bare(name) | Specifier::Package(name) => Needs::Package(name),
+            Specifier::Bare(name) | Specifier::Package(name) => Needs::Package(name, None),
         },
         // The package is a unit's, and the direction check says what is wrong with the subpath
         Reach::Unlisted { .. } | Reach::Missing { .. } => aliases
@@ -116,7 +107,7 @@ pub(super) fn typescript(
     let nothing = Listing::default();
     // The files that are moving, for the packages they import alone: no manifest is compared with them, as none is with
     // the code outside the layers
-    let moved = |moving: &[String]| -> io::Result<Vec<(String, domain::dependencies::Use)>> {
+    let moved = |moving: &[String]| -> io::Result<Vec<(String, Use)>> {
         let mut moved = Vec::new();
         for path in moving.iter().filter(|path| is_source(path)) {
             let Some((unit, holds)) = holder(units, path) else {
@@ -133,7 +124,7 @@ pub(super) fn typescript(
                 continue;
             };
             for (line, import) in parsers.typescript(&source, path).imports {
-                let (package, named) = match needs(
+                let needed = needs(
                     tree,
                     &aliases,
                     units,
@@ -141,22 +132,10 @@ pub(super) fn typescript(
                     unit.manifest_dir(),
                     path,
                     &import.specifier,
-                ) {
-                    Needs::Nothing => continue,
-                    Needs::Unit(package, name) => (package, Some(name)),
-                    Needs::Package(package) => (package, None),
-                };
-                moved.push((
-                    manifest.clone(),
-                    domain::dependencies::Use {
-                        file: path.clone(),
-                        line,
-                        shown: import.specifier,
-                        package,
-                        test: false,
-                        unit: named,
-                    },
-                ));
+                );
+                if let Some((used, _)) = needed.used(path, line, import.specifier, false) {
+                    moved.push((manifest.clone(), used));
+                }
             }
         }
         Ok(moved)
@@ -192,10 +171,10 @@ pub(super) fn typescript(
             }
         }
     }
-    let mut uses: BTreeMap<String, Vec<domain::dependencies::Use>> = BTreeMap::new();
+    let mut uses: BTreeMap<String, Vec<Use>> = BTreeMap::new();
     // Every import of a package, whether or not the unit has a manifest to compare it with: a unit without one lists
     // nothing, so a name Node also has as a builtin (`fs`) is Node's
-    let mut packages: Vec<domain::dependencies::Use> = Vec::new();
+    let mut packages: Vec<Use> = Vec::new();
     for (path, unit_name) in files.iter().filter(|(path, _)| is_source(path)) {
         let Some(unit) = units.iter().find(|unit| unit.name == *unit_name) else {
             continue;
@@ -206,7 +185,7 @@ pub(super) fn typescript(
             continue;
         };
         for (line, import) in parsers.typescript(&source, path).imports {
-            let (package, named) = match needs(
+            let needed = needs(
                 tree,
                 &aliases,
                 units,
@@ -214,18 +193,11 @@ pub(super) fn typescript(
                 unit.manifest_dir(),
                 path,
                 &import.specifier,
-            ) {
-                Needs::Nothing => continue,
-                Needs::Unit(package, name) => (package, Some(name)),
-                Needs::Package(package) => (package, None),
-            };
-            let used = domain::dependencies::Use {
-                file: path.clone(),
-                line,
-                shown: import.specifier,
-                package,
-                test: layout.is_test_file(path),
-                unit: named,
+            );
+            let Some((used, _)) =
+                needed.used(path, line, import.specifier, layout.is_test_file(path))
+            else {
+                continue;
             };
             if used.unit.is_none() {
                 packages.push(used.clone());

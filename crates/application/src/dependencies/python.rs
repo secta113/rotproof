@@ -23,7 +23,7 @@ use std::io;
 
 use super::venv::Venv;
 use super::{
-    Ask, ManifestsRead, by_manifest, holder, judge_manifest, manifest_of, only_moving,
+    Ask, ManifestsRead, Needs, by_manifest, holder, judge_manifest, manifest_of, only_moving,
     read_listings, without_import,
 };
 use crate::direction::layer_files;
@@ -39,16 +39,6 @@ use domain::paths::{join, parent};
 use domain::python_stdlib::is_standard_library;
 use domain::units::Unit;
 use protocol::outbound::{Parsers, Tree};
-
-/// What the code of one unit needs of a module it imports.
-enum Needs {
-    /// Nothing: its own code, the standard library, a module of the project
-    Nothing,
-    /// Another unit's package, by the name of its distribution, and the name of the unit
-    Unit(String, String),
-    /// A package, by its distribution and, when the declaration did not map it, the first part of the import
-    Package(String, Option<String>),
-}
 
 /// Where an import is looked up, and what it is.
 struct Imports<'a> {
@@ -231,24 +221,19 @@ pub(super) fn python(
             continue;
         };
         for (line, module) in parsers.python(&source, &file.path).imports {
-            let (package, named, guess) = match imports.needs(&file.path, unit, &module) {
-                Needs::Nothing => continue,
-                Needs::Unit(package, name) => (package, Some(name), None),
-                Needs::Package(package, guess) => (package, None, guess),
+            let Some((used, guess)) = imports.needs(&file.path, unit, &module).used(
+                &file.path,
+                line,
+                module.join("."),
+                file.test,
+            ) else {
+                continue;
             };
             if let Some(guess) = guess {
                 guesses
-                    .entry((manifest.clone(), package.clone()))
+                    .entry((manifest.clone(), used.package.clone()))
                     .or_insert(guess);
             }
-            let used = Use {
-                file: file.path.clone(),
-                line,
-                shown: module.join("."),
-                package,
-                test: file.test,
-                unit: named,
-            };
             if used.unit.is_none() {
                 packages.push(used.clone());
             }
@@ -308,22 +293,13 @@ fn moved(
             continue;
         };
         for (line, module) in parsers.python(&source, path).imports {
-            let (package, named) = match imports.needs(path, unit, &module) {
-                Needs::Nothing => continue,
-                Needs::Unit(package, name) => (package, Some(name)),
-                Needs::Package(package, _) => (package, None),
-            };
-            moved.push((
-                manifest.clone(),
-                Use {
-                    file: path.clone(),
-                    line,
-                    shown: module.join("."),
-                    package,
-                    test: false,
-                    unit: named,
-                },
-            ));
+            if let Some((used, _)) =
+                imports
+                    .needs(path, unit, &module)
+                    .used(path, line, module.join("."), false)
+            {
+                moved.push((manifest.clone(), used));
+            }
         }
     }
     Ok(moved)
