@@ -6,10 +6,11 @@ use std::io;
 
 use crate::tree::{program_files, read_text};
 use domain::definitions::Definition;
+use domain::direction::Landing;
 use domain::layers::{Language, Layout, Place};
 use domain::modules::crate_module;
 use domain::rust::{Source, code, without_tests};
-use domain::vocabulary::{Crate, Defined};
+use domain::vocabulary::{Crate, Defined, applies};
 use protocol::outbound::Parsers;
 use protocol::outbound::Tree;
 
@@ -59,6 +60,28 @@ impl<'p> Landings<'p> {
             self.known.insert(path.to_string(), defined);
         }
         Ok(self.known[path].as_ref())
+    }
+
+    /// The names an import by `from` that lands in `to` takes, and what the file it lands in defines, when it is a
+    /// `protocol.inbound` importing the `domain` of its own unit: `at` gives that file and the names the import takes,
+    /// from the place of the `domain`. `None` when the table judges the import: it is another kind, `at` gives no file,
+    /// or the file cannot be read ([`outline_of`]).
+    pub fn named(
+        &mut self,
+        from: &Place,
+        to: Landing,
+        at: impl FnOnce(&Place) -> Option<(String, Vec<String>)>,
+    ) -> io::Result<Option<(Vec<String>, &Defined)>> {
+        let Landing::Place(place) = to else {
+            return Ok(None);
+        };
+        if !applies(from, place) {
+            return Ok(None);
+        }
+        let Some((file, taken)) = at(place) else {
+            return Ok(None);
+        };
+        Ok(self.defined(&file)?.map(|defined| (taken, defined)))
     }
 }
 

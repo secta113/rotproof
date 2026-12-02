@@ -137,8 +137,17 @@ pub(super) fn typescript<'a>(
                 continue;
             };
             let what = format!("imports {specifier} ({target})");
-            let by_table = || {
-                judged_landing(
+            // A `protocol.inbound` importing the `domain` of its own unit is judged by what the file it lands in
+            // defines, and by the table when that cannot be told: no file is there, or it cannot be parsed
+            let named = landings.named(from, to, |_| {
+                let file = module_file(tree, &target)?;
+                Some((file, import.names.clone()))
+            })?;
+            let finding = match named {
+                Some((taken, defined)) => {
+                    vocabulary::judged(&path, line, &specifier, &what, &taken, defined)
+                }
+                None => judged_landing(
                     &path,
                     line,
                     &specifier,
@@ -146,25 +155,7 @@ pub(super) fn typescript<'a>(
                     from,
                     to,
                     &way_of(to, &aliases, &path),
-                )
-            };
-            // A `protocol.inbound` importing the `domain` of its own unit is judged by what the file it lands in
-            // defines, and by the table when that cannot be told: no file is there, or it cannot be parsed
-            let finding = match (to, module_file(tree, &target)) {
-                (Landing::Place(place), Some(file)) if vocabulary::applies(from, place) => {
-                    match landings.defined(&file)? {
-                        Some(defined) => vocabulary::judged(
-                            &path,
-                            line,
-                            &specifier,
-                            &what,
-                            &import.names,
-                            defined,
-                        ),
-                        None => by_table(),
-                    }
-                }
-                _ => by_table(),
+                ),
             };
             direction.forbidden.extend(finding);
             direction.linked(&path, line, &specifier, from, to);

@@ -28,7 +28,7 @@ use domain::outside::{asks, outside as outside_of};
 use domain::paths::{join, within};
 use domain::readers::read_of;
 use domain::units::Unit;
-use domain::vocabulary::{self, Defined};
+use domain::vocabulary;
 use protocol::outbound::Parsers;
 use protocol::outbound::Tree;
 
@@ -101,15 +101,13 @@ pub(super) fn python<'a>(
             };
             let what = format!("imports {dotted}");
             // A `protocol.inbound` importing its own unit's `domain` is judged by the names it takes, not by the table
-            let named = match (to, read.forms.get(index)) {
-                (Landing::Place(place), Some(form)) if vocabulary::applies(from, place) => {
-                    named_in(tree, &resolver, &imported, &mut landings, place, form)?
-                }
-                _ => None,
-            };
+            let named = landings.named(from, to, |place| {
+                let form = read.forms.get(index)?;
+                named_in(tree, &resolver, &imported, place, form)
+            })?;
             if let Some((taken, defined)) = named {
                 direction.forbidden.extend(vocabulary::judged(
-                    &path, line, &dotted, &what, &taken, &defined,
+                    &path, line, &dotted, &what, &taken, defined,
                 ));
             } else {
                 // A name that no unit gives, found in a layer of a unit at the root
@@ -177,7 +175,7 @@ pub(crate) fn path_of(module: &[String], imported: &BTreeMap<&str, &str>) -> (St
     }
 }
 
-/// What an import of the `domain` of `to` takes, and what the file of its module defines, for the rule that lets a
+/// What an import of the `domain` of `to` takes, and the file of its module, for the rule that lets a
 /// `protocol.inbound` read the vocabularies of its own unit's `domain`. The reader says how the import was written
 /// (`Form`): the module and the name it takes. The file of the module is `m.py` or `m/__init__.py`, inside `domain`.
 ///
@@ -185,28 +183,23 @@ pub(crate) fn path_of(module: &[String], imported: &BTreeMap<&str, &str>) -> (St
 ///   (`m/n.py` or `m/n/__init__.py`, inside `domain`) is the module, so it takes no name.
 /// - **`from m import *` and `import m.n`:** the first takes `*`, which names nothing, and the second takes none.
 ///
-/// `None` when the file of the module is not in `domain` or cannot be parsed: the table judges the import and forbids
-/// it, as before.
+/// `None` when the file of the module is not in `domain`: the table judges the import and forbids it, as before.
 fn named_in(
     tree: &dyn Tree,
     resolver: &Resolver,
     imported: &BTreeMap<&str, &str>,
-    landings: &mut Landings,
     to: &Place,
     form: &Form,
-) -> io::Result<Option<(Vec<String>, Defined)>> {
+) -> Option<(String, Vec<String>)> {
     let (target, _) = path_of(&form.module, imported);
     if target.is_empty() {
-        return Ok(None);
+        return None;
     }
     let at = resolver.of(&target);
     let in_domain = |file: &String| is_file(tree, file) && within(file, &to.path);
-    let Some(file) = [format!("{at}.py"), join(&at, "__init__.py")]
+    let file = [format!("{at}.py"), join(&at, "__init__.py")]
         .into_iter()
-        .find(in_domain)
-    else {
-        return Ok(None);
-    };
+        .find(in_domain)?;
     let taken = match form.name.as_deref() {
         None => Vec::new(),
         Some("*") => vec!["*".to_string()],
@@ -222,9 +215,7 @@ fn named_in(
             }
         }
     };
-    Ok(landings
-        .defined(&file)?
-        .map(|defined| (taken, defined.clone())))
+    Some((file, taken))
 }
 
 /// Whether an import lands in a place of the unit that sits at the root of the project.
