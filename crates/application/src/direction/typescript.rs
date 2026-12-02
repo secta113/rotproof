@@ -9,16 +9,13 @@ use crate::tree::{entry_files, read_code, resolved};
 use domain::code::{Aliases, Reach, is_source, without_extension};
 use domain::declaration::Declared;
 use domain::definitions::Shape;
-use domain::direction::{
-    Landing, Way, edge, enum_written, imports_test, judged_landing, landing_of,
-};
+use domain::direction::{Landing, Way, enum_written, imports_test, judged_landing, landing_of};
 use domain::layers::{Language, Layout, Place};
 use domain::outside::{asks, outside as outside_of};
 use domain::paths::{join, parent, relative};
 use domain::readers::read_of;
 use domain::text::line_of;
 use domain::units::{Unit, declared_roots};
-use domain::units_doc::link;
 use domain::vocabulary;
 use protocol::outbound::Parsers;
 use protocol::outbound::Tree;
@@ -42,19 +39,17 @@ pub(super) fn typescript<'a>(
     moving: &mut Moving<'a>,
 ) -> io::Result<Direction> {
     let units = &declared.units;
-    let mut forbidden = Vec::new();
-    let mut edges = Vec::new();
-    let mut reads = Vec::new();
-    let mut links = Vec::new();
-    let mut outside = Vec::new();
     // The packages are the declared units': the implicit unit of a project that declares none is no package
     let roots = declared_roots(units);
     let aliases = parsers.typescript_aliases(tree, &roots)?;
-    let mut found: Vec<String> = aliases
-        .problems
-        .iter()
-        .map(|why| format!("{why}; imports through it cannot be judged until it is fixed"))
-        .collect();
+    let mut direction = Direction {
+        problems: aliases
+            .problems
+            .iter()
+            .map(|why| format!("{why}; imports through it cannot be judged until it is fixed"))
+            .collect(),
+        ..Direction::default()
+    };
     let mut files = layer_files(tree, layout, places, str::to_string)?;
     files.extend(entry_files(tree, entries));
     let mut landings = Landings::new(tree, parsers, layout.language);
@@ -64,19 +59,23 @@ pub(super) fn typescript<'a>(
         if !is_source(&path) || layout.is_test_file(&path) {
             continue;
         }
-        let Some(source) = read_code(tree, &path, "imports", &mut found)? else {
+        let Some(source) = read_code(tree, &path, "imports", &mut direction.problems)? else {
             continue;
         };
         let read = parsers.typescript(&source, &path);
         if let Some((line, why)) = read.error {
-            found.push(misread(&path, "TypeScript", line, &why));
+            direction
+                .problems
+                .push(misread(&path, "TypeScript", line, &why));
         }
         // No layer holds an enum, in a file of a layer or the entry file, wherever it is declared. A file the outline
         // cannot read is the walk's finding above, and gives no second one
         if let Ok(outline) = parsers.outline(Language::TypeScript, &source, &path) {
             for definition in outline.iter().filter(|d| d.shape == Shape::Enum) {
                 let line = line_of(&source, definition.start);
-                forbidden.push(enum_written(&path, line, &definition.names.join(".")));
+                direction
+                    .forbidden
+                    .push(enum_written(&path, line, &definition.names.join(".")));
             }
         }
         for (line, import) in read.imports {
@@ -85,7 +84,7 @@ pub(super) fn typescript<'a>(
                 Reach::At(Some(target)) => resolved(tree, &target),
                 Reach::At(None) => continue,
                 Reach::Unlisted { config } => {
-                    found.push(format!(
+                    direction.problems.push(format!(
                         "{path}:{line}: imports {specifier}, which {config} does not export, so Node and tsc fail it \
                          and its layer cannot be judged: export the subpath in {config}, or import one that is exported"
                     ));
@@ -102,7 +101,7 @@ pub(super) fn typescript<'a>(
                     if landing_of(&leads, places, units).is_none() {
                         continue;
                     }
-                    found.push(format!(
+                    direction.problems.push(format!(
                         "{path}:{line}: imports {specifier}, which {config} exports as {leads}, where no file is: \
                          the import names no file the package exports. Fix that export in {config}, or import a \
                          subpath that leads to a file"
@@ -113,7 +112,7 @@ pub(super) fn typescript<'a>(
             moving.read_by(from, || module_candidates(&target));
             if is_test_module(tree, layout, &target) {
                 let patterns = layout.tests.as_ref().map(|tests| tests.patterns());
-                forbidden.push(imports_test(
+                direction.forbidden.push(imports_test(
                     &path,
                     line,
                     &specifier,
@@ -124,7 +123,7 @@ pub(super) fn typescript<'a>(
             }
             // What an inner layer reads of the code that no check reads, which the direction check lets through
             if asks(declared, from) {
-                outside.extend(outside_of(
+                direction.outside.extend(outside_of(
                     declared,
                     from,
                     &path,
@@ -166,30 +165,22 @@ pub(super) fn typescript<'a>(
                 }
                 _ => by_table(),
             };
-            forbidden.extend(finding);
-            edges.extend(edge(&path, line, &specifier, from, to));
-            links.extend(link(from, to));
+            direction.forbidden.extend(finding);
+            direction.linked(&path, line, &specifier, from, to);
             // A name is the module the import lands in and each name it takes from it, or the module alone
             let module = without_extension(&target);
             if import.names.is_empty() {
-                reads.extend(read_of(from, to, module));
+                direction.reads.extend(read_of(from, to, module));
             }
             for name in &import.names {
-                reads.extend(read_of(from, to, &format!("{module}: {name}")));
+                direction
+                    .reads
+                    .extend(read_of(from, to, &format!("{module}: {name}")));
             }
         }
     }
     read_moving(tree, parsers, &aliases, places, units, moving)?;
-    Ok(Direction {
-        problems: found,
-        forbidden,
-        edges,
-        reads,
-        links,
-        moving: None,
-        templates: None,
-        outside,
-    })
+    Ok(direction)
 }
 
 /// What each of the files that are moving imports, resolved as it is for the files in the layers: a file that is

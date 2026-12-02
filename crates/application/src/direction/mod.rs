@@ -14,7 +14,7 @@ use std::io;
 use crate::tree::{code_files, exactly, is_dir, program_files, read_text};
 use domain::declaration::Declared;
 use domain::definitions::Definition;
-use domain::direction::{Edge, Forbidden, cycles, place_of};
+use domain::direction::{Edge, Forbidden, Landing, cycles, edge, place_of};
 use domain::layers::{Language, Layout, Place, table};
 use domain::modules::crate_module;
 use domain::moving::Order;
@@ -23,7 +23,7 @@ use domain::readers::Read;
 use domain::rust::{Source, code, without_tests};
 use domain::templates::Premise;
 use domain::units::Unit;
-use domain::units_doc::Link;
+use domain::units_doc::{Link, link};
 use domain::vocabulary::{Crate, Defined};
 use moving::Moving;
 use protocol::outbound::Parsers;
@@ -51,6 +51,14 @@ pub struct Direction {
     /// Every import from the code of an inner layer into a path of `unchecked` or `moving`, which no check judges: said
     /// on every run, in the order of the file and the line, and failing nothing
     pub outside: Vec<Outside>,
+}
+
+impl Direction {
+    /// The edge and the link of the import at `line` of `path` that lands in `to`, each only where the rules make one.
+    fn linked(&mut self, path: &str, line: usize, import: &str, from: &Place, to: Landing) {
+        self.edges.extend(edge(path, line, import, from, to));
+        self.links.extend(link(from, to));
+    }
 }
 
 /// Every import in the layers of `declared` that the table does not allow, and every file that could not be read. An
