@@ -3,7 +3,8 @@
 use std::collections::BTreeMap;
 use std::io;
 
-use super::{Direction, domain_crate, layer_files};
+use super::vocabulary::domain_crate;
+use super::{Direction, layer_files};
 use crate::tree::{code_files, entry_files, is_file, read_code};
 use domain::code::{Dependency as ManifestDependency, Manifest, Origin};
 use domain::declaration::Declared;

@@ -17,7 +17,8 @@ use std::io;
 
 use super::moving::{Moving, python_files};
 use super::templates::templates;
-use super::{Direction, Landings, layer_files, misread, test_dirs};
+use super::vocabulary::Landings;
+use super::{Direction, layer_files, misread, test_dirs};
 use crate::tree::{Resolver, entry_files, is_dir, is_file, read_code};
 use domain::code::{Form, module_parts};
 use domain::declaration::Declared;

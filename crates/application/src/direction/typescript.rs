@@ -3,7 +3,8 @@
 use std::io;
 
 use super::moving::Moving;
-use super::{Direction, Landings, layer_files, misread};
+use super::vocabulary::Landings;
+use super::{Direction, layer_files, misread};
 use crate::code::{is_test_module, lands, module_candidates, module_file};
 use crate::tree::{entry_files, read_code, resolved};
 use domain::code::{Aliases, Reach, is_source, without_extension};
