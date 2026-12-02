@@ -188,26 +188,28 @@ impl Bindings {
     /// [`Shape::Plain`] for every other class, one whose metaclass, a decorator or a base could change what it is
     /// among them.
     pub(super) fn shape(&self, class: &StmtClassDef) -> Shape {
-        if self.enum_of_members(class, false) {
-            Shape::Vocabulary
-        } else if self.enum_of_members(class, true) {
-            Shape::Methods
-        } else {
-            Shape::Plain
+        match self.enum_of_members(class) {
+            Some((members, others)) if members > 0 => {
+                if others == 0 {
+                    Shape::Vocabulary
+                } else {
+                    Shape::Methods
+                }
+            }
+            _ => Shape::Plain,
         }
     }
 
-    /// Whether `class` is an enum of the module `enum` whose body holds members and nothing but them, a docstring, and
-    /// methods named `__x__` or `_x_`, or, with `methods`, other methods too and at least one of them.
-    fn enum_of_members(&self, class: &StmtClassDef, methods: bool) -> bool {
+    /// How many members and how many other methods `class` holds, when it is an enum of the module `enum` whose body
+    /// holds members, a docstring, methods named `__x__` or `_x_`, and other methods, and nothing else: `None` for
+    /// every other class. The members may be none, which is no vocabulary.
+    fn enum_of_members(&self, class: &StmtClassDef) -> Option<(usize, usize)> {
         if class.type_params.is_some() {
-            return false;
+            return None;
         }
-        let Some(arguments) = &class.arguments else {
-            return false;
-        };
+        let arguments = class.arguments.as_ref()?;
         if !arguments.keywords.is_empty() || arguments.args.is_empty() {
-            return false;
+            return None;
         }
         let mut enum_base = false;
         for base in &arguments.args {
@@ -217,11 +219,11 @@ impl Bindings {
             ) {
                 enum_base = true;
             } else if !(self.builtin(base, "str") || self.builtin(base, "int")) {
-                return false;
+                return None;
             }
         }
         if !enum_base {
-            return false;
+            return None;
         }
         let decorated = class
             .decorator_list
@@ -231,7 +233,7 @@ impl Bindings {
                 expression => self.member(expression) == Some("unique"),
             });
         if !decorated {
-            return false;
+            return None;
         }
         let mut members = 0;
         let mut others = 0;
@@ -242,11 +244,11 @@ impl Bindings {
                 Stmt::Pass(_) => {}
                 Stmt::Assign(assign) if self.member_assignment(assign) => members += 1,
                 Stmt::FunctionDef(def) if self.special_method(def) => {}
-                Stmt::FunctionDef(_) if methods => others += 1,
-                _ => return false,
+                Stmt::FunctionDef(_) => others += 1,
+                _ => return None,
             }
         }
-        members > 0 && (others > 0) == methods
+        Some((members, others))
     }
 
     fn member_assignment(&self, assign: &StmtAssign) -> bool {
