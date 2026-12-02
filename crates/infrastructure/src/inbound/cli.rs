@@ -13,8 +13,7 @@ use std::process::ExitCode;
 
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use protocol::inbound::{
-    BaselinePruned, Baselined, Commands, Initialized, LinkedTodo, LogEntry, Made, Names,
-    NewDocument,
+    BaselinePruned, Baselined, Commands, Initialized, LogEntry, Made, Names, NewDocument,
 };
 
 use super::help::{ALARM_QUESTIONS, CHECK_HELP, QUESTIONS, START};
@@ -614,7 +613,9 @@ fn check(commands: &dyn Commands, names: &Names, root: &Path) -> Result<bool, St
         println!("{line}");
     }
     // A comment tied to an issue is listed apart, on every run, before the warnings and what fails, and fails nothing
-    print_linked(&report.linked);
+    for line in linked_lines(&report.linked) {
+        println!("{line}");
+    }
     // The code that is moving is counted on every run, and nothing fails for it
     if let Some(moving) = &report.moving {
         for line in moving_lines(moving, names.declaration) {
@@ -689,13 +690,6 @@ fn measured(commands: &dyn Commands, names: &Names, root: &Path) -> Result<(), S
         println!("{line}");
     }
     Ok(())
-}
-
-/// Print the comments tied to an issue under their heading, apart from the warnings and the findings.
-fn print_linked(linked: &[LinkedTodo]) {
-    for line in linked_lines(linked) {
-        println!("{line}");
-    }
 }
 
 /// Keep the forbidden import of `import` by `file` for `reason`, signed with git's `user.name`, and say what was

@@ -4,7 +4,7 @@ use protocol::inbound::{LinkedTodo, Moving, MovingFile, Templates, TestFiles, Wa
 
 use super::counted;
 
-/// What `print_linked` prints for `linked`: the heading with the count, then a line for each, indented by two spaces,
+/// What `check` prints for `linked`: the heading with the count, then a line for each, indented by two spaces,
 /// with `path:line`, padded to the longest, two spaces and the reference. Nothing when there are none. A CI step reads
 /// these lines (the specification says their form is kept): the first field of a line is the place, the last the
 /// reference.
