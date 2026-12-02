@@ -11,7 +11,7 @@ mod rust;
 mod typescript;
 mod venv;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
 use crate::direction::present_places;
@@ -19,8 +19,8 @@ use crate::tree::{is_file, read_code};
 use domain::declaration::Declared;
 use domain::dependencies::Listing;
 pub use domain::dependencies::Use;
-use domain::layers::{Language, table};
-use domain::paths::within;
+use domain::layers::{Language, Layout, table};
+use domain::paths::{join, within};
 use domain::units::Unit;
 use protocol::outbound::{Parsers, Tree};
 
@@ -222,4 +222,54 @@ fn listing(
             Ok(None)
         }
     }
+}
+
+/// The path of the manifest `unit` is compared with.
+fn manifest_of(layout: &Layout, unit: &Unit) -> String {
+    join(unit.manifest_dir(), &layout.manifest)
+}
+
+/// The manifest of each unit that has one, by its path, each read once even when units share it. A manifest that cannot
+/// be read is a finding in `found`.
+fn read_listings(
+    tree: &dyn Tree,
+    parsers: &dyn Parsers,
+    layout: &Layout,
+    units: &[Unit],
+    found: &mut Vec<String>,
+) -> io::Result<BTreeMap<String, Listing>> {
+    let mut listings = BTreeMap::new();
+    let mut tried: BTreeSet<String> = BTreeSet::new();
+    for unit in units {
+        let path = manifest_of(layout, unit);
+        if tried.insert(path.clone())
+            && let Some(read) = listing(tree, parsers, layout.language, &path, found)?
+        {
+            listings.insert(path, read);
+        }
+    }
+    Ok(listings)
+}
+
+/// What a reading asked for only the files that are moving gives: the imports of a package in them, each by the
+/// manifest of the unit that holds the file. The code of the layers is no part of what was asked for.
+fn only_moving(moved: Vec<(String, Use)>) -> ManifestsRead {
+    ManifestsRead {
+        moving: moved
+            .into_iter()
+            .map(|(_, used)| used)
+            .filter(|used| used.unit.is_none())
+            .collect(),
+        ..ManifestsRead::default()
+    }
+}
+
+/// The imports of the files that are moving, by the manifest of the unit that holds each: where a runtime dependency is
+/// used by them, which count for that and nothing else.
+fn by_manifest(moved: Vec<(String, Use)>) -> BTreeMap<String, Vec<Use>> {
+    let mut by_manifest: BTreeMap<String, Vec<Use>> = BTreeMap::new();
+    for (manifest, used) in moved {
+        by_manifest.entry(manifest).or_default().push(used);
+    }
+    by_manifest
 }
