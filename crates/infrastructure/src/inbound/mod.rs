@@ -4,6 +4,8 @@
 //! May import `protocol.inbound`.
 
 pub mod cli;
+mod help;
+mod lines;
 mod sizes;
 
 /// A count and what it counts, `one` when it is 1 and `many` otherwise: `1 entry`, `2 entries`.
