@@ -4,7 +4,7 @@ use ruff_python_ast::{PySourceType, Stmt};
 
 use domain::definitions::{Definition, Kind, Shape};
 
-use super::Bindings;
+use super::shape::Bindings;
 
 /// The outline of a Python file: every function and class at the top, and inside a class or a function (a method, a
 /// function in a function), each with its names from the outermost and its range from its first decorator to its end,
@@ -15,14 +15,19 @@ use super::Bindings;
 pub fn outline(source: &str) -> Vec<Definition> {
     let module = ruff_python_parser::parse_unchecked_source(source, PySourceType::Python);
     let body = &module.syntax().body;
-    let enums = Bindings::of(body);
+    let bindings = Bindings::of(body);
     let mut found = Vec::new();
-    nested(body, &enums, &mut Vec::new(), &mut found);
+    nested(body, &bindings, &mut Vec::new(), &mut found);
     found
 }
 
 /// The definitions in `body`, under the names in `scope`, and in the body of each.
-fn nested(body: &[Stmt], enums: &Bindings, scope: &mut Vec<String>, found: &mut Vec<Definition>) {
+fn nested(
+    body: &[Stmt],
+    bindings: &Bindings,
+    scope: &mut Vec<String>,
+    found: &mut Vec<Definition>,
+) {
     for stmt in body {
         let (name, range, decorators, inner, kind) = match stmt {
             Stmt::FunctionDef(def) => (
@@ -49,7 +54,7 @@ fn nested(body: &[Stmt], enums: &Bindings, scope: &mut Vec<String>, found: &mut 
             .expect("the definition's own start is there");
         // A class inside another class or a function is no vocabulary: only the top of the module is read
         let shape = match stmt {
-            Stmt::ClassDef(class) if scope.is_empty() => enums.shape(class),
+            Stmt::ClassDef(class) if scope.is_empty() => bindings.shape(class),
             _ => Shape::Plain,
         };
         scope.push(name.to_string());
@@ -60,7 +65,7 @@ fn nested(body: &[Stmt], enums: &Bindings, scope: &mut Vec<String>, found: &mut 
             kind,
             shape,
         });
-        nested(inner, enums, scope, found);
+        nested(inner, bindings, scope, found);
         scope.pop();
     }
 }
