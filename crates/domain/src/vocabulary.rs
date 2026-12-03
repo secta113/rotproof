@@ -33,7 +33,7 @@
 use std::collections::BTreeMap;
 
 use crate::definitions::{Definition, Kind, Shape};
-use crate::direction::{DOMAIN, ENUM_INSTEAD, PROTOCOL_INBOUND};
+use crate::direction::{DOMAIN, PROTOCOL_INBOUND};
 use crate::forbidden::{Forbidden, Rule};
 use crate::layers::{Language, Place};
 use crate::rust::{
@@ -415,6 +415,24 @@ fn holds_function(outline: &[Definition], block: &Definition) -> bool {
             && block.start <= item.start
             && item.end <= block.end
     })
+}
+
+/// What to write in place of a TypeScript `enum`, which the finding of one ([`enum_written`]) and the one for an import
+/// of it (`vocabulary::judged`) both say.
+pub const ENUM_INSTEAD: &str = "write it as an array `as const`, with a type of its elements";
+
+/// The finding for a TypeScript `enum` that `file` declares on `line`, named `name` (`Mode`, or `Ns.Mode` inside a
+/// namespace): no layer holds one, wherever it is declared, since a vocabulary is an array `as const`. Not an import,
+/// but kept as one is, so that an approval finds it by its file and the `import` `enum <name>`, which names no module.
+pub fn enum_written(file: &str, line: usize, name: &str) -> Forbidden {
+    Forbidden {
+        file: file.to_string(),
+        import: format!("enum {name}"),
+        detail: format!(
+            "{file}:{line}: declares enum {name}, a TypeScript enum, which no layer holds: {ENUM_INSTEAD}"
+        ),
+        rule: Rule::Direction,
+    }
 }
 
 /// The finding for an import by `file`, on `line`, from a `protocol.inbound` of the `domain` of its own unit, or
@@ -1455,5 +1473,35 @@ pub(crate) mod tests {
         for word in ["copy", "twice", "duplicate", "again", "same"] {
             assert!(!found.contains(word), "{word}: {found}");
         }
+    }
+
+    #[test]
+    fn a_typescript_enum_is_a_finding_keyed_by_its_file_and_its_name_and_says_what_to_write() {
+        let found = enum_written("src/domain/song.ts", 4, "Mode");
+        assert_eq!(found.file, "src/domain/song.ts");
+        assert_eq!(found.import, "enum Mode");
+        assert_eq!(found.rule, Rule::Direction);
+        assert_eq!(
+            found.detail,
+            "src/domain/song.ts:4: declares enum Mode, a TypeScript enum, which no layer holds: write it as an array \
+             `as const`, with a type of its elements"
+        );
+        // Inside a namespace it is named by the names that hold it
+        assert_eq!(enum_written("a.ts", 1, "Ns.Mode").import, "enum Ns.Mode");
+    }
+
+    #[test]
+    fn the_advice_for_an_enum_is_the_one_the_finding_of_an_import_of_it_gives() {
+        let defined = Defined::new(&[definition("Mode", Kind::Type, Shape::Enum)]);
+        let said = judged(
+            "a.ts",
+            1,
+            "./x",
+            "imports ./x",
+            &strings(&["Mode"]),
+            &defined,
+        )
+        .unwrap();
+        assert!(said.detail.contains(ENUM_INSTEAD), "{}", said.detail);
     }
 }

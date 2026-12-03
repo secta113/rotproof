@@ -10,7 +10,7 @@ use crate::tree::{entry_files, read_code, resolved};
 use domain::code::{Aliases, Reach, is_source, without_extension};
 use domain::declaration::Declared;
 use domain::definitions::Shape;
-use domain::direction::{Landing, Way, enum_written, imports_test, judged_landing, landing_of};
+use domain::direction::{Landing, Way, imports_test, judged_landing, landing_of};
 use domain::layers::{Language, Layout, Place};
 use domain::outside::{asks, outside as outside_of};
 use domain::paths::{join, parent, relative};
@@ -74,9 +74,11 @@ pub(super) fn typescript<'a>(
         if let Ok(outline) = parsers.outline(Language::TypeScript, &source, &path) {
             for definition in outline.iter().filter(|d| d.shape == Shape::Enum) {
                 let line = line_of(&source, definition.start);
-                direction
-                    .forbidden
-                    .push(enum_written(&path, line, &definition.names.join(".")));
+                direction.forbidden.push(vocabulary::enum_written(
+                    &path,
+                    line,
+                    &definition.names.join("."),
+                ));
             }
         }
         for (line, import) in read.imports {
