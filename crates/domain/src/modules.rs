@@ -27,7 +27,8 @@
 //! Not judged: a path a macro builds from pieces, which no reading of tokens sees, and a name bound in one file and
 //! used through another (`pub use protocol as p;` in a level's `mod.rs`, then `super::p::outbound::Port`).
 
-use crate::direction::{Forbidden, judged};
+use crate::direction::judged;
+use crate::forbidden::Forbidden;
 use crate::layers::Place;
 use crate::rust::{Token, attributes, code, inline_modules, paths, renames, tokens};
 use crate::text::line_of;
@@ -686,7 +687,7 @@ mod tests {
         };
         assert_eq!(forbidden.file, "crates/protocol/src/inbound/mod.rs");
         assert_eq!(forbidden.import, "domain::song::Rank");
-        assert_eq!(forbidden.rule, crate::direction::Rule::Direction);
+        assert_eq!(forbidden.rule, crate::forbidden::Rule::Direction);
         assert!(found.problems.is_empty(), "{:#?}", found.problems);
         // The table's finding of the same import has the same key
         let table = protocol(&[("src/inbound/mod.rs", "use domain::song::Rank;\n")], None);

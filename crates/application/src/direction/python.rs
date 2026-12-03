@@ -261,7 +261,7 @@ mod tests {
     use super::super::read;
     use crate::tree::fake::Fake;
     use domain::declaration::{Declared, parse_declaration};
-    use domain::direction::Rule;
+    use domain::forbidden::Rule;
     use domain::paths::join;
     use infrastructure::outbound::readers::Readers;
 

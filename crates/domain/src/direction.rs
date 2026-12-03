@@ -76,6 +76,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
+use crate::forbidden::{Forbidden, Rule};
 use crate::layers::{Place, importable, is_or_holds, of_unit};
 use crate::paths::{parent, within};
 use crate::units::Unit;
@@ -218,32 +219,6 @@ pub struct Edge {
     /// The names of the importing unit and of the unit imported
     pub from: String,
     pub to: String,
-}
-
-/// An import the table forbids: the file that imports, what it imports as the check names it (a Python dotted name,
-/// `m.n` for `from m import n`; a TypeScript specifier; a crate's dependency), and the finding. The file and the
-/// import are what an approval is keyed by (`approvals.rs`). An entry of the table of I/O the inner layers do none of
-/// ([`crate::inner_io`]) is kept the same way, as the `import`: `shutil`, `std::fs`, `fs`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Forbidden {
-    pub file: String,
-    pub import: String,
-    pub detail: String,
-    /// The rule that found it, which says where the finding is printed
-    pub rule: Rule,
-}
-
-/// The rule that forbids an import.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Rule {
-    /// The layer table: the import lands where the layer may not import
-    Direction,
-    /// The inner layers do no I/O: the import is of a table entry, and these are the names the file uses under it,
-    /// which an approval prints on every run
-    InnerIo { names: Vec<String> },
-    /// No code writes a string into the page as HTML: the file is the one place the declaration names for it, and
-    /// the import is the key of the file as it is now (`domain::raw_html::key`)
-    RawHtml,
 }
 
 /// The import of `import` by `file`, on `line`, that lands in `to`, when the table forbids it from `from`. `what`

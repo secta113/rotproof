@@ -874,11 +874,11 @@ mod tests {
     #[test]
     fn the_approval_of_such_an_import_is_keyed_by_the_file_and_the_specifier_as_it_always_was() {
         let found = inbound("import { Song } from \"../../domain/kinds\";\n");
-        let key = |f: &&domain::direction::Forbidden| f.file == INBOUND;
+        let key = |f: &&domain::forbidden::Forbidden| f.file == INBOUND;
         let ours: Vec<_> = found.forbidden.iter().filter(key).collect();
         assert_eq!(ours.len(), 1);
         assert_eq!(ours[0].import, "../../domain/kinds");
-        assert_eq!(ours[0].rule, domain::direction::Rule::Direction);
+        assert_eq!(ours[0].rule, domain::forbidden::Rule::Direction);
     }
 
     #[test]

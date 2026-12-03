@@ -33,7 +33,8 @@
 use std::collections::BTreeMap;
 
 use crate::definitions::{Definition, Kind, Shape};
-use crate::direction::{DOMAIN, ENUM_INSTEAD, Forbidden, PROTOCOL_INBOUND, Rule};
+use crate::direction::{DOMAIN, ENUM_INSTEAD, PROTOCOL_INBOUND};
+use crate::forbidden::{Forbidden, Rule};
 use crate::layers::{Language, Place};
 use crate::rust::{
     Names, Resolved, Source, calls_holding, derives, inline_chains, invocations, join,

@@ -10,7 +10,8 @@
 use std::io;
 
 use crate::tree::{code_files, is_file, read_code, resolved};
-use domain::direction::{Forbidden, Way, judged_landing, landing_of, place_of};
+use domain::direction::{Way, judged_landing, landing_of, place_of};
+use domain::forbidden::Forbidden;
 use domain::layers::{Layout, Place};
 use domain::paths::join;
 use domain::templates::{Premise, path_of, read_as, reading, references};

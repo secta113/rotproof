@@ -14,7 +14,7 @@ use crate::tree::read_exact;
 use domain::approvals::{over_limit, shown_all, sort, stale};
 use domain::baseline;
 use domain::declaration::Declared;
-use domain::direction::Rule;
+use domain::forbidden::Rule;
 use domain::guide::GUIDE;
 use domain::markers::KNOWLEDGE_HEADING;
 use domain::moving::Candidates;

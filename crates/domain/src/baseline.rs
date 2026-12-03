@@ -19,8 +19,8 @@ use std::collections::BTreeSet;
 use serde::Deserialize;
 use toml_edit::DocumentMut;
 
-use crate::direction::Forbidden;
 use crate::entries::{Key, empty_fields, key_of, two_entries, unmatched};
+use crate::forbidden::Forbidden;
 use crate::toml_text::{remove_entries, replace_value};
 
 /// The baseline file, from the root.
@@ -212,7 +212,7 @@ pub fn without(text: &str, gone: &[&Entry]) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::direction::Rule;
+    use crate::forbidden::Rule;
 
     fn forbidden(file: &str, line: usize, import: &str) -> Forbidden {
         Forbidden {
