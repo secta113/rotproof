@@ -10,7 +10,7 @@ use crate::approvals::{project, read as read_approvals};
 use crate::tree::{Named, named_file};
 use domain::approvals::{APPROVALS, sort as sort_approved};
 use domain::baseline::{BASELINE, Baseline, Entry, parse, problems, sort, without, written};
-use domain::direction::{Forbidden, Rule};
+use domain::forbidden::{Forbidden, Rule};
 use domain::tree::Written;
 use protocol::outbound::Parsers;
 use protocol::outbound::{Tree, Writer};

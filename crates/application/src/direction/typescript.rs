@@ -10,7 +10,7 @@ use crate::tree::{entry_files, read_code, resolved};
 use domain::code::{Aliases, Reach, is_source, without_extension};
 use domain::declaration::Declared;
 use domain::definitions::Shape;
-use domain::direction::{Landing, Way, enum_written, imports_test, judged_landing, landing_of};
+use domain::direction::{Landing, Way, imports_test, judged_landing, landing_of};
 use domain::layers::{Language, Layout, Place};
 use domain::outside::{asks, outside as outside_of};
 use domain::paths::{join, parent, relative};
@@ -74,9 +74,11 @@ pub(super) fn typescript<'a>(
         if let Ok(outline) = parsers.outline(Language::TypeScript, &source, &path) {
             for definition in outline.iter().filter(|d| d.shape == Shape::Enum) {
                 let line = line_of(&source, definition.start);
-                direction
-                    .forbidden
-                    .push(enum_written(&path, line, &definition.names.join(".")));
+                direction.forbidden.push(vocabulary::enum_written(
+                    &path,
+                    line,
+                    &definition.names.join("."),
+                ));
             }
         }
         for (line, import) in read.imports {
@@ -874,11 +876,11 @@ mod tests {
     #[test]
     fn the_approval_of_such_an_import_is_keyed_by_the_file_and_the_specifier_as_it_always_was() {
         let found = inbound("import { Song } from \"../../domain/kinds\";\n");
-        let key = |f: &&domain::direction::Forbidden| f.file == INBOUND;
+        let key = |f: &&domain::forbidden::Forbidden| f.file == INBOUND;
         let ours: Vec<_> = found.forbidden.iter().filter(key).collect();
         assert_eq!(ours.len(), 1);
         assert_eq!(ours[0].import, "../../domain/kinds");
-        assert_eq!(ours[0].rule, domain::direction::Rule::Direction);
+        assert_eq!(ours[0].rule, domain::forbidden::Rule::Direction);
     }
 
     #[test]

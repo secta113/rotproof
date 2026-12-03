@@ -18,6 +18,7 @@ pub mod direction;
 pub mod entries;
 pub mod environment;
 pub mod follows;
+pub mod forbidden;
 pub mod frontmatter;
 pub mod guide;
 pub mod hook;

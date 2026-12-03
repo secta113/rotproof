@@ -9,6 +9,8 @@
 //!
 //! An entry file a unit declares is compiled only through a manifest above it, so `rotproof create` makes the package
 //! that holds it too ([`entry_package`]), which the workspace then names.
+//!
+//! Where Cargo looks for the workspace of a crate that names none is [`workspace_dirs`].
 
 use std::collections::BTreeSet;
 
@@ -76,6 +78,18 @@ pub fn entry_package(
         manifest: format!("{dir}/{}", layout.manifest),
         text: template.trim_start().replace("{package}", &name),
     }))
+}
+
+/// The directories Cargo looks in for the workspace of a manifest in `dir` that does not name one: `dir`, then each
+/// directory above it, up to the root ("").
+pub fn workspace_dirs(dir: &str) -> Vec<String> {
+    let mut dirs = vec![dir.to_string()];
+    let mut at = dir;
+    while !at.is_empty() {
+        at = parent(at);
+        dirs.push(at.to_string());
+    }
+    dirs
 }
 
 /// The manifest `text` with the crates `made` (their directories, from the root) added to the members of its
@@ -198,6 +212,15 @@ mod tests {
 
     fn paths(list: &[&str]) -> Vec<String> {
         list.iter().map(|p| p.to_string()).collect()
+    }
+
+    #[test]
+    fn cargo_looks_for_a_workspace_from_the_crate_up_to_the_root() {
+        assert_eq!(
+            workspace_dirs("crates/domain"),
+            ["crates/domain", "crates", ""]
+        );
+        assert_eq!(workspace_dirs(""), [""]);
     }
 
     /// A project of two units at `crates/`, whose crates were just made.

@@ -6,7 +6,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::direction::Forbidden;
+use crate::forbidden::Forbidden;
 
 /// The key of an entry, or of a forbidden import: the file that imports, from the root, and what it imports as the
 /// check names it.

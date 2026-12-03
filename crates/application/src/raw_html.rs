@@ -5,7 +5,7 @@ use std::io;
 
 use crate::tree::{entry_files, program_files, read_code};
 use domain::declaration::Declared;
-use domain::direction::Forbidden;
+use domain::forbidden::Forbidden;
 use domain::layers::{Language, table};
 use domain::raw_html::{finding, in_typescript, not_read, not_typescript, place, writes_none};
 use protocol::outbound::Parsers;

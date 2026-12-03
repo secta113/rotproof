@@ -76,8 +76,9 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
+use crate::forbidden::{Forbidden, Rule};
 use crate::layers::{Place, importable, is_or_holds, of_unit};
-use crate::paths::{parent, within};
+use crate::paths::within;
 use crate::units::Unit;
 
 /// The layer that wires, which only the app of a unit may use to reach another unit's `composition`.
@@ -220,32 +221,6 @@ pub struct Edge {
     pub to: String,
 }
 
-/// An import the table forbids: the file that imports, what it imports as the check names it (a Python dotted name,
-/// `m.n` for `from m import n`; a TypeScript specifier; a crate's dependency), and the finding. The file and the
-/// import are what an approval is keyed by (`approvals.rs`). An entry of the table of I/O the inner layers do none of
-/// ([`crate::inner_io`]) is kept the same way, as the `import`: `shutil`, `std::fs`, `fs`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Forbidden {
-    pub file: String,
-    pub import: String,
-    pub detail: String,
-    /// The rule that found it, which says where the finding is printed
-    pub rule: Rule,
-}
-
-/// The rule that forbids an import.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Rule {
-    /// The layer table: the import lands where the layer may not import
-    Direction,
-    /// The inner layers do no I/O: the import is of a table entry, and these are the names the file uses under it,
-    /// which an approval prints on every run
-    InnerIo { names: Vec<String> },
-    /// No code writes a string into the page as HTML: the file is the one place the declaration names for it, and
-    /// the import is the key of the file as it is now (`domain::raw_html::key`)
-    RawHtml,
-}
-
 /// The import of `import` by `file`, on `line`, that lands in `to`, when the table forbids it from `from`. `what`
 /// says what was imported, as "imports x" or "depends on x".
 pub fn judged(
@@ -270,24 +245,6 @@ pub fn imports_test(file: &str, line: usize, import: &str, what: &str, test: &st
         detail: format!(
             "{file}:{line}: {what}, {test}; code that is not a test imports no test: move what it needs out of the \
              test into a layer"
-        ),
-        rule: Rule::Direction,
-    }
-}
-
-/// What to write in place of a TypeScript `enum`, which the finding of one ([`enum_written`]) and the one for an import
-/// of it (`vocabulary::judged`) both say.
-pub const ENUM_INSTEAD: &str = "write it as an array `as const`, with a type of its elements";
-
-/// The finding for a TypeScript `enum` that `file` declares on `line`, named `name` (`Mode`, or `Ns.Mode` inside a
-/// namespace): no layer holds one, wherever it is declared, since a vocabulary is an array `as const`. Not an import,
-/// but kept as one is, so that an approval finds it by its file and the `import` `enum <name>`, which names no module.
-pub fn enum_written(file: &str, line: usize, name: &str) -> Forbidden {
-    Forbidden {
-        file: file.to_string(),
-        import: format!("enum {name}"),
-        detail: format!(
-            "{file}:{line}: declares enum {name}, a TypeScript enum, which no layer holds: {ENUM_INSTEAD}"
         ),
         rule: Rule::Direction,
     }
@@ -549,18 +506,6 @@ pub fn cycles(edges: &[Edge]) -> Vec<String> {
         ));
     }
     found
-}
-
-/// The directories Cargo looks in for the workspace of a manifest in `dir` that does not name one: `dir`, then each
-/// directory above it, up to the root ("").
-pub fn workspace_dirs(dir: &str) -> Vec<String> {
-    let mut dirs = vec![dir.to_string()];
-    let mut at = dir;
-    while !at.is_empty() {
-        at = parent(at);
-        dirs.push(at.to_string());
-    }
-    dirs
 }
 
 /// The place a path from the root sits in: the longest place it is in, by whole names. A Python module is placed by
@@ -887,15 +832,6 @@ mod tests {
             reason(&organisms, &place(&[], "application")),
             "ui.organisms may import the levels below it, and `presentation.display`"
         );
-    }
-
-    #[test]
-    fn cargo_looks_for_a_workspace_from_the_crate_up_to_the_root() {
-        assert_eq!(
-            workspace_dirs("crates/domain"),
-            ["crates/domain", "crates", ""]
-        );
-        assert_eq!(workspace_dirs(""), [""]);
     }
 
     /// Units made in code, in a Python layout: `core` and `steps` are shared, `billing` and `shipping` are neither
@@ -1809,44 +1745,5 @@ mod tests {
         assert!(edge("core.application", to("billing.domain")).is_none());
         assert!(edge("billing.application", to("core.domain")).is_none());
         assert!(edge("cli.composition", to("core.composition")).is_none());
-    }
-
-    #[test]
-    fn a_typescript_enum_is_a_finding_keyed_by_its_file_and_its_name_and_says_what_to_write() {
-        let found = enum_written("src/domain/song.ts", 4, "Mode");
-        assert_eq!(found.file, "src/domain/song.ts");
-        assert_eq!(found.import, "enum Mode");
-        assert_eq!(found.rule, Rule::Direction);
-        assert_eq!(
-            found.detail,
-            "src/domain/song.ts:4: declares enum Mode, a TypeScript enum, which no layer holds: write it as an array \
-             `as const`, with a type of its elements"
-        );
-        // Inside a namespace it is named by the names that hold it
-        assert_eq!(enum_written("a.ts", 1, "Ns.Mode").import, "enum Ns.Mode");
-    }
-
-    #[test]
-    fn the_advice_for_an_enum_is_the_one_the_finding_of_an_import_of_it_gives() {
-        use crate::definitions::{Definition, Kind, Shape};
-        use crate::vocabulary::{Defined, judged};
-        let outline = [Definition {
-            names: vec!["Mode".to_string()],
-            start: 0,
-            end: 1,
-            kind: Kind::Type,
-            shape: Shape::Enum,
-        }];
-        let taken = ["Mode".to_string()];
-        let said = judged(
-            "a.ts",
-            1,
-            "./x",
-            "imports ./x",
-            &taken,
-            &Defined::new(&outline),
-        )
-        .unwrap();
-        assert!(said.detail.contains(ENUM_INSTEAD), "{}", said.detail);
     }
 }

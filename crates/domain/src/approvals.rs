@@ -17,8 +17,8 @@ use serde::Deserialize;
 use toml_edit::{ArrayOfTables, DocumentMut, InlineTable, Item, Table, value};
 
 use crate::declaration::DECLARATION;
-use crate::direction::{Forbidden, Rule};
 use crate::entries::{Key, empty_fields, key_of, named, two_entries, unmatched};
+use crate::forbidden::{Forbidden, Rule};
 use crate::toml_text::{remove_entries, trailing};
 
 /// The approvals file, from the root.

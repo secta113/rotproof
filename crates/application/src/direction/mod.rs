@@ -13,7 +13,8 @@ use std::io;
 
 use crate::tree::{code_files, exactly, is_dir};
 use domain::declaration::Declared;
-use domain::direction::{Edge, Forbidden, Landing, cycles, edge, place_of};
+use domain::direction::{Edge, Landing, cycles, edge, place_of};
+use domain::forbidden::Forbidden;
 use domain::layers::{Language, Layout, Place, table};
 use domain::moving::Order;
 use domain::outside::Outside;

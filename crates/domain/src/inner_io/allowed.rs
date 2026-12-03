@@ -23,7 +23,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::declaration::{Allowed, DECLARATION, Declaration};
 use crate::dependencies::python::normalize;
-use crate::direction::{Forbidden, Rule};
+use crate::forbidden::{Forbidden, Rule};
 use crate::layers::{Language, Layout, Place, of_unit, table};
 use crate::text::line_text;
 use crate::units::Unit;

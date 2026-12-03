@@ -26,8 +26,8 @@
 
 use crate::code::Use;
 use crate::declaration::DECLARATION;
-use crate::direction::{Forbidden, Rule};
 use crate::follows::content_hash;
+use crate::forbidden::{Forbidden, Rule};
 use crate::layers::Language;
 use crate::text::line_text;
 

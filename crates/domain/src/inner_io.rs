@@ -50,7 +50,7 @@ pub use table::listing;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::code::{How, Import, Method, Use, split_typescript_name};
-use crate::direction::{Forbidden, Rule};
+use crate::forbidden::{Forbidden, Rule};
 use crate::layers::{Language, Place};
 use crate::rust::{Item, Token, code, items, paths, tokens, without_tests};
 use crate::text::{line_of, line_text};

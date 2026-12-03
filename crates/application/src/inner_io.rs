@@ -12,7 +12,7 @@ use std::io;
 use crate::tree::{code_files, program_files, read_code};
 use domain::code::{Defined, Import, Source};
 use domain::declaration::Declared;
-use domain::direction::Forbidden;
+use domain::forbidden::Forbidden;
 use domain::inner_io::{
     Excluded, Imported, Placed, findings, in_python, in_rust, in_typescript, is_judged,
     python_excluded, rust_defined, rust_excluded, unread,
@@ -287,7 +287,7 @@ fn defined_in(
 mod tests {
     use super::*;
     use crate::tree::fake::Fake;
-    use domain::direction::Rule;
+    use domain::forbidden::Rule;
     use infrastructure::outbound::readers::Readers;
 
     fn declared(stack: &str, ui: &str) -> Declared {

@@ -8,7 +8,7 @@ use std::io;
 use crate::tree::{Named, named_file};
 use domain::approvals::{APPROVALS, Kept, parse, problems, sort, with_kept, without};
 use domain::declaration::Declared;
-use domain::direction::Forbidden;
+use domain::forbidden::Forbidden;
 use domain::tree::Written;
 use protocol::outbound::Parsers;
 use protocol::outbound::{Tree, Writer};
