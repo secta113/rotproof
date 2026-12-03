@@ -8,7 +8,7 @@ use domain::crossing::{
     LOCKED, LOCKED_MOVES, LOCKED_REQUIREMENTS, ONION, PORTS_MOVED, PRESENTATION,
     PRESENTATION_ADDED, UI_NONE, UI_SPLIT, WORK_LEFT, WORK_STOPPED, crosses, old_paths, retired,
 };
-use domain::declaration::Fields;
+use domain::declaration_upgrade::Fields;
 use domain::layers::{NO_UI, layout};
 use protocol::outbound::Tree;
 
@@ -110,7 +110,8 @@ mod tests {
     use super::*;
     use crate::init::init;
     use crate::tree::fake::Fake;
-    use domain::declaration::{DECLARATION, fields};
+    use domain::declaration::DECLARATION;
+    use domain::declaration_upgrade::fields;
     use protocol::inbound::Initialized;
     use protocol::outbound::Writer;
 

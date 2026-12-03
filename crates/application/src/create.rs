@@ -12,10 +12,9 @@ use crate::bundle::Bundle;
 use crate::declaration::{Source, source};
 use crate::tree::{read_text, read_written};
 use domain::bundle::{KNOWLEDGE, LOG, in_docs, log_path, record_tags as tags_in};
-use domain::declaration::{
-    DECLARATION, Declared, First, MISSING, completed, fields, lacking, parse_declaration,
-    unreadable,
-};
+use domain::declaration::{DECLARATION, Declared, MISSING, parse_declaration, unreadable};
+use domain::declaration_text::{First, completed, lacking};
+use domain::declaration_upgrade::fields;
 use domain::guide::{GUIDE, guide};
 use domain::layers::{Language, NO_UI, Place, layout, table, uis};
 use domain::locked::{Locked, is_lock};
@@ -424,7 +423,7 @@ fn write_indexes(
     Ok(())
 }
 
-/// The declaration with every field of [`ADDED`](domain::declaration::ADDED) it lacks, each under its comment, and
+/// The declaration with every field of [`ADDED`](domain::declaration_text::ADDED) it lacks, each under its comment, and
 /// the fields added as `name = value`. `raw` is the text of the file as it is, which also gives how it was written.
 /// `None` when it lacks none, or is not TOML: then its own error stands.
 fn complete(tree: &dyn Tree, raw: &str) -> Result<Option<Completed>, String> {

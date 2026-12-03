@@ -10,6 +10,8 @@ pub mod bundle;
 pub mod code;
 pub mod crossing;
 pub mod declaration;
+pub mod declaration_text;
+pub mod declaration_upgrade;
 pub mod definitions;
 pub mod dependencies;
 pub mod direction;
