@@ -194,10 +194,10 @@ enum Command {
     /// nothing, fails on more entries than the count it was written with, and prints on every run how many entries
     /// remain. The file only shrinks: `rotproof baseline --prune` removes the entries that match nothing, lowers the
     /// count to the entries left, and never lets anything pass that failed before. Environment reads, comments that
-    /// switch the type checker off, markers and missing dependencies are not frozen: they are fixed. Run it only when
-    /// the user asked for it, never write the baseline again and never raise its count, and say that you ran it.
-    /// Exits 2 too when a file cannot be read or written. `--prune` with no baseline file says there is nothing to
-    /// prune, and exits 0.
+    /// switch the type checker off, strings written as HTML, markers and missing dependencies are not frozen: they
+    /// are fixed. Run it only when the user asked for it, never write the baseline again and never raise its count,
+    /// and say that you ran it. Exits 2 too when a file cannot be read or written. `--prune` with no baseline file
+    /// says there is nothing to prune, and exits 0.
     Baseline {
         /// Remove the entries that match no forbidden import, and lower the count
         #[arg(long)]
@@ -729,7 +729,7 @@ fn approve(
         }
     }
     let by = signer(commands, root)?;
-    println!("forbidden by the layer table:");
+    println!("forbidden, and not approved yet:");
     for detail in &pending {
         println!("  {detail}");
     }
@@ -754,8 +754,8 @@ fn baseline(commands: &dyn Commands, root: &Path) -> Result<(), String> {
          on every run. Never write it again or raise its count"
     );
     println!(
-        "not frozen, so still to fix: reads of the environment, comments that switch the type checker off, markers and \
-         missing dependencies"
+        "not frozen, so still to fix: reads of the environment, strings written as HTML, comments that switch the type \
+         checker off, markers and missing dependencies"
     );
     Ok(())
 }

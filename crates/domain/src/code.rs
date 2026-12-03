@@ -61,6 +61,10 @@ pub struct Source<I> {
     /// Every method a class defines, with how many parameters it takes: what a rule that judges a method by its name
     /// leaves out when the project has one of its own. Python's reader gives them; TypeScript's does not
     pub defined: Vec<Defined>,
+    /// Every place the file puts a string into the page as HTML by a form the syntax shows (an attribute, a key, an
+    /// assignment, a call of a method), in the order of the lines: the line (from 1), and what
+    /// `domain::raw_html::written` names it. TypeScript's reader gives them; Python's does not
+    pub raw_html: Vec<(usize, String)>,
     /// The first syntax error, if any: its line and what the parser says. The parser recovers, but what follows may be
     /// misread
     pub error: Option<(usize, String)>,
@@ -77,6 +81,7 @@ impl<I> Default for Source<I> {
             unread: Vec::new(),
             methods: Vec::new(),
             defined: Vec::new(),
+            raw_html: Vec::new(),
             error: None,
         }
     }

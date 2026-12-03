@@ -83,6 +83,7 @@ pub fn read(source: &str, path: &str) -> Source<Vec<String>> {
         unread: read.unread,
         methods: read.methods,
         defined: read.defined,
+        raw_html: Vec::new(),
         error,
     }
 }

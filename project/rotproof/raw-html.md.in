@@ -1,0 +1,10 @@
+- **Never put a string into the page as HTML.** A string written as HTML runs whatever it holds, and React escapes
+  nothing there. `rotproof check` fails on `dangerouslySetInnerHTML` and `srcDoc` (as an attribute, or as a key of the
+  props), on an assignment to `innerHTML`, `outerHTML` or `srcdoc`, on a call of `insertAdjacentHTML`,
+  `setHTMLUnsafe`, `createContextualFragment` or `parseHTMLUnsafe`, and on `document.write`, by the name alone, in
+  the code of every layer and in the entry file. It does not judge a test. Build the elements instead, or use a
+  package that builds them. A project that must write such a string keeps it in one file, named as `raw_html` in
+  `.config/rotproof.toml`, where the string is cleaned before it is written, and approves that file as it is:
+  `rotproof approve <file> <key> --reason "<how the string is cleaned>"`, with the key the finding prints. Any
+  change to the file ends the approval. Naming the file and approving it are the user's decisions: never add or
+  change `raw_html`, and never approve the file, to pass the check.

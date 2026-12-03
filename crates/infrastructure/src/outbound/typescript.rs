@@ -8,6 +8,7 @@
 //! - **Its uses of names** (`uses.rs`, for `domain::environment`), with the scopes of the language, which oxc's
 //!   semantic analysis (`oxc_semantic`) resolves: a name an import binds, and a global. `process.env` and
 //!   `import.meta.env` are read from them. What a file cannot be read for is in `unread`.
+//! - **Where it writes a string as HTML** (`raw_html.rs`, for `domain::raw_html`), by the forms the syntax shows.
 //! - **Its outline** ([`outline`], in `outline.rs`), every definition with its names and its range, for a knowledge
 //!   document that follows one.
 //! - **The aliases an import resolves through** ([`aliases`], in `aliases.rs`): `compilerOptions.paths` and `baseUrl`
@@ -26,6 +27,7 @@ mod aliases;
 pub mod dependencies;
 mod outline;
 mod packages;
+mod raw_html;
 mod uses;
 
 pub use outline::outline;
@@ -84,6 +86,7 @@ pub fn read(source: &str, path: &str) -> Source<Import> {
         comments,
         uses: found.uses,
         unread: found.unread,
+        raw_html: raw_html::read(source, &parsed.program),
         error: first_error(source, &parsed),
         ..Source::default()
     }

@@ -10,7 +10,7 @@ use crate::approvals::{project, read as read_approvals};
 use crate::tree::{Named, named_file};
 use domain::approvals::{APPROVALS, sort as sort_approved};
 use domain::baseline::{BASELINE, Baseline, Entry, parse, problems, sort, without, written};
-use domain::direction::Forbidden;
+use domain::direction::{Forbidden, Rule};
 use domain::tree::Written;
 use protocol::outbound::Parsers;
 use protocol::outbound::{Tree, Writer};
@@ -110,6 +110,7 @@ pub fn baseline(tree: &dyn Tree, parsers: &dyn Parsers, out: &dyn Writer) -> Res
     if let Some(why) = approvals.fix_first() {
         return Err(why);
     }
+    let found = freezable(found);
     let sorted = sort_approved(&found, &approvals.entries);
     let Some((text, entries)) = written(&sorted.forbidden) else {
         return Err(format!(
@@ -134,6 +135,15 @@ pub struct Pruned {
     pub count: (usize, usize),
 }
 
+/// What of `found` the baseline may freeze: all but the one file that writes HTML as a string, which is no violation
+/// left from before the rules but a place the project names, and is approved or fails.
+fn freezable(found: Vec<Forbidden>) -> Vec<Forbidden> {
+    found
+        .into_iter()
+        .filter(|f| f.rule != Rule::RawHtml)
+        .collect()
+}
+
 /// Remove every entry that matches no forbidden import from the baseline of `tree` through `out`, and lower `count` to
 /// the entries left. It only takes entries away, so it lets nothing pass that failed before. The file keeps its line
 /// endings and its byte order mark.
@@ -153,9 +163,11 @@ pub fn prune(tree: &dyn Tree, parsers: &dyn Parsers, out: &dyn Writer) -> Result
         return Err(why);
     }
     // A repository of records only forbids nothing, so every entry there is stale
-    let found: Vec<Forbidden> = project(tree, parsers)?
-        .map(|(_, found)| found)
-        .unwrap_or_default();
+    let found: Vec<Forbidden> = freezable(
+        project(tree, parsers)?
+            .map(|(_, found)| found)
+            .unwrap_or_default(),
+    );
     let sorted = sort_approved(&found, &approvals.entries);
     let stale: Vec<&Entry> = sort(&sorted.forbidden, &baseline.entries).stale;
     let pruned = without(text, &stale)?;

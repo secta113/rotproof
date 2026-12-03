@@ -82,6 +82,7 @@ fn layers_section(layout: &Layout) -> String {
         crate::inner_io::guide(layout.language),
         crate::environment::guide(layout.language),
         crate::suppressions::guide(layout.language).to_string(),
+        crate::raw_html::guide(layout.language).to_string(),
         crate::dependencies::guide(layout.language).to_string(),
     ]
     .concat();

@@ -393,6 +393,7 @@ mod tests {
                 moving: Vec::new(),
                 todo_link: None,
                 approved_max: None,
+                raw_html: None,
                 files: None,
                 declined: Vec::new(),
                 dependencies: Default::default(),

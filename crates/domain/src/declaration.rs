@@ -73,6 +73,11 @@ pub struct Declaration {
     /// Raising it is the project's decision, which shows in the diff of this file
     #[serde(default)]
     pub approved_max: Option<u32>,
+    /// The one file, from the root, that may put a string into the page as HTML (`raw_html.rs`), once it is approved
+    /// as it is. Optional, and never written by `rotproof init` or `rotproof create`: absent, no file may. One path
+    /// and never a list, so that a second place shows in the diff of this file
+    #[serde(default)]
+    pub raw_html: Option<String>,
     /// The version of Rotproof the project's files are up to (`upgrade.rs`). `None` is the first release; only
     /// `rotproof init` writes it
     #[serde(default)]

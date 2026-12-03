@@ -45,7 +45,8 @@ If LLM agents write the code of a repository, these are the things nobody has to
 - **Put-off work does not hide in a comment.** A `TODO`, `FIXME`, `XXX`, `HACK` or `NOTE` in a code comment fails the
   check: the finding is fixed now, written in an issue, or let go. A project that declares `todo_link` may keep a
   `TODO` that names the issue tracking it, which every run lists. No comment switches the type checker off, and only
-  `infrastructure` reads the environment variables.
+  `infrastructure` reads the environment variables. In TypeScript, no code puts a string into the page as HTML
+  (`dangerouslySetInnerHTML`, `innerHTML`) but one file the project names and approves as it is.
 - **An agent that has only the binary finds its way.** `rotproof --help` gives the order to start in, and the rules
   are written for the project's stack in `.rotproof/AGENTS.md`. Whether the agent reads them is yours to decide:
   `rotproof create` asks, gives the one line to add to the file the agent reads first, and `rotproof check` fails until
@@ -489,7 +490,7 @@ The reference is [SPECIFICATION.md](https://github.com/secta113/rotproof/blob/ma
 - [Upgrading Rotproof][upgrading-rotproof]: what `rotproof init` does after the pinned version changes.
 - [The hooks Rotproof no longer writes][the-hooks-rotproof-no-longer-writes]: what became of `stop-hook` and `time-hook`.
 - [Approving a forbidden import][approving-a-forbidden-import]: how a new import the table forbids stays, and
-  `approved_max`, the most approvals a project holds.
+  `approved_max`, the most approvals a project holds, and how the one file of `raw_html` is approved.
 - [Freezing the violations there are][freezing-the-violations-there-are]: `rotproof baseline`, which writes once what
   still fails when everything is in a layer, and only shrinks.
 - [The layers][the-layers]: the layer table, where each layer lives in a stack, and the declaration (`unchecked`,

@@ -2,7 +2,7 @@
 
 [English](https://github.com/secta113/rotproof/blob/main/README.md) | 日本語
 
-<!-- Translated from README.md at ead101e8. `cargo xtask ci` fails when README.md is another text: bring this file to
+<!-- Translated from README.md at 1b80db4e. `cargo xtask ci` fails when README.md is another text: bring this file to
 it, then write the hash the failure names here. -->
 
 Rotproof は、LLM と人がコードを変えていくあいだにプロジェクトの構造がずれて腐っていくのを防ぎます。言語のランタイムを
@@ -48,7 +48,8 @@ Rotproof は、LLM と人がコードを変えていくあいだにプロジェ�
 - **先送りした作業が、コメントに隠れません。** コードのコメントの `TODO`、`FIXME`、`XXX`、`HACK`、`NOTE` は検査を
   失敗させます。見つけたことは、いま直すか、Issue に書くか、手放すかのどれかです。`todo_link` を宣言したプロジェクト
   では、追っている Issue を名指す `TODO` は残せて、毎回の検査がそれを一覧に出します。型検査を止めるコメントも
-  通りません。環境変数を読めるのは `infrastructure` だけです。
+  通りません。環境変数を読めるのは `infrastructure` だけです。TypeScript では、文字列を HTML としてページに入れる
+  書き方（`dangerouslySetInnerHTML`、`innerHTML`）は、プロジェクトが名指して中身ごと承認した 1 つのファイルでしか通りません。
 - **バイナリしか持たないエージェントも、迷いません。** `rotproof --help` が始める順番を示します。規則はプロジェクトの
   スタックに合わせて `.rotproof/AGENTS.md` に書かれます。エージェントにそれを読ませるかは、あなたが決めます。
   `rotproof create` が問いを出し、エージェントが最初に読むファイルに足す 1 行を示します。足すか断るまで
@@ -485,7 +486,7 @@ absent = ["application", "protocol", "domain"]   # an app holds only composition
 
 - **仕様:** [SPECIFICATION.md](https://github.com/secta113/rotproof/blob/main/SPECIFICATION.md)（英語）。コマンド、
   アップグレード、禁じられた import の承認、層、ユニット、記録、`rotproof check` が検査するすべての規則があります。
-  README に出てこない `rotproof guide`、`rotproof sizes`（層ごとのコード行数）、`approved_max`、`unchecked`、`moving`、`without_import`、`stale_after`、
+  README に出てこない `rotproof guide`、`rotproof sizes`（層ごとのコード行数）、`approved_max`、`raw_html`、`unchecked`、`moving`、`without_import`、`stale_after`、
   プロジェクトの `AGENTS.md` の地図も、そこにあります。
 - **開発とリリース:** 英語版の
   [Development](https://github.com/secta113/rotproof/blob/main/README.md#development) を参照してください。
