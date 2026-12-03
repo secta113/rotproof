@@ -78,7 +78,7 @@ use std::collections::{BTreeMap, VecDeque};
 
 use crate::forbidden::{Forbidden, Rule};
 use crate::layers::{Place, importable, is_or_holds, of_unit};
-use crate::paths::{parent, within};
+use crate::paths::within;
 use crate::units::Unit;
 
 /// The layer that wires, which only the app of a unit may use to reach another unit's `composition`.
@@ -508,18 +508,6 @@ pub fn cycles(edges: &[Edge]) -> Vec<String> {
     found
 }
 
-/// The directories Cargo looks in for the workspace of a manifest in `dir` that does not name one: `dir`, then each
-/// directory above it, up to the root ("").
-pub fn workspace_dirs(dir: &str) -> Vec<String> {
-    let mut dirs = vec![dir.to_string()];
-    let mut at = dir;
-    while !at.is_empty() {
-        at = parent(at);
-        dirs.push(at.to_string());
-    }
-    dirs
-}
-
 /// The place a path from the root sits in: the longest place it is in, by whole names. A Python module is placed by
 /// its parts joined with `/`, as the path of its package.
 pub fn place_of<'a>(path: &str, places: &[&'a Place]) -> Option<&'a Place> {
@@ -844,15 +832,6 @@ mod tests {
             reason(&organisms, &place(&[], "application")),
             "ui.organisms may import the levels below it, and `presentation.display`"
         );
-    }
-
-    #[test]
-    fn cargo_looks_for_a_workspace_from_the_crate_up_to_the_root() {
-        assert_eq!(
-            workspace_dirs("crates/domain"),
-            ["crates/domain", "crates", ""]
-        );
-        assert_eq!(workspace_dirs(""), [""]);
     }
 
     /// Units made in code, in a Python layout: `core` and `steps` are shared, `billing` and `shipping` are neither
