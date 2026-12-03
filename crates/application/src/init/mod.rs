@@ -25,8 +25,9 @@ use crate::create::refresh;
 use crate::declaration::declared;
 use crate::project::map_problems;
 use crate::tree::{exactly, read_written};
-use domain::declaration::{DECLARATION, fields, renamed_ui, with_files};
+use domain::declaration::DECLARATION;
 use domain::declaration_text::declaration_text;
+use domain::declaration_upgrade::{fields, renamed_ui, with_files};
 use domain::layers::{chosen_ui, known_stacks};
 use domain::upgrade::{FIRST, pending};
 use protocol::inbound::{Initialized, Upgraded};
@@ -147,7 +148,7 @@ pub fn note_map(tree: &dyn Tree, upgraded: &mut Upgraded) {
 mod tests {
     use super::*;
     use crate::tree::fake::Fake;
-    use domain::declaration::fields as read_fields;
+    use domain::declaration_upgrade::fields as read_fields;
 
     pub(super) const SETTINGS: &str = ".claude/settings.json";
 

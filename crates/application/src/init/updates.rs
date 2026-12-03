@@ -42,7 +42,8 @@ mod tests {
     use crate::init::init;
     use crate::init::tests::{SETTINGS, made_by_first};
     use crate::tree::fake::Fake;
-    use domain::declaration::{DECLARATION, fields as read_fields};
+    use domain::declaration::DECLARATION;
+    use domain::declaration_upgrade::fields as read_fields;
     use protocol::inbound::Initialized;
 
     /// The settings `rotproof create` wrote from 1.0.0-rc.4 to 2.0.0-rc.1: the rule that denied editing the approvals
