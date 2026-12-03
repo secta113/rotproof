@@ -353,6 +353,31 @@ fn absent_without_place(
     left_out
 }
 
+/// The layout a declaration names, by its stack and the `ui_design` that picks the layers of its screens, or the one
+/// reason it names none.
+fn named_layout(declaration: &Declaration) -> Result<Layout, Vec<String>> {
+    let Some(offered) = uis(&declaration.stack) else {
+        return Err(vec![format!(
+            "{DECLARATION}: unknown stack {:?} (known: {})",
+            declaration.stack,
+            known_stacks().join(", ")
+        )]);
+    };
+    let Some(ui) = &declaration.ui else {
+        return Err(vec![unreadable(&missing_field(
+            "missing field `ui_design`",
+        ))]);
+    };
+    let Some(layout) = layout(&declaration.stack, ui) else {
+        return Err(vec![format!(
+            "{DECLARATION}: unknown ui_design {ui:?} for the {} stack (known: {})",
+            declaration.stack,
+            offered.join(", ")
+        )]);
+    };
+    Ok(layout)
+}
+
 /// A declaration together with the layout it names. `Err` is every reason the two do not fit, for the check.
 #[derive(Debug)]
 pub struct Declared {
@@ -379,25 +404,7 @@ impl Declared {
         if declaration.stack == RECORDS_ONLY {
             return Self::records_only(declaration);
         }
-        let Some(offered) = uis(&declaration.stack) else {
-            return Err(vec![format!(
-                "{DECLARATION}: unknown stack {:?} (known: {})",
-                declaration.stack,
-                known_stacks().join(", ")
-            )]);
-        };
-        let Some(ui) = &declaration.ui else {
-            return Err(vec![unreadable(&missing_field(
-                "missing field `ui_design`",
-            ))]);
-        };
-        let Some(layout) = layout(&declaration.stack, ui) else {
-            return Err(vec![format!(
-                "{DECLARATION}: unknown ui_design {ui:?} for the {} stack (known: {})",
-                declaration.stack,
-                offered.join(", ")
-            )]);
-        };
+        let layout = named_layout(&declaration)?;
         let table = table();
         let mut found = Vec::new();
         let units = if declaration.units.is_empty() {
