@@ -340,55 +340,7 @@ pub struct Declared {
 impl Declared {
     pub fn new(declaration: Declaration) -> Result<Self, Vec<String>> {
         if declaration.stack == RECORDS_ONLY {
-            let mut found = Vec::new();
-            for (field, values) in [
-                ("absent", &declaration.absent),
-                (UNCHECKED, &declaration.unchecked),
-                (MOVING, &declaration.moving),
-            ] {
-                if !values.is_empty() {
-                    found.push(format!(
-                        "{DECLARATION}: stack = \"none\" has no layers, so {field} must be empty: {values:?}"
-                    ));
-                }
-            }
-            if let Some(ui) = &declaration.ui {
-                found.push(format!(
-                    "{DECLARATION}: stack = \"none\" has no layers, so it has no ui: take out ui_design = {ui:?}"
-                ));
-            }
-            if let Some(link) = &declaration.todo_link {
-                found.push(format!(
-                    "{DECLARATION}: stack = \"none\" has no layers, so it has no code to read and no todo_link: take out todo_link = {link:?}"
-                ));
-            }
-            if !declaration.units.is_empty() {
-                found.push(format!(
-                    "{DECLARATION}: stack = \"none\" has no layers, so it has no units: take out [[unit]]"
-                ));
-            }
-            let dependencies = &declaration.dependencies;
-            if !dependencies.imports.is_empty()
-                || !dependencies.without_import.is_empty()
-                || !dependencies.allowed.is_empty()
-            {
-                found.push(format!(
-                    "{DECLARATION}: stack = \"none\" has no code, so it has no dependencies to judge: take out \
-                     [dependencies]"
-                ));
-            }
-            if !found.is_empty() {
-                return Err(found);
-            }
-            return Ok(Declared {
-                declaration,
-                layout: None,
-                units: Vec::new(),
-                places: Vec::new(),
-                left_out: Vec::new(),
-                todo_link: None,
-                allowed: Allowlist::default(),
-            });
+            return Self::records_only(declaration);
         }
         let Some(offered) = uis(&declaration.stack) else {
             return Err(vec![format!(
@@ -479,6 +431,60 @@ impl Declared {
             left_out,
             todo_link,
             allowed,
+        })
+    }
+
+    /// A repository that keeps records only (`stack = "none"`) has no layers, units or code to judge: every field that
+    /// says otherwise is a problem, and when none does the declaration is kept with no layout, unit or place.
+    fn records_only(declaration: Declaration) -> Result<Self, Vec<String>> {
+        let mut found = Vec::new();
+        for (field, values) in [
+            ("absent", &declaration.absent),
+            (UNCHECKED, &declaration.unchecked),
+            (MOVING, &declaration.moving),
+        ] {
+            if !values.is_empty() {
+                found.push(format!(
+                    "{DECLARATION}: stack = \"none\" has no layers, so {field} must be empty: {values:?}"
+                ));
+            }
+        }
+        if let Some(ui) = &declaration.ui {
+            found.push(format!(
+                "{DECLARATION}: stack = \"none\" has no layers, so it has no ui: take out ui_design = {ui:?}"
+            ));
+        }
+        if let Some(link) = &declaration.todo_link {
+            found.push(format!(
+                "{DECLARATION}: stack = \"none\" has no layers, so it has no code to read and no todo_link: take out todo_link = {link:?}"
+            ));
+        }
+        if !declaration.units.is_empty() {
+            found.push(format!(
+                "{DECLARATION}: stack = \"none\" has no layers, so it has no units: take out [[unit]]"
+            ));
+        }
+        let dependencies = &declaration.dependencies;
+        if !dependencies.imports.is_empty()
+            || !dependencies.without_import.is_empty()
+            || !dependencies.allowed.is_empty()
+        {
+            found.push(format!(
+                "{DECLARATION}: stack = \"none\" has no code, so it has no dependencies to judge: take out \
+                 [dependencies]"
+            ));
+        }
+        if !found.is_empty() {
+            return Err(found);
+        }
+        Ok(Declared {
+            declaration,
+            layout: None,
+            units: Vec::new(),
+            places: Vec::new(),
+            left_out: Vec::new(),
+            todo_link: None,
+            allowed: Allowlist::default(),
         })
     }
 
