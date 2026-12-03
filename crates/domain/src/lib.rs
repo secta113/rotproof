@@ -37,6 +37,7 @@ pub mod pointer;
 pub mod project;
 pub mod python_builtins;
 pub mod python_stdlib;
+pub mod raw_html;
 pub mod readers;
 pub mod records;
 pub mod running;

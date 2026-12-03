@@ -196,6 +196,9 @@ pub fn shown_all(sorted: &Sorted) -> Vec<String> {
 
 /// The finding for an entry that matches no forbidden import.
 pub fn stale(entry: &Kept) -> String {
+    if entry.import.starts_with(crate::raw_html::KEY) {
+        return crate::raw_html::stale(APPROVALS, &entry.from, &entry.import);
+    }
     format!(
         "{APPROVALS}: approved, but no such forbidden import: {} in {} (it moved away, was fixed, or became allowed). \
          Run `rotproof approve --prune`",

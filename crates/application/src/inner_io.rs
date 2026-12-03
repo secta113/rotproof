@@ -1230,7 +1230,7 @@ from time import *
             .map(|f| {
                 let names = match &f.rule {
                     Rule::InnerIo { names } => names.join(", "),
-                    Rule::Direction => String::new(),
+                    Rule::Direction | Rule::RawHtml => String::new(),
                 };
                 format!(
                     "{}:{} {} ({names})",

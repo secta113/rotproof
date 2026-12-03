@@ -89,6 +89,12 @@ pub(crate) fn project(
             .map_err(|e| e.to_string())?
             .forbidden,
     );
+    // So is the one file that writes HTML as a string, by its file and the key of its text
+    found.extend(
+        crate::raw_html::problems(tree, parsers, &declared)
+            .map_err(|e| e.to_string())?
+            .forbidden,
+    );
     Ok(Some((declared, found)))
 }
 

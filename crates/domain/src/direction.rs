@@ -241,6 +241,9 @@ pub enum Rule {
     /// The inner layers do no I/O: the import is of a table entry, and these are the names the file uses under it,
     /// which an approval prints on every run
     InnerIo { names: Vec<String> },
+    /// No code writes a string into the page as HTML: the file is the one place the declaration names for it, and
+    /// the import is the key of the file as it is now (`domain::raw_html::key`)
+    RawHtml,
 }
 
 /// The import of `import` by `file`, on `line`, that lands in `to`, when the table forbids it from `from`. `what`

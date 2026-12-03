@@ -104,16 +104,25 @@ fn code(
     // what it imports, or the entry of the table of I/O it uses
     let io = crate::inner_io::problems(tree, parsers, declared)?;
     report.io_net = io.excluded.line();
+    // So is the one file that writes HTML as a string, by the file and the key of its text as it is now
+    let html = crate::raw_html::problems(tree, parsers, declared)?;
     let forbidden: Vec<_> = direction
         .forbidden
         .iter()
         .chain(&io.forbidden)
+        .chain(&html.forbidden)
         .cloned()
         .collect();
     let sorted = sort(&forbidden, &approvals.entries);
+    // The baseline freezes what was there before the rules were; the one place is new, and is approved or fails
+    let (unapproved_html, unapproved): (Vec<_>, Vec<_>) = sorted
+        .forbidden
+        .iter()
+        .copied()
+        .partition(|f| f.rule == Rule::RawHtml);
     // What the approvals leave is judged by the baseline: a violation it froze passes, and any other fails
     let frozen = crate::baseline::read(tree)?;
-    let rest = baseline::sort(&sorted.forbidden, frozen.entries());
+    let rest = baseline::sort(&unapproved, frozen.entries());
     let of_rule = |direction: bool| {
         rest.forbidden
             .iter()
@@ -194,6 +203,12 @@ fn code(
     report.findings.extend(under(
         domain::environment::HEADING,
         crate::environment::problems(tree, parsers, declared)?,
+    ));
+    report.findings.extend(under(
+        domain::raw_html::heading(),
+        html.problems
+            .into_iter()
+            .chain(unapproved_html.iter().map(|f| f.detail.clone())),
     ));
     report
         .findings

@@ -72,7 +72,10 @@ message), that a Python project is locked (a pyproject.toml at the root of each 
 above it: uv.lock, poetry.lock, pdm.lock or pylock.toml, committed; and no virtual environment but a .venv beside a lock \
 file that the .gitignore excludes: a directory that holds a pyvenv.cfg is found even where the .gitignore hides it), that only \
 infrastructure reads or writes the environment variables (os.environ and os.getenv in Python, process.env and \
-import.meta.env in TypeScript, std::env::var in Rust; not in another layer or the entry file), that the inner layers \
+import.meta.env in TypeScript, std::env::var in Rust; not in another layer or the entry file), that no code of a \
+TypeScript project writes a string into the page as HTML (dangerouslySetInnerHTML and srcDoc, an assignment to \
+innerHTML or outerHTML, insertAdjacentHTML, document.write and the like, by the name alone; but in the one file \
+raw_html in the declaration names, once `rotproof approve` approved it as it is), that the inner layers \
 (domain, protocol, application, presentation) do no I/O (an import of what Rotproof lists as doing I/O wholly: shutil, \
 subprocess and socket in Python, fs and child_process in Node, std::fs and std::process and the print macros in Rust; \
 not in infrastructure, composition, ui, the entry file or a test; in Python also the names of what is I/O in part: os, \
