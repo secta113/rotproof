@@ -3,20 +3,18 @@
 use std::collections::BTreeMap;
 use std::io;
 
-use super::{Direction, domain_crate, layer_files};
+use super::vocabulary::domain_crate;
+use super::{Direction, layer_files};
 use crate::tree::{code_files, entry_files, is_file, read_code};
 use domain::code::{Dependency as ManifestDependency, Manifest, Origin};
 use domain::declaration::Declared;
-use domain::direction::{
-    Forbidden, Landing, Way, edge, judged_landing, landing_of, workspace_dirs,
-};
+use domain::direction::{Forbidden, Landing, Way, judged_landing, landing_of, workspace_dirs};
 use domain::layers::{Layout, Place};
 use domain::modules::{Dependency, judged_crate};
 use domain::outside::outside as outside_of;
 use domain::paths::{join, parent};
 use domain::readers::{Read, read_of};
 use domain::rust::{code, is_source as is_rust, paths, renames};
-use domain::units_doc::link;
 use domain::vocabulary::applies;
 use protocol::outbound::Parsers;
 use protocol::outbound::Tree;
@@ -32,31 +30,33 @@ pub(super) fn rust<'a>(
     places: &[&'a Place],
     entries: &'a [Place],
 ) -> io::Result<Direction> {
-    let mut found = Vec::new();
-    let mut forbidden = Vec::new();
-    let mut edges = Vec::new();
-    let mut reads = Vec::new();
-    let mut links = Vec::new();
-    let mut outside = Vec::new();
+    let mut direction = Direction::default();
     let units = &declared.units;
     let mut manifests = Manifests::new(parsers);
     // Each manifest's dependencies that land in a place, by the name the crate's code uses
     let mut depends: BTreeMap<String, Vec<(String, &Place)>> = BTreeMap::new();
-    let crates = crates(tree, layout, places, entries, &mut manifests, &mut found)?;
+    let crates = crates(
+        tree,
+        layout,
+        places,
+        entries,
+        &mut manifests,
+        &mut direction.problems,
+    )?;
     for (path, from) in crates {
-        let Some(manifest) = manifests.read(tree, &path, &mut found)? else {
+        let Some(manifest) = manifests.read(tree, &path, &mut direction.problems)? else {
             continue;
         };
         // The crates of other shared units this crate depends on, by the name its code uses, and where each lands
         let mut shared: Vec<(String, &Place)> = Vec::new();
         for dependency in &manifest.dependencies {
             let Some((target, through)) =
-                manifests.lands(tree, &path, &manifest, dependency, &mut found)?
+                manifests.lands(tree, &path, &manifest, dependency, &mut direction.problems)?
             else {
                 continue;
             };
             // What an inner layer reads of a crate that no check reads, which the direction check lets through
-            outside.extend(outside_of(
+            direction.outside.extend(outside_of(
                 declared,
                 from,
                 &path,
@@ -75,7 +75,7 @@ pub(super) fn rust<'a>(
                     .or_default()
                     .push((name.clone(), to));
             }
-            forbidden.extend(judged_landing(
+            direction.forbidden.extend(judged_landing(
                 &path,
                 dependency.line,
                 name,
@@ -84,8 +84,7 @@ pub(super) fn rust<'a>(
                 to,
                 &Way::Crate,
             ));
-            edges.extend(edge(&path, dependency.line, name, from, to));
-            links.extend(link(from, to));
+            direction.linked(&path, dependency.line, name, from, to);
             if let Landing::Place(to) = to
                 && read_of(from, to, name).is_some()
             {
@@ -93,20 +92,24 @@ pub(super) fn rust<'a>(
             }
         }
         if !shared.is_empty() {
-            reads.extend(read_of_crate(tree, &path, from, &shared, &mut found)?);
+            direction.reads.extend(read_of_crate(
+                tree,
+                &path,
+                from,
+                &shared,
+                &mut direction.problems,
+            )?);
         }
     }
-    forbidden.extend(levels(tree, parsers, layout, places, &depends, &mut found)?);
-    Ok(Direction {
-        problems: found,
-        forbidden,
-        edges,
-        reads,
-        links,
-        moving: None,
-        templates: None,
-        outside,
-    })
+    direction.forbidden.extend(levels(
+        tree,
+        parsers,
+        layout,
+        places,
+        &depends,
+        &mut direction.problems,
+    )?);
+    Ok(direction)
 }
 
 /// The manifest of every crate the check reads, by its path from the root, each with the place its code is in: the

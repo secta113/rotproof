@@ -18,34 +18,27 @@
 //! A unit whose root holds no `pyproject.toml` is not compared with one.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::io;
 
 use super::venv::Venv;
-use super::{Ask, ManifestsRead, holder, listing, without_import};
+use super::{
+    Ask, ManifestsRead, Needs, by_manifest, holder, judge_manifest, manifest_of, only_moving,
+    read_listings, without_import,
+};
 use crate::direction::layer_files;
 use crate::direction::python::{package_files, path_of};
 use crate::tree::{Resolver, code_files, entry_files, read_code};
 use domain::code::module_parts;
 use domain::declaration::{DECLARATION, Declared};
 use domain::dependencies::python::{distribution_of, normalize};
-use domain::dependencies::{Kind, Listing, Problem, Use, judge_with_moving};
+use domain::dependencies::{Problem, Use};
 use domain::direction::{Landing, landing_of};
 use domain::layers::{Language, Layout, Place, table};
 use domain::paths::{join, parent};
 use domain::python_stdlib::is_standard_library;
 use domain::units::Unit;
 use protocol::outbound::{Parsers, Tree};
-
-/// What the code of one unit needs of a module it imports.
-enum Needs {
-    /// Nothing: its own code, the standard library, a module of the project
-    Nothing,
-    /// Another unit's package, by the name of its distribution, and the name of the unit
-    Unit(String, String),
-    /// A package, by its distribution and, when the declaration did not map it, the first part of the import
-    Package(String, Option<String>),
-}
 
 /// Where an import is looked up, and what it is.
 struct Imports<'a> {
@@ -142,17 +135,7 @@ pub(super) fn python(
 ) -> io::Result<ManifestsRead> {
     let units = &declared.units;
     let entries = declared.entries(&table());
-    let manifest_of = |unit: &Unit| join(unit.manifest_dir(), &layout.manifest);
-    let mut listings: BTreeMap<String, Listing> = BTreeMap::new();
-    let mut tried: BTreeSet<String> = BTreeSet::new();
-    for unit in units {
-        let path = manifest_of(unit);
-        if tried.insert(path.clone())
-            && let Some(read) = listing(tree, parsers, Language::Python, &path, found)?
-        {
-            listings.insert(path, read);
-        }
-    }
+    let listings = read_listings(tree, parsers, layout, units, found)?;
     let mut bases = vec![String::new()];
     for unit in units.iter().filter(|unit| unit.declared) {
         for base in [&unit.root, &unit.path, &parent(&unit.path).to_string()] {
@@ -171,7 +154,7 @@ pub(super) fn python(
             .iter()
             .map(|unit| {
                 let named = listings
-                    .get(&manifest_of(unit))
+                    .get(&manifest_of(layout, unit))
                     .and_then(|l| l.name.clone());
                 (
                     unit.name.clone(),
@@ -187,23 +170,13 @@ pub(super) fn python(
     // the code outside the layers
     let moving = match ask {
         Ask::Moving(moving) => {
-            // The code of the layers is no part of what was asked for
-            return Ok(ManifestsRead {
-                moving: moved(tree, parsers, units, &imports, moving, &manifest_of)?
-                    .into_iter()
-                    .map(|(_, used)| used)
-                    .filter(|used| used.unit.is_none())
-                    .collect(),
-                ..ManifestsRead::default()
-            });
+            return Ok(only_moving(moved(
+                tree, parsers, layout, units, &imports, moving,
+            )?));
         }
         Ask::Whole(moving) => moving,
     };
-    // Where a runtime dependency is used by the files that are moving, which count for that and nothing else
-    let mut moved_by: BTreeMap<String, Vec<Use>> = BTreeMap::new();
-    for (manifest, used) in moved(tree, parsers, units, &imports, moving, &manifest_of)? {
-        moved_by.entry(manifest).or_default().push(used);
-    }
+    let moved_by = by_manifest(moved(tree, parsers, layout, units, &imports, moving)?);
     let mut files: Vec<File> = Vec::new();
     let package_files = package_files(tree, layout, &table(), units)?;
     let mut code = layer_files(tree, layout, places, |path| module_parts(path).join("/"))?;
@@ -243,29 +216,24 @@ pub(super) fn python(
         let Some(unit) = units.iter().find(|unit| unit.name == file.unit) else {
             continue;
         };
-        let manifest = manifest_of(unit);
+        let manifest = manifest_of(layout, unit);
         let Some(source) = read_code(tree, &file.path, "imports", &mut Vec::new())? else {
             continue;
         };
         for (line, module) in parsers.python(&source, &file.path).imports {
-            let (package, named, guess) = match imports.needs(&file.path, unit, &module) {
-                Needs::Nothing => continue,
-                Needs::Unit(package, name) => (package, Some(name), None),
-                Needs::Package(package, guess) => (package, None, guess),
+            let Some((used, guess)) = imports.needs(&file.path, unit, &module).used(
+                &file.path,
+                line,
+                module.join("."),
+                file.test,
+            ) else {
+                continue;
             };
             if let Some(guess) = guess {
                 guesses
-                    .entry((manifest.clone(), package.clone()))
+                    .entry((manifest.clone(), used.package.clone()))
                     .or_insert(guess);
             }
-            let used = Use {
-                file: file.path.clone(),
-                line,
-                shown: module.join("."),
-                package,
-                test: file.test,
-                unit: named,
-            };
             if used.unit.is_none() {
                 packages.push(used.clone());
             }
@@ -279,19 +247,15 @@ pub(super) fn python(
     };
     let mut venvs = Venvs::new(tree);
     for (manifest, listing) in &listings {
-        read.any = true;
-        read.runtime.extend(
-            listing
-                .deps
-                .iter()
-                .filter(|dep| dep.kind == Kind::Runtime)
-                .map(|dep| dep.name.clone()),
-        );
-        read.listed
-            .extend(listing.deps.iter().map(|dep| dep.name.clone()));
-        let used = uses.get(manifest).map_or(&[][..], Vec::as_slice);
-        let moving = moved_by.get(manifest).map_or(&[][..], Vec::as_slice);
-        for problem in judge_with_moving(Language::Python, listing, used, moving, &without) {
+        read.add_listing(listing);
+        for problem in judge_manifest(
+            Language::Python,
+            manifest,
+            listing,
+            &uses,
+            &moved_by,
+            &without,
+        ) {
             let hint = match &problem {
                 Problem::Missing { package, .. } => guesses
                     .get(&(manifest.clone(), package.clone()))
@@ -309,10 +273,10 @@ pub(super) fn python(
 fn moved(
     tree: &dyn Tree,
     parsers: &dyn Parsers,
+    layout: &Layout,
     units: &[Unit],
     imports: &Imports,
     moving: &[String],
-    manifest_of: &dyn Fn(&Unit) -> String,
 ) -> io::Result<Vec<(String, Use)>> {
     let mut moved = Vec::new();
     for path in moving {
@@ -321,7 +285,7 @@ fn moved(
         };
         // A file no declared unit holds is read for its packages and counts for no manifest
         let manifest = if holds {
-            manifest_of(unit)
+            manifest_of(layout, unit)
         } else {
             String::new()
         };
@@ -329,22 +293,13 @@ fn moved(
             continue;
         };
         for (line, module) in parsers.python(&source, path).imports {
-            let (package, named) = match imports.needs(path, unit, &module) {
-                Needs::Nothing => continue,
-                Needs::Unit(package, name) => (package, Some(name)),
-                Needs::Package(package, _) => (package, None),
-            };
-            moved.push((
-                manifest.clone(),
-                Use {
-                    file: path.clone(),
-                    line,
-                    shown: module.join("."),
-                    package,
-                    test: false,
-                    unit: named,
-                },
-            ));
+            if let Some((used, _)) =
+                imports
+                    .needs(path, unit, &module)
+                    .used(path, line, module.join("."), false)
+            {
+                moved.push((manifest.clone(), used));
+            }
         }
     }
     Ok(moved)

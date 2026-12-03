@@ -11,16 +11,16 @@ mod rust;
 mod typescript;
 mod venv;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
 use crate::direction::present_places;
 use crate::tree::{is_file, read_code};
 use domain::declaration::Declared;
-use domain::dependencies::Listing;
 pub use domain::dependencies::Use;
-use domain::layers::{Language, table};
-use domain::paths::within;
+use domain::dependencies::{Kind, Listing, Problem, judge_with_moving};
+use domain::layers::{Language, Layout, table};
+use domain::paths::{join, within};
 use domain::units::Unit;
 use protocol::outbound::{Parsers, Tree};
 
@@ -43,6 +43,59 @@ struct ManifestsRead {
     /// Every import of a package in the files that are moving, which the check reads for nothing else: they are no part
     /// of what the manifests are compared with. Only for the files `read_all` was asked for (`Ask::Moving`)
     moving: Vec<Use>,
+}
+
+impl ManifestsRead {
+    /// Takes in a manifest that was read: that there was one, its runtime dependencies and all of them.
+    fn add_listing(&mut self, listing: &Listing) {
+        self.any = true;
+        self.runtime.extend(
+            listing
+                .deps
+                .iter()
+                .filter(|dep| dep.kind == Kind::Runtime)
+                .map(|dep| dep.name.clone()),
+        );
+        self.listed
+            .extend(listing.deps.iter().map(|dep| dep.name.clone()));
+    }
+}
+
+/// What the code of one unit needs of a module it imports.
+enum Needs {
+    /// Nothing: its own code, the standard library, a module of the project, a builtin
+    Nothing,
+    /// Another unit's package, by the name of its distribution, and the name of the unit
+    Unit(String, String),
+    /// A package, by its name and, when the declaration did not map it (Python), the first part of the import
+    Package(String, Option<String>),
+}
+
+impl Needs {
+    /// The import at `line` of `file`, shown as `shown`, as a use, with the first part of the import when it is only
+    /// taken to be of the package; `None` when it needs nothing.
+    fn used(
+        self,
+        file: &str,
+        line: usize,
+        shown: String,
+        test: bool,
+    ) -> Option<(Use, Option<String>)> {
+        let (package, unit, guess) = match self {
+            Needs::Nothing => return None,
+            Needs::Unit(package, name) => (package, Some(name), None),
+            Needs::Package(package, guess) => (package, None, guess),
+        };
+        let used = Use {
+            file: file.to_string(),
+            line,
+            shown,
+            package,
+            test,
+            unit,
+        };
+        Some((used, guess))
+    }
 }
 
 /// The packages the code of a project imports, and what its manifests list: what the allowlist of the inner layers
@@ -222,4 +275,69 @@ fn listing(
             Ok(None)
         }
     }
+}
+
+/// The problems of the manifest at `manifest`, whose dependencies are `listing`, with the imports of the files of its
+/// unit (`uses`) and of the files that are moving (`moved_by`), each by the path of a manifest.
+fn judge_manifest(
+    language: Language,
+    manifest: &str,
+    listing: &Listing,
+    uses: &BTreeMap<String, Vec<Use>>,
+    moved_by: &BTreeMap<String, Vec<Use>>,
+    without: &[String],
+) -> Vec<Problem> {
+    let used = uses.get(manifest).map_or(&[][..], Vec::as_slice);
+    let moving = moved_by.get(manifest).map_or(&[][..], Vec::as_slice);
+    judge_with_moving(language, listing, used, moving, without)
+}
+
+/// The path of the manifest `unit` is compared with.
+fn manifest_of(layout: &Layout, unit: &Unit) -> String {
+    join(unit.manifest_dir(), &layout.manifest)
+}
+
+/// The manifest of each unit that has one, by its path, each read once even when units share it. A manifest that cannot
+/// be read is a finding in `found`.
+fn read_listings(
+    tree: &dyn Tree,
+    parsers: &dyn Parsers,
+    layout: &Layout,
+    units: &[Unit],
+    found: &mut Vec<String>,
+) -> io::Result<BTreeMap<String, Listing>> {
+    let mut listings = BTreeMap::new();
+    let mut tried: BTreeSet<String> = BTreeSet::new();
+    for unit in units {
+        let path = manifest_of(layout, unit);
+        if tried.insert(path.clone())
+            && let Some(read) = listing(tree, parsers, layout.language, &path, found)?
+        {
+            listings.insert(path, read);
+        }
+    }
+    Ok(listings)
+}
+
+/// What a reading asked for only the files that are moving gives: the imports of a package in them, each by the
+/// manifest of the unit that holds the file. The code of the layers is no part of what was asked for.
+fn only_moving(moved: Vec<(String, Use)>) -> ManifestsRead {
+    ManifestsRead {
+        moving: moved
+            .into_iter()
+            .map(|(_, used)| used)
+            .filter(|used| used.unit.is_none())
+            .collect(),
+        ..ManifestsRead::default()
+    }
+}
+
+/// The imports of the files that are moving, by the manifest of the unit that holds each: where a runtime dependency is
+/// used by them, which count for that and nothing else.
+fn by_manifest(moved: Vec<(String, Use)>) -> BTreeMap<String, Vec<Use>> {
+    let mut by_manifest: BTreeMap<String, Vec<Use>> = BTreeMap::new();
+    for (manifest, used) in moved {
+        by_manifest.entry(manifest).or_default().push(used);
+    }
+    by_manifest
 }

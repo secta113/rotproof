@@ -17,18 +17,18 @@ use std::io;
 
 use super::moving::{Moving, python_files};
 use super::templates::templates;
-use super::{Direction, Landings, layer_files, misread, test_dirs};
+use super::vocabulary::Landings;
+use super::{Direction, layer_files, misread, test_dirs};
 use crate::tree::{Resolver, entry_files, is_dir, is_file, read_code};
 use domain::code::{Form, module_parts};
 use domain::declaration::Declared;
-use domain::direction::{Landing, Way, edge, imports_test, judged_landing, landing_of};
+use domain::direction::{Landing, Way, imports_test, judged_landing, landing_of};
 use domain::layers::{Layout, Place, Table, table};
 use domain::outside::{asks, outside as outside_of};
 use domain::paths::{join, within};
 use domain::readers::read_of;
 use domain::units::Unit;
-use domain::units_doc::link;
-use domain::vocabulary::{self, Defined};
+use domain::vocabulary;
 use protocol::outbound::Parsers;
 use protocol::outbound::Tree;
 
@@ -44,12 +44,7 @@ pub(super) fn python<'a>(
     moving: &mut Moving<'a>,
 ) -> io::Result<Direction> {
     let units = &declared.units;
-    let mut found = Vec::new();
-    let mut forbidden = Vec::new();
-    let mut edges = Vec::new();
-    let mut reads = Vec::new();
-    let mut links = Vec::new();
-    let mut outside = Vec::new();
+    let mut direction = Direction::default();
     let package_files = package_files(tree, layout, &table(), units)?;
     let mut files = layer_files(tree, layout, places, |path| module_parts(path).join("/"))?;
     files.extend(entry_files(tree, entries));
@@ -66,12 +61,14 @@ pub(super) fn python<'a>(
     // What the files that `protocol.inbound` imports from its own unit's `domain` define, each read once
     let mut landings = Landings::new(tree, parsers, layout.language);
     for (path, from) in files {
-        let Some(source) = read_code(tree, &path, "imports", &mut found)? else {
+        let Some(source) = read_code(tree, &path, "imports", &mut direction.problems)? else {
             continue;
         };
         let read = parsers.python(&source, &path);
         if let Some((line, why)) = read.error {
-            found.push(misread(&path, "Python", line, &why));
+            direction
+                .problems
+                .push(misread(&path, "Python", line, &why));
         }
         for (index, (line, module)) in read.imports.into_iter().enumerate() {
             let (target, by_unit) = path_of(&module, &imported);
@@ -79,7 +76,7 @@ pub(super) fn python<'a>(
             moving.read_by(from, || python_files(&at));
             let dotted = module.join(".");
             if let Some(dir) = tests.iter().find(|dir| within(&at, dir)) {
-                forbidden.push(imports_test(
+                direction.forbidden.push(imports_test(
                     &path,
                     line,
                     &dotted,
@@ -90,7 +87,7 @@ pub(super) fn python<'a>(
             }
             // What an inner layer reads of the code that no check reads, which the direction check lets through
             if asks(declared, from) {
-                outside.extend(outside_of(
+                direction.outside.extend(outside_of(
                     declared,
                     from,
                     &path,
@@ -104,20 +101,18 @@ pub(super) fn python<'a>(
             };
             let what = format!("imports {dotted}");
             // A `protocol.inbound` importing its own unit's `domain` is judged by the names it takes, not by the table
-            let named = match (to, read.forms.get(index)) {
-                (Landing::Place(place), Some(form)) if vocabulary::applies(from, place) => {
-                    named_in(tree, &resolver, &imported, &mut landings, place, form)?
-                }
-                _ => None,
-            };
+            let named = landings.named(from, to, |place| {
+                let form = read.forms.get(index)?;
+                named_in(tree, &resolver, &imported, place, form)
+            })?;
             if let Some((taken, defined)) = named {
-                forbidden.extend(vocabulary::judged(
-                    &path, line, &dotted, &what, &taken, &defined,
+                direction.forbidden.extend(vocabulary::judged(
+                    &path, line, &dotted, &what, &taken, defined,
                 ));
             } else {
                 // A name that no unit gives, found in a layer of a unit at the root
                 let bare = !by_unit && at_root(to, units);
-                forbidden.extend(judged_landing(
+                direction.forbidden.extend(judged_landing(
                     &path,
                     line,
                     &dotted,
@@ -127,23 +122,20 @@ pub(super) fn python<'a>(
                     &Way::Module { bare },
                 ));
             }
-            edges.extend(edge(&path, line, &dotted, from, to));
-            reads.extend(read_of(from, to, &dotted));
-            links.extend(link(from, to));
+            direction.linked(&path, line, &dotted, from, to);
+            direction.reads.extend(read_of(from, to, &dotted));
         }
     }
     read_moving(tree, parsers, &resolver, &imported, places, units, moving)?;
-    let templates = templates(tree, layout, places, units, &mut found, &mut forbidden)?;
-    Ok(Direction {
-        problems: found,
-        forbidden,
-        edges,
-        reads,
-        links,
-        moving: None,
-        templates,
-        outside,
-    })
+    direction.templates = templates(
+        tree,
+        layout,
+        places,
+        units,
+        &mut direction.problems,
+        &mut direction.forbidden,
+    )?;
+    Ok(direction)
 }
 
 /// What each of the files that are moving imports, as the module it names: a file or a package of another that is
@@ -183,7 +175,7 @@ pub(crate) fn path_of(module: &[String], imported: &BTreeMap<&str, &str>) -> (St
     }
 }
 
-/// What an import of the `domain` of `to` takes, and what the file of its module defines, for the rule that lets a
+/// What an import of the `domain` of `to` takes, and the file of its module, for the rule that lets a
 /// `protocol.inbound` read the vocabularies of its own unit's `domain`. The reader says how the import was written
 /// (`Form`): the module and the name it takes. The file of the module is `m.py` or `m/__init__.py`, inside `domain`.
 ///
@@ -191,28 +183,23 @@ pub(crate) fn path_of(module: &[String], imported: &BTreeMap<&str, &str>) -> (St
 ///   (`m/n.py` or `m/n/__init__.py`, inside `domain`) is the module, so it takes no name.
 /// - **`from m import *` and `import m.n`:** the first takes `*`, which names nothing, and the second takes none.
 ///
-/// `None` when the file of the module is not in `domain` or cannot be parsed: the table judges the import and forbids
-/// it, as before.
+/// `None` when the file of the module is not in `domain`: the table judges the import and forbids it, as before.
 fn named_in(
     tree: &dyn Tree,
     resolver: &Resolver,
     imported: &BTreeMap<&str, &str>,
-    landings: &mut Landings,
     to: &Place,
     form: &Form,
-) -> io::Result<Option<(Vec<String>, Defined)>> {
+) -> Option<(String, Vec<String>)> {
     let (target, _) = path_of(&form.module, imported);
     if target.is_empty() {
-        return Ok(None);
+        return None;
     }
     let at = resolver.of(&target);
     let in_domain = |file: &String| is_file(tree, file) && within(file, &to.path);
-    let Some(file) = [format!("{at}.py"), join(&at, "__init__.py")]
+    let file = [format!("{at}.py"), join(&at, "__init__.py")]
         .into_iter()
-        .find(in_domain)
-    else {
-        return Ok(None);
-    };
+        .find(in_domain)?;
     let taken = match form.name.as_deref() {
         None => Vec::new(),
         Some("*") => vec!["*".to_string()],
@@ -228,9 +215,7 @@ fn named_in(
             }
         }
     };
-    Ok(landings
-        .defined(&file)?
-        .map(|defined| (taken, defined.clone())))
+    Some((file, taken))
 }
 
 /// Whether an import lands in a place of the unit that sits at the root of the project.
