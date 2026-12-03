@@ -10,7 +10,7 @@ writes changes this file in the same commit.
 Rotproof makes the layer directories, checks that they are where the project declares them, and checks their
 direction: from the imports in Python and TypeScript, and in Rust from the dependencies each crate declares and, for
 the levels inside a crate, from the paths its code names. From the same reading of the code it checks that only
-`infrastructure` reads the environment variables, that the inner layers do no I/O and import only the packages they are allowed, that no comment switches the type checker off, and that the manifest
+`infrastructure` reads the environment variables, that the inner layers do no I/O and import only the packages they are allowed, that no comment switches the type checker off, that no code of a TypeScript project writes a string into the page as HTML, and that the manifest
 of each package lists the dependencies its code imports, no more and no fewer (see "What `rotproof check` checks"). A project made of several parts that each hold the layers declares them as units, and all
 of this holds in each unit, with the imports between units judged too (see "Units").
 
@@ -308,6 +308,13 @@ approved = { by = "someone", at = "2026-10-06T09:00:00+09:00" }
 - **An approval follows the code.** An entry that matches no forbidden import fails: the import moved away, was
   fixed, or became allowed. `rotproof approve --prune` removes those entries. It needs no terminal, since it only
   takes approvals away and never lets anything pass that failed before.
+- **The one file that writes HTML as a string is approved as it is.** A TypeScript project that names such a file
+  as `raw_html` in the declaration (see "What `rotproof check` checks") approves it with the same command, in the
+  same file and with a reason: `rotproof approve src/ui/atoms/RawHtml.tsx raw-html:18156ac1 --reason "..."`. The
+  key is the one the finding prints: `raw-html:` and the hash of the file's text, the first 8 hex digits of
+  SHA-256 with every line ending as `\n`, as a key of `follows` is pinned. Any change to the file is another key:
+  the file fails again and the entry matches nothing, until it is pruned and the file is approved as it is now.
+  No other file is approved for this.
 - **The number of approvals can have a limit.** `approved_max = 3` in `.config/rotproof.toml` is the most entries the
   approvals file may hold, an entry that matches nothing counted too; `rotproof check` fails above it, naming both
   files. `0` allows none. Without the key there is no limit, and the check prints every approval all the same.
@@ -348,8 +355,8 @@ from = "domain/report.py"
 import = "shutil"
 ```
 
-Environment reads, comments that switch the type checker off, markers and missing dependencies are not frozen: they
-stay failures to fix, and `rotproof baseline` says so.
+Environment reads, strings written as HTML, comments that switch the type checker off, markers and missing
+dependencies are not frozen: they stay failures to fix, and `rotproof baseline` says so.
 
 - **It is written once.** `rotproof baseline` exits 2, writing nothing, when the file is there already, when `moving`
   in `.config/rotproof.toml` is not empty (move the code into the layers first: the baseline freezes what is left once
@@ -396,6 +403,7 @@ unchecked = ["scripts"]  # paths outside the layers that Rotproof does not look 
 moving = ["legacy"]      # optional: paths of the project's own code that is not in a layer yet (see below)
 todo_link = "number"     # optional, number | key: a TODO may stay when it names its issue (see below)
 approved_max = 3         # optional, a count: the most approvals the project holds (see "Approving a forbidden import")
+raw_html = "src/ui/atoms/RawHtml.tsx"  # optional, typescript: the one file that may write a string as HTML, once approved
 
 [dependencies]           # optional: what the manifests and the tree cannot say (see "What `rotproof check` checks")
 imports = { dotenv = "python-dotenv" }  # Python only: the distribution an import is of
@@ -403,11 +411,12 @@ without_import = ["openpyxl"]           # dependencies the code uses without imp
 allowed = { domain = ["pydantic"], "presentation.models" = ["zustand"] }  # Python and TypeScript: the packages an inner layer may import
 ```
 
-`todo_link`, `approved_max` and `allowed` (under `[dependencies]`, below) are the keys of the declaration that
+`todo_link`, `approved_max`, `raw_html` and `allowed` (under `[dependencies]`, below) are the keys of the declaration that
 `rotproof init` and `rotproof create` never write: a project that wants one adds it by hand, and everything else is as
 without it. Without `todo_link` the marker
-check below fails on every `TODO`; without `approved_max` the number of approvals has no limit. `todo_link` is
-`"number"` for `TODO(#123): what is left`, or `"key"` for `TODO(ABC-123): what is left`; any other value fails, naming
+check below fails on every `TODO`; without `approved_max` the number of approvals has no limit; without `raw_html` no
+file may write a string into the page as HTML. `todo_link` is `"number"` for `TODO(#123): what is left`, or `"key"`
+for `TODO(ABC-123): what is left`; any other value fails, naming
 the two, and so does the key with `stack = "none"`, which has no code to read. The declaration is read strictly, with
 a field Rotproof does not know failing it, so a Rotproof older than the one that brought `todo_link` cannot read a
 declaration that holds it: a project pins an exact version of Rotproof, and moves it before it adds the key. Whether a
@@ -551,6 +560,7 @@ What a test is in each rule that follows, the same in Python and TypeScript:
 | The code of a layer imports no development dependency | only a test may |
 | A runtime dependency only tests import fails | the imports of tests are the ones that count |
 | Only `infrastructure` reads the environment | it is not judged |
+| No code writes a string into the page as HTML | it is not judged, and is no file `raw_html` may name |
 | The inner layers do no I/O | it is not judged (see "The inner layers do no I/O") |
 | No marker (`TODO` and the like) in a comment, and no comment that switches the type checker off | its comments are read, as the code's |
 
@@ -1906,6 +1916,34 @@ entry can be told, is one.
   was read, it fails (`no code file was read: the <stack> layout finds none in the tree`) instead of passing with
   nothing read. A project that declares `todo_link`
   may keep a `TODO` that names the issue tracking its work: see "Work put off that an issue tracks".
+- **No code writes a string into the page as HTML** (TypeScript): React escapes what an element holds, and the DOM
+  does when text is set as text; a string put in as HTML is parsed, and runs whatever it holds. Whether the string was
+  cleaned first cannot be read from the code, so each form fails where it is written, in the code of every layer and
+  in the entry file: the attributes `dangerouslySetInnerHTML`, `srcDoc` and `srcdoc`, on a JSX element and as a key of
+  an object with a static name (the props of `createElement`, an object spread into an element, a shorthand `{
+  dangerouslySetInnerHTML }`); an assignment to `innerHTML`, `outerHTML` or `srcdoc` (`=`, `+=`, `||=`, a member in a
+  destructuring or at the head of a `for`); a call of `insertAdjacentHTML`, `setHTMLUnsafe`,
+  `createContextualFragment` or `parseHTMLUnsafe` (`a.name(x)`, `a?.name(x)`); and `document.write` and
+  `document.writeln`, called or taken as a value. A property is told by its name alone, also written with a literal
+  in brackets (`el["innerHTML"]`), as the type of what holds it is not read: an object of the project's own with a
+  property called `innerHTML` fails as an element does. `document` is the global, by the scopes the environment check
+  reads names with: a parameter called `document` is not, and `window.document.write` is. The document of an `iframe`
+  fails whatever its `sandbox` says, as what a `sandbox` allows is not judged. Not judged: `setHTML`, which cleans the
+  string as it parses it; `DOMParser`, whose document runs nothing until its nodes are put into the page, and which
+  reads XML and SVG as often; a test; the code that is `unchecked` or `moving`; a name built at run time, a method
+  taken as a value and called another way (`el.insertAdjacentHTML.call(el, x)`), `setAttribute("srcdoc", x)`, and
+  what a package does inside. **A project that must write such a string keeps it in one file,** which it names in the
+  declaration, from the root (`raw_html = "src/ui/atoms/RawHtml.tsx"`): one path and never a list, so that whether a
+  string is safe is read in one file, where it is cleaned before it is written. That file fails too until it is
+  approved as it is, by the command, the file and the reason of a forbidden import (see "Approving a forbidden
+  import"): the finding names the lines and prints the command with the key, `raw-html:` and the hash of the file's
+  text. Any change to the file is another key, so the file fails again and the entry of the old key matches nothing:
+  what was taken out or added beside the write is read before it is approved again. Every other file fails as
+  without `raw_html`. A `raw_html` that names a file the check does not read (no code of a layer, a test, a path
+  written otherwise than from the root with `/`) fails, and so does one that names a file that writes no such string,
+  and one in a project that is not TypeScript. The baseline does not freeze the file, and `rotproof init` and
+  `rotproof create` never write the key. The guide says that naming the file and approving it are a person's
+  decisions.
 - **No comment switches the type checker off**, in the comments the marker check reads: in Python, `# type: ignore`
   and `# mypy: ignore`, `# pyright: ignore`, `# pyrefly: ignore` or `# ty: ignore`, with or without codes, and the
   file-level `ignore-errors` of mypy and Pyrefly, also after another comment (`# noqa  # type: ignore`); in
@@ -1990,7 +2028,7 @@ entry can be told, is one.
   shared units"). It fails as ``out of date, run `rotproof index`: .rotproof/readers.md``, for a list that is missing,
   edited, or no longer what the code says, with the names that changed under it (see "Who reads the shared units").
 
-What a check finds file by file (the layers' imports, the markers, `NOTE`, the environment variables, the I/O of the inner layers and the
+What a check finds file by file (the layers' imports, the markers, `NOTE`, the environment variables, the strings written as HTML, the I/O of the inner layers and the
 type-checker suppressions; the dependencies by manifest, each in the order of the files that need it) is listed in the byte order of the whole path, written with `/` from the root and compared
 as bytes compare: `Beta.py`, `_under.py`, `alpha.py`, and `mid2.py` before `mid2/x.py`, since `.` comes before `/`. It
 is the same on every operating system, whatever order its file system lists files in, so two machines that run the
