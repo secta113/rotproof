@@ -316,6 +316,43 @@ fn screens_absent(declaration: &Declaration, layout: &Layout) -> Option<String> 
     })
 }
 
+/// What the units list in `absent` that is no place of theirs: a name the layout does not have is a problem, added to
+/// `found`, and one the declared UI leaves out is kept, as [`Declared::left_out`] says, each once, in the order of the
+/// units and of their `absent`.
+fn absent_without_place(
+    declaration: &Declaration,
+    layout: &Layout,
+    units: &[Unit],
+    places: &[Place],
+    found: &mut Vec<String>,
+) -> Vec<(String, String)> {
+    let mut left_out: Vec<(String, String)> = Vec::new();
+    for unit in units {
+        for name in unit
+            .absent
+            .iter()
+            .filter(|name| !places.iter().any(|p| &p.name == *name))
+        {
+            if !layout.leaves_out(name) {
+                found.push(if unit.declared {
+                    format!(
+                        "{DECLARATION}: unit {:?} names {name:?} in absent, which the {} layout does not have",
+                        unit.name, declaration.stack
+                    )
+                } else {
+                    format!(
+                        "{DECLARATION}: absent names {name:?}, which the {} layout does not have",
+                        declaration.stack
+                    )
+                });
+            } else if !left_out.contains(&(unit.name.clone(), name.clone())) {
+                left_out.push((unit.name.clone(), name.clone()));
+            }
+        }
+    }
+    left_out
+}
+
 /// A declaration together with the layout it names. `Err` is every reason the two do not fit, for the check.
 #[derive(Debug)]
 pub struct Declared {
@@ -381,30 +418,7 @@ impl Declared {
             .iter()
             .flat_map(|unit| unit.places(&layout, &table))
             .collect();
-        let mut left_out: Vec<(String, String)> = Vec::new();
-        for unit in &units {
-            for name in unit
-                .absent
-                .iter()
-                .filter(|name| !places.iter().any(|p| &p.name == *name))
-            {
-                if !layout.leaves_out(name) {
-                    found.push(if unit.declared {
-                        format!(
-                            "{DECLARATION}: unit {:?} names {name:?} in absent, which the {} layout does not have",
-                            unit.name, declaration.stack
-                        )
-                    } else {
-                        format!(
-                            "{DECLARATION}: absent names {name:?}, which the {} layout does not have",
-                            declaration.stack
-                        )
-                    });
-                } else if !left_out.contains(&(unit.name.clone(), name.clone())) {
-                    left_out.push((unit.name.clone(), name.clone()));
-                }
-            }
-        }
+        let left_out = absent_without_place(&declaration, &layout, &units, &places, &mut found);
         found.extend(levels_without_their_layer(&units, &places));
         found.extend(screens_absent(&declaration, &layout));
         found.extend(dependency_problems(&declaration));
