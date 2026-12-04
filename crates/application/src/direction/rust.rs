@@ -45,8 +45,29 @@ pub(super) fn rust<'a>(
         &mut manifests,
         &mut direction.problems,
     )?;
+    // The layers whose levels are judged with their crate, below
+    let mut judged: Vec<&Place> = Vec::new();
     for (path, from) in crates {
+        // What is found in a crate comes together, its manifest before its `src/`, and the crates come in byte order
+        // (`crates`), so every finding is in the byte order of the whole path
+        let layer = places
+            .iter()
+            .copied()
+            .find(|p| p.is_layer() && join(&p.path, "Cargo.toml") == path)
+            .filter(|layer| !judged.iter().any(|done| done.is_same(layer)));
+        judged.extend(layer);
         let Some(manifest) = manifests.read(tree, &path, &mut direction.problems)? else {
+            if let Some(layer) = layer {
+                direction.forbidden.extend(levels(
+                    tree,
+                    parsers,
+                    layout,
+                    layer,
+                    places,
+                    &depends,
+                    &mut direction.problems,
+                )?);
+            }
             continue;
         };
         // The crates of other shared units this crate depends on, by the name its code uses, and where each lands
@@ -102,15 +123,34 @@ pub(super) fn rust<'a>(
                 &mut direction.problems,
             )?);
         }
+        if let Some(layer) = layer {
+            direction.forbidden.extend(levels(
+                tree,
+                parsers,
+                layout,
+                layer,
+                places,
+                &depends,
+                &mut direction.problems,
+            )?);
+        }
     }
-    direction.forbidden.extend(levels(
-        tree,
-        parsers,
-        layout,
-        places,
-        &depends,
-        &mut direction.problems,
-    )?);
+    // A layer whose crate has no manifest in the tree is still read for its levels
+    for layer in places
+        .iter()
+        .copied()
+        .filter(|p| p.is_layer() && !judged.iter().any(|done| done.is_same(p)))
+    {
+        direction.forbidden.extend(levels(
+            tree,
+            parsers,
+            layout,
+            layer,
+            places,
+            &depends,
+            &mut direction.problems,
+        )?);
+    }
     Ok(direction)
 }
 
@@ -140,6 +180,9 @@ pub(crate) fn crates<'a>(
             None => found.push(no_package(entry)),
         }
     }
+    // The packages of the entry files among the crates of the layers, in the byte order of the path: the reader goes
+    // through them in this order and does not sort what it finds
+    crates.sort_by(|a, b| a.0.cmp(&b.0));
     Ok(crates)
 }
 
@@ -213,45 +256,42 @@ fn no_package(entry: &Place) -> String {
     )
 }
 
-/// The levels inside each crate that has them, which its manifest cannot tell apart: its code is read, and judged with
-/// what the crate depends on in other layers (`depends`, by the path of each manifest). A `protocol` crate that depends
-/// on the `domain` of its own unit has that crate read too, whole, so that its `inbound` module can import the
-/// vocabularies of it by name ([`domain_crate`]). Every file that could not be read goes into `found`.
+/// The levels inside the crate of `layer`, when it has them, which its manifest cannot tell apart: its code is read,
+/// and judged with what the crate depends on in other layers (`depends`, by the path of each manifest). A `protocol`
+/// crate that depends on the `domain` of its own unit has that crate read too, whole, so that its `inbound` module can
+/// import the vocabularies of it by name ([`domain_crate`]). Every file that could not be read goes into `found`.
 fn levels(
     tree: &dyn Tree,
     parsers: &dyn Parsers,
     layout: &Layout,
+    layer: &Place,
     places: &[&Place],
     depends: &BTreeMap<String, Vec<(String, &Place)>>,
     found: &mut Vec<String>,
 ) -> io::Result<Vec<Forbidden>> {
-    let mut forbidden = Vec::new();
-    for layer in places.iter().filter(|p| p.is_layer()) {
-        let levels: Vec<&Place> = places
-            .iter()
-            .copied()
-            .filter(|p| p.is_level_of(layer))
-            .collect();
-        if levels.is_empty() {
-            continue;
-        }
-        let mut files = Vec::new();
-        for path in code_files(tree, &join(&layer.path, "src"), is_rust)? {
-            if let Some(source) = read_code(tree, &path, "paths", found)? {
-                files.push((path, source));
-            }
-        }
-        let mut dependencies = dependencies_of(layer, places, depends);
-        for dependency in &mut dependencies {
-            if levels.iter().any(|level| applies(level, dependency.layer)) {
-                dependency.vocabularies = domain_crate(tree, parsers, layout, dependency.layer)?;
-            }
-        }
-        let inside = judged_crate(&files, layer, &levels, &dependencies);
-        found.extend(inside.problems);
-        forbidden.extend(inside.forbidden);
+    let levels: Vec<&Place> = places
+        .iter()
+        .copied()
+        .filter(|p| p.is_level_of(layer))
+        .collect();
+    if levels.is_empty() {
+        return Ok(Vec::new());
     }
-    Ok(forbidden)
+    let mut files = Vec::new();
+    for path in code_files(tree, &join(&layer.path, "src"), is_rust)? {
+        if let Some(source) = read_code(tree, &path, "paths", found)? {
+            files.push((path, source));
+        }
+    }
+    let mut dependencies = dependencies_of(layer, places, depends);
+    for dependency in &mut dependencies {
+        if levels.iter().any(|level| applies(level, dependency.layer)) {
+            dependency.vocabularies = domain_crate(tree, parsers, layout, dependency.layer)?;
+        }
+    }
+    let inside = judged_crate(&files, layer, &levels, &dependencies);
+    found.extend(inside.problems);
+    Ok(inside.forbidden)
 }
 
 /// What the crate of `layer` depends on in other layers, by the name its code uses, from what the manifest of the crate
@@ -475,6 +515,56 @@ mod tests {
             text.push_str(&format!("{dep} = {{ path = \"{path}\" }}\n"));
         }
         text
+    }
+
+    #[test]
+    fn what_a_manifest_and_the_code_of_a_crate_forbid_is_listed_in_the_byte_order_of_the_path() {
+        let on_infrastructure = [("infrastructure", "../infrastructure")];
+        let tree = Fake::new(&[
+            (
+                "crates/domain/Cargo.toml",
+                &package("domain", &on_infrastructure),
+            ),
+            (
+                "crates/protocol/Cargo.toml",
+                &package("protocol", &on_infrastructure),
+            ),
+            (
+                "crates/infrastructure/Cargo.toml",
+                &package("infrastructure", &[]),
+            ),
+            (
+                "crates/infrastructure/src/lib.rs",
+                "pub mod inbound;\npub mod outbound;\n",
+            ),
+            (
+                "crates/infrastructure/src/inbound/mod.rs",
+                "pub fn x() { crate::outbound::y(); }\n",
+            ),
+            (
+                "crates/infrastructure/src/outbound/mod.rs",
+                "pub fn y() {}\n",
+            ),
+        ]);
+        let declared = Declared::new(
+            parse_declaration("stack = \"rust\"\nareas = []\nui_design = \"none\"\n").unwrap(),
+        )
+        .unwrap();
+        let found = read(&tree, &Readers, &declared).unwrap();
+        let heads: Vec<&str> = found
+            .forbidden
+            .iter()
+            .map(|f| f.detail.split(": ").next().unwrap())
+            .collect();
+        // The table names `protocol` before `domain`, and the manifests were all read before the code of any crate
+        assert_eq!(
+            heads,
+            [
+                "crates/domain/Cargo.toml:6",
+                "crates/infrastructure/src/inbound/mod.rs:1",
+                "crates/protocol/Cargo.toml:6",
+            ]
+        );
     }
 
     /// The units of a test project: name, path, whether it is shared, and its entry files.
