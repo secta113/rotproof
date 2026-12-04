@@ -490,6 +490,11 @@ impl Declared {
                 "{DECLARATION}: stack = \"none\" has no layers, so it has no code to read and no raw_html: take out raw_html = {path:?}"
             ));
         }
+        if let Some(max) = declaration.approved_max {
+            found.push(format!(
+                "{DECLARATION}: stack = \"none\" has no layers, so it has no import to approve and no approved_max: take out approved_max = {max}"
+            ));
+        }
         if !declaration.units.is_empty() {
             found.push(format!(
                 "{DECLARATION}: stack = \"none\" has no layers, so it has no units: take out [[unit]]"
@@ -821,6 +826,23 @@ mod tests {
         // The declaration init writes does not hold it: it is documented in the specification alone
         for stack in known_stacks() {
             assert!(!declaration_text(stack, "none").contains("approved_max"));
+        }
+        // No layers, no import to approve: whatever the count, it says nothing, so it fails as todo_link does
+        for value in [0, 3] {
+            let found = Declared::new(
+                parse_declaration(&format!(
+                    "stack = \"none\"\nareas = []\napproved_max = {value}\n"
+                ))
+                .unwrap(),
+            )
+            .unwrap_err();
+            assert_eq!(
+                found,
+                [format!(
+                    ".config/rotproof.toml: stack = \"none\" has no layers, so it has no import to approve and no \
+                     approved_max: take out approved_max = {value}"
+                )]
+            );
         }
     }
 

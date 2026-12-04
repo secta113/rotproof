@@ -317,7 +317,8 @@ approved = { by = "someone", at = "2026-10-06T09:00:00+09:00" }
   No other file is approved for this.
 - **The number of approvals can have a limit.** `approved_max = 3` in `.config/rotproof.toml` is the most entries the
   approvals file may hold, an entry that matches nothing counted too; `rotproof check` fails above it, naming both
-  files. `0` allows none. Without the key there is no limit, and the check prints every approval all the same.
+  files. `0` allows none. Without the key there is no limit, and the check prints every approval all the same. With
+  `stack = "none"`, which has no import to approve, the declaration fails, as with `todo_link`.
   The limit is not a barrier but a count that cannot grow in silence: raising it is a change of the declaration, which
   the diff shows, and the guide tells an agent that raising it to pass the check is not its decision.
 - **This does not prevent an exception; it makes one visible.** Nothing stops a run of `rotproof approve` that nobody
