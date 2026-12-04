@@ -171,7 +171,10 @@ that has a declaration:
   locked (see "What `rotproof check` checks"), it says, for a project of the `python` stack, to list its dependencies in
   `pyproject.toml` and commit a lock file, to move the pin of Rotproof from `requirements-dev.txt` to `dev` of
   `[dependency-groups]` when that file is there, to install the lock in the CI workflow it wrote before, and to keep
-  one `.venv`, as "move by hand" lines; it edits none of those files. A declaration that names the field `ui`, as
+  one `.venv`, as "move by hand" lines; it edits none of those files. Crossing 2.0.0-rc.3, from which a day in the
+  frontmatter of a knowledge document is written with every digit (see "What `rotproof check` checks"), it says so, as
+  one such line, to a project that has `docs/knowledge/`, and reads and rewrites no document: `rotproof check` names
+  each one that fails. A declaration that names the field `ui`, as
   one written before 2.0.0-rc.2 does, has it renamed `ui_design` first, on its line, with its value and comments kept
   (`renamed in .config/rotproof.toml: ui to ui_design`); until then `rotproof check` fails on the field it does not
   know, and says that `rotproof init` renames it. For a project that declares units and has no
@@ -1970,7 +1973,8 @@ entry can be told, is one.
   heading. A field Rotproof does not know passes as an extension, as OKF allows, unless it looks like a misspelling of
   a field a knowledge document has (`stale_afer`, `staleAfter`, `Title`): that fails, as a misspelled optional field
   would otherwise be silently dropped. The `at` of `verified` and `stale_after` are a day, or a datetime with a time
-  zone read as its day there. A required text is not blank (spaces alone are empty), and no tag is empty. What the
+  zone read as its day there. A day is written `YYYY-MM-DD` with every digit, as a heading of the log is: `2026-9-5`
+  fails. A required text is not blank (spaces alone are empty), and no tag is empty. What the
   index lists (`title`, `description` and the tags) is on one line: a line break would end the entry and start a
   heading or an entry of its own. A title is written into the index with `[`, `]` and `\` escaped, so it stays the text
   of its own link. The one tag is a declared area, and the message lists the declared ones. An alarm has both

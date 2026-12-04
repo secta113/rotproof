@@ -1,5 +1,5 @@
-//! What `rotproof init` says to a project when an upgrade crosses a version that changed what the layers are: which
-//! versions those are, what each moved, and whether an upgrade crosses one.
+//! What `rotproof init` says to a project when an upgrade crosses a version that changed what the layers are, or how
+//! a record is written: which versions those are, what each moved, and whether an upgrade crosses one.
 //!
 //! Rotproof moves none of it. A layer that was split or renamed has code in it that no machine can place, so an
 //! upgrade says where each part goes and leaves it to the project, and `rotproof check` fails until it is done. The
@@ -83,6 +83,17 @@ pub const LOCKED_REQUIREMENTS: &str = "Rotproof is pinned in dev of [dependency-
                                        the pin there, take the file out, and change the install step of \
                                        .github/workflows/ci.yml to the lock (a new project's README says it for each \
                                        tool, as `rotproof create` writes it)";
+
+/// The version from which a day in the frontmatter of a knowledge document (the `at` of `verified`, and `stale_after`)
+/// is read by its form, as a heading of the log is: `YYYY-MM-DD` with every digit. Crossing it, `rotproof init` says so
+/// to a project that keeps knowledge documents, and rewrites none: a record is the project's.
+pub const DAYS: &str = "2.0.0-rc.3";
+
+/// What crossing [`DAYS`] asks of a project that keeps knowledge documents.
+pub const DAYS_WRITTEN: &str = "a day in the frontmatter of a knowledge document (the at of verified, and \
+                                stale_after) is written YYYY-MM-DD with every digit now, as a heading of the log \
+                                is: `rotproof check` fails on 2026-9-5, and names the document, so write it \
+                                2026-09-05";
 
 /// Whether an upgrade from `files` to `running` crosses the version `at`.
 pub fn crosses(at: &str, files: &str, running: &str) -> bool {

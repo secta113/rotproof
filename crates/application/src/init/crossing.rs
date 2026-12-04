@@ -1,12 +1,14 @@
 //! What `rotproof init` tells a project that an upgrade crosses a table that changed what the layers are
 //! (`domain::crossing` names the versions and the words): where the code of each retired layer goes, and what the
 //! screens move out of `ui`; for a project that has a `docs/work/`, what that directory is now; and, for a Python
-//! project, what locking it asks. It reads the tree to say which of it applies, and moves nothing.
+//! project, what locking it asks; and, for a project that keeps knowledge documents, how a day is written. It reads the
+//! tree to say which of it applies, and moves nothing.
 
 use crate::create::ui_in_tree;
 use domain::crossing::{
-    LOCKED, LOCKED_MOVES, LOCKED_REQUIREMENTS, ONION, PORTS_MOVED, PRESENTATION,
-    PRESENTATION_ADDED, UI_NONE, UI_SPLIT, WORK_LEFT, WORK_STOPPED, crosses, old_paths, retired,
+    DAYS, DAYS_WRITTEN, LOCKED, LOCKED_MOVES, LOCKED_REQUIREMENTS, ONION, PORTS_MOVED,
+    PRESENTATION, PRESENTATION_ADDED, UI_NONE, UI_SPLIT, WORK_LEFT, WORK_STOPPED, crosses,
+    old_paths, retired,
 };
 use domain::declaration_upgrade::Fields;
 use domain::layers::{NO_UI, layout};
@@ -28,8 +30,16 @@ pub(super) fn moves(tree: &dyn Tree, declared: &Fields, from: &str, running: &st
     if crosses(LOCKED, from, running) {
         moves.extend(locked_moves(tree, declared.stack.as_deref()));
     }
+    // Said to a project that keeps knowledge documents, of any stack: none is read here, as `rotproof check` names
+    // each document that fails and the day it holds
+    if crosses(DAYS, from, running) && tree.found(KNOWLEDGE_DIR) == Some(true) {
+        moves.push(format!("{KNOWLEDGE_DIR}/: {DAYS_WRITTEN}"));
+    }
     moves
 }
+
+/// Where a project keeps its knowledge documents.
+const KNOWLEDGE_DIR: &str = "docs/knowledge";
 
 /// What a Python project is told on becoming locked: to list its dependencies, lock them and keep one `.venv`, and,
 /// when `requirements-dev.txt` is there, to move the pin of Rotproof out of it. Nothing for another stack.
@@ -345,5 +355,26 @@ mod tests {
         assert!(moves("none", &[], LOCKED).is_empty());
         // Not before the version it comes with
         assert!(moves("python", &["requirements-dev.txt"], "2.0.0-rc.1").is_empty());
+    }
+
+    #[test]
+    fn crossing_the_version_that_reads_a_day_by_its_form_says_how_a_day_is_written() {
+        let declared = fields("stack = \"none\"\nareas = []\n").unwrap();
+        let with_knowledge = Fake::new(&[("docs/knowledge/a.md", "")]);
+        // A project that keeps knowledge documents is told, whatever its stack, and no document is read or changed
+        assert_eq!(
+            moves(&with_knowledge, &declared, "2.0.0-rc.2", DAYS),
+            [format!("docs/knowledge/: {DAYS_WRITTEN}")]
+        );
+        assert_eq!(
+            with_knowledge.text("docs/knowledge/a.md").as_deref(),
+            Some("")
+        );
+        // One without the directory has no day to write, and an upgrade that does not cross the version says nothing
+        assert!(moves(&Fake::default(), &declared, "2.0.0-rc.2", DAYS).is_empty());
+        assert!(moves(&with_knowledge, &declared, "2.0.0-rc.1", "2.0.0-rc.2").is_empty());
+        assert!(moves(&with_knowledge, &declared, DAYS, "2.0.0").is_empty());
+        // A release that follows the candidates crosses it too
+        assert_eq!(moves(&with_knowledge, &declared, "1.0.0", "2.0.0").len(), 1);
     }
 }

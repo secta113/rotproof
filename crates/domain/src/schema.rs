@@ -19,6 +19,9 @@ use crate::frontmatter::{Sections, first_heading, split};
 /// A datetime with a time zone, as OKF writes every timestamp.
 pub type Time = DateTime<FixedOffset>;
 
+// The form of a day, before the calendar is asked whether it is one
+static DAY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\d{4}-\d{2}-\d{2}$").unwrap());
+
 pub const CLOSED_SECTION: &str = "Resolution";
 /// The fields one type reads and the other does not, each with the type that reads it, such as a knowledge document's
 /// `follows`. Found from the readers, so a field added to a type is in it with no list to update. On a type that does
@@ -499,11 +502,30 @@ fn time(value: &Yaml) -> Result<Time, String> {
 /// with a clock still passes.
 fn day(value: &Yaml) -> Result<NaiveDate, String> {
     let s = text(value)?;
-    NaiveDate::parse_from_str(&s, "%Y-%m-%d")
-        .or_else(|_| DateTime::parse_from_rfc3339(&s).map(|at| at.date_naive()))
-        .map_err(|_| {
+    calendar_day(&s)
+        .or_else(|| {
+            DateTime::parse_from_rfc3339(&s)
+                .ok()
+                .map(|at| at.date_naive())
+        })
+        .ok_or_else(|| {
             format!("not a day (YYYY-MM-DD) or a datetime with a time zone (ISO 8601): {s}")
         })
+}
+
+/// Whether `text` has the form of a day, `YYYY-MM-DD`: four digits, two and two, every one written. It may still be no
+/// day of the calendar (`2026-02-30`).
+pub(crate) fn is_written_as_day(text: &str) -> bool {
+    DAY.is_match(text)
+}
+
+/// The day `text` is, when it is written `YYYY-MM-DD` and is a day of the calendar: the one way the records write a
+/// day, in the frontmatter of a document and in a heading of the log. The form is checked before the calendar is
+/// asked, which alone would read a month or a day of one digit, or a sign before the year.
+pub(crate) fn calendar_day(text: &str) -> Option<NaiveDate> {
+    is_written_as_day(text)
+        .then(|| NaiveDate::parse_from_str(text, "%Y-%m-%d").ok())
+        .flatten()
 }
 
 fn stamp(value: &Yaml) -> Result<Stamp, String> {
@@ -1016,6 +1038,19 @@ Check the trusted publisher on PyPI, and run the release workflow again.
         let bad = [
             ("no verified time", good(&format!(", {AT}"), "")),
             ("verified not a day", good(AT, "at: 2026-09-31")),
+            // A day is written with every digit, as the log's headings are: chrono alone would read these
+            ("verified with a short month", good(AT, "at: 2026-9-05")),
+            (
+                "stale_after with a short day",
+                good("status: stable", "status: stable\nstale_after: 2026-12-1"),
+            ),
+            (
+                "stale_after with a sign",
+                good(
+                    "status: stable",
+                    "status: stable\nstale_after: '+2026-12-01'",
+                ),
+            ),
             (
                 "verified without a time zone",
                 good(AT, "at: 2026-09-28T10:00:00"),
