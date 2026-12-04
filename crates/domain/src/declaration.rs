@@ -485,6 +485,16 @@ impl Declared {
                 "{DECLARATION}: stack = \"none\" has no layers, so it has no code to read and no todo_link: take out todo_link = {link:?}"
             ));
         }
+        if let Some(path) = &declaration.raw_html {
+            found.push(format!(
+                "{DECLARATION}: stack = \"none\" has no layers, so it has no code to read and no raw_html: take out raw_html = {path:?}"
+            ));
+        }
+        if let Some(max) = declaration.approved_max {
+            found.push(format!(
+                "{DECLARATION}: stack = \"none\" has no layers, so it has no import to approve and no approved_max: take out approved_max = {max}"
+            ));
+        }
         if !declaration.units.is_empty() {
             found.push(format!(
                 "{DECLARATION}: stack = \"none\" has no layers, so it has no units: take out [[unit]]"
@@ -773,6 +783,33 @@ mod tests {
     }
 
     #[test]
+    fn raw_html_needs_code_to_read() {
+        let declared = |text: &str| Declared::new(parse_declaration(text).unwrap());
+        // No layers, no code to read: the file it names is never read, so the key fails as todo_link does
+        let found = declared("stack = \"none\"\nareas = []\nraw_html = \"src/ui/atoms/Raw.tsx\"\n")
+            .unwrap_err();
+        assert_eq!(
+            found,
+            [
+                ".config/rotproof.toml: stack = \"none\" has no layers, so it has no code to read and no raw_html: \
+              take out raw_html = \"src/ui/atoms/Raw.tsx\""
+            ]
+        );
+        // With code, the declaration holds it, and the check of HTML written as a string reads the file
+        let typescript = "stack = \"typescript\"\nareas = []\nui_design = \"none\"\n";
+        assert_eq!(
+            declared(&format!(
+                "{typescript}raw_html = \"src/ui/atoms/Raw.tsx\"\n"
+            ))
+            .unwrap()
+            .declaration
+            .raw_html
+            .as_deref(),
+            Some("src/ui/atoms/Raw.tsx")
+        );
+    }
+
+    #[test]
     fn approved_max_is_a_count_that_nothing_writes() {
         let python = "stack = \"python\"\nareas = []\nui_design = \"none\"\n";
         let max = |text: &str| parse_declaration(text).map(|declaration| declaration.approved_max);
@@ -789,6 +826,23 @@ mod tests {
         // The declaration init writes does not hold it: it is documented in the specification alone
         for stack in known_stacks() {
             assert!(!declaration_text(stack, "none").contains("approved_max"));
+        }
+        // No layers, no import to approve: whatever the count, it says nothing, so it fails as todo_link does
+        for value in [0, 3] {
+            let found = Declared::new(
+                parse_declaration(&format!(
+                    "stack = \"none\"\nareas = []\napproved_max = {value}\n"
+                ))
+                .unwrap(),
+            )
+            .unwrap_err();
+            assert_eq!(
+                found,
+                [format!(
+                    ".config/rotproof.toml: stack = \"none\" has no layers, so it has no import to approve and no \
+                     approved_max: take out approved_max = {value}"
+                )]
+            );
         }
     }
 

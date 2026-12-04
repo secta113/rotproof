@@ -317,7 +317,8 @@ approved = { by = "someone", at = "2026-10-06T09:00:00+09:00" }
   No other file is approved for this.
 - **The number of approvals can have a limit.** `approved_max = 3` in `.config/rotproof.toml` is the most entries the
   approvals file may hold, an entry that matches nothing counted too; `rotproof check` fails above it, naming both
-  files. `0` allows none. Without the key there is no limit, and the check prints every approval all the same.
+  files. `0` allows none. Without the key there is no limit, and the check prints every approval all the same. With
+  `stack = "none"`, which has no import to approve, the declaration fails, as with `todo_link`.
   The limit is not a barrier but a count that cannot grow in silence: raising it is a change of the declaration, which
   the diff shows, and the guide tells an agent that raising it to pass the check is not its decision.
 - **This does not prevent an exception; it makes one visible.** Nothing stops a run of `rotproof approve` that nobody
@@ -1941,9 +1942,9 @@ entry can be told, is one.
   what was taken out or added beside the write is read before it is approved again. Every other file fails as
   without `raw_html`. A `raw_html` that names a file the check does not read (no code of a layer, a test, a path
   written otherwise than from the root with `/`) fails, and so does one that names a file that writes no such string,
-  and one in a project that is not TypeScript. The baseline does not freeze the file, and `rotproof init` and
-  `rotproof create` never write the key. The guide says that naming the file and approving it are a person's
-  decisions.
+  and one in a project that is not TypeScript; with `stack = "none"`, which has no code to read, the declaration
+  fails, as with `todo_link`. The baseline does not freeze the file, and `rotproof init` and `rotproof create` never
+  write the key. The guide says that naming the file and approving it are a person's decisions.
 - **No comment switches the type checker off**, in the comments the marker check reads: in Python, `# type: ignore`
   and `# mypy: ignore`, `# pyright: ignore`, `# pyrefly: ignore` or `# ty: ignore`, with or without codes, and the
   file-level `ignore-errors` of mypy and Pyrefly, also after another comment (`# noqa  # type: ignore`); in
