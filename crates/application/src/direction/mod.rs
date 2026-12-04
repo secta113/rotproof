@@ -134,13 +134,19 @@ pub(crate) fn present_places<'a>(tree: &dyn Tree, declared: &'a Declared) -> Vec
         .collect()
 }
 
-/// The code files in the layers, each with the place it sits in. `placed_by` turns a file's path into the path its
-/// place is looked up by: the path itself, or for Python the one its module is named by. A file that sits in no place
-/// is left out.
+/// The code files in the layers, each with the place it sits in, and `others`, the files a reader judges that sit in
+/// no layer (the entry files, a Python unit's `__init__.py`), all in the byte order of the whole path. `placed_by`
+/// turns a file's path into the path its place is looked up by: the path itself, or for Python the one its module is
+/// named by. A file that sits in no place is left out.
+///
+/// The tree gives the files of one directory in that order, but the layers are walked one by one, in the order of the
+/// table, and the others come after them: this is the one place that puts them in the order every check lists its
+/// findings in, so a reader that goes through what it gives does not sort again.
 pub(crate) fn layer_files<'a>(
     tree: &dyn Tree,
     layout: &Layout,
     places: &[&'a Place],
+    others: impl IntoIterator<Item = (String, &'a Place)>,
     placed_by: impl Fn(&str) -> String,
 ) -> io::Result<Vec<(String, &'a Place)>> {
     let mut files = Vec::new();
@@ -151,6 +157,9 @@ pub(crate) fn layer_files<'a>(
             }
         }
     }
+    files.extend(others);
+    // Stable, so two files of one path, which only a layer inside another could give, keep the order they came in
+    files.sort_by(|a, b| a.0.cmp(&b.0));
     Ok(files)
 }
 
@@ -210,6 +219,45 @@ mod tests {
             .flat_map(|unit| unit.places(&layout, &table()))
             .collect();
         (Fake::new(files), declared)
+    }
+
+    #[test]
+    fn the_forbidden_imports_are_listed_in_the_byte_order_of_the_path_whatever_the_order_of_the_layers()
+     {
+        let import = "import infrastructure\nimport infrastructure.outbound\n";
+        let tree = Fake::new(&[
+            ("infrastructure/__init__.py", ""),
+            ("infrastructure/outbound/__init__.py", ""),
+            ("domain/__init__.py", ""),
+            ("domain/a.py", import),
+            ("protocol/__init__.py", ""),
+            ("protocol/outbound/__init__.py", ""),
+            ("protocol/outbound/a.py", import),
+            ("__main__.py", import),
+        ]);
+        let declared = Declared::new(
+            parse_declaration("stack = \"python\"\nareas = []\nui_design = \"none\"\n").unwrap(),
+        )
+        .unwrap();
+        let found = read(&tree, &Readers, &declared).unwrap();
+        let heads: Vec<&str> = found
+            .forbidden
+            .iter()
+            .map(|f| f.detail.split(": ").next().unwrap())
+            .collect();
+        // The table names `protocol` before `domain`, and the entry file is read after the layers; the lines of a file
+        // keep their order
+        assert_eq!(
+            heads,
+            [
+                "__main__.py:1",
+                "__main__.py:2",
+                "domain/a.py:1",
+                "domain/a.py:2",
+                "protocol/outbound/a.py:1",
+                "protocol/outbound/a.py:2",
+            ]
+        );
     }
 
     #[test]

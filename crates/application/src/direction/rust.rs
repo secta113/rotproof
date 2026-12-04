@@ -125,7 +125,7 @@ pub(crate) fn crates<'a>(
     manifests: &mut Manifests<'_>,
     found: &mut Vec<String>,
 ) -> io::Result<Vec<(String, &'a Place)>> {
-    let mut crates = layer_files(tree, layout, places, str::to_string)?;
+    let mut crates = layer_files(tree, layout, places, [], str::to_string)?;
     for (entry_path, entry) in entry_files(tree, entries) {
         match manifests.package_of(tree, parent(&entry_path), found)? {
             // Entry files of one package, `src/main.rs` and `src/bin/w.rs`, are read through its manifest once

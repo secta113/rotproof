@@ -3,7 +3,7 @@
 
 use std::io;
 
-use crate::tree::{entry_files, program_files, read_code};
+use crate::tree::judged_files;
 use domain::declaration::Declared;
 use domain::forbidden::Forbidden;
 use domain::layers::{Language, table};
@@ -42,30 +42,15 @@ pub fn problems(
         found.problems.extend(named.map(|_| not_typescript()));
         return Ok(found);
     }
-    let mut files = Vec::new();
     // A test is no code of a layer, as in the check of the environment: `program_files` says which files those are
-    for layer in declared
+    let layers = declared
         .places
         .iter()
-        .filter(|p| p.is_layer() && !declared.is_absent(p))
-    {
-        files.extend(program_files(
-            tree,
-            layout,
-            layer,
-            WHAT,
-            &mut found.problems,
-        )?);
-    }
-    for (path, _) in entry_files(tree, &declared.entries(&table())) {
-        if let Some(source) = read_code(tree, &path, WHAT, &mut found.problems)? {
-            files.push((path, source));
-        }
-    }
-    // In the byte order of the path, as every check that finds file by file lists what it finds
-    files.sort();
+        .filter(|p| p.is_layer() && !declared.is_absent(p));
+    let entries = declared.entries(&table());
+    let files = judged_files(tree, layout, layers, &entries, WHAT, &mut found.problems)?;
     let mut seen = false;
-    for (path, source) in files {
+    for (path, source, _) in files {
         let read = parsers.typescript(&source, &path);
         let written = in_typescript(&read.raw_html, &read.uses);
         if named == Some(path.as_str()) {

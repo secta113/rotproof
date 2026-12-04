@@ -46,13 +46,14 @@ pub(super) fn python<'a>(
     let units = &declared.units;
     let mut direction = Direction::default();
     let package_files = package_files(tree, layout, &table(), units)?;
-    let mut files = layer_files(tree, layout, places, |path| module_parts(path).join("/"))?;
-    files.extend(entry_files(tree, entries));
-    files.extend(
+    let others = entry_files(tree, entries).into_iter().chain(
         package_files
             .iter()
             .map(|(path, place)| (path.clone(), place)),
     );
+    let files = layer_files(tree, layout, places, others, |path| {
+        module_parts(path).join("/")
+    })?;
     // Where each unit is looked up: the directory that holds it, by the name Python imports it as
     let imported: BTreeMap<&str, &str> = units.iter().filter_map(Unit::python_import).collect();
     // The files read are the layers', the entry files' and the packages': none is a test, and no test is read

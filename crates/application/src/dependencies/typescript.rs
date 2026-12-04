@@ -145,15 +145,16 @@ pub(super) fn typescript(
         Ask::Whole(moving) => moving,
     };
     let moved_by = by_manifest(moved(moving)?);
-    let mut files: Vec<(String, String)> = layer_files(tree, layout, places, str::to_string)?
-        .into_iter()
-        .map(|(path, place)| (path, place.unit.name.clone()))
-        .collect();
-    files.extend(
-        entry_files(tree, &entries)
-            .into_iter()
-            .map(|(path, place)| (path, place.unit.name.clone())),
-    );
+    let mut files: Vec<(String, String)> = layer_files(
+        tree,
+        layout,
+        places,
+        entry_files(tree, &entries),
+        str::to_string,
+    )?
+    .into_iter()
+    .map(|(path, place)| (path, place.unit.name.clone()))
+    .collect();
     // The tests that sit in no layer (`src/helpers.test.ts`) are read as tests too, in the unit that holds their path
     // closest: no check but this one reads them, since structure and direction leave a test alone
     for unit in units {

@@ -271,6 +271,38 @@ pub fn program_files(
     program_files_in(tree, layout, &dir, what, found)
 }
 
+/// What a check of what the program does judges, with the text of each file and the place it was read for: the files
+/// of each of `layers` that are no test ([`program_files`]), and the entry files of `entries` that are there, each its
+/// own place, all in the byte order of the whole path.
+///
+/// The tree gives the files of one directory in that order, but the layers are walked one by one, in the order they
+/// are given in, and the entry files come after them: this is the one place that puts them in the order every check
+/// lists its findings in, so a check that goes through what it gives does not sort again.
+pub(crate) fn judged_files<'a>(
+    tree: &dyn Tree,
+    layout: &Layout,
+    layers: impl IntoIterator<Item = &'a Place>,
+    entries: &'a [Place],
+    what: &str,
+    found: &mut Vec<String>,
+) -> io::Result<Vec<(String, String, &'a Place)>> {
+    let mut files = Vec::new();
+    for layer in layers {
+        files.extend(
+            program_files(tree, layout, layer, what, found)?
+                .into_iter()
+                .map(|(path, source)| (path, source, layer)),
+        );
+    }
+    for (path, entry) in entry_files(tree, entries) {
+        if let Some(source) = read_code(tree, &path, what, found)? {
+            files.push((path, source, entry));
+        }
+    }
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(files)
+}
+
 /// The code of the directory `dir` that is no test, as [`program_files`] says it for a layer: the same rules, for a
 /// directory that is no layer (code that is `unchecked` or `moving`), and, in Rust, the files of the directory
 /// whatever it is (no `src/` is looked for).

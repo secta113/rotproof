@@ -9,7 +9,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
-use crate::tree::{code_files, program_files, read_code};
+use crate::tree::{code_files, judged_files, read_code};
 use domain::code::{Defined, Import, Source};
 use domain::declaration::Declared;
 use domain::forbidden::Forbidden;
@@ -70,28 +70,29 @@ pub fn problems(tree: &dyn Tree, parsers: &dyn Parsers, declared: &Declared) -> 
         // A repository of records only has no code to read
         return Ok(judged);
     };
-    let mut files = Vec::new();
-    for layer in declared
+    let layers = declared
         .places
         .iter()
-        .filter(|p| p.is_layer() && !declared.is_absent(p) && is_judged(p))
+        .filter(|p| p.is_layer() && !declared.is_absent(p) && is_judged(p));
+    // The files of the layers that are not tests, with their text, in the byte order of their paths: the findings are
+    // made file by file below, so they come in that order with no sort here. No entry file is judged
+    let mut files = Vec::new();
+    for (path, source, layer) in
+        judged_files(tree, layout, layers, &[], "I/O", &mut judged.problems)?
     {
-        // The files of the layer that are not tests, with their text, in the order of their paths
-        for (path, source) in program_files(tree, layout, layer, "I/O", &mut judged.problems)? {
-            let parsed = match layout.language {
-                Language::Python => Parsed::Python(parsers.python(&source, &path)),
-                Language::TypeScript => Parsed::TypeScript(parsers.typescript(&source, &path)),
-                Language::Rust => Parsed::Rust,
-            };
-            files.push(LayerFile {
-                place: place_of(declared, layer, &path),
-                path,
-                source,
-                layer: layer.name.clone(),
-                unit: layer.unit.name.clone(),
-                parsed,
-            });
-        }
+        let parsed = match layout.language {
+            Language::Python => Parsed::Python(parsers.python(&source, &path)),
+            Language::TypeScript => Parsed::TypeScript(parsers.typescript(&source, &path)),
+            Language::Rust => Parsed::Rust,
+        };
+        files.push(LayerFile {
+            place: place_of(declared, layer, &path),
+            path,
+            source,
+            layer: layer.name.clone(),
+            unit: layer.unit.name.clone(),
+            parsed,
+        });
     }
     match layout.language {
         Language::Python => {
@@ -181,8 +182,6 @@ pub fn problems(tree: &dyn Tree, parsers: &dyn Parsers, declared: &Declared) -> 
                 .stale(&placed, packages.manifests.then_some(&packages.listed)),
         );
     }
-    // In the byte order of the path, as every check lists what it finds file by file (a file's lines keep their order)
-    judged.forbidden.sort_by(|a, b| a.file.cmp(&b.file));
     judged.problems.sort();
     Ok(judged)
 }
