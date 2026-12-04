@@ -190,6 +190,9 @@ pub fn links(text: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
     // Links whose text is still being read. An image may sit inside a link
     let mut open: Vec<(String, String)> = Vec::new();
+    // Whether the HTML read so far has opened a comment and not closed it: a comment may run over several lines of an
+    // HTML block, each an event of its own
+    let mut in_comment = false;
     for event in Parser::new(text) {
         match event {
             Event::Start(Tag::Link { dest_url, .. } | Tag::Image { dest_url, .. }) => {
@@ -197,6 +200,11 @@ pub fn links(text: &str) -> Vec<(String, String)> {
             }
             Event::End(TagEnd::Link | TagEnd::Image) => out.extend(open.pop()),
             Event::Text(shown) => {
+                // A comment opened in an HTML block that a blank line ended is closed in the text after it, as the
+                // browser reads the page
+                if in_comment && shown.contains(COMMENT_END) {
+                    in_comment = false;
+                }
                 if let Some((text, _)) = open.last_mut() {
                     text.push_str(&shown);
                 }
@@ -212,7 +220,7 @@ pub fn links(text: &str) -> Vec<(String, String)> {
                 }
             }
             Event::Html(html) | Event::InlineHtml(html) => out.extend(
-                HREF.captures_iter(&html)
+                HREF.captures_iter(&outside_comments(&html, &mut in_comment))
                     .filter_map(|caps| caps.get(1).or(caps.get(2)))
                     .map(|target| (String::new(), target.as_str().to_string())),
             ),
@@ -220,6 +228,35 @@ pub fn links(text: &str) -> Vec<(String, String)> {
         }
     }
     out
+}
+
+/// What ends an HTML comment.
+const COMMENT_END: &str = "-->";
+
+/// The parts of `html` that are in no HTML comment, which a reader of the page does not see. `in_comment` says whether
+/// a comment was open before `html`, and is left saying whether one is open after it. A comment runs from `<!--` to
+/// the next `-->` after it, as [`visible`] reads one; this reads only what the parser gave as HTML, so a `<!--` in
+/// inline code opens none.
+fn outside_comments(html: &str, in_comment: &mut bool) -> String {
+    let mut out = String::new();
+    let mut rest = html;
+    loop {
+        if *in_comment {
+            let Some(end) = rest.find(COMMENT_END) else {
+                return out;
+            };
+            rest = &rest[end + COMMENT_END.len()..];
+            *in_comment = false;
+        } else {
+            let Some(start) = rest.find("<!--") else {
+                out.push_str(rest);
+                return out;
+            };
+            out.push_str(&rest[..start]);
+            rest = &rest[start + "<!--".len()..];
+            *in_comment = true;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -339,6 +376,23 @@ Text <!-- one line --> and text <!--
             .map(|(t, l)| (t.to_string(), l.to_string()))
             .collect();
         assert_eq!(links(text), expected);
+    }
+
+    #[test]
+    fn an_href_inside_an_html_comment_is_no_link() {
+        let text = concat!(
+            "<!-- <a href=\"block.md\">old</a> -->\n\n",
+            "Inline <!-- <a href=\"inline.md\">x</a> --> comment.\n\n",
+            "<!--\n<a href=\"lines.md\">over lines</a>\n\n<a href=\"after-blank.md\">x</a>\n-->\n\n",
+            "<!-- [markdown](in-comment.md) -->\n\n",
+            // What is beside a comment, before it or after it, is read
+            "<a href=\"before.md\">a</a> <!-- <a href=\"two.md\">b</a> --> <a href=\"after.md\">c</a>\n\n",
+            "<div>\n<!-- <a href=\"in-div.md\">x</a> --> <a href=\"div.md\">y</a>\n</div>\n\n",
+            // A comment that is closed at once holds nothing, and what follows it is read
+            "<!----> <a href=\"closed.md\">z</a>\n",
+        );
+        let targets: Vec<String> = links(text).into_iter().map(|(_, target)| target).collect();
+        assert_eq!(targets, ["before.md", "after.md", "div.md", "closed.md"]);
     }
 
     #[test]
