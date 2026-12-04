@@ -1941,9 +1941,9 @@ entry can be told, is one.
   what was taken out or added beside the write is read before it is approved again. Every other file fails as
   without `raw_html`. A `raw_html` that names a file the check does not read (no code of a layer, a test, a path
   written otherwise than from the root with `/`) fails, and so does one that names a file that writes no such string,
-  and one in a project that is not TypeScript. The baseline does not freeze the file, and `rotproof init` and
-  `rotproof create` never write the key. The guide says that naming the file and approving it are a person's
-  decisions.
+  and one in a project that is not TypeScript; with `stack = "none"`, which has no code to read, the declaration
+  fails, as with `todo_link`. The baseline does not freeze the file, and `rotproof init` and `rotproof create` never
+  write the key. The guide says that naming the file and approving it are a person's decisions.
 - **No comment switches the type checker off**, in the comments the marker check reads: in Python, `# type: ignore`
   and `# mypy: ignore`, `# pyright: ignore`, `# pyrefly: ignore` or `# ty: ignore`, with or without codes, and the
   file-level `ignore-errors` of mypy and Pyrefly, also after another comment (`# noqa  # type: ignore`); in

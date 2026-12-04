@@ -485,6 +485,11 @@ impl Declared {
                 "{DECLARATION}: stack = \"none\" has no layers, so it has no code to read and no todo_link: take out todo_link = {link:?}"
             ));
         }
+        if let Some(path) = &declaration.raw_html {
+            found.push(format!(
+                "{DECLARATION}: stack = \"none\" has no layers, so it has no code to read and no raw_html: take out raw_html = {path:?}"
+            ));
+        }
         if !declaration.units.is_empty() {
             found.push(format!(
                 "{DECLARATION}: stack = \"none\" has no layers, so it has no units: take out [[unit]]"
@@ -770,6 +775,33 @@ mod tests {
         for stack in known_stacks() {
             assert!(!declaration_text(stack, "none").contains("todo_link"));
         }
+    }
+
+    #[test]
+    fn raw_html_needs_code_to_read() {
+        let declared = |text: &str| Declared::new(parse_declaration(text).unwrap());
+        // No layers, no code to read: the file it names is never read, so the key fails as todo_link does
+        let found = declared("stack = \"none\"\nareas = []\nraw_html = \"src/ui/atoms/Raw.tsx\"\n")
+            .unwrap_err();
+        assert_eq!(
+            found,
+            [
+                ".config/rotproof.toml: stack = \"none\" has no layers, so it has no code to read and no raw_html: \
+              take out raw_html = \"src/ui/atoms/Raw.tsx\""
+            ]
+        );
+        // With code, the declaration holds it, and the check of HTML written as a string reads the file
+        let typescript = "stack = \"typescript\"\nareas = []\nui_design = \"none\"\n";
+        assert_eq!(
+            declared(&format!(
+                "{typescript}raw_html = \"src/ui/atoms/Raw.tsx\"\n"
+            ))
+            .unwrap()
+            .declaration
+            .raw_html
+            .as_deref(),
+            Some("src/ui/atoms/Raw.tsx")
+        );
     }
 
     #[test]
