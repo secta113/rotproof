@@ -8,7 +8,7 @@ use crate::bundle::Bundle;
 use crate::finding::{under, warn};
 use crate::links::broken;
 use crate::tree::{exactly, read_exact, read_text};
-use domain::bundle::{DOCS, Docs, KNOWLEDGE, LOG_FILE, in_docs, log_path};
+use domain::bundle::{DOCS, Docs, KNOWLEDGE, KnowledgeFolder, LOG_FILE, in_docs, log_path};
 use domain::declaration::{DECLARATION, area_problems};
 use domain::log::{log_days_to_come, log_problems};
 use domain::markdown;
@@ -76,9 +76,11 @@ pub fn problems(
     let docs = bundle.read_folder(KNOWLEDGE)?;
     found.extend(links(tree, parsers, &docs, written.as_ref().ok()));
     found.extend(log(&written, now));
-    let knowledge = knowledge(tree, parsers, &bundle, &docs, now)?;
+    // Sorted out once, for the rules of the documents and for the index they make
+    let read = bundle.knowledge_of(&docs);
+    let knowledge = knowledge(tree, parsers, &read, now)?;
     found.extend(knowledge.found);
-    found.extend(generated(tree, &bundle, &docs));
+    found.extend(generated(tree, &bundle, &read));
     Ok(Records {
         found,
         warnings: knowledge.warnings,
@@ -124,20 +126,18 @@ fn log(log: &Result<String, String>, now: Time) -> Vec<Finding> {
     }
 }
 
-/// Every broken rule of the knowledge documents `docs`, which `bundle` sorts out, and those whose `stale_after` has
-/// come at `now`.
+/// Every broken rule of the knowledge documents `read`, as the bundle sorted them out, and those whose `stale_after`
+/// has come at `now`.
 fn knowledge(
     tree: &dyn Tree,
     parsers: &dyn Parsers,
-    bundle: &Bundle,
-    docs: &Docs,
+    read: &KnowledgeFolder,
     now: Time,
 ) -> io::Result<Records> {
-    let read = bundle.knowledge_of(docs);
     let held = read
         .documents
-        .into_iter()
-        .map(|(name, (doc, _))| (name, doc))
+        .iter()
+        .map(|(name, (doc, _))| (name.clone(), doc.clone()))
         .collect();
     let warnings = warn(DUE_HEADING, domain::records::due(&held, now)).collect();
     let found = under(
@@ -156,9 +156,10 @@ fn knowledge(
     Ok(Records { found, warnings })
 }
 
-/// The files `rotproof index` writes that are not as it would write them now.
-fn generated(tree: &dyn Tree, bundle: &Bundle, docs: &Docs) -> Vec<Finding> {
-    let (files, _) = bundle.expected_of(docs);
+/// The files `rotproof index` writes that are not as it would write them now, from the documents `read` as the bundle
+/// sorted them out.
+fn generated(tree: &dyn Tree, bundle: &Bundle, read: &KnowledgeFolder) -> Vec<Finding> {
+    let (files, _) = bundle.expected_from(read);
     let stale: Vec<String> = files
         .into_iter()
         // Compared by the exact name, as the floor is: a `Rules.md` holding the rules is not `rules.md`

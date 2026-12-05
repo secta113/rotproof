@@ -58,17 +58,22 @@ impl Parsers for Readers {
 /// What was read of each path, with the text it was read from.
 type Kept<I> = RefCell<HashMap<String, (String, I)>>;
 
-/// Readers of `P` that remember what they read of a Python or TypeScript file: a check that asks again for the same
-/// path and text is given what the first was, as the readers would give it, and does not parse the file again. A run
-/// of `rotproof check` asks for each file once for every check that reads code (the direction, the I/O of the inner
-/// layers, the dependencies, the markers, the environment), and the reading of the names costs more than the parse, so
-/// without this a file is read five times or more. The text is part of the key: a file written between two askings is
-/// read again.
+/// The outline of a file, or where and why it could not be read.
+type Outline = Result<Vec<Definition>, (usize, String)>;
+
+/// Readers of `P` that remember what they read of a Python or TypeScript file, and the outline of a file of any
+/// language: a check that asks again for the same path and text is given what the first was, as the readers would give
+/// it, and does not parse the file again. A run of `rotproof check` asks for each file once for every check that reads
+/// code (the direction, the I/O of the inner layers, the dependencies, the markers, the environment), and the reading
+/// of the names costs more than the parse, so without this a file is read five times or more; the knowledge documents
+/// ask for the outline of a file once for each definition of it they follow. The text is part of the key: a file
+/// written between two askings is read again.
 #[derive(Debug, Default)]
 pub struct Remembering<P> {
     inner: P,
     python: Kept<Source<Vec<String>>>,
     typescript: Kept<Source<Import>>,
+    outline: RefCell<HashMap<String, (Language, String, Outline)>>,
 }
 
 impl<P> Remembering<P> {
@@ -77,6 +82,7 @@ impl<P> Remembering<P> {
             inner,
             python: RefCell::default(),
             typescript: RefCell::default(),
+            outline: RefCell::default(),
         }
     }
 
@@ -113,7 +119,18 @@ impl<P: Parsers> Parsers for Remembering<P> {
         source: &str,
         path: &str,
     ) -> Result<Vec<Definition>, (usize, String)> {
-        self.inner.outline(language, source, path)
+        if let Some((read_as, text, found)) = self.outline.borrow().get(path)
+            && *read_as == language
+            && text == source
+        {
+            return found.clone();
+        }
+        let found = self.inner.outline(language, source, path);
+        self.outline.borrow_mut().insert(
+            path.to_string(),
+            (language, source.to_string(), found.clone()),
+        );
+        found
     }
 
     fn typescript(&self, source: &str, path: &str) -> Source<Import> {
@@ -145,6 +162,7 @@ mod tests {
     struct Counting {
         python: Cell<usize>,
         typescript: Cell<usize>,
+        outline: Cell<usize>,
     }
 
     impl Parsers for Counting {
@@ -159,6 +177,7 @@ mod tests {
             source: &str,
             path: &str,
         ) -> Result<Vec<Definition>, (usize, String)> {
+            self.outline.set(self.outline.get() + 1);
             Readers.outline(language, source, path)
         }
 
@@ -210,5 +229,30 @@ mod tests {
         assert_eq!(again.uses, first.uses);
         readers.typescript(source, "src/b.ts");
         assert_eq!(readers.inner().typescript.get(), 2);
+    }
+
+    #[test]
+    fn an_outline_is_read_once_for_a_path_and_a_text_and_again_for_another_text_or_language() {
+        let readers = Remembering::new(Counting::default());
+        let source = "pub fn a() {}\n\npub struct B;\n";
+        let first = readers.outline(Language::Rust, source, "src/lib.rs");
+        for _ in 0..4 {
+            assert_eq!(readers.outline(Language::Rust, source, "src/lib.rs"), first);
+        }
+        assert_eq!(readers.inner().outline.get(), 1);
+        let changed = readers.outline(Language::Rust, "pub fn c() {}\n", "src/lib.rs");
+        assert_eq!(readers.inner().outline.get(), 2);
+        assert_ne!(changed, first);
+        // The same path and text read as another language is read again
+        let _ = readers.outline(Language::Python, "def a():\n    pass\n", "src/lib.rs");
+        let _ = readers.outline(Language::TypeScript, "def a():\n    pass\n", "src/lib.rs");
+        assert_eq!(readers.inner().outline.get(), 4);
+        // A broken file gives what it gave the first time, read once
+        let broken = readers.outline(Language::TypeScript, "export const = ;\n", "src/x.ts");
+        assert_eq!(
+            readers.outline(Language::TypeScript, "export const = ;\n", "src/x.ts"),
+            broken
+        );
+        assert_eq!(readers.inner().outline.get(), 5);
     }
 }

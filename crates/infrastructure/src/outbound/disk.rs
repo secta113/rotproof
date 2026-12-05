@@ -1,5 +1,7 @@
 //! The tree on the file system: [`Tree`] for a project's root directory.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -8,16 +10,44 @@ use domain::paths::{relative_path, within};
 use protocol::outbound::{Files, Tree, Writer};
 
 /// A project's files, from its root directory.
+///
+/// It remembers each directory it listed and each walk it made, and gives them again when asked again, until it
+/// writes, makes or removes anything, when it forgets them all. The checks of one run ask for the same directories
+/// over and over: the links of the records look up each part of each path, and several checks walk the whole tree,
+/// so without this a run lists a directory once for every link that passes through it. A command opens one `Disk`
+/// for its project and writes only through it.
 #[derive(Debug, Clone)]
 pub struct Disk {
     root: PathBuf,
+    listed: RefCell<HashMap<String, Vec<(String, bool)>>>,
+    walked: RefCell<HashMap<String, Walked>>,
 }
 
 impl Disk {
     pub fn new(root: &Path) -> Self {
         Disk {
             root: root.to_path_buf(),
+            listed: RefCell::default(),
+            walked: RefCell::default(),
         }
+    }
+
+    /// Forget every directory listed and every walk made, as what is on the disk is about to change.
+    fn forget(&self) {
+        self.listed.borrow_mut().clear();
+        self.walked.borrow_mut().clear();
+    }
+
+    /// The walk of `dir`, made once until the next write.
+    fn walked(&self, dir: &str) -> io::Result<Walked> {
+        if let Some(walked) = self.walked.borrow().get(dir) {
+            return Ok(walked.clone());
+        }
+        let walked = self.walk(dir)?;
+        self.walked
+            .borrow_mut()
+            .insert(dir.to_string(), walked.clone());
+        Ok(walked)
     }
 
     /// The files in `dir` and below, and the links met there, each with why it cannot be followed when it cannot:
@@ -67,6 +97,7 @@ impl Disk {
 }
 
 /// What a walk of a directory found.
+#[derive(Debug, Clone)]
 struct Walked {
     /// The files, from the root, in the byte order of their paths
     files: Vec<String>,
@@ -118,24 +149,35 @@ impl Tree for Disk {
     }
 
     fn entries(&self, dir: &str) -> io::Result<Vec<(String, bool)>> {
-        fs::read_dir(self.root.join(dir))?
+        if let Some(listed) = self.listed.borrow().get(dir) {
+            return Ok(listed.clone());
+        }
+        let listed: Vec<(String, bool)> = fs::read_dir(self.root.join(dir))?
             .map(|entry| {
                 let entry = entry?;
-                // A link counts as what it points to, as the checks that follow it read it
-                Ok((
-                    entry.file_name().to_string_lossy().into_owned(),
-                    entry.path().is_dir(),
-                ))
+                // The listing gives the type of an entry without asking the file system again, which costs a call
+                // for each entry of each directory listed. A link counts as what it points to, as the checks that
+                // follow it read it, so only a link is asked where it leads, and so is an entry whose type the
+                // listing does not hold and cannot be read
+                let is_dir = match entry.file_type() {
+                    Ok(kind) if !kind.is_symlink() => kind.is_dir(),
+                    _ => entry.path().is_dir(),
+                };
+                Ok((entry.file_name().to_string_lossy().into_owned(), is_dir))
             })
-            .collect()
+            .collect::<io::Result<_>>()?;
+        self.listed
+            .borrow_mut()
+            .insert(dir.to_string(), listed.clone());
+        Ok(listed)
     }
 
     fn files(&self, dir: &str) -> io::Result<Vec<String>> {
-        self.walk(dir).map(|walked| walked.files)
+        self.walked(dir).map(|walked| walked.files)
     }
 
     fn links(&self, dir: &str) -> io::Result<Vec<(String, Option<String>)>> {
-        self.walk(dir).map(|walked| walked.links)
+        self.walked(dir).map(|walked| walked.links)
     }
 
     fn ignored(&self, path: &str) -> bool {
@@ -179,6 +221,7 @@ impl Tree for Disk {
 
 impl Writer for Disk {
     fn write(&self, path: &str, text: &str) -> io::Result<()> {
+        self.forget();
         let full = self.root.join(path);
         if let Some(dir) = full.parent() {
             fs::create_dir_all(dir)?;
@@ -187,10 +230,12 @@ impl Writer for Disk {
     }
 
     fn make_dir(&self, dir: &str) -> io::Result<()> {
+        self.forget();
         fs::create_dir_all(self.root.join(dir))
     }
 
     fn remove(&self, path: &str) -> io::Result<()> {
+        self.forget();
         fs::remove_file(self.root.join(path))
     }
 }
@@ -307,6 +352,17 @@ mod tests {
         };
         junction(&outside.path().join("lib"), "lib");
         junction(&dir.path().join("domain"), "loop");
+        // A listing names a junction as the directory it leads to
+        let mut listed = disk.entries("domain").unwrap();
+        listed.sort();
+        assert_eq!(
+            listed,
+            [
+                ("a.py".to_string(), false),
+                ("lib".to_string(), true),
+                ("loop".to_string(), true)
+            ]
+        );
         assert_eq!(
             disk.files("").unwrap(),
             ["domain/a.py", "domain/lib/inner.py"]
@@ -347,6 +403,20 @@ mod tests {
             "domain/lib",
         );
         link(&disk, "../infrastructure/db.py", "domain/db.py");
+        link(&disk, "gone", "domain/gone");
+        // A listing names a link as what it leads to, and one that leads to nothing as no directory
+        let mut listed = disk.entries("domain").unwrap();
+        listed.sort();
+        assert_eq!(
+            listed,
+            [
+                ("a.py".to_string(), false),
+                ("db.py".to_string(), false),
+                ("gone".to_string(), false),
+                ("lib".to_string(), true),
+                ("one.py".to_string(), false)
+            ]
+        );
         assert_eq!(
             disk.files("domain").unwrap(),
             [
@@ -365,6 +435,10 @@ mod tests {
             disk.links("").unwrap(),
             [
                 ("domain/db.py".to_string(), None),
+                (
+                    "domain/gone".to_string(),
+                    Some("leads to nothing".to_string())
+                ),
                 ("domain/lib".to_string(), None),
                 ("domain/one.py".to_string(), None)
             ]
@@ -400,6 +474,37 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn a_listing_and_a_walk_are_remembered_until_the_disk_writes() {
+        let dir = tempfile::tempdir().unwrap();
+        let disk = Disk::new(dir.path());
+        disk.write("domain/a.py", "x\n").unwrap();
+        disk.write("domain/b.py", "x\n").unwrap();
+        assert_eq!(disk.entries("domain").unwrap().len(), 2);
+        assert_eq!(disk.files("").unwrap(), ["domain/a.py", "domain/b.py"]);
+        // Removed behind its back, a file is still listed: what was read is given again
+        fs::remove_file(dir.path().join("domain/b.py")).unwrap();
+        assert_eq!(disk.entries("domain").unwrap().len(), 2);
+        assert_eq!(disk.files("").unwrap(), ["domain/a.py", "domain/b.py"]);
+        // A write forgets it all, and the next listing and walk read the disk as it is
+        disk.write("domain/c.py", "x\n").unwrap();
+        let mut listed = disk.entries("domain").unwrap();
+        listed.sort();
+        assert_eq!(
+            listed,
+            [("a.py".to_string(), false), ("c.py".to_string(), false)]
+        );
+        assert_eq!(disk.files("").unwrap(), ["domain/a.py", "domain/c.py"]);
+        disk.make_dir("ui").unwrap();
+        assert!(
+            disk.entries("")
+                .unwrap()
+                .contains(&("ui".to_string(), true))
+        );
+        disk.remove("domain/c.py").unwrap();
+        assert_eq!(disk.files("").unwrap(), ["domain/a.py"]);
     }
 
     #[test]
