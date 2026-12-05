@@ -414,6 +414,7 @@ fn write_indexes(
 ) -> Result<(), String> {
     let bundle = Bundle::new(tree, declared.declaration.areas.clone());
     let (files, problems) = bundle.expected().map_err(|e| e.to_string())?;
+    crate::index::spelled_as_written(tree, files.iter().map(|(path, _)| path.as_str()))?;
     for (path, text) in files {
         if read_text(tree, &path).ok().as_ref() != Some(&text) {
             write(out, &path, &text, made)?;

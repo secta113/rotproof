@@ -2028,7 +2028,10 @@ entry can be told, is one.
   range).
 - **Every file Rotproof generates equals what `rotproof index` writes:** `docs/index.md` and `docs/knowledge/index.md`,
   so nobody maintains a list by hand, and `docs/knowledge/rules.md`, so the rules a project reads are the rules its
-  Rotproof checks. A project's own rules go in another guide beside it.
+  Rotproof checks. A project's own rules go in another guide beside it. When one of them is there only under another
+  spelling (`docs/knowledge/Index.md`), `rotproof index` and `rotproof create` write none of the three, name it and
+  exit 2, on every machine: Windows would write into that file and leave its name, and this check, which compares
+  names exactly, would ask for `rotproof index` without end.
 - **The list of who reads the shared units equals what `rotproof index` writes:** `.rotproof/readers.md` is there, as
   written from the imports of the code now, when a unit is shared, and is not there when none is (see "Who reads the
   shared units"). It fails as ``out of date, run `rotproof index`: .rotproof/readers.md``, for a list that is missing,

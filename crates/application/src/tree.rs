@@ -115,11 +115,14 @@ pub fn lookup(tree: &dyn Tree, start: &str, rel: &str) -> Lookup {
 pub fn exactly(tree: &dyn Tree, rel: &str) -> Result<(String, bool), String> {
     match lookup(tree, "", rel) {
         Lookup::Found { path, is_dir } => Ok((path, is_dir)),
-        Lookup::Spelled(on_disk) => Err(format!(
-            "missing: {rel} ({on_disk} is there: names are compared exactly, as Linux and GitHub compare them)"
-        )),
+        Lookup::Spelled(on_disk) => Err(format!("missing: {rel} ({})", spelled(&on_disk))),
         Lookup::Missing => Err(format!("missing: {rel}")),
     }
+}
+
+/// What is said of a path that is there only as `on_disk`, under another spelling.
+pub fn spelled(on_disk: &str) -> String {
+    format!("{on_disk} is there: names are compared exactly, as Linux and GitHub compare them")
 }
 
 /// Whether `path` names a file exactly, as [`exactly`] reads it: not a directory, and not there only as Windows reads
