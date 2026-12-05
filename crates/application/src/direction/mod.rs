@@ -134,6 +134,24 @@ pub(crate) fn present_places<'a>(tree: &dyn Tree, declared: &'a Declared) -> Vec
         .collect()
 }
 
+/// The files of the program that sit in no layer, each as a place of its own: the entry files, and the package file
+/// of a unit (a Python unit's `__init__.py`: [`python::package_files`]), which is counted and judged with them. An
+/// entry file is named whether or not it is there; a package file is one that is.
+pub(crate) fn outside_the_layers(
+    tree: &dyn Tree,
+    declared: &Declared,
+    layout: &Layout,
+) -> io::Result<Vec<Place>> {
+    let table = table();
+    let mut places = declared.entries(&table);
+    places.extend(
+        python::package_files(tree, layout, &table, &declared.units)?
+            .into_iter()
+            .map(|(_, place)| place),
+    );
+    Ok(places)
+}
+
 /// The code files in the layers, each with the place it sits in, and `others`, the files a reader judges that sit in
 /// no layer (the entry files, a Python unit's `__init__.py`), all in the byte order of the whole path. `placed_by`
 /// turns a file's path into the path its place is looked up by: the path itself, or for Python the one its module is

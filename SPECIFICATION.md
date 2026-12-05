@@ -1812,7 +1812,8 @@ entry can be told, is one.
   pieces.
 - **Only `infrastructure` reads or writes the environment variables:** the environment is input from outside, as
   unchecked as a request, so `infrastructure` reads it into a settings type it validates, and `composition` passes
-  that on. The code of every other layer and the entry file fails on `os.environ`, `os.environb`, `os.getenv`,
+  that on. The code of every other layer, the entry file and the package file of a unit (a Python unit's
+  `__init__.py` directly in its `path`) fails on `os.environ`, `os.environb`, `os.getenv`,
   `os.getenvb`, `os.putenv` and `os.unsetenv` in Python, and on the two functions that expand a variable or the home
   directory, `os.path.expandvars` and `os.path.expanduser` (also as `posixpath`, `ntpath` and `genericpath` name
   them), and on `pathlib.Path.home` (also `PosixPath.home` and `WindowsPath.home`); `process.env` and
@@ -2131,7 +2132,8 @@ sizes: domain defines 14 types and no function
 ```
 
 - **What is counted:** the lines of code of the code files in the layers, in the entry files and in the paths of
-  `moving` and of `unchecked`: a line with something on it that is not white space, not a comment, not documentation
+  `moving` and of `unchecked` (the package file of a unit, a Python unit's `__init__.py` directly in its `path`, is
+  counted with the entry files of the unit, in the row `entry`): a line with something on it that is not white space, not a comment, not documentation
   and not a test. A line that holds code and a trailing comment is a line of code, and so is a line inside a string.
   Comments are read by the readers of the language (`#` in Python, `//` and `/* */` in TypeScript, `//`, `///`, `//!`
   and `/* */` in Rust), and a docstring (a string that stands first in a module, a class or a function) is
@@ -2143,8 +2145,8 @@ sizes: domain defines 14 types and no function
   of a layer is counted in its layer too, and is a row of its own under it in `rotproof sizes`, not a part of the total.
   Shares are whole percents, rounded to the nearest; `<1%` is some code that rounds to none, so that no code is said to
   be nothing, and `0%` is none.
-- **The line of `rotproof check`** lists the layers that hold code, the one with the most lines first, then `moving` and
-  `unchecked` when they hold some, so that the shares add up. It is one line for each unit when the project declares
+- **The line of `rotproof check`** lists the layers that hold code, the one with the most lines first, then `entry`,
+  `moving` and `unchecked` when they hold some, so that the shares add up. It is one line for each unit when the project declares
   units (`sizes (billing): ...`), and a repository of records only has none. Two more lines are printed only when they
   are so: the layers that hold no code, and a `domain` whose files define at least one type and no function
   (`domain defines 14 types and no function`; `1 type` for one). A function is a free function or a method with a
