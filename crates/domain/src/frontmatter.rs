@@ -1,9 +1,7 @@
 //! A record split into its YAML frontmatter and the text under each `# heading` of its body.
 
 use std::collections::BTreeMap;
-use std::sync::LazyLock;
 
-use regex::Regex;
 use yaml_rust2::yaml::Hash;
 use yaml_rust2::{Yaml, YamlLoader};
 
@@ -14,9 +12,26 @@ use crate::markdown::{heading, visible};
 /// one starts no section, and a section that holds only one is empty.
 pub type Sections = BTreeMap<String, String>;
 
-// The closing `---` is on its own line: followed by a newline, or by the end of a file with no body
-static FRONT_MATTER: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?s)\A---\n(.*?)\n---(?:\n(.*))?\z").unwrap());
+/// The YAML between the opening `---` line of `text` and the first closing `---` line after it, and the body after
+/// the closing line: `None` when the text ends on it. The closing `---` is on its own line: followed by a newline, or
+/// by the end of a file with no body; a line that only starts with `---` closes nothing.
+///
+/// Found by searching for the closing line, not by a regular expression: one that captures the body runs over the
+/// whole text with the slow engines that capture, and cost more than the rest of reading a document.
+fn front_matter(text: &str) -> Option<(&str, Option<&str>)> {
+    let rest = text.strip_prefix("---\n")?;
+    let mut from = 0;
+    while let Some(at) = rest[from..].find("\n---") {
+        let close = from + at;
+        let after = close + "\n---".len();
+        match rest.as_bytes().get(after) {
+            None => return Some((&rest[..close], None)),
+            Some(b'\n') => return Some((&rest[..close], Some(&rest[after + 1..]))),
+            Some(_) => from = close + 1,
+        }
+    }
+    None
+}
 
 /// The frontmatter, and the text under each `# heading` of the body, of `text` as [`with_lf`](crate::tree::with_lf)
 /// reads a file: every line ending is `\n`.
@@ -24,12 +39,11 @@ static FRONT_MATTER: LazyLock<Regex> =
 /// The YAML is read as YAML 1.2: a date or a datetime is a string, quoted or not, and the schema parses it. YAML 1.1
 /// (PyYAML) types an unquoted one and leaves a quoted one a string, so the same value could pass or fail by its quotes.
 pub fn split(text: &str) -> Result<(Hash, Sections), String> {
-    let caps = FRONT_MATTER
-        .captures(text)
-        .ok_or("no frontmatter (a YAML block between `---` lines)")?;
-    let docs = YamlLoader::load_from_str(&caps[1])
+    let (yaml, body) =
+        front_matter(text).ok_or("no frontmatter (a YAML block between `---` lines)")?;
+    let docs = YamlLoader::load_from_str(yaml)
         .map_err(|e| format!("frontmatter is not valid YAML: {e}"))?;
-    if let Some(line) = comment_line(&caps[1], &docs) {
+    if let Some(line) = comment_line(yaml, &docs) {
         // The frontmatter starts on the line after the opening `---`
         return Err(format!(
             "line {}: the frontmatter holds a YAML comment, which is read as nothing: a `#` after a space or at the \
@@ -42,7 +56,7 @@ pub fn split(text: &str) -> Result<(Hash, Sections), String> {
     };
     let mut lines: BTreeMap<String, Vec<&str>> = BTreeMap::new();
     let mut current: Option<String> = None;
-    let body = visible(caps.get(2).map_or("", |body| body.as_str()));
+    let body = visible(body.unwrap_or(""));
     for line in body.split('\n') {
         if let Some((1, heading)) = heading(line) {
             let name = heading.to_string();
@@ -102,8 +116,8 @@ fn restored(value: Yaml, stand_in: char) -> Yaml {
 /// The first `# heading` of the body, as a reader sees the rendered page: one inside a comment or a code block does not
 /// count. `None` when the text has no frontmatter, or its body no heading. `text` is read as [`split`] reads it.
 pub fn first_heading(text: &str) -> Option<String> {
-    let caps = FRONT_MATTER.captures(text)?;
-    let body = visible(caps.get(2).map_or("", |body| body.as_str()));
+    let (_, body) = front_matter(text)?;
+    let body = visible(body.unwrap_or(""));
     body.split('\n').find_map(|line| match heading(line) {
         Some((1, heading)) => Some(heading.to_string()),
         _ => None,
@@ -118,6 +132,57 @@ pub fn yaml_quoted(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The regular expression the frontmatter was found by, before it was found by a search: the search finds what it
+    /// found, on texts made of the pieces that matter to either
+    #[test]
+    fn the_frontmatter_is_found_where_the_regular_expression_found_it() {
+        let regex = regex::Regex::new(r"(?s)\A---\n(.*?)\n---(?:\n(.*))?\z").unwrap();
+        let pieces = [
+            "---", "\n", "-", "a", "\n---", "\n---\n", "---\n", " ", "#", "\n----", "\n--", "é",
+        ];
+        let mut seed: u64 = 87;
+        let mut next = || {
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 33) as usize
+        };
+        let mut found = 0;
+        for round in 0..50_000 {
+            let mut text = if round % 2 == 0 {
+                "---\n".to_string()
+            } else {
+                String::new()
+            };
+            for _ in 0..next() % 10 {
+                text.push_str(pieces[next() % pieces.len()]);
+            }
+            let expected = regex.captures(&text).map(|caps| {
+                (
+                    caps.get(1).unwrap().as_str(),
+                    caps.get(2).map(|body| body.as_str()),
+                )
+            });
+            found += usize::from(expected.is_some());
+            assert_eq!(front_matter(&text), expected, "{text:?}");
+        }
+        // Enough of the texts hold a frontmatter for the comparison to say something
+        assert!(found > 5_000, "{found}");
+        for (text, expected) in [
+            ("---\n---\n", None),
+            ("---\n\n---", Some(("", None))),
+            ("---\n\n---\n", Some(("", Some("")))),
+            (
+                "---\na: 1\n----\nb: 2\n---\nbody",
+                Some(("a: 1\n----\nb: 2", Some("body"))),
+            ),
+            ("---\na: 1\n--- \n---\n", Some(("a: 1\n--- ", Some("")))),
+            ("--- \na: 1\n---\n", None),
+        ] {
+            assert_eq!(front_matter(text), expected, "{text:?}");
+        }
+    }
 
     #[test]
     fn sections_are_split_by_heading() {
