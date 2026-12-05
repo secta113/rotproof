@@ -17,6 +17,7 @@ pub mod dependencies;
 pub mod direction;
 pub mod entries;
 pub mod environment;
+pub mod file_imports;
 pub mod follows;
 pub mod forbidden;
 pub mod frontmatter;

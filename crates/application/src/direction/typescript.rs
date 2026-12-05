@@ -11,8 +11,9 @@ use domain::code::{Aliases, Reach, is_source, without_extension};
 use domain::declaration::Declared;
 use domain::definitions::Shape;
 use domain::direction::{Landing, Way, imports_test, judged_landing, landing_of};
+use domain::file_imports::{FileImport, FileOutside};
 use domain::layers::{Language, Layout, Place};
-use domain::outside::{asks, outside as outside_of};
+use domain::outside::{lists, outside as outside_of};
 use domain::paths::{join, parent, relative};
 use domain::readers::read_of;
 use domain::text::line_of;
@@ -129,20 +130,21 @@ pub(super) fn typescript<'a>(
                 ));
                 continue;
             }
-            // What an inner layer reads of the code that no check reads, which the direction check lets through
-            if asks(declared, from) {
-                direction.outside.extend(outside_of(
-                    declared,
-                    from,
-                    &path,
-                    line,
-                    &specifier,
-                    &module_candidates(&target),
-                ));
+            // What an inner layer reads of the code that no check reads, which the direction check lets through, and
+            // what a file of any layer does, for the share of its layer that reads it
+            if lists(declared) {
+                let lands = module_candidates(&target);
+                direction
+                    .outside
+                    .extend(outside_of(declared, from, &path, line, &specifier, &lands));
+                direction
+                    .file_outside
+                    .extend(FileOutside::of(declared, &path, from, &lands));
             }
             let Some(to) = landing_of(&target, places, units) else {
                 continue;
             };
+            direction.file_imports.push(FileImport::of(&path, from, to));
             let what = format!("imports {specifier} ({target})");
             // A `protocol.inbound` importing the `domain` of its own unit is judged by what the file it lands in
             // defines, and by the table when that cannot be told: no file is there, or it cannot be parsed

@@ -38,11 +38,27 @@ impl Outside {
     }
 }
 
+/// Whether the declaration lists a path in `unchecked` or `moving` at all: if it does not, no import lands in one.
+pub fn lists(declared: &Declared) -> bool {
+    !(declared.declaration.unchecked.is_empty() && declared.declaration.moving.is_empty())
+}
+
 /// Whether an import from the place `from` is worth asking where it lands: `from` is a place of an inner layer, and the
 /// declaration lists a path in `unchecked` or `moving` at all.
 pub fn asks(declared: &Declared, from: &Place) -> bool {
-    is_judged(from)
-        && !(declared.declaration.unchecked.is_empty() && declared.declaration.moving.is_empty())
+    is_judged(from) && lists(declared)
+}
+
+/// The field of the declaration that lists the path an import lands in, `unchecked` before `moving` when it lands in
+/// both: `lands` is every path the import may be of, and it lands in the field that lists any of them.
+pub fn listed_in(declared: &Declared, lands: &[String]) -> Option<&'static str> {
+    if lands.iter().any(|path| declared.is_unchecked(path)) {
+        Some(UNCHECKED)
+    } else if lands.iter().any(|path| declared.is_moving(path)) {
+        Some(MOVING)
+    } else {
+        None
+    }
 }
 
 /// The import of `import` by `file` on `line`, from the place `from`, when it lands in a path of `unchecked` or
@@ -59,18 +75,11 @@ pub fn outside(
     if !asks(declared, from) {
         return None;
     }
-    let listed = if lands.iter().any(|path| declared.is_unchecked(path)) {
-        UNCHECKED
-    } else if lands.iter().any(|path| declared.is_moving(path)) {
-        MOVING
-    } else {
-        return None;
-    };
     Some(Outside {
         file: file.to_string(),
         line,
         import: import.to_string(),
-        listed,
+        listed: listed_in(declared, lands)?,
     })
 }
 

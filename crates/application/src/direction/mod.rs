@@ -14,6 +14,7 @@ use std::io;
 use crate::tree::{code_files, exactly, is_dir};
 use domain::declaration::Declared;
 use domain::direction::{Edge, Landing, cycles, edge, place_of};
+use domain::file_imports::{FileImport, FileOutside};
 use domain::forbidden::Forbidden;
 use domain::layers::{Language, Layout, Place, table};
 use domain::moving::Order;
@@ -48,6 +49,13 @@ pub struct Direction {
     /// Every import from the code of an inner layer into a path of `unchecked` or `moving`, which no check judges: said
     /// on every run, in the order of the file and the line, and failing nothing
     pub outside: Vec<Outside>,
+    /// Every file with each place it imports, once, in the order of the file: for Python and TypeScript, in the layers
+    /// and the entry files, whatever the rules say of the import. Rust is left out: there a layer is a crate and the
+    /// check reads the manifests, which no file's imports are read from
+    pub file_imports: Vec<FileImport>,
+    /// Every file of any layer with each of `unchecked` and `moving` it imports code in, once, in the order of the
+    /// file: for Python and TypeScript, as `file_imports` is. `outside` is the same for the four inner layers alone
+    pub file_outside: Vec<FileOutside>,
 }
 
 impl Direction {
@@ -112,6 +120,10 @@ pub fn read(tree: &dyn Tree, parsers: &dyn Parsers, declared: &Declared) -> io::
     direction.problems.extend(cycles(&direction.edges));
     direction.outside.sort();
     direction.outside.dedup();
+    direction.file_imports.sort();
+    direction.file_imports.dedup();
+    direction.file_outside.sort();
+    direction.file_outside.dedup();
     Ok(direction)
 }
 
@@ -208,6 +220,7 @@ mod tests {
     use super::*;
     use crate::tree::fake::Fake;
     use domain::declaration::parse_declaration;
+    use domain::file_imports::{Site, Target};
     use domain::units::Unit;
     use infrastructure::outbound::readers::Readers;
 
@@ -1066,6 +1079,263 @@ import os
                 "src/domain/a.ts:2 imports ../scripts/tool.js, in a path of unchecked",
             ]
         );
+    }
+
+    /// A site as a test says it: the level when it sits in one, else the layer, behind the unit when it has a name.
+    fn site_said(site: &Site) -> String {
+        let place = site.level.as_ref().unwrap_or(&site.layer);
+        if site.unit.is_empty() {
+            place.clone()
+        } else {
+            format!("{}:{place}", site.unit)
+        }
+    }
+
+    /// What each file imports and what each imports of a listed path, as `file: from -> to` and `file: from -> listed`,
+    /// in the project `declaration` declares with `files`. The facts do not depend on the verdict, so what the table
+    /// forbids is not asserted on.
+    fn facts_in(declaration: &str, files: &[(&str, &str)]) -> (Vec<String>, Vec<String>) {
+        let declared = Declared::new(parse_declaration(declaration).unwrap()).unwrap();
+        let found = read(&Fake::new(files), &Readers, &declared).unwrap();
+        let imports = found
+            .file_imports
+            .iter()
+            .map(|fact| {
+                let to = match &fact.to {
+                    Target::Place(site) => site_said(site),
+                    Target::OutsideLayers { unit } => format!("{unit}:(outside the layers)"),
+                };
+                format!("{}: {} -> {to}", fact.file, site_said(&fact.from))
+            })
+            .collect();
+        let outside = found
+            .file_outside
+            .iter()
+            .map(|fact| {
+                format!(
+                    "{}: {} -> {}",
+                    fact.file,
+                    site_said(&fact.from),
+                    fact.listed
+                )
+            })
+            .collect();
+        (imports, outside)
+    }
+
+    #[test]
+    fn a_python_file_importing_two_places_is_two_facts_and_one_importing_a_place_twice_is_one() {
+        let (imports, outside) = facts_in(
+            PYTHON_OUTSIDE,
+            &[
+                LAYERS,
+                &[
+                    ("domain/b.py", ""),
+                    (
+                        "application/a.py",
+                        "import os\nimport requests\nimport domain.b\nfrom domain import b\nimport protocol.outbound\n",
+                    ),
+                    // The layer's own layer is a fact as well, and a level is told from its layer
+                    ("protocol/inbound/c.py", "import protocol.inbound\n"),
+                    ("__main__.py", "import composition\n"),
+                ],
+            ]
+            .concat(),
+        );
+        assert_eq!(
+            imports,
+            [
+                "__main__.py: __main__.py -> composition",
+                "application/a.py: application -> domain",
+                "application/a.py: application -> protocol.outbound",
+                "protocol/inbound/c.py: protocol.inbound -> protocol.inbound",
+            ]
+        );
+        assert_eq!(outside, Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_python_file_of_any_layer_importing_a_path_of_unchecked_or_moving_is_a_fact_of_each_field()
+    {
+        let (_, outside) = facts_in(
+            PYTHON_OUTSIDE,
+            &[
+                LAYERS,
+                &[
+                    ("legacy/helper.py", ""),
+                    ("scripts/tool.py", ""),
+                    (
+                        "infrastructure/outbound/b.py",
+                        "import legacy.helper\nimport scripts.tool\nimport legacy.helper\nimport os\n",
+                    ),
+                    ("domain/c.py", "from legacy import helper\n"),
+                    ("composition/d.py", "import other\n"),
+                ],
+            ]
+            .concat(),
+        );
+        assert_eq!(
+            outside,
+            [
+                "domain/c.py: domain -> moving",
+                "infrastructure/outbound/b.py: infrastructure.outbound -> moving",
+                "infrastructure/outbound/b.py: infrastructure.outbound -> unchecked",
+            ]
+        );
+    }
+
+    #[test]
+    fn no_fact_of_a_listed_path_is_made_when_the_declaration_lists_none() {
+        let (imports, outside) = facts_in(
+            "stack = \"python\"\nareas = []\nui_design = \"none\"\n",
+            &[
+                LAYERS,
+                &[
+                    ("domain/b.py", ""),
+                    ("application/a.py", "import domain.b\n"),
+                ],
+            ]
+            .concat(),
+        );
+        assert_eq!(imports, ["application/a.py: application -> domain"]);
+        assert_eq!(outside, Vec::<String>::new());
+    }
+
+    const TYPESCRIPT_OUTSIDE: &str = "stack = \"typescript\"\nareas = []\nui_design = \"none\"\nunchecked = [\"src/scripts\"]\nmoving = [\"src/legacy\"]\n";
+
+    #[test]
+    fn a_typescript_file_importing_two_places_is_two_facts_and_one_importing_a_place_twice_is_one()
+    {
+        let (imports, outside) = facts_in(
+            TYPESCRIPT_OUTSIDE,
+            &[
+                ("src/domain/index.ts", ""),
+                ("src/domain/b.ts", ""),
+                ("src/protocol/outbound/index.ts", ""),
+                ("src/application/index.ts", ""),
+                (
+                    "src/application/a.ts",
+                    "import fs from \"node:fs\";\nimport z from \"zod\";\nimport { b } from \"../domain/b\";\n\
+                     import { d } from \"../domain\";\nimport { p } from \"../protocol/outbound\";\n",
+                ),
+                // The layer's own layer is a fact as well
+                ("src/application/c.ts", "import { a } from \"./a\";\n"),
+            ],
+        );
+        assert_eq!(
+            imports,
+            [
+                "src/application/a.ts: application -> domain",
+                "src/application/a.ts: application -> protocol.outbound",
+                "src/application/c.ts: application -> application",
+            ]
+        );
+        assert_eq!(outside, Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_typescript_file_of_any_layer_importing_a_path_of_unchecked_or_moving_is_a_fact_of_each_field()
+     {
+        let (_, outside) = facts_in(
+            TYPESCRIPT_OUTSIDE,
+            &[
+                ("src/legacy/helper.ts", ""),
+                ("src/scripts/tool.ts", ""),
+                ("src/infrastructure/outbound/index.ts", ""),
+                (
+                    "src/infrastructure/outbound/b.ts",
+                    "import { f } from \"../../legacy/helper\";\nimport g from \"../../scripts/tool.js\";\n\
+                     import { h } from \"../../legacy/helper\";\nimport fs from \"node:fs\";\n",
+                ),
+                ("src/domain/index.ts", ""),
+                (
+                    "src/domain/c.ts",
+                    "import { f } from \"../legacy/helper\";\n",
+                ),
+                ("src/composition/index.ts", ""),
+            ],
+        );
+        assert_eq!(
+            outside,
+            [
+                "src/domain/c.ts: domain -> moving",
+                "src/infrastructure/outbound/b.ts: infrastructure.outbound -> moving",
+                "src/infrastructure/outbound/b.ts: infrastructure.outbound -> unchecked",
+            ]
+        );
+    }
+
+    #[test]
+    fn what_a_file_imports_of_another_unit_is_told_by_the_unit_and_a_test_importing_is_no_fact() {
+        let (tree, declared) = project(
+            &[
+                ("core/domain/c.py", ""),
+                ("tests/t.py", ""),
+                (
+                    "app/domain/z.py",
+                    "from core.domain import c\nimport core\nimport tests.t\n",
+                ),
+            ],
+            &["core"],
+        );
+        let found = read(&tree, &Readers, &declared).unwrap();
+        // The import of a test is a finding, and no fact
+        assert_eq!(
+            found
+                .forbidden
+                .iter()
+                .filter(|f| f.detail.contains("tests"))
+                .count(),
+            1
+        );
+        let facts: Vec<(String, String, Target)> = found
+            .file_imports
+            .iter()
+            .map(|fact| (fact.file.clone(), site_said(&fact.from), fact.to.clone()))
+            .collect();
+        assert_eq!(
+            facts,
+            [
+                (
+                    "app/domain/z.py".to_string(),
+                    "app:domain".to_string(),
+                    Target::Place(Site {
+                        unit: "core".to_string(),
+                        layer: "domain".to_string(),
+                        level: None
+                    })
+                ),
+                (
+                    "app/domain/z.py".to_string(),
+                    "app:domain".to_string(),
+                    Target::OutsideLayers {
+                        unit: "core".to_string()
+                    }
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_rust_project_gives_no_per_file_fact() {
+        let declared = Declared::new(
+            parse_declaration(
+                "stack = \"rust\"\nareas = []\nui_design = \"none\"\nmoving = [\"legacy\"]\n",
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let tree = Fake::new(&[
+            (
+                "crates/application/Cargo.toml",
+                "[package]\nname = \"application\"\n[dependencies]\ndomain = { path = \"../domain\" }\n",
+            ),
+            ("crates/domain/Cargo.toml", "[package]\nname = \"domain\"\n"),
+            ("crates/application/src/lib.rs", ""),
+            ("crates/domain/src/lib.rs", ""),
+        ]);
+        let found = read(&tree, &Readers, &declared).unwrap();
+        assert!(found.file_imports.is_empty() && found.file_outside.is_empty());
     }
 
     #[test]
