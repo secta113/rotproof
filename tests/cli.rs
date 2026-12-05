@@ -2467,6 +2467,8 @@ fn each_typescript_form_that_reads_the_environment_fails_alone_and_a_shadowed_na
         "export const x = import.meta.env.DEV && import.meta.env.MODE;\n",
         "const { DEV, PROD } = import.meta.env;\nexport const x = DEV || PROD;\n",
         "const config = { env: 'dev' };\nexport const x = config.env;\n",
+        // A `require` that a parameter hides loads no module, to the reader of imports as to the reader of uses
+        "export function f(require: any) { const process = require('process'); return process.env.A; }\n",
     ];
     for source in allowed {
         put(r, "src/domain/x.ts", source);
@@ -2474,20 +2476,16 @@ fn each_typescript_form_that_reads_the_environment_fails_alone_and_a_shadowed_na
         assert!(out.status.success(), "{source}\n{}", stdout(&out));
     }
     // What reads nothing from the environment but imports `process` is no read, and is I/O of the inner layers by its
-    // import (a `require` that a parameter hides is an import to the reader of imports, as to the direction check)
-    for source in [
-        "export function f(require: any) { const process = require('process'); return process.env.A; }\n",
-        "import { argv } from 'node:process';\nexport const x = argv;\n",
-    ] {
-        put(r, "src/domain/x.ts", source);
-        let out = run(&["--root", &root_arg(r), "check"]);
-        let said = stdout(&out);
-        assert_eq!(out.status.code(), Some(1), "{source}\n{said}");
-        assert!(
-            said.contains("uses `process`") && !said.contains("only infrastructure reads"),
-            "{source}\n{said}"
-        );
-    }
+    // import
+    let source = "import { argv } from 'node:process';\nexport const x = argv;\n";
+    put(r, "src/domain/x.ts", source);
+    let out = run(&["--root", &root_arg(r), "check"]);
+    let said = stdout(&out);
+    assert_eq!(out.status.code(), Some(1), "{source}\n{said}");
+    assert!(
+        said.contains("uses `process`") && !said.contains("only infrastructure reads"),
+        "{source}\n{said}"
+    );
 }
 
 /// `rotproof check` in `root`: its exit code and what it printed.

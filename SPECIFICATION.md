@@ -1492,7 +1492,8 @@ entry can be told, is one.
 - **The layers import only what the table allows** (TypeScript): every `import` (`import type` too), `export ...
   from`, `import x = require(...)`, and `import(...)`, `import.meta.resolve(...)` and `require(...)` with a literal
   string, in the `.ts`, `.tsx`, `.js` and `.jsx` files (and `.mts`, `.cts`, `.mjs`, `.cjs`) of the layers, read with
-  [oxc](https://oxc.rs/). The place of an import is the path it lands on, whether or not a file is there: a relative
+  [oxc](https://oxc.rs/). `require` is the global one, for every check that reads imports: a call of a `require` the
+  file binds (a parameter, a variable, a function, a name it imports) names no module. The place of an import is the path it lands on, whether or not a file is there: a relative
   specifier from the file, one starting with `/` from the root (as Vite reads it), and any other through
   `compilerOptions.paths` of the `tsconfig*.json` files at the root (and the local files they extend), then through
   their `baseUrl` when a module is there, then through the package of a unit when it starts with the `name` of the
