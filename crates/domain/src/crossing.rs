@@ -112,6 +112,12 @@ pub const INDEX_SPELLED: &str = "`rotproof index` and `rotproof create` write no
                                  only under another spelling (Index.md, Rules.md), on Linux too, where they wrote \
                                  the file beside it: they name it and exit 2, so rename it as they say";
 
+/// What crossing [`STRICTER`] says to a project whose tree holds a link.
+pub const LINKS_FOLLOWED: &str = "a link in the tree is read as what it leads to now: the code a link brings into a \
+                                  layer is checked and counted as the layer's, where it was read by no check, \
+                                  and `rotproof check` fails a link that leads to nothing or to a directory it \
+                                  is in, and names it";
+
 /// What crossing [`STRICTER`] asks of a Python project that declares units: the package file of a unit is read as
 /// its entry files are.
 pub const PACKAGE_FILE_JUDGED: &str = "the __init__.py directly in the path of a unit is read as the unit's entry \

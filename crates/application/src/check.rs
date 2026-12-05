@@ -41,6 +41,11 @@ pub fn check(tree: &dyn Tree, parsers: &dyn Parsers, now: Time) -> io::Result<Re
         "the tree matches .config/rotproof.toml",
         structure.found,
     ));
+    report.findings.extend(under(
+        "every link in the tree is followed (a link is read as what it leads to; one that leads to nothing, or to a \
+         directory it is in, is read by no check: take it out, or make it lead to what it should)",
+        crate::tree::unfollowed(tree)?,
+    ));
     let mut weakened = Vec::new();
     if let Some(declared) = &structure.declared {
         report.layers_checked = declared.layout.is_some();

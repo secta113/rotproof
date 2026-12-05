@@ -174,7 +174,9 @@ that has a declaration:
   one `.venv`, as "move by hand" lines; it edits none of those files. Crossing 2.0.0-rc.3, from which `rotproof check`
   fails what it passed before (see "What `rotproof check` checks"), it says each of these, as one such line, to the
   project it applies to, so that a tree that passed and now fails is told why, and reads and rewrites no file:
-  `rotproof check` names each one that fails. To a project that has `docs/knowledge/`: that a day in the frontmatter
+  `rotproof check` names each one that fails. To a project whose tree holds a link, where the files are read (not in
+  what `.gitignore` excludes, nor hidden): that a link is read as what it leads to.
+  To a project that has `docs/knowledge/`: that a day in the frontmatter
   of a knowledge document is written with every digit; and that its title, description and tag hold no control
   character and no line or paragraph separator of Unicode, and a string of `match` none but a tab, read without the
   spaces around it; and that `rotproof index` and `rotproof create` write no index file when one is there only under
@@ -535,7 +537,13 @@ whose every level is in `absent` is not there either, and is declared absent as 
 not both of its levels, which fails the declaration (it would otherwise make a directory with nothing in it, and
 there would be two ways to write one thing). Files `.gitignore` excludes and
 hidden files are not looked at, so a virtual environment or a build directory is not code (one thing looks at them, for
-a Python project: the search for virtual environments, below). A code file is matched in any
+a Python project: the search for virtual environments, below). A link in the tree is read as what it leads to: a
+file it leads to is a file where the link is, and the files of a directory it leads to are files below the link, so
+the code a link brings into a layer is checked and counted as that layer's, wherever it is kept, outside the
+repository too; a file that two paths lead to is read at both, and counted in both. Two limits: a commit holds a
+link as a link, and a checkout that does not make links (git on Windows without the privilege, `core.symlinks =
+false`) has a small text file in its place, which is read as the file it is, so the same commit is read
+differently there; and whether the `.gitignore` files reach what a link leads to was not measured. A code file is matched in any
 case (`stray.PY`, `cargo.toml`): Windows runs or reads it all the same.
 
 A project made of several parts that each hold the layers declares them as units, with `[[unit]]` tables (see
@@ -1452,6 +1460,9 @@ entry can be told, is one.
 
 ## What `rotproof check` checks
 
+- **Every link in the tree is followed:** a link that leads to nothing, or to a directory it is in (which would be
+  walked without end), is read by no check, so it fails, named with why (`domain/loop: leads to domain, a directory
+  it is in`), in a repository of records only too. The walk goes on past it: the other checks read the rest.
 - **The tree matches `.config/rotproof.toml`, either way:** the declaration names a known stack and a UI it offers,
   and only layers that stack and UI have in `absent` (a misspelled field fails; a layer the UI leaves out, as `ui`
   with `ui_design = "none"`, fails until it is taken out, and so does a project with screens whose top `absent` lists

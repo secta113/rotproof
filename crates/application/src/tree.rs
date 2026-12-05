@@ -175,6 +175,16 @@ pub fn named_file(tree: &dyn Tree, path: &str, noun: &str) -> io::Result<Named> 
     Ok(Named::Text { text, was })
 }
 
+/// What is said of each link in the tree that the walk of the files leaves out ([`Tree::links`]): no check reads
+/// what is behind it, so it fails until it is taken out or leads to what it should.
+pub fn unfollowed(tree: &dyn Tree) -> io::Result<Vec<String>> {
+    Ok(tree
+        .links("")?
+        .into_iter()
+        .filter_map(|(path, why)| Some(format!("{path}: {}", why?)))
+        .collect())
+}
+
 /// The entry files that are there as files, each with itself as its place. They are code outside the layers, so the
 /// walk of the layers does not find them.
 pub(crate) fn entry_files<'a>(tree: &dyn Tree, entries: &'a [Place]) -> Vec<(String, &'a Place)> {
@@ -381,6 +391,8 @@ pub mod fake {
         ignored: RefCell<BTreeSet<String>>,
         /// The paths whose bytes are not UTF-8: reading one fails as a real file's would
         not_text: RefCell<BTreeSet<String>>,
+        /// The links the walk meets, each with why it is not followed when it is not
+        links: RefCell<Vec<(String, Option<String>)>>,
     }
 
     impl Fake {
@@ -392,6 +404,13 @@ pub mod fake {
         /// Exclude `path`, and what is below it, as a `.gitignore` of the project does: `files` leaves it out
         pub fn ignore(&self, path: &str) {
             self.ignored.borrow_mut().insert(path.to_string());
+        }
+
+        /// Make `path` a link the walk meets: one it follows, or with `why`, one it leaves out
+        pub fn link(&self, path: &str, why: Option<&str>) {
+            self.links
+                .borrow_mut()
+                .push((path.to_string(), why.map(str::to_string)));
         }
 
         pub fn new(files: &[(&str, &str)]) -> Self {
@@ -464,6 +483,10 @@ pub mod fake {
                 .filter(|path| !self.ignored(path))
                 .cloned()
                 .collect())
+        }
+
+        fn links(&self, _dir: &str) -> io::Result<Vec<(String, Option<String>)>> {
+            Ok(self.links.borrow().clone())
         }
 
         fn ignored(&self, path: &str) -> bool {
@@ -571,6 +594,18 @@ mod tests {
             exactly(&tree, "readme.md")
                 .unwrap_err()
                 .contains("README.md is there")
+        );
+    }
+
+    #[test]
+    fn a_link_the_walk_leaves_out_is_said_with_why_and_one_it_follows_is_not() {
+        let tree = Fake::new(&[("domain/a.py", "")]);
+        assert!(unfollowed(&tree).unwrap().is_empty());
+        tree.link("domain/lib", None);
+        tree.link("domain/loop", Some("leads to domain, a directory it is in"));
+        assert_eq!(
+            unfollowed(&tree).unwrap(),
+            ["domain/loop: leads to domain, a directory it is in"]
         );
     }
 

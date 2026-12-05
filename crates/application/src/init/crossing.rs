@@ -6,7 +6,7 @@
 
 use crate::create::ui_in_tree;
 use domain::crossing::{
-    DAYS_WRITTEN, INDEX_SPELLED, LOCKED, LOCKED_MOVES, LOCKED_REQUIREMENTS, ONION,
+    DAYS_WRITTEN, INDEX_SPELLED, LINKS_FOLLOWED, LOCKED, LOCKED_MOVES, LOCKED_REQUIREMENTS, ONION,
     PACKAGE_FILE_JUDGED, PORTS_MOVED, PRESENTATION, PRESENTATION_ADDED, STRICTER,
     TEXTS_ON_ONE_LINE, UI_NONE, UI_SPLIT, WORK_LEFT, WORK_STOPPED, crosses, old_paths, retired,
 };
@@ -44,6 +44,11 @@ pub(super) fn moves(tree: &dyn Tree, declared: &Fields, from: &str, running: &st
         && declared.units
     {
         moves.push(format!("units: {PACKAGE_FILE_JUDGED}"));
+    }
+    // Said to a project whose tree holds a link, as the walk of the files meets it. A tree that cannot be walked is
+    // told too: the line is short, and the check says what is wrong with the walk
+    if crosses(STRICTER, from, running) && tree.links("").map_or(true, |links| !links.is_empty()) {
+        moves.push(format!("links: {LINKS_FOLLOWED}"));
     }
     moves
 }
@@ -408,5 +413,21 @@ mod tests {
         let typescript = fields(&format!("stack = \"typescript\"\nareas = []\n{unit}")).unwrap();
         assert!(moves(&Fake::default(), &typescript, "2.0.0-rc.2", STRICTER).is_empty());
         assert!(moves(&Fake::default(), &python, STRICTER, "2.0.0").is_empty());
+    }
+
+    #[test]
+    fn crossing_the_version_that_follows_links_says_so_to_a_tree_that_holds_one_and_to_no_other() {
+        let declared = fields("stack = \"none\"\nareas = []\n").unwrap();
+        let said = [format!("links: {LINKS_FOLLOWED}")];
+        // A link the walk follows, and one it leaves out: either is a link
+        let followed = Fake::default();
+        followed.link("domain/lib", None);
+        assert_eq!(moves(&followed, &declared, "2.0.0-rc.2", STRICTER), said);
+        let left_out = Fake::default();
+        left_out.link("domain/gone.py", Some("leads to nothing"));
+        assert_eq!(moves(&left_out, &declared, "2.0.0-rc.2", STRICTER), said);
+        // A tree with no link is told nothing, and neither is an upgrade that does not cross the version
+        assert!(moves(&Fake::default(), &declared, "2.0.0-rc.2", STRICTER).is_empty());
+        assert!(moves(&followed, &declared, STRICTER, "2.0.0").is_empty());
     }
 }

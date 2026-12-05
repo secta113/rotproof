@@ -19,6 +19,84 @@ impl Disk {
             root: root.to_path_buf(),
         }
     }
+
+    /// The files in `dir` and below, and the links met there, each with why it cannot be followed when it cannot:
+    /// the one walk `files` and `links` both give a half of, so that what one leaves out the other names.
+    fn walk(&self, dir: &str) -> io::Result<Walked> {
+        let root = &self.root;
+        let walk = walker(root)
+            // A link is what it leads to, as `entries` and the imports that land through one read it
+            .follow_links(true)
+            // From the root, so its `.gitignore` applies to `dir` too; into `dir` only
+            .filter_entry({
+                let root = root.clone();
+                let dir = dir.to_string();
+                move |entry| {
+                    let path = relative_path(entry.path(), &root);
+                    dir.is_empty() || path.is_empty() || within(&path, &dir) || within(&dir, &path)
+                }
+            })
+            .build();
+        let mut found = Vec::new();
+        let mut links = Vec::new();
+        for entry in walk {
+            match entry {
+                Ok(entry) => {
+                    if entry.path_is_symlink() {
+                        links.push((relative_path(entry.path(), root), None));
+                    }
+                    if entry.file_type().is_some_and(|t| t.is_file()) {
+                        found.push(relative_path(entry.path(), root));
+                    }
+                }
+                Err(error) => match unfollowed_link(&error, root) {
+                    Some((path, why)) => links.push((path, Some(why))),
+                    None => return Err(io::Error::other(error.to_string())),
+                },
+            }
+        }
+        // In the order the walk gives them, which differs between file systems: sorted, every check lists the same
+        // findings in the same order on every machine
+        found.sort();
+        links.sort();
+        Ok(Walked {
+            files: found,
+            links,
+        })
+    }
+}
+
+/// What a walk of a directory found.
+struct Walked {
+    /// The files, from the root, in the byte order of their paths
+    files: Vec<String>,
+    /// The links met, each from the root, with why it cannot be followed when it cannot, in the same order
+    links: Vec<(String, Option<String>)>,
+}
+
+/// The link a walk stopped at, from the root, with why it cannot be followed: `None` for any other error. A link to
+/// a directory it is in would be walked without end, and one whose target is gone has nothing to read; neither is a
+/// fault of the disk, so the walk goes on past it.
+fn unfollowed_link(error: &ignore::Error, root: &Path) -> Option<(String, String)> {
+    match error {
+        ignore::Error::WithDepth { err, .. } => unfollowed_link(err, root),
+        ignore::Error::Loop { ancestor, child } => {
+            let above = relative_path(ancestor, root);
+            let above = if above.is_empty() { "." } else { &above };
+            Some((
+                relative_path(child, root),
+                format!("leads to {above}, a directory it is in"),
+            ))
+        }
+        // The entry is there and what it leads to is not: a link whose target is gone
+        ignore::Error::WithPath { path, err }
+            if err.is_io() && fs::symlink_metadata(path).is_ok() && fs::metadata(path).is_err() =>
+        {
+            Some((relative_path(path, root), "leads to nothing".to_string()))
+        }
+        ignore::Error::WithPath { err, .. } => unfollowed_link(err, root),
+        _ => None,
+    }
 }
 
 /// A walk of `root` by the project's own `.gitignore` files only: it needs no git repository, and reads no ignore file
@@ -53,29 +131,11 @@ impl Tree for Disk {
     }
 
     fn files(&self, dir: &str) -> io::Result<Vec<String>> {
-        let root = &self.root;
-        let walk = walker(root)
-            // From the root, so its `.gitignore` applies to `dir` too; into `dir` only
-            .filter_entry({
-                let root = root.clone();
-                let dir = dir.to_string();
-                move |entry| {
-                    let path = relative_path(entry.path(), &root);
-                    dir.is_empty() || path.is_empty() || within(&path, &dir) || within(&dir, &path)
-                }
-            })
-            .build();
-        let mut found = Vec::new();
-        for entry in walk {
-            let entry = entry.map_err(|e| io::Error::other(e.to_string()))?;
-            if entry.file_type().is_some_and(|t| t.is_file()) {
-                found.push(relative_path(entry.path(), root));
-            }
-        }
-        // In the order the walk gives them, which differs between file systems: sorted, every check lists the same
-        // findings in the same order on every machine
-        found.sort();
-        Ok(found)
+        self.walk(dir).map(|walked| walked.files)
+    }
+
+    fn links(&self, dir: &str) -> io::Result<Vec<(String, Option<String>)>> {
+        self.walk(dir).map(|walked| walked.links)
     }
 
     fn ignored(&self, path: &str) -> bool {
@@ -218,6 +278,128 @@ mod tests {
         let all = disk.files("").unwrap();
         assert!(all.is_sorted(), "{all:?}");
         assert_eq!(all.len(), expected.len() + 2);
+    }
+
+    /// A link at `link` (from the root of `disk`) to `target`, as the link's directory names it.
+    #[cfg(unix)]
+    fn link(disk: &Disk, target: &str, link: &str) {
+        std::os::unix::fs::symlink(target, disk.root.join(link)).unwrap();
+    }
+
+    // A junction is the link Windows makes without a privilege: it leads to a directory, and is read as a link is
+    #[cfg(windows)]
+    #[test]
+    fn a_junction_is_read_as_the_directory_it_leads_to_and_named_as_a_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        fs::create_dir_all(outside.path().join("lib")).unwrap();
+        fs::write(outside.path().join("lib/inner.py"), "x\n").unwrap();
+        let disk = Disk::new(dir.path());
+        disk.write("domain/a.py", "x\n").unwrap();
+        let junction = |target: &Path, link: &str| {
+            let made = std::process::Command::new("cmd")
+                .args(["/c", "mklink", "/J"])
+                .arg(dir.path().join("domain").join(link))
+                .arg(target)
+                .output()
+                .unwrap();
+            assert!(made.status.success(), "{made:?}");
+        };
+        junction(&outside.path().join("lib"), "lib");
+        junction(&dir.path().join("domain"), "loop");
+        assert_eq!(
+            disk.files("").unwrap(),
+            ["domain/a.py", "domain/lib/inner.py"]
+        );
+        assert_eq!(
+            disk.links("").unwrap(),
+            [
+                ("domain/lib".to_string(), None),
+                (
+                    "domain/loop".to_string(),
+                    Some("leads to domain, a directory it is in".to_string())
+                ),
+            ]
+        );
+    }
+
+    // Windows makes a file link only with a privilege a test cannot count on: the other links are made on Unix
+    #[cfg(unix)]
+    #[test]
+    fn a_link_is_read_as_what_it_leads_to_and_a_file_two_paths_lead_to_is_listed_at_both() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        fs::create_dir_all(outside.path().join("lib")).unwrap();
+        fs::write(outside.path().join("one.py"), "x\n").unwrap();
+        fs::write(outside.path().join("lib/inner.py"), "x\n").unwrap();
+        let disk = Disk::new(dir.path());
+        disk.write("domain/a.py", "x\n").unwrap();
+        disk.write("infrastructure/db.py", "x\n").unwrap();
+        // A file and a directory outside the root, and a file of another directory of the root
+        link(
+            &disk,
+            outside.path().join("one.py").to_str().unwrap(),
+            "domain/one.py",
+        );
+        link(
+            &disk,
+            outside.path().join("lib").to_str().unwrap(),
+            "domain/lib",
+        );
+        link(&disk, "../infrastructure/db.py", "domain/db.py");
+        assert_eq!(
+            disk.files("domain").unwrap(),
+            [
+                "domain/a.py",
+                "domain/db.py",
+                "domain/lib/inner.py",
+                "domain/one.py"
+            ]
+        );
+        assert_eq!(
+            disk.files("infrastructure").unwrap(),
+            ["infrastructure/db.py"]
+        );
+        // Each link is named, and none is left out
+        assert_eq!(
+            disk.links("").unwrap(),
+            [
+                ("domain/db.py".to_string(), None),
+                ("domain/lib".to_string(), None),
+                ("domain/one.py".to_string(), None)
+            ]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_that_leads_to_nothing_or_to_a_directory_it_is_in_is_left_out_and_named() {
+        let dir = tempfile::tempdir().unwrap();
+        let disk = Disk::new(dir.path());
+        disk.write("domain/a.py", "x\n").unwrap();
+        disk.write("domain/sub/b.py", "x\n").unwrap();
+        link(&disk, ".", "domain/loop");
+        link(&disk, "../..", "domain/sub/up");
+        link(&disk, "gone.py", "domain/gone.py");
+        // The walk goes on past each, and the files beside them are read
+        assert_eq!(disk.files("").unwrap(), ["domain/a.py", "domain/sub/b.py"]);
+        assert_eq!(
+            disk.links("").unwrap(),
+            [
+                (
+                    "domain/gone.py".to_string(),
+                    Some("leads to nothing".to_string())
+                ),
+                (
+                    "domain/loop".to_string(),
+                    Some("leads to domain, a directory it is in".to_string())
+                ),
+                (
+                    "domain/sub/up".to_string(),
+                    Some("leads to ., a directory it is in".to_string())
+                ),
+            ]
+        );
     }
 
     #[test]
