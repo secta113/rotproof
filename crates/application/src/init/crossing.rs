@@ -1,14 +1,14 @@
 //! What `rotproof init` tells a project that an upgrade crosses a table that changed what the layers are
 //! (`domain::crossing` names the versions and the words): where the code of each retired layer goes, and what the
 //! screens move out of `ui`; for a project that has a `docs/work/`, what that directory is now; and, for a Python
-//! project, what locking it asks; and, for a project that keeps knowledge documents, how a day is written. It reads the
-//! tree to say which of it applies, and moves nothing.
+//! project, what locking it asks; and what `rotproof check` fails that it passed before, each said to the project it
+//! applies to. It reads the tree and the declaration to say which of it applies, and moves nothing.
 
 use crate::create::ui_in_tree;
 use domain::crossing::{
-    DAYS_WRITTEN, LOCKED, LOCKED_MOVES, LOCKED_REQUIREMENTS, ONION, PORTS_MOVED, PRESENTATION,
-    PRESENTATION_ADDED, STRICTER, TEXTS_ON_ONE_LINE, UI_NONE, UI_SPLIT, WORK_LEFT, WORK_STOPPED,
-    crosses, old_paths, retired,
+    DAYS_WRITTEN, INDEX_SPELLED, LOCKED, LOCKED_MOVES, LOCKED_REQUIREMENTS, ONION,
+    PACKAGE_FILE_JUDGED, PORTS_MOVED, PRESENTATION, PRESENTATION_ADDED, STRICTER,
+    TEXTS_ON_ONE_LINE, UI_NONE, UI_SPLIT, WORK_LEFT, WORK_STOPPED, crosses, old_paths, retired,
 };
 use domain::declaration_upgrade::Fields;
 use domain::layers::{NO_UI, layout};
@@ -35,6 +35,15 @@ pub(super) fn moves(tree: &dyn Tree, declared: &Fields, from: &str, running: &st
     if crosses(STRICTER, from, running) && tree.found(KNOWLEDGE_DIR) == Some(true) {
         moves.push(format!("{KNOWLEDGE_DIR}/: {DAYS_WRITTEN}"));
         moves.push(format!("{KNOWLEDGE_DIR}/: {TEXTS_ON_ONE_LINE}"));
+        moves.push(format!("{KNOWLEDGE_DIR}/: {INDEX_SPELLED}"));
+    }
+    // Said to a Python project that declares units, whether or not a unit has such a file: none is looked for, as
+    // `rotproof check` names each one that fails
+    if crosses(STRICTER, from, running)
+        && declared.stack.as_deref() == Some("python")
+        && declared.units
+    {
+        moves.push(format!("units: {PACKAGE_FILE_JUDGED}"));
     }
     moves
 }
@@ -368,7 +377,8 @@ mod tests {
             moves(&with_knowledge, &declared, "2.0.0-rc.2", STRICTER),
             [
                 format!("docs/knowledge/: {DAYS_WRITTEN}"),
-                format!("docs/knowledge/: {TEXTS_ON_ONE_LINE}")
+                format!("docs/knowledge/: {TEXTS_ON_ONE_LINE}"),
+                format!("docs/knowledge/: {INDEX_SPELLED}")
             ]
         );
         assert_eq!(
@@ -380,6 +390,23 @@ mod tests {
         assert!(moves(&with_knowledge, &declared, "2.0.0-rc.1", "2.0.0-rc.2").is_empty());
         assert!(moves(&with_knowledge, &declared, STRICTER, "2.0.0").is_empty());
         // A release that follows the candidates crosses it too
-        assert_eq!(moves(&with_knowledge, &declared, "1.0.0", "2.0.0").len(), 2);
+        assert_eq!(moves(&with_knowledge, &declared, "1.0.0", "2.0.0").len(), 3);
+    }
+
+    #[test]
+    fn crossing_the_version_that_reads_the_code_more_strictly_says_that_the_package_file_of_a_unit_is_judged()
+     {
+        let unit = "\n[[unit]]\nname = \"shop\"\npath = \"shop\"\n";
+        let python = fields(&format!("stack = \"python\"\nareas = []\n{unit}")).unwrap();
+        assert_eq!(
+            moves(&Fake::default(), &python, "2.0.0-rc.2", STRICTER),
+            [format!("units: {PACKAGE_FILE_JUDGED}")]
+        );
+        // A project with no unit has no package file of one, and no other stack has such a file
+        let whole = fields("stack = \"python\"\nareas = []\n").unwrap();
+        assert!(moves(&Fake::default(), &whole, "2.0.0-rc.2", STRICTER).is_empty());
+        let typescript = fields(&format!("stack = \"typescript\"\nareas = []\n{unit}")).unwrap();
+        assert!(moves(&Fake::default(), &typescript, "2.0.0-rc.2", STRICTER).is_empty());
+        assert!(moves(&Fake::default(), &python, STRICTER, "2.0.0").is_empty());
     }
 }

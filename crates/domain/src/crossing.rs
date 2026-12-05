@@ -106,6 +106,20 @@ pub const TEXTS_ON_ONE_LINE: &str = "the title, the description and the tag of a
                                      it: `rotproof check` names each document that fails, and asks for `rotproof \
                                      index` once where a string of match had spaces around it";
 
+/// What crossing [`STRICTER`] asks of a project that keeps knowledge documents, of the files `rotproof index` and
+/// `rotproof create` write there.
+pub const INDEX_SPELLED: &str = "`rotproof index` and `rotproof create` write no index file now when one is there \
+                                 only under another spelling (Index.md, Rules.md), on Linux too, where they wrote \
+                                 the file beside it: they name it and exit 2, so rename it as they say";
+
+/// What crossing [`STRICTER`] asks of a Python project that declares units: the package file of a unit is read as
+/// its entry files are.
+pub const PACKAGE_FILE_JUDGED: &str = "the __init__.py directly in the path of a unit is read as the unit's entry \
+                                       files are now: `rotproof check` fails a read of the environment in it \
+                                       (only infrastructure reads the environment: read it there into a \
+                                       settings type, and let composition pass that on), and `rotproof sizes` \
+                                       counts its lines in the row entry";
+
 /// Whether an upgrade from `files` to `running` crosses the version `at`.
 pub fn crosses(at: &str, files: &str, running: &str) -> bool {
     let at = version(at);

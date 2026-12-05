@@ -177,7 +177,9 @@ that has a declaration:
   `rotproof check` names each one that fails. To a project that has `docs/knowledge/`: that a day in the frontmatter
   of a knowledge document is written with every digit; and that its title, description and tag hold no control
   character and no line or paragraph separator of Unicode, and a string of `match` none but a tab, read without the
-  spaces around it. A declaration that names the field `ui`, as
+  spaces around it; and that `rotproof index` and `rotproof create` write no index file when one is there only under
+  another spelling. To a Python project that declares units: that the `__init__.py` directly in the `path` of a unit
+  is read as the unit's entry files are, by the environment check and in the sizes. A declaration that names the field `ui`, as
   one written before 2.0.0-rc.2 does, has it renamed `ui_design` first, on its line, with its value and comments kept
   (`renamed in .config/rotproof.toml: ui to ui_design`); until then `rotproof check` fails on the field it does not
   know, and says that `rotproof init` renames it. For a project that declares units and has no
