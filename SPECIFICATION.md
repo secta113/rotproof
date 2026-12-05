@@ -171,10 +171,13 @@ that has a declaration:
   locked (see "What `rotproof check` checks"), it says, for a project of the `python` stack, to list its dependencies in
   `pyproject.toml` and commit a lock file, to move the pin of Rotproof from `requirements-dev.txt` to `dev` of
   `[dependency-groups]` when that file is there, to install the lock in the CI workflow it wrote before, and to keep
-  one `.venv`, as "move by hand" lines; it edits none of those files. Crossing 2.0.0-rc.3, from which a day in the
-  frontmatter of a knowledge document is written with every digit (see "What `rotproof check` checks"), it says so, as
-  one such line, to a project that has `docs/knowledge/`, and reads and rewrites no document: `rotproof check` names
-  each one that fails. A declaration that names the field `ui`, as
+  one `.venv`, as "move by hand" lines; it edits none of those files. Crossing 2.0.0-rc.3, from which `rotproof check`
+  fails what it passed before (see "What `rotproof check` checks"), it says each of these, as one such line, to the
+  project it applies to, so that a tree that passed and now fails is told why, and reads and rewrites no file:
+  `rotproof check` names each one that fails. To a project that has `docs/knowledge/`: that a day in the frontmatter
+  of a knowledge document is written with every digit; and that its title, description and tag hold no control
+  character and no line or paragraph separator of Unicode, and a string of `match` none but a tab, read without the
+  spaces around it. A declaration that names the field `ui`, as
   one written before 2.0.0-rc.2 does, has it renamed `ui_design` first, on its line, with its value and comments kept
   (`renamed in .config/rotproof.toml: ui to ui_design`); until then `rotproof check` fails on the field it does not
   know, and says that `rotproof init` renames it. For a project that declares units and has no
@@ -1409,8 +1412,8 @@ person to change), `tags` with the area, and `status: stable` are written, and `
 so `rotproof follows` pins the keys once the body says what the code does (from 2.0.0-rc.2; `--follows <key>`, which
 pinned them as the document was started, is gone, and a command line that gives it exits 2). `--alarm` writes what
 an alarm needs, `# When` and `# Do`, empty so that the check fails the same way until each is written, and
-`--match <string>`, given any number of times with `--alarm`, the strings of `match` (trimmed, each on one line and
-named once; with none, the
+`--match <string>`, given any number of times with `--alarm`, the strings of `match` (each as the check reads one,
+below: without the spaces around it, on one line and named once; with none, the
 field is left out). Nothing else is written into the body: a heading left empty would be a record gone stale from its
 first day, so the questions to ask are printed instead (why it is so, what was considered and dropped, how it should
 behave, what one must know that lies outside the code), and the answers are the person's or the task's, not what the
@@ -1982,10 +1985,13 @@ entry can be told, is one.
   zone read as its day there. A day is written `YYYY-MM-DD` with every digit, as a heading of the log is: `2026-9-5`
   fails. A required text is not blank (spaces alone are empty), and no tag is empty. What the
   index lists (`title`, `description` and the tags) is on one line: a line break would end the entry and start a
-  heading or an entry of its own. A title is written into the index with `[`, `]` and `\` escaped, so it stays the text
+  heading or an entry of its own, and so no control character stands in it (a tab, ESC, NUL, U+0085), nor a line
+  or paragraph separator of Unicode (U+2028, U+2029), which a reader of text may break a line at. A title is written into the index with `[`, `]` and `\` escaped, so it stays the text
   of its own link. The one tag is a declared area, and the message lists the declared ones. An alarm has both
   `# When` and `# Do`, neither empty, and only an alarm has `match`: a list of strings, each on one line and named
-  once. A document that breaks one of these is left out of the index, which lists it first, with why.
+  once. A string of `match` is kept and compared without the spaces around it (`" 403 "` is `403`), is not empty,
+  and holds none of the characters above but a tab, which the output it is copied from may hold; `rotproof new
+  --match` writes a string by the same rule. A document that breaks one of these is left out of the index, which lists it first, with why.
 - **Every knowledge document matches the code it follows:** each key of `follows` names a path from the root with
   `/` (a file; a directory with a `/` at its end; a definition of a Python, TypeScript, JavaScript or Rust file after
   `::`, as `f`, `Class` or `Class.method`; a table of a `.toml` file, as `unit` or `workspace.dependencies`) with a

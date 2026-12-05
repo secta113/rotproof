@@ -6,9 +6,9 @@
 
 use crate::create::ui_in_tree;
 use domain::crossing::{
-    DAYS, DAYS_WRITTEN, LOCKED, LOCKED_MOVES, LOCKED_REQUIREMENTS, ONION, PORTS_MOVED,
-    PRESENTATION, PRESENTATION_ADDED, UI_NONE, UI_SPLIT, WORK_LEFT, WORK_STOPPED, crosses,
-    old_paths, retired,
+    DAYS_WRITTEN, LOCKED, LOCKED_MOVES, LOCKED_REQUIREMENTS, ONION, PORTS_MOVED, PRESENTATION,
+    PRESENTATION_ADDED, STRICTER, TEXTS_ON_ONE_LINE, UI_NONE, UI_SPLIT, WORK_LEFT, WORK_STOPPED,
+    crosses, old_paths, retired,
 };
 use domain::declaration_upgrade::Fields;
 use domain::layers::{NO_UI, layout};
@@ -31,9 +31,10 @@ pub(super) fn moves(tree: &dyn Tree, declared: &Fields, from: &str, running: &st
         moves.extend(locked_moves(tree, declared.stack.as_deref()));
     }
     // Said to a project that keeps knowledge documents, of any stack: none is read here, as `rotproof check` names
-    // each document that fails and the day it holds
-    if crosses(DAYS, from, running) && tree.found(KNOWLEDGE_DIR) == Some(true) {
+    // each document that fails and what it holds
+    if crosses(STRICTER, from, running) && tree.found(KNOWLEDGE_DIR) == Some(true) {
         moves.push(format!("{KNOWLEDGE_DIR}/: {DAYS_WRITTEN}"));
+        moves.push(format!("{KNOWLEDGE_DIR}/: {TEXTS_ON_ONE_LINE}"));
     }
     moves
 }
@@ -358,23 +359,27 @@ mod tests {
     }
 
     #[test]
-    fn crossing_the_version_that_reads_a_day_by_its_form_says_how_a_day_is_written() {
+    fn crossing_the_version_that_reads_the_records_more_strictly_says_what_a_knowledge_document_holds()
+     {
         let declared = fields("stack = \"none\"\nareas = []\n").unwrap();
         let with_knowledge = Fake::new(&[("docs/knowledge/a.md", "")]);
         // A project that keeps knowledge documents is told, whatever its stack, and no document is read or changed
         assert_eq!(
-            moves(&with_knowledge, &declared, "2.0.0-rc.2", DAYS),
-            [format!("docs/knowledge/: {DAYS_WRITTEN}")]
+            moves(&with_knowledge, &declared, "2.0.0-rc.2", STRICTER),
+            [
+                format!("docs/knowledge/: {DAYS_WRITTEN}"),
+                format!("docs/knowledge/: {TEXTS_ON_ONE_LINE}")
+            ]
         );
         assert_eq!(
             with_knowledge.text("docs/knowledge/a.md").as_deref(),
             Some("")
         );
         // One without the directory has no day to write, and an upgrade that does not cross the version says nothing
-        assert!(moves(&Fake::default(), &declared, "2.0.0-rc.2", DAYS).is_empty());
+        assert!(moves(&Fake::default(), &declared, "2.0.0-rc.2", STRICTER).is_empty());
         assert!(moves(&with_knowledge, &declared, "2.0.0-rc.1", "2.0.0-rc.2").is_empty());
-        assert!(moves(&with_knowledge, &declared, DAYS, "2.0.0").is_empty());
+        assert!(moves(&with_knowledge, &declared, STRICTER, "2.0.0").is_empty());
         // A release that follows the candidates crosses it too
-        assert_eq!(moves(&with_knowledge, &declared, "1.0.0", "2.0.0").len(), 1);
+        assert_eq!(moves(&with_knowledge, &declared, "1.0.0", "2.0.0").len(), 2);
     }
 }

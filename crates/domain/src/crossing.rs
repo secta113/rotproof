@@ -84,16 +84,27 @@ pub const LOCKED_REQUIREMENTS: &str = "Rotproof is pinned in dev of [dependency-
                                        .github/workflows/ci.yml to the lock (a new project's README says it for each \
                                        tool, as `rotproof create` writes it)";
 
-/// The version from which a day in the frontmatter of a knowledge document (the `at` of `verified`, and `stale_after`)
-/// is read by its form, as a heading of the log is: `YYYY-MM-DD` with every digit. Crossing it, `rotproof init` says so
-/// to a project that keeps knowledge documents, and rewrites none: a record is the project's.
-pub const DAYS: &str = "2.0.0-rc.3";
+/// The version from which `rotproof check` fails what it passed before, where it read a record or the code less
+/// strictly than the specification says. Crossing it, `rotproof init` says each of them to the project it applies
+/// to, so that a tree that passed and now fails is told why, and rewrites nothing: a record and the code are the
+/// project's, and `rotproof check` names each file that fails.
+pub const STRICTER: &str = "2.0.0-rc.3";
 
-/// What crossing [`DAYS`] asks of a project that keeps knowledge documents.
+/// What crossing [`STRICTER`] asks of a project that keeps knowledge documents, of a day in the frontmatter (the `at`
+/// of `verified`, and `stale_after`): it is read by its form, as a heading of the log is, `YYYY-MM-DD` with every
+/// digit.
 pub const DAYS_WRITTEN: &str = "a day in the frontmatter of a knowledge document (the at of verified, and \
                                 stale_after) is written YYYY-MM-DD with every digit now, as a heading of the log \
                                 is: `rotproof check` fails on 2026-9-5, and names the document, so write it \
                                 2026-09-05";
+
+/// What crossing [`STRICTER`] asks of a project that keeps knowledge documents, of the texts of the frontmatter: what
+/// the index lists on one line, and the strings of `match`.
+pub const TEXTS_ON_ONE_LINE: &str = "the title, the description and the tag of a knowledge document hold no control \
+                                     character (a tab too) and no line or paragraph separator of Unicode now, and \
+                                     a string of match holds none but a tab and is read without the spaces around \
+                                     it: `rotproof check` names each document that fails, and asks for `rotproof \
+                                     index` once where a string of match had spaces around it";
 
 /// Whether an upgrade from `files` to `running` crosses the version `at`.
 pub fn crosses(at: &str, files: &str, running: &str) -> bool {

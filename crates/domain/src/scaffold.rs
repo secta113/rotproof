@@ -9,7 +9,7 @@ use regex::Regex;
 
 use crate::bundle::RESERVED;
 use crate::frontmatter::yaml_quoted;
-use crate::schema::{DO_SECTION, WHEN_SECTION};
+use crate::schema::{DO_SECTION, WHEN_SECTION, match_string};
 
 // Lower-case words of letters and digits joined by single hyphens, as the slugs of a repository read in a list
 static SLUG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-z0-9]+(?:-[a-z0-9]+)*$").unwrap());
@@ -100,23 +100,12 @@ fn scalar(text: &str) -> String {
     }
 }
 
-/// The strings of `match`, trimmed, each on one line and named once, or why they cannot be written: `match` is read by
-/// `schema.rs` with the same rules.
+/// The strings of `match`, each as `schema::match_string` keeps it and named once, or why they cannot be written:
+/// the rule is the one the document is read by.
 fn match_strings(strings: &[String]) -> Result<Vec<String>, String> {
     let mut found: Vec<String> = Vec::new();
     for string in strings {
-        let string = string.trim();
-        if string.is_empty() {
-            return Err(
-                "a --match string is empty: write the part of the output that stays".into(),
-            );
-        }
-        if string.chars().any(char::is_control) {
-            return Err(format!(
-                "--match {string:?} holds a line break or another control character: a string is one line of what is \
-                 seen"
-            ));
-        }
+        let string = match_string(string).map_err(|why| format!("--match: {why}"))?;
         if found.iter().any(|seen| seen == string) {
             return Err(format!("--match {string:?} is named twice"));
         }
@@ -230,6 +219,7 @@ mod tests {
             "日本語",
             "'q'",
             "  padded  ",
+            "tab\there",
         ];
         let text = document("odd", "ops", Some(&strings(&odd))).unwrap();
         match knowledge_doc(&filled(&text)) {
@@ -247,7 +237,8 @@ mod tests {
             (vec![""], "empty"),
             (vec!["   "], "empty"),
             (vec!["a\nb"], "control"),
-            (vec!["a\tb"], "control"),
+            (vec!["a\u{1b}b"], "control"),
+            (vec!["a\u{2028}b"], "control"),
             (vec!["403", "403"], "twice"),
             (vec!["403", " 403 "], "twice"),
         ] {

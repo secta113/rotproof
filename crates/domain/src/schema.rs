@@ -234,8 +234,32 @@ fn knowledge_fields(fields: &mut Fields) -> Option<Knowledge> {
     })
 }
 
+/// Whether `c` ends a line or cannot be seen in one: a control character (a line break, a tab, ESC, NUL, U+0085) or
+/// one of the two separators Unicode has for a line and a paragraph (U+2028, U+2029), which a reader of text may
+/// break a line at as it does at a line break.
+fn breaks_a_line(c: char) -> bool {
+    c.is_control() || matches!(c, '\u{2028}' | '\u{2029}')
+}
+
+/// A string of `match` as it is kept and compared, without the spaces around it, or why it is none: it is empty, or
+/// holds what [`breaks_a_line`] names. A tab is kept: the output a string is copied from may hold one. The one rule
+/// for the document as it is read and for `rotproof new --match`, which writes it.
+pub(crate) fn match_string(written: &str) -> Result<&str, String> {
+    let string = written.trim();
+    if string.is_empty() {
+        return Err("empty: write the part of the output that stays".into());
+    }
+    if let Some(c) = string.chars().find(|c| *c != '\t' && breaks_a_line(*c)) {
+        return Err(format!(
+            "{string:?} holds {c:?}, a line break or another control character: a string is one line of what is \
+             seen (a tab may stand in it)"
+        ));
+    }
+    Ok(string)
+}
+
 /// The strings an alarm is found by: a list of short texts, each on one line and named once, as they appear in what is
-/// observed (an error message, an exit code, an HTTP status).
+/// observed (an error message, an exit code, an HTTP status), each as [`match_string`] keeps it.
 fn match_strings(value: &Yaml) -> Result<Vec<String>, String> {
     let Yaml::Array(list) = value else {
         return Err(format!(
@@ -248,7 +272,7 @@ fn match_strings(value: &Yaml) -> Result<Vec<String>, String> {
         .iter()
         .map(|value| match value {
             Yaml::Integer(n) => Ok(n.to_string()),
-            other => one_line(other),
+            other => text(other).and_then(|s| match_string(&s).map(str::to_string)),
         })
         .collect::<Result<_, _>>()?;
     if found.is_empty() {
@@ -447,13 +471,19 @@ fn non_empty_text(value: &Yaml) -> Result<String, String> {
 }
 
 /// A text the index lists on one line. A line break would end the entry there, and what follows it could read as a
-/// heading or an entry of its own.
+/// heading or an entry of its own; any other character of [`breaks_a_line`], a tab too, is not seen in the entry or
+/// breaks it for a reader that takes it for a line break.
 fn one_line(value: &Yaml) -> Result<String, String> {
     non_empty_text(value).and_then(|s| {
         if s.contains(['\n', '\r']) {
             Err(format!(
                 "on more than one line, and the index lists it on one (in YAML, write it on one line, or fold it \
                  with >-, which keeps no line break at the end): {s:?}"
+            ))
+        } else if let Some(c) = s.chars().find(|c| breaks_a_line(*c)) {
+            Err(format!(
+                "holds {c:?}, a control character or a line separator, and the index lists it on one line: take it \
+                 out: {s:?}"
             ))
         } else {
             Ok(s)
@@ -821,13 +851,55 @@ Check the trusted publisher on PyPI, and run the release workflow again.
             (
                 "a string on two lines",
                 ALARM.replace("match: [403, trusted publisher]", "match: [\"a\\nb\"]"),
-                "on more than one line",
+                "a line break or another control character",
+            ),
+            (
+                "a string with an escape character",
+                ALARM.replace("match: [403, trusted publisher]", "match: [\"a\\eb\"]"),
+                "a line break or another control character",
+            ),
+            (
+                "a string with a line separator of Unicode",
+                ALARM.replace("match: [403, trusted publisher]", "match: [\"a\\Lb\"]"),
+                "a line break or another control character",
+            ),
+            (
+                "a string twice, but for the spaces around it",
+                ALARM.replace("match: [403, trusted publisher]", "match: [\"  403 \", \"403\"]"),
+                "\"403\" is named twice",
+            ),
+            (
+                "a string of spaces",
+                ALARM.replace("match: [403, trusted publisher]", "match: [\"  \"]"),
+                "match: empty",
+            ),
+            (
+                "a title with a tab",
+                ALARM.replace("title: PyPI refuses the upload", "title: \"a\\tb\""),
+                "title: holds '\\t', a control character or a line separator",
+            ),
+            (
+                "a description with a paragraph separator of Unicode",
+                ALARM.replace(
+                    "description: What to do when the release workflow cannot publish to PyPI.",
+                    "description: \"a\\Pb\"",
+                ),
+                "description: holds '\\u{2029}', a control character or a line separator",
             ),
         ];
         for (name, text, said) in bad {
             let why = knowledge_doc(&text).err().unwrap_or_default();
             assert!(why.contains(said), "{name}: {why:?}");
         }
+        // A tab stands in a string, and the spaces around a string are not kept
+        let kept = ALARM.replace(
+            "match: [403, trusted publisher]",
+            "match: [\"a\\tb\", \"  403 \"]",
+        );
+        let Ok(KnowledgeDoc::Knowledge(doc, _)) = knowledge_doc(&kept) else {
+            panic!("{:?}", knowledge_doc(&kept).err());
+        };
+        assert_eq!(doc.matches, ["a\tb", "403"]);
     }
 
     #[test]

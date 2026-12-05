@@ -338,7 +338,7 @@ mod tests {
                 doc(
                     "Publish",
                     "operations",
-                    "match: [403, \"`x` \"]\n",
+                    "match: [403, \"`x`\"]\n",
                     alarm_body,
                 ),
             ),
@@ -366,7 +366,7 @@ mod tests {
             [
                 "# When something happens",
                 // A string with a backtick at its end is still shown as it is
-                "* [Publish](publish.md) - D. | When: The publish job prints 403. | Match: `403`, `` `x`  ``",
+                "* [Publish](publish.md) - D. | When: The publish job prints 403. | Match: `403`, `` `x` ``",
                 "* [Quiet](quiet.md) - D. | When: The publish job prints 403.",
                 "# billing",
                 "* [API](api.md) - D.",
