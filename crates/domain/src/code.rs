@@ -610,6 +610,18 @@ pub fn without_query(specifier: &str) -> &str {
     specifier.split('?').next().unwrap_or(specifier)
 }
 
+/// The scheme `specifier` starts with and what follows its colon, when it starts with one as RFC 3986 writes a scheme
+/// (a letter, then letters, digits, `+`, `-` and `.`): `node:fs` is `node` and `fs`, `web+x:y` is `web+x` and `y`.
+/// `None` for `./a:b`, `@x:y/z` and `1a:b`, whose colon makes no scheme. Node reads a specifier as a URL by the same
+/// form, so every check that asks whether a specifier names a package asks here.
+pub fn scheme(specifier: &str) -> Option<(&str, &str)> {
+    let (scheme, rest) = specifier.split_once(':')?;
+    let mut chars = scheme.chars();
+    let written = chars.next().is_some_and(|c| c.is_ascii_alphabetic())
+        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'));
+    written.then_some((scheme, rest))
+}
+
 /// Whether `specifier` is relative to the file that imports it: `.`, `..`, or a path that starts with either.
 fn is_relative(specifier: &str) -> bool {
     specifier == "."

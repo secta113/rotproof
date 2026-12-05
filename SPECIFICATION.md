@@ -678,7 +678,11 @@ is judged by the name", after TypeScript's (`std::env`, the clocks, the methods 
 - **The table is matched before the manifest.** A bare `fs` is Node's `fs` even when `package.json` lists a package of
   that name: the table decides, and the dependencies check is a rule of its own. **A scheme other than `node:`**
   (`bun:`, `npm:`, `jsr:`, `https:`, `data:`, `virtual:`, any URL) **fails in an inner layer**, as what it names cannot
-  be judged; it is approved by the scheme (`bun:`).
+  be judged; it is approved by the scheme (`bun:`). A specifier starts with a scheme, for this check and for the
+  dependencies check, when what is before its first colon is written as RFC 3986 writes a scheme: a letter, then
+  letters, digits, `+`, `-` and `.` (`web+x:y`, `ms2:y` and `c:y`, as Node reads them; not `./a:b`, `@x:y/z` or
+  `1a:b`). A specifier is placed before it is read as a scheme: one that lands in the project as the direction check
+  places it, through an alias whose key holds a colon (`"app:*"` in `paths`), is a file of the project and no scheme.
 
 **The table, by stack.** An entry is the module or the item; a module is matched with what is under it.
 

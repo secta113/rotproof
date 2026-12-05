@@ -49,7 +49,7 @@ pub use table::listing;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::code::{How, Import, Method, Use, split_typescript_name};
+use crate::code::{How, Import, Method, Use, scheme, split_typescript_name};
 use crate::forbidden::{Forbidden, Rule};
 use crate::layers::{Language, Place};
 use crate::rust::{Item, Token, code, items, paths, tokens, without_tests};
@@ -269,24 +269,20 @@ fn python_found(line: usize, dotted: &str) -> Option<Found> {
 }
 
 /// The entry of Node's table a specifier is, with `node:` or without it, and what it is of when it is another scheme.
-fn typescript_entry(specifier: &str) -> Option<(String, Cause)> {
-    let Some((scheme, rest)) = specifier
-        .split_once(':')
-        .filter(|(scheme, _)| is_scheme(scheme))
-    else {
+/// `None` too for a scheme other than `node:` when the specifier is among `own`, those that land in the project: an
+/// alias whose key holds a colon (`"app:*"` in `paths`) names a file of the project, which the direction check
+/// judges.
+fn typescript_entry(specifier: &str, own: &BTreeSet<String>) -> Option<(String, Cause)> {
+    let Some((scheme, rest)) = scheme(specifier) else {
         return node_entry(specifier, false).map(|entry| (entry, Cause::Used));
     };
     if scheme == "node" {
         return node_entry(rest, true).map(|entry| (entry, Cause::Used));
     }
+    if own.contains(specifier) {
+        return None;
+    }
     Some((format!("{scheme}:"), Cause::Scheme(specifier.to_string())))
-}
-
-/// Whether `text` is a scheme as RFC 3986 writes one.
-fn is_scheme(text: &str) -> bool {
-    let mut chars = text.chars();
-    chars.next().is_some_and(|c| c.is_ascii_alphabetic())
-        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
 }
 
 /// `names`, each in backticks, separated by commas: `` `a`, `b` ``.
@@ -325,10 +321,18 @@ fn node_entry(name: &str, prefixed: bool) -> Option<String> {
 /// `window.` and `globalThis.` do not change) is I/O unless it is on the allowlist, and the clock, randomness, the
 /// terminal and the arguments are groups. A name in a type position and the operand of `typeof` are never judged, by
 /// the table or by the name.
-pub fn in_typescript(imports: &[(usize, Import)], uses: &[Use]) -> Vec<Found> {
+///
+/// `own` holds the specifiers of the file that land in the project, through an alias or as a unit's package: one
+/// that starts with a scheme other than `node:` is then no scheme but the project's own name for a file. It changes
+/// nothing else: `fs` is Node's `fs` wherever an alias takes it.
+pub fn in_typescript(
+    imports: &[(usize, Import)],
+    uses: &[Use],
+    own: &BTreeSet<String>,
+) -> Vec<Found> {
     let mut found = Vec::new();
     for (line, import) in imports {
-        let Some((entry, cause)) = typescript_entry(&import.specifier) else {
+        let Some((entry, cause)) = typescript_entry(&import.specifier, own) else {
             continue;
         };
         // The module itself, and each name taken from it
@@ -354,7 +358,7 @@ pub fn in_typescript(imports: &[(usize, Import)], uses: &[Use]) -> Vec<Found> {
             found.extend(typescript::judge(used));
             continue;
         };
-        let Some((entry, cause)) = typescript_entry(&module) else {
+        let Some((entry, cause)) = typescript_entry(&module, own) else {
             continue;
         };
         let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
@@ -846,7 +850,7 @@ mod tests {
                 )
             })
             .collect();
-        in_typescript(&imports, &[])
+        in_typescript(&imports, &[], &BTreeSet::new())
             .into_iter()
             .map(|f| (f.entry, f.cause))
             .collect()
@@ -948,6 +952,28 @@ mod tests {
     }
 
     #[test]
+    fn a_scheme_the_project_lands_in_itself_is_no_scheme_and_a_module_of_node_stays_one() {
+        let import = |specifier: &str| {
+            (
+                1,
+                Import {
+                    specifier: specifier.to_string(),
+                    names: Vec::new(),
+                },
+            )
+        };
+        let imports = [import("app:other"), import("bun:sqlite"), import("fs")];
+        let uses = [typescript_use(2, "\"app:other\".load", How::Value)];
+        // An alias of the project names `app:other`, and `fs` too: the table still decides for `fs`
+        let own = BTreeSet::from(["app:other".to_string(), "fs".to_string()]);
+        let found: Vec<String> = in_typescript(&imports, &uses, &own)
+            .into_iter()
+            .map(|f| f.entry)
+            .collect();
+        assert_eq!(found, ["bun:", "fs"]);
+    }
+
+    #[test]
     fn the_names_taken_and_used_under_a_node_module_are_said() {
         let imports = [(
             1,
@@ -964,7 +990,7 @@ mod tests {
             typescript_use(6, "\"react\".default.useState", How::Value),
             typescript_use(7, "Math.max", How::Value),
         ];
-        let found = in_typescript(&imports, &uses);
+        let found = in_typescript(&imports, &uses, &BTreeSet::new());
         assert_eq!(
             found
                 .iter()
@@ -996,7 +1022,7 @@ mod tests {
             typed,
             typescript_use(4, "\"fs\".readFileSync", How::Value),
         ];
-        let found = in_typescript(&imports, &uses);
+        let found = in_typescript(&imports, &uses, &BTreeSet::new());
         assert_eq!(
             found
                 .iter()
@@ -1023,7 +1049,7 @@ mod tests {
             typescript_use(5, "process.env.A", How::Value),
             typescript_use(6, "window", How::TypeOf),
         ];
-        let found = in_typescript(&imports, &uses);
+        let found = in_typescript(&imports, &uses, &BTreeSet::new());
         assert_eq!(
             found
                 .iter()
@@ -1053,6 +1079,7 @@ mod tests {
         let found = in_typescript(
             &[],
             &[typescript_use(1, "localStorage.getItem", How::Value)],
+            &BTreeSet::new(),
         );
         let said = |layer: &str| {
             findings(
