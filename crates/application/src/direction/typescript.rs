@@ -51,8 +51,13 @@ pub(super) fn typescript<'a>(
             .collect(),
         ..Direction::default()
     };
-    let mut files = layer_files(tree, layout, places, str::to_string)?;
-    files.extend(entry_files(tree, entries));
+    let files = layer_files(
+        tree,
+        layout,
+        places,
+        entry_files(tree, entries),
+        str::to_string,
+    )?;
     let mut landings = Landings::new(tree, parsers, layout.language);
     for (path, from) in files {
         // A test is no code of a layer: its imports are no layer's, as the imports of Python's `tests/` are read by no
@@ -456,12 +461,12 @@ mod tests {
         assert_eq!(
             details(&found),
             [
-                "packages/billing/src/application/play.ts:1: imports ../../../db/src/index \
-                 (packages/db/src/index), in the unit db outside its layers; import a layer by its path, such as \
-                 ../../../db/src/protocol/inbound",
                 "apps/web/src/composition/wire.ts:1: imports ../../../../packages/billing/src/index \
                  (packages/billing/src/index), in the unit billing outside its layers; import a layer by its path, \
-                 such as ../../../../packages/billing/src/protocol/inbound"
+                 such as ../../../../packages/billing/src/protocol/inbound",
+                "packages/billing/src/application/play.ts:1: imports ../../../db/src/index \
+                 (packages/db/src/index), in the unit db outside its layers; import a layer by its path, such as \
+                 ../../../db/src/protocol/inbound"
             ]
         );
     }
@@ -596,8 +601,6 @@ mod tests {
         assert_eq!(
             details(&found),
             [
-                "packages/db/src/domain/row.ts:1: imports @acme/billing/src/domain (packages/billing/src/domain), \
-                 in domain of unit billing; the shared unit db imports only shared units, and billing is not shared",
                 &format!(
                     "apps/web/src/composition/wire.ts:1: imports @acme/billing/src/domain \
                      (packages/billing/src/domain), in domain of unit billing; {wired}"
@@ -606,6 +609,8 @@ mod tests {
                     "apps/web/src/composition/wire.ts:2: imports @acme/billing/src/application/index \
                      (packages/billing/src/application/index), in application of unit billing; {wired}"
                 ),
+                "packages/db/src/domain/row.ts:1: imports @acme/billing/src/domain (packages/billing/src/domain), \
+                 in domain of unit billing; the shared unit db imports only shared units, and billing is not shared",
             ]
         );
     }

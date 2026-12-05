@@ -1,6 +1,7 @@
 //! The size of the code of a project, read from the tree: for each unit, how many files and lines of code each layer
-//! and level holds, the entry files, and the code in the paths `moving` and `unchecked` list, and the files of a layer
-//! with the most lines. `rotproof sizes` prints it, and `rotproof check` sums it up in a line.
+//! and level holds, the entry files (with the package file of a unit, which is counted as one), and the code in the
+//! paths `moving` and `unchecked` list, and the files of a layer with the most lines. `rotproof sizes` prints it, and
+//! `rotproof check` sums it up in a line.
 //!
 //! A line of code is counted by `domain::sizes`. The files are the ones the checks of what the program does read
 //! (`tree::program_files`): a test is none, and no file is counted twice. Nothing here fails: a file that cannot be
@@ -9,12 +10,12 @@
 use std::collections::BTreeSet;
 use std::io;
 
-use crate::direction::{present_places, test_dirs};
+use crate::direction::{outside_the_layers, present_places, test_dirs};
 use crate::tree::{entry_files, exactly, program_files, program_files_in, read_code};
 use domain::declaration::{Declared, MOVING, UNCHECKED};
 use domain::definitions::Kind;
 use domain::direction::DOMAIN;
-use domain::layers::{Language, Layout, table};
+use domain::layers::{Language, Layout};
 use domain::paths::{file_name, inside, within};
 use domain::sizes::{lines_of_code, spans};
 use protocol::inbound::{Defined, Longest, Part, Size, Sizes, UnitSizes};
@@ -45,7 +46,7 @@ pub fn measure(tree: &dyn Tree, parsers: &dyn Parsers, declared: &Declared) -> i
     let mut moving = outside(tree, parsers, declared, layout, Part::Moving)?;
     let mut unchecked = outside(tree, parsers, declared, layout, Part::Unchecked)?;
     let places = present_places(tree, declared);
-    let entries = declared.entries(&table());
+    let entries = outside_the_layers(tree, declared, layout)?;
     let mut units = Vec::new();
     for (i, unit) in declared.units.iter().enumerate() {
         let mut parts = Vec::new();
@@ -502,6 +503,27 @@ mod tests {
         assert_eq!(part(&sizes, 1, "moving"), (1, 3));
         assert_eq!(part(&sizes, 2, "moving"), (1, 1));
         assert_eq!(part(&sizes, 2, "unchecked"), (1, 1));
+    }
+
+    #[test]
+    fn the_package_file_of_a_unit_is_counted_with_its_entry_files() {
+        let declaration = format!(
+            "{PYTHON}\n[[unit]]\nname = \"app\"\npath = \"app\"\nentry = [\"app/__main__.py\"]\n"
+        );
+        let sizes = measured(
+            &declaration,
+            &[
+                ("app/__init__.py", "a = 1\nb = 2\n"),
+                ("app/__main__.py", "c = 3\n"),
+                ("app/domain/__init__.py", "d = 4\n"),
+            ],
+        );
+        assert_eq!(part(&sizes, 0, "entry"), (2, 3));
+        // The package file of a layer is the layer's
+        assert_eq!(part(&sizes, 0, "domain"), (1, 1));
+        // With no entry file there, the package file is the row alone
+        let sizes = measured(&declaration, &[("app/__init__.py", "a = 1\n")]);
+        assert_eq!(part(&sizes, 0, "entry"), (1, 1));
     }
 
     #[test]

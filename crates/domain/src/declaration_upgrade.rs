@@ -51,6 +51,8 @@ pub struct Fields {
     /// `None` when the declaration has no `files`
     pub files: Option<String>,
     pub declined: Vec<String>,
+    /// Whether the declaration has a `[[unit]]` table
+    pub units: bool,
 }
 
 /// The fields of the declaration `text` an upgrade needs, or why they cannot be read.
@@ -87,6 +89,7 @@ pub fn fields(text: &str) -> Result<Fields, String> {
         absent: names("absent")?,
         files: string("files")?,
         declined: names("declined")?,
+        units: document.get("unit").is_some(),
     })
 }
 

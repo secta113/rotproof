@@ -72,7 +72,7 @@ use oxc_semantic::{ReferenceId, Scoping, SymbolId};
 use domain::code::{First, How, Use, typescript_name};
 use domain::text::line_of;
 
-use super::{literal, module_argument};
+use super::{is_global_require, literal, module_argument};
 
 /// The names of the global object: what it holds is a global, so `window.fetch` is `fetch`.
 const GLOBAL_OBJECTS: [&str; 4] = ["globalThis", "window", "self", "global"];
@@ -134,15 +134,8 @@ fn required(scoping: &Scoping, expression: &Expression) -> Option<(String, Vec<S
             Some((module, path))
         }
         Expression::CallExpression(call) => {
-            let Expression::Identifier(callee) = &call.callee else {
-                return None;
-            };
             // The global `require`, not a name the file binds
-            let global = callee.name == "require"
-                && callee
-                    .reference_id
-                    .get()
-                    .is_some_and(|id| scoping.get_reference(id).symbol_id().is_none());
+            let global = is_global_require(scoping, &call.callee);
             let module = module_argument(&call.arguments)?;
             global.then(|| (module.to_string(), Vec::new()))
         }

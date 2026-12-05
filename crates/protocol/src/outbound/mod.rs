@@ -29,7 +29,18 @@ pub trait Tree {
     /// The paths, from the root with `/`, come in the byte order of the whole path (as `String` compares), whatever
     /// order the file system lists them in, so what a check finds file by file is printed in the same order on every
     /// machine. A check relies on this and does not sort again.
+    ///
+    /// A link is followed: a file it leads to is a file where the link is, and the files of a directory it leads to
+    /// are files below the link, so the code a link brings into a layer is read as the layer's. A file that two
+    /// paths lead to is listed at both. A link that cannot be followed is left out, and `links` names it.
     fn files(&self, dir: &str) -> io::Result<Vec<String>>;
+    /// Every link the walk of `files` meets in `dir` and below, in the byte order of their paths, each with why it
+    /// is left out of the walk, or `None` when it is followed: one that leads to a directory it is in would be
+    /// walked without end, and one that leads to nothing has nothing to read. A link the walk does not come to (in
+    /// what `.gitignore` excludes, or hidden) is not named, as nothing reads it. A tree that holds no link has none.
+    fn links(&self, _dir: &str) -> io::Result<Vec<(String, Option<String>)>> {
+        Ok(Vec::new())
+    }
     /// Whether the project's own `.gitignore` files exclude the file or directory at `path`, hidden or not: whether
     /// `files` would leave it out if it left out no hidden file. `false` for a path that is not there. The same
     /// `.gitignore` files as `files` reads, so the answer is the same on every machine that has the path.

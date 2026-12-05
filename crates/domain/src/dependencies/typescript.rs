@@ -6,7 +6,7 @@
 //! package when the manifest lists it ([`Specifier::Bare`]). A specifier that names a package is its name and not its
 //! subpath: `lodash/fp` is `lodash`, and `@shop/kernel/utils` is `@shop/kernel`.
 
-use crate::code::without_query;
+use crate::code::{scheme, without_query};
 
 /// What a specifier of an import needs.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -91,10 +91,7 @@ pub fn specifier(specifier: &str) -> Specifier {
         return Specifier::Neither;
     }
     // A scheme (`node:`, `npm:`, `bun:`, `jsr:`, `data:`, `https:`, `virtual:`) names no package of the manifest
-    if let Some((scheme, _)) = specifier.split_once(':')
-        && !scheme.is_empty()
-        && scheme.chars().all(|c| c.is_ascii_alphabetic())
-    {
+    if scheme(specifier).is_some() {
         return Specifier::Neither;
     }
     let name = package_name(specifier);
@@ -151,6 +148,11 @@ mod tests {
             "bun:sqlite",
             "virtual:uno.css",
             "https://esm.sh/x",
+            // A scheme is written with digits, `+`, `-` and `.` after its first letter too
+            "ms2:foo",
+            "web+x:foo",
+            "x-y.z:foo",
+            "ms2:foo?raw",
             "",
         ] {
             assert_eq!(specifier(text), Specifier::Neither, "{text}");

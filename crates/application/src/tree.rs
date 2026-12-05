@@ -115,11 +115,14 @@ pub fn lookup(tree: &dyn Tree, start: &str, rel: &str) -> Lookup {
 pub fn exactly(tree: &dyn Tree, rel: &str) -> Result<(String, bool), String> {
     match lookup(tree, "", rel) {
         Lookup::Found { path, is_dir } => Ok((path, is_dir)),
-        Lookup::Spelled(on_disk) => Err(format!(
-            "missing: {rel} ({on_disk} is there: names are compared exactly, as Linux and GitHub compare them)"
-        )),
+        Lookup::Spelled(on_disk) => Err(format!("missing: {rel} ({})", spelled(&on_disk))),
         Lookup::Missing => Err(format!("missing: {rel}")),
     }
+}
+
+/// What is said of a path that is there only as `on_disk`, under another spelling.
+pub fn spelled(on_disk: &str) -> String {
+    format!("{on_disk} is there: names are compared exactly, as Linux and GitHub compare them")
 }
 
 /// Whether `path` names a file exactly, as [`exactly`] reads it: not a directory, and not there only as Windows reads
@@ -170,6 +173,16 @@ pub fn named_file(tree: &dyn Tree, path: &str, noun: &str) -> io::Result<Named> 
     };
     let (text, was) = read_written(tree, &found)?;
     Ok(Named::Text { text, was })
+}
+
+/// What is said of each link in the tree that the walk of the files leaves out ([`Tree::links`]): no check reads
+/// what is behind it, so it fails until it is taken out or leads to what it should.
+pub fn unfollowed(tree: &dyn Tree) -> io::Result<Vec<String>> {
+    Ok(tree
+        .links("")?
+        .into_iter()
+        .filter_map(|(path, why)| Some(format!("{path}: {}", why?)))
+        .collect())
 }
 
 /// The entry files that are there as files, each with itself as its place. They are code outside the layers, so the
@@ -271,6 +284,38 @@ pub fn program_files(
     program_files_in(tree, layout, &dir, what, found)
 }
 
+/// What a check of what the program does judges, with the text of each file and the place it was read for: the files
+/// of each of `layers` that are no test ([`program_files`]), and the entry files of `entries` that are there, each its
+/// own place, all in the byte order of the whole path.
+///
+/// The tree gives the files of one directory in that order, but the layers are walked one by one, in the order they
+/// are given in, and the entry files come after them: this is the one place that puts them in the order every check
+/// lists its findings in, so a check that goes through what it gives does not sort again.
+pub(crate) fn judged_files<'a>(
+    tree: &dyn Tree,
+    layout: &Layout,
+    layers: impl IntoIterator<Item = &'a Place>,
+    entries: &'a [Place],
+    what: &str,
+    found: &mut Vec<String>,
+) -> io::Result<Vec<(String, String, &'a Place)>> {
+    let mut files = Vec::new();
+    for layer in layers {
+        files.extend(
+            program_files(tree, layout, layer, what, found)?
+                .into_iter()
+                .map(|(path, source)| (path, source, layer)),
+        );
+    }
+    for (path, entry) in entry_files(tree, entries) {
+        if let Some(source) = read_code(tree, &path, what, found)? {
+            files.push((path, source, entry));
+        }
+    }
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(files)
+}
+
 /// The code of the directory `dir` that is no test, as [`program_files`] says it for a layer: the same rules, for a
 /// directory that is no layer (code that is `unchecked` or `moving`), and, in Rust, the files of the directory
 /// whatever it is (no `src/` is looked for).
@@ -346,6 +391,8 @@ pub mod fake {
         ignored: RefCell<BTreeSet<String>>,
         /// The paths whose bytes are not UTF-8: reading one fails as a real file's would
         not_text: RefCell<BTreeSet<String>>,
+        /// The links the walk meets, each with why it is not followed when it is not
+        links: RefCell<Vec<(String, Option<String>)>>,
     }
 
     impl Fake {
@@ -357,6 +404,13 @@ pub mod fake {
         /// Exclude `path`, and what is below it, as a `.gitignore` of the project does: `files` leaves it out
         pub fn ignore(&self, path: &str) {
             self.ignored.borrow_mut().insert(path.to_string());
+        }
+
+        /// Make `path` a link the walk meets: one it follows, or with `why`, one it leaves out
+        pub fn link(&self, path: &str, why: Option<&str>) {
+            self.links
+                .borrow_mut()
+                .push((path.to_string(), why.map(str::to_string)));
         }
 
         pub fn new(files: &[(&str, &str)]) -> Self {
@@ -429,6 +483,10 @@ pub mod fake {
                 .filter(|path| !self.ignored(path))
                 .cloned()
                 .collect())
+        }
+
+        fn links(&self, _dir: &str) -> io::Result<Vec<(String, Option<String>)>> {
+            Ok(self.links.borrow().clone())
         }
 
         fn ignored(&self, path: &str) -> bool {
@@ -536,6 +594,18 @@ mod tests {
             exactly(&tree, "readme.md")
                 .unwrap_err()
                 .contains("README.md is there")
+        );
+    }
+
+    #[test]
+    fn a_link_the_walk_leaves_out_is_said_with_why_and_one_it_follows_is_not() {
+        let tree = Fake::new(&[("domain/a.py", "")]);
+        assert!(unfollowed(&tree).unwrap().is_empty());
+        tree.link("domain/lib", None);
+        tree.link("domain/loop", Some("leads to domain, a directory it is in"));
+        assert_eq!(
+            unfollowed(&tree).unwrap(),
+            ["domain/loop: leads to domain, a directory it is in"]
         );
     }
 

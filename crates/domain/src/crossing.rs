@@ -1,5 +1,5 @@
-//! What `rotproof init` says to a project when an upgrade crosses a version that changed what the layers are: which
-//! versions those are, what each moved, and whether an upgrade crosses one.
+//! What `rotproof init` says to a project when an upgrade crosses a version that changed what the layers are, or how
+//! a record is written: which versions those are, what each moved, and whether an upgrade crosses one.
 //!
 //! Rotproof moves none of it. A layer that was split or renamed has code in it that no machine can place, so an
 //! upgrade says where each part goes and leaves it to the project, and `rotproof check` fails until it is done. The
@@ -83,6 +83,48 @@ pub const LOCKED_REQUIREMENTS: &str = "Rotproof is pinned in dev of [dependency-
                                        the pin there, take the file out, and change the install step of \
                                        .github/workflows/ci.yml to the lock (a new project's README says it for each \
                                        tool, as `rotproof create` writes it)";
+
+/// The version from which `rotproof check` fails what it passed before, where it read a record or the code less
+/// strictly than the specification says. Crossing it, `rotproof init` says each of them to the project it applies
+/// to, so that a tree that passed and now fails is told why, and rewrites nothing: a record and the code are the
+/// project's, and `rotproof check` names each file that fails.
+pub const STRICTER: &str = "2.0.0-rc.3";
+
+/// What crossing [`STRICTER`] asks of a project that keeps knowledge documents, of a day in the frontmatter (the `at`
+/// of `verified`, and `stale_after`): it is read by its form, as a heading of the log is, `YYYY-MM-DD` with every
+/// digit.
+pub const DAYS_WRITTEN: &str = "a day in the frontmatter of a knowledge document (the at of verified, and \
+                                stale_after) is written YYYY-MM-DD with every digit now, as a heading of the log \
+                                is: `rotproof check` fails on 2026-9-5, and names the document, so write it \
+                                2026-09-05";
+
+/// What crossing [`STRICTER`] asks of a project that keeps knowledge documents, of the texts of the frontmatter: what
+/// the index lists on one line, and the strings of `match`.
+pub const TEXTS_ON_ONE_LINE: &str = "the title, the description and the tag of a knowledge document hold no control \
+                                     character (a tab too) and no line or paragraph separator of Unicode now, and \
+                                     a string of match holds none but a tab and is read without the spaces around \
+                                     it: `rotproof check` names each document that fails, and asks for `rotproof \
+                                     index` once where a string of match had spaces around it";
+
+/// What crossing [`STRICTER`] asks of a project that keeps knowledge documents, of the files `rotproof index` and
+/// `rotproof create` write there.
+pub const INDEX_SPELLED: &str = "`rotproof index` and `rotproof create` write no index file now when one is there \
+                                 only under another spelling (Index.md, Rules.md), on Linux too, where they wrote \
+                                 the file beside it: they name it and exit 2, so rename it as they say";
+
+/// What crossing [`STRICTER`] says to a project whose tree holds a link.
+pub const LINKS_FOLLOWED: &str = "a link in the tree is read as what it leads to now: the code a link brings into a \
+                                  layer is checked and counted as the layer's, where it was read by no check, \
+                                  and `rotproof check` fails a link that leads to nothing or to a directory it \
+                                  is in, and names it";
+
+/// What crossing [`STRICTER`] asks of a Python project that declares units: the package file of a unit is read as
+/// its entry files are.
+pub const PACKAGE_FILE_JUDGED: &str = "the __init__.py directly in the path of a unit is read as the unit's entry \
+                                       files are now: `rotproof check` fails a read of the environment in it \
+                                       (only infrastructure reads the environment: read it there into a \
+                                       settings type, and let composition pass that on), and `rotproof sizes` \
+                                       counts its lines in the row entry";
 
 /// Whether an upgrade from `files` to `running` crosses the version `at`.
 pub fn crosses(at: &str, files: &str, running: &str) -> bool {

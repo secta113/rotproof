@@ -19,6 +19,9 @@ use crate::frontmatter::{Sections, first_heading, split};
 /// A datetime with a time zone, as OKF writes every timestamp.
 pub type Time = DateTime<FixedOffset>;
 
+// The form of a day, before the calendar is asked whether it is one
+static DAY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\d{4}-\d{2}-\d{2}$").unwrap());
+
 pub const CLOSED_SECTION: &str = "Resolution";
 /// The fields one type reads and the other does not, each with the type that reads it, such as a knowledge document's
 /// `follows`. Found from the readers, so a field added to a type is in it with no list to update. On a type that does
@@ -231,8 +234,32 @@ fn knowledge_fields(fields: &mut Fields) -> Option<Knowledge> {
     })
 }
 
+/// Whether `c` ends a line or cannot be seen in one: a control character (a line break, a tab, ESC, NUL, U+0085) or
+/// one of the two separators Unicode has for a line and a paragraph (U+2028, U+2029), which a reader of text may
+/// break a line at as it does at a line break.
+fn breaks_a_line(c: char) -> bool {
+    c.is_control() || matches!(c, '\u{2028}' | '\u{2029}')
+}
+
+/// A string of `match` as it is kept and compared, without the spaces around it, or why it is none: it is empty, or
+/// holds what [`breaks_a_line`] names. A tab is kept: the output a string is copied from may hold one. The one rule
+/// for the document as it is read and for `rotproof new --match`, which writes it.
+pub(crate) fn match_string(written: &str) -> Result<&str, String> {
+    let string = written.trim();
+    if string.is_empty() {
+        return Err("empty: write the part of the output that stays".into());
+    }
+    if let Some(c) = string.chars().find(|c| *c != '\t' && breaks_a_line(*c)) {
+        return Err(format!(
+            "{string:?} holds {c:?}, a line break or another control character: a string is one line of what is \
+             seen (a tab may stand in it)"
+        ));
+    }
+    Ok(string)
+}
+
 /// The strings an alarm is found by: a list of short texts, each on one line and named once, as they appear in what is
-/// observed (an error message, an exit code, an HTTP status).
+/// observed (an error message, an exit code, an HTTP status), each as [`match_string`] keeps it.
 fn match_strings(value: &Yaml) -> Result<Vec<String>, String> {
     let Yaml::Array(list) = value else {
         return Err(format!(
@@ -245,7 +272,7 @@ fn match_strings(value: &Yaml) -> Result<Vec<String>, String> {
         .iter()
         .map(|value| match value {
             Yaml::Integer(n) => Ok(n.to_string()),
-            other => one_line(other),
+            other => text(other).and_then(|s| match_string(&s).map(str::to_string)),
         })
         .collect::<Result<_, _>>()?;
     if found.is_empty() {
@@ -444,13 +471,19 @@ fn non_empty_text(value: &Yaml) -> Result<String, String> {
 }
 
 /// A text the index lists on one line. A line break would end the entry there, and what follows it could read as a
-/// heading or an entry of its own.
+/// heading or an entry of its own; any other character of [`breaks_a_line`], a tab too, is not seen in the entry or
+/// breaks it for a reader that takes it for a line break.
 fn one_line(value: &Yaml) -> Result<String, String> {
     non_empty_text(value).and_then(|s| {
         if s.contains(['\n', '\r']) {
             Err(format!(
                 "on more than one line, and the index lists it on one (in YAML, write it on one line, or fold it \
                  with >-, which keeps no line break at the end): {s:?}"
+            ))
+        } else if let Some(c) = s.chars().find(|c| breaks_a_line(*c)) {
+            Err(format!(
+                "holds {c:?}, a control character or a line separator, and the index lists it on one line: take it \
+                 out: {s:?}"
             ))
         } else {
             Ok(s)
@@ -499,11 +532,30 @@ fn time(value: &Yaml) -> Result<Time, String> {
 /// with a clock still passes.
 fn day(value: &Yaml) -> Result<NaiveDate, String> {
     let s = text(value)?;
-    NaiveDate::parse_from_str(&s, "%Y-%m-%d")
-        .or_else(|_| DateTime::parse_from_rfc3339(&s).map(|at| at.date_naive()))
-        .map_err(|_| {
+    calendar_day(&s)
+        .or_else(|| {
+            DateTime::parse_from_rfc3339(&s)
+                .ok()
+                .map(|at| at.date_naive())
+        })
+        .ok_or_else(|| {
             format!("not a day (YYYY-MM-DD) or a datetime with a time zone (ISO 8601): {s}")
         })
+}
+
+/// Whether `text` has the form of a day, `YYYY-MM-DD`: four digits, two and two, every one written. It may still be no
+/// day of the calendar (`2026-02-30`).
+pub(crate) fn is_written_as_day(text: &str) -> bool {
+    DAY.is_match(text)
+}
+
+/// The day `text` is, when it is written `YYYY-MM-DD` and is a day of the calendar: the one way the records write a
+/// day, in the frontmatter of a document and in a heading of the log. The form is checked before the calendar is
+/// asked, which alone would read a month or a day of one digit, or a sign before the year.
+pub(crate) fn calendar_day(text: &str) -> Option<NaiveDate> {
+    is_written_as_day(text)
+        .then(|| NaiveDate::parse_from_str(text, "%Y-%m-%d").ok())
+        .flatten()
 }
 
 fn stamp(value: &Yaml) -> Result<Stamp, String> {
@@ -799,13 +851,55 @@ Check the trusted publisher on PyPI, and run the release workflow again.
             (
                 "a string on two lines",
                 ALARM.replace("match: [403, trusted publisher]", "match: [\"a\\nb\"]"),
-                "on more than one line",
+                "a line break or another control character",
+            ),
+            (
+                "a string with an escape character",
+                ALARM.replace("match: [403, trusted publisher]", "match: [\"a\\eb\"]"),
+                "a line break or another control character",
+            ),
+            (
+                "a string with a line separator of Unicode",
+                ALARM.replace("match: [403, trusted publisher]", "match: [\"a\\Lb\"]"),
+                "a line break or another control character",
+            ),
+            (
+                "a string twice, but for the spaces around it",
+                ALARM.replace("match: [403, trusted publisher]", "match: [\"  403 \", \"403\"]"),
+                "\"403\" is named twice",
+            ),
+            (
+                "a string of spaces",
+                ALARM.replace("match: [403, trusted publisher]", "match: [\"  \"]"),
+                "match: empty",
+            ),
+            (
+                "a title with a tab",
+                ALARM.replace("title: PyPI refuses the upload", "title: \"a\\tb\""),
+                "title: holds '\\t', a control character or a line separator",
+            ),
+            (
+                "a description with a paragraph separator of Unicode",
+                ALARM.replace(
+                    "description: What to do when the release workflow cannot publish to PyPI.",
+                    "description: \"a\\Pb\"",
+                ),
+                "description: holds '\\u{2029}', a control character or a line separator",
             ),
         ];
         for (name, text, said) in bad {
             let why = knowledge_doc(&text).err().unwrap_or_default();
             assert!(why.contains(said), "{name}: {why:?}");
         }
+        // A tab stands in a string, and the spaces around a string are not kept
+        let kept = ALARM.replace(
+            "match: [403, trusted publisher]",
+            "match: [\"a\\tb\", \"  403 \"]",
+        );
+        let Ok(KnowledgeDoc::Knowledge(doc, _)) = knowledge_doc(&kept) else {
+            panic!("{:?}", knowledge_doc(&kept).err());
+        };
+        assert_eq!(doc.matches, ["a\tb", "403"]);
     }
 
     #[test]
@@ -1016,6 +1110,19 @@ Check the trusted publisher on PyPI, and run the release workflow again.
         let bad = [
             ("no verified time", good(&format!(", {AT}"), "")),
             ("verified not a day", good(AT, "at: 2026-09-31")),
+            // A day is written with every digit, as the log's headings are: chrono alone would read these
+            ("verified with a short month", good(AT, "at: 2026-9-05")),
+            (
+                "stale_after with a short day",
+                good("status: stable", "status: stable\nstale_after: 2026-12-1"),
+            ),
+            (
+                "stale_after with a sign",
+                good(
+                    "status: stable",
+                    "status: stable\nstale_after: '+2026-12-01'",
+                ),
+            ),
             (
                 "verified without a time zone",
                 good(AT, "at: 2026-09-28T10:00:00"),

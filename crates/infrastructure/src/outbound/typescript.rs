@@ -40,7 +40,7 @@ use oxc_ast::ast::{
 };
 use oxc_ast_visit::{Visit, walk};
 use oxc_parser::{Parser, ParserReturn};
-use oxc_semantic::SemanticBuilder;
+use oxc_semantic::{Scoping, SemanticBuilder};
 use oxc_span::SourceType;
 
 use std::io;
@@ -64,8 +64,12 @@ pub fn aliases(tree: &dyn Tree, roots: &[String]) -> io::Result<Aliases> {
 pub fn read(source: &str, path: &str) -> Source<Import> {
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, source, source_type(path)).parse();
+    // Scopes are read from the tree as the parser left it, whatever its errors: oxc recovers
+    let semantic = SemanticBuilder::new().build(&parsed.program);
+    let scoping = semantic.semantic.scoping();
     let mut imports = Imports {
         source,
+        scoping,
         found: Vec::new(),
     };
     imports.visit_program(&parsed.program);
@@ -78,9 +82,7 @@ pub fn read(source: &str, path: &str) -> Source<Import> {
             (start, source[start..end].to_string())
         })
         .collect();
-    // Scopes are read from the tree as the parser left it, whatever its errors: oxc recovers
-    let semantic = SemanticBuilder::new().build(&parsed.program);
-    let found = uses::read(source, &parsed.program, semantic.semantic.scoping());
+    let found = uses::read(source, &parsed.program, scoping);
     Source {
         imports: imports.found,
         comments,
@@ -94,6 +96,8 @@ pub fn read(source: &str, path: &str) -> Source<Import> {
 
 struct Imports<'s> {
     source: &'s str,
+    /// The scopes of the file, which say whether `require` is the global one
+    scoping: &'s Scoping,
     found: Vec<(usize, Import)>,
 }
 
@@ -159,7 +163,7 @@ impl<'a> Visit<'a> for Imports<'_> {
 
     fn visit_call_expression(&mut self, it: &CallExpression<'a>) {
         // `import.meta.resolve("./x")` names a module as `import("./x")` does, from the file it is written in
-        let names_a_module = matches!(&it.callee, Expression::Identifier(id) if id.name == "require")
+        let names_a_module = is_global_require(self.scoping, &it.callee)
             || matches!(&it.callee, Expression::StaticMemberExpression(member)
                 if member.property.name == "resolve" && matches!(member.object, Expression::ImportMeta(_)));
         if names_a_module && let Some(specifier) = module_argument(&it.arguments) {
@@ -194,6 +198,19 @@ fn literal<'b>(expression: &'b Expression) -> Option<&'b str> {
     }
 }
 
+/// Whether `callee` is the global `require`, which loads a module: the name, bound by nothing in the file. A parameter,
+/// an import, a function or a variable named `require` is the file's own, and a call of it names no module.
+fn is_global_require(scoping: &Scoping, callee: &Expression) -> bool {
+    let Expression::Identifier(callee) = callee else {
+        return false;
+    };
+    callee.name == "require"
+        && callee
+            .reference_id
+            .get()
+            .is_some_and(|id| scoping.get_reference(id).symbol_id().is_none())
+}
+
 /// The module a call names with its one argument, when that is a literal string (`require("m")`): `None` for any other
 /// arguments.
 fn module_argument<'b>(arguments: &'b [Argument]) -> Option<&'b str> {
@@ -219,6 +236,51 @@ fn source_type(path: &str) -> SourceType {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_call_of_a_require_the_file_binds_is_no_import() {
+        let specifiers = |source: &str| -> Vec<String> {
+            let read = read(source, "src/domain/x.ts");
+            assert_eq!(read.error, None);
+            read.imports
+                .into_iter()
+                .map(|(_, import)| import.specifier)
+                .collect()
+        };
+        // A parameter, a name taken from a module, a function and a variable of the file
+        assert!(
+            specifiers(
+                "export function g(require: (m: string) => unknown) {\n  return require('../a');\n}\n"
+            )
+            .is_empty()
+        );
+        assert_eq!(
+            specifiers("import { require } from 'mod';\nexport const v = require('../b');\n"),
+            ["mod"]
+        );
+        assert!(
+            specifiers(
+                "function require(m: string) { return m; }\nexport const v = require('../c');\n"
+            )
+            .is_empty()
+        );
+        assert!(
+            specifiers("const require = (m: string) => m;\nexport const v = require('../d');\n")
+                .is_empty()
+        );
+        // The global one is read, in a function that binds another name too
+        assert_eq!(
+            specifiers("export function g(other: string) {\n  return require('../e');\n}\n"),
+            ["../e"]
+        );
+        // A binding of an inner scope hides the global only there
+        assert_eq!(
+            specifiers(
+                "export const v = require('../f');\nfunction g(require: (m: string) => unknown) { return require('../g'); }\n"
+            ),
+            ["../f"]
+        );
+    }
 
     #[test]
     fn every_form_of_import_is_read() {

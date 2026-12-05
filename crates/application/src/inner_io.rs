@@ -9,8 +9,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
-use crate::tree::{code_files, program_files, read_code};
-use domain::code::{Defined, Import, Source};
+use crate::code::lands;
+use crate::tree::{code_files, judged_files, read_code};
+use domain::code::{Aliases, Defined, Import, Reach, Source};
 use domain::declaration::Declared;
 use domain::forbidden::Forbidden;
 use domain::inner_io::{
@@ -20,6 +21,7 @@ use domain::inner_io::{
 use domain::layers::{Language, Layout, Place};
 use domain::moving::Does;
 use domain::paths::within;
+use domain::units::declared_roots;
 use protocol::outbound::{Parsers, Tree};
 
 /// What the check found: the I/O of the inner layers, and every file that could not be read.
@@ -63,6 +65,41 @@ enum Parsed {
     Rust,
 }
 
+/// The aliases of a TypeScript project, which say where a specifier lands: `None` in another language.
+fn aliases_of(
+    tree: &dyn Tree,
+    parsers: &dyn Parsers,
+    declared: &Declared,
+    layout: &Layout,
+) -> io::Result<Option<Aliases>> {
+    match layout.language {
+        Language::TypeScript => parsers
+            .typescript_aliases(tree, &declared_roots(&declared.units))
+            .map(Some),
+        Language::Python | Language::Rust => Ok(None),
+    }
+}
+
+/// The specifiers among `imports`, of the file at `path`, that land in the project as the direction check places
+/// them: through an alias, a `baseUrl` or the package of a unit. One that starts with a scheme is then the project's
+/// own name for a file (`"app:*"` in `paths`), which the direction check judges, and no scheme to this check.
+fn own(
+    tree: &dyn Tree,
+    aliases: Option<&Aliases>,
+    path: &str,
+    imports: &[(usize, Import)],
+) -> BTreeSet<String> {
+    let Some(aliases) = aliases else {
+        return BTreeSet::new();
+    };
+    imports
+        .iter()
+        .map(|(_, import)| &import.specifier)
+        .filter(|specifier| !matches!(lands(tree, aliases, path, specifier), Reach::At(None)))
+        .cloned()
+        .collect()
+}
+
 /// Every use of I/O in the inner layers of the project of `declared`. An error is a directory that could not be walked.
 pub fn problems(tree: &dyn Tree, parsers: &dyn Parsers, declared: &Declared) -> io::Result<Judged> {
     let mut judged = Judged::default();
@@ -70,28 +107,30 @@ pub fn problems(tree: &dyn Tree, parsers: &dyn Parsers, declared: &Declared) -> 
         // A repository of records only has no code to read
         return Ok(judged);
     };
-    let mut files = Vec::new();
-    for layer in declared
+    let layers = declared
         .places
         .iter()
-        .filter(|p| p.is_layer() && !declared.is_absent(p) && is_judged(p))
+        .filter(|p| p.is_layer() && !declared.is_absent(p) && is_judged(p));
+    let aliases = aliases_of(tree, parsers, declared, layout)?;
+    // The files of the layers that are not tests, with their text, in the byte order of their paths: the findings are
+    // made file by file below, so they come in that order with no sort here. No entry file is judged
+    let mut files = Vec::new();
+    for (path, source, layer) in
+        judged_files(tree, layout, layers, &[], "I/O", &mut judged.problems)?
     {
-        // The files of the layer that are not tests, with their text, in the order of their paths
-        for (path, source) in program_files(tree, layout, layer, "I/O", &mut judged.problems)? {
-            let parsed = match layout.language {
-                Language::Python => Parsed::Python(parsers.python(&source, &path)),
-                Language::TypeScript => Parsed::TypeScript(parsers.typescript(&source, &path)),
-                Language::Rust => Parsed::Rust,
-            };
-            files.push(LayerFile {
-                place: place_of(declared, layer, &path),
-                path,
-                source,
-                layer: layer.name.clone(),
-                unit: layer.unit.name.clone(),
-                parsed,
-            });
-        }
+        let parsed = match layout.language {
+            Language::Python => Parsed::Python(parsers.python(&source, &path)),
+            Language::TypeScript => Parsed::TypeScript(parsers.typescript(&source, &path)),
+            Language::Rust => Parsed::Rust,
+        };
+        files.push(LayerFile {
+            place: place_of(declared, layer, &path),
+            path,
+            source,
+            layer: layer.name.clone(),
+            unit: layer.unit.name.clone(),
+            parsed,
+        });
     }
     match layout.language {
         Language::Python => {
@@ -135,7 +174,8 @@ pub fn problems(tree: &dyn Tree, parsers: &dyn Parsers, declared: &Declared) -> 
                 found
             }
             Parsed::TypeScript(read) => {
-                let mut found = in_typescript(&read.imports, &read.uses);
+                let own = own(tree, aliases.as_ref(), &file.path, &read.imports);
+                let mut found = in_typescript(&read.imports, &read.uses, &own);
                 found.extend(unread(&read.unread));
                 found
             }
@@ -181,8 +221,6 @@ pub fn problems(tree: &dyn Tree, parsers: &dyn Parsers, declared: &Declared) -> 
                 .stale(&placed, packages.manifests.then_some(&packages.listed)),
         );
     }
-    // In the byte order of the path, as every check lists what it finds file by file (a file's lines keep their order)
-    judged.forbidden.sort_by(|a, b| a.file.cmp(&b.file));
     judged.problems.sort();
     Ok(judged)
 }
@@ -211,6 +249,7 @@ pub(crate) fn of_files(
         Language::Python => python_excluded(&defined_in(tree, parsers, declared, layout, &[])?),
         Language::TypeScript | Language::Rust => Excluded::default(),
     };
+    let aliases = aliases_of(tree, parsers, declared, layout)?;
     let mut packages: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for used in crate::dependencies::packages_of(tree, parsers, declared, files)? {
         packages.entry(used.file).or_default().insert(used.package);
@@ -228,7 +267,8 @@ pub(crate) fn of_files(
             }
             Language::TypeScript => {
                 let read = parsers.typescript(&source, path);
-                let mut seen = in_typescript(&read.imports, &read.uses);
+                let own = own(tree, aliases.as_ref(), path, &read.imports);
+                let mut seen = in_typescript(&read.imports, &read.uses, &own);
                 seen.extend(unread(&read.unread));
                 !seen.is_empty()
             }
@@ -425,6 +465,26 @@ mod tests {
             "none",
         );
         assert_eq!(found, ["src/domain/a.ts:1,4 (readFile) fs"]);
+    }
+
+    #[test]
+    fn a_specifier_an_alias_lands_in_the_project_is_no_scheme_and_any_other_is() {
+        let found = judged(
+            &[
+                (
+                    "tsconfig.json",
+                    "{\"compilerOptions\":{\"paths\":{\"app:*\":[\"./src/domain/*\"]}}}\n",
+                ),
+                ("src/domain/other.ts", "export const load = 1;\n"),
+                (
+                    "src/domain/a.ts",
+                    "import { load } from 'app:other';\nimport x from 'apq:other';\nexport const v = [load, x];\n",
+                ),
+            ],
+            "typescript",
+            "none",
+        );
+        assert_eq!(found, ["src/domain/a.ts:2,3 apq:"]);
     }
 
     #[test]

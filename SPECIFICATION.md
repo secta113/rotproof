@@ -171,7 +171,17 @@ that has a declaration:
   locked (see "What `rotproof check` checks"), it says, for a project of the `python` stack, to list its dependencies in
   `pyproject.toml` and commit a lock file, to move the pin of Rotproof from `requirements-dev.txt` to `dev` of
   `[dependency-groups]` when that file is there, to install the lock in the CI workflow it wrote before, and to keep
-  one `.venv`, as "move by hand" lines; it edits none of those files. A declaration that names the field `ui`, as
+  one `.venv`, as "move by hand" lines; it edits none of those files. Crossing 2.0.0-rc.3, from which `rotproof check`
+  fails what it passed before (see "What `rotproof check` checks"), it says each of these, as one such line, to the
+  project it applies to, so that a tree that passed and now fails is told why, and reads and rewrites no file:
+  `rotproof check` names each one that fails. To a project whose tree holds a link, where the files are read (not in
+  what `.gitignore` excludes, nor hidden): that a link is read as what it leads to.
+  To a project that has `docs/knowledge/`: that a day in the frontmatter
+  of a knowledge document is written with every digit; and that its title, description and tag hold no control
+  character and no line or paragraph separator of Unicode, and a string of `match` none but a tab, read without the
+  spaces around it; and that `rotproof index` and `rotproof create` write no index file when one is there only under
+  another spelling. To a Python project that declares units: that the `__init__.py` directly in the `path` of a unit
+  is read as the unit's entry files are, by the environment check and in the sizes. A declaration that names the field `ui`, as
   one written before 2.0.0-rc.2 does, has it renamed `ui_design` first, on its line, with its value and comments kept
   (`renamed in .config/rotproof.toml: ui to ui_design`); until then `rotproof check` fails on the field it does not
   know, and says that `rotproof init` renames it. For a project that declares units and has no
@@ -527,7 +537,13 @@ whose every level is in `absent` is not there either, and is declared absent as 
 not both of its levels, which fails the declaration (it would otherwise make a directory with nothing in it, and
 there would be two ways to write one thing). Files `.gitignore` excludes and
 hidden files are not looked at, so a virtual environment or a build directory is not code (one thing looks at them, for
-a Python project: the search for virtual environments, below). A code file is matched in any
+a Python project: the search for virtual environments, below). A link in the tree is read as what it leads to: a
+file it leads to is a file where the link is, and the files of a directory it leads to are files below the link, so
+the code a link brings into a layer is checked and counted as that layer's, wherever it is kept, outside the
+repository too; a file that two paths lead to is read at both, and counted in both. Two limits: a commit holds a
+link as a link, and a checkout that does not make links (git on Windows without the privilege, `core.symlinks =
+false`) has a small text file in its place, which is read as the file it is, so the same commit is read
+differently there; and whether the `.gitignore` files reach what a link leads to was not measured. A code file is matched in any
 case (`stray.PY`, `cargo.toml`): Windows runs or reads it all the same.
 
 A project made of several parts that each hold the layers declares them as units, with `[[unit]]` tables (see
@@ -675,7 +691,11 @@ is judged by the name", after TypeScript's (`std::env`, the clocks, the methods 
 - **The table is matched before the manifest.** A bare `fs` is Node's `fs` even when `package.json` lists a package of
   that name: the table decides, and the dependencies check is a rule of its own. **A scheme other than `node:`**
   (`bun:`, `npm:`, `jsr:`, `https:`, `data:`, `virtual:`, any URL) **fails in an inner layer**, as what it names cannot
-  be judged; it is approved by the scheme (`bun:`).
+  be judged; it is approved by the scheme (`bun:`). A specifier starts with a scheme, for this check and for the
+  dependencies check, when what is before its first colon is written as RFC 3986 writes a scheme: a letter, then
+  letters, digits, `+`, `-` and `.` (`web+x:y`, `ms2:y` and `c:y`, as Node reads them; not `./a:b`, `@x:y/z` or
+  `1a:b`). A specifier is placed before it is read as a scheme: one that lands in the project as the direction check
+  places it, through an alias whose key holds a colon (`"app:*"` in `paths`), is a file of the project and no scheme.
 
 **The table, by stack.** An entry is the module or the item; a module is matched with what is under it.
 
@@ -1402,8 +1422,8 @@ person to change), `tags` with the area, and `status: stable` are written, and `
 so `rotproof follows` pins the keys once the body says what the code does (from 2.0.0-rc.2; `--follows <key>`, which
 pinned them as the document was started, is gone, and a command line that gives it exits 2). `--alarm` writes what
 an alarm needs, `# When` and `# Do`, empty so that the check fails the same way until each is written, and
-`--match <string>`, given any number of times with `--alarm`, the strings of `match` (trimmed, each on one line and
-named once; with none, the
+`--match <string>`, given any number of times with `--alarm`, the strings of `match` (each as the check reads one,
+below: without the spaces around it, on one line and named once; with none, the
 field is left out). Nothing else is written into the body: a heading left empty would be a record gone stale from its
 first day, so the questions to ask are printed instead (why it is so, what was considered and dropped, how it should
 behave, what one must know that lies outside the code), and the answers are the person's or the task's, not what the
@@ -1440,6 +1460,9 @@ entry can be told, is one.
 
 ## What `rotproof check` checks
 
+- **Every link in the tree is followed:** a link that leads to nothing, or to a directory it is in (which would be
+  walked without end), is read by no check, so it fails, named with why (`domain/loop: leads to domain, a directory
+  it is in`), in a repository of records only too. The walk goes on past it: the other checks read the rest.
 - **The tree matches `.config/rotproof.toml`, either way:** the declaration names a known stack and a UI it offers,
   and only layers that stack and UI have in `absent` (a misspelled field fails; a layer the UI leaves out, as `ui`
   with `ui_design = "none"`, fails until it is taken out, and so does a project with screens whose top `absent` lists
@@ -1489,7 +1512,8 @@ entry can be told, is one.
 - **The layers import only what the table allows** (TypeScript): every `import` (`import type` too), `export ...
   from`, `import x = require(...)`, and `import(...)`, `import.meta.resolve(...)` and `require(...)` with a literal
   string, in the `.ts`, `.tsx`, `.js` and `.jsx` files (and `.mts`, `.cts`, `.mjs`, `.cjs`) of the layers, read with
-  [oxc](https://oxc.rs/). The place of an import is the path it lands on, whether or not a file is there: a relative
+  [oxc](https://oxc.rs/). `require` is the global one, for every check that reads imports: a call of a `require` the
+  file binds (a parameter, a variable, a function, a name it imports) names no module. The place of an import is the path it lands on, whether or not a file is there: a relative
   specifier from the file, one starting with `/` from the root (as Vite reads it), and any other through
   `compilerOptions.paths` of the `tsconfig*.json` files at the root (and the local files they extend), then through
   their `baseUrl` when a module is there, then through the package of a unit when it starts with the `name` of the
@@ -1804,7 +1828,8 @@ entry can be told, is one.
   pieces.
 - **Only `infrastructure` reads or writes the environment variables:** the environment is input from outside, as
   unchecked as a request, so `infrastructure` reads it into a settings type it validates, and `composition` passes
-  that on. The code of every other layer and the entry file fails on `os.environ`, `os.environb`, `os.getenv`,
+  that on. The code of every other layer, the entry file and the package file of a unit (a Python unit's
+  `__init__.py` directly in its `path`) fails on `os.environ`, `os.environb`, `os.getenv`,
   `os.getenvb`, `os.putenv` and `os.unsetenv` in Python, and on the two functions that expand a variable or the home
   directory, `os.path.expandvars` and `os.path.expanduser` (also as `posixpath`, `ntpath` and `genericpath` name
   them), and on `pathlib.Path.home` (also `PosixPath.home` and `WindowsPath.home`); `process.env` and
@@ -1970,12 +1995,16 @@ entry can be told, is one.
   heading. A field Rotproof does not know passes as an extension, as OKF allows, unless it looks like a misspelling of
   a field a knowledge document has (`stale_afer`, `staleAfter`, `Title`): that fails, as a misspelled optional field
   would otherwise be silently dropped. The `at` of `verified` and `stale_after` are a day, or a datetime with a time
-  zone read as its day there. A required text is not blank (spaces alone are empty), and no tag is empty. What the
+  zone read as its day there. A day is written `YYYY-MM-DD` with every digit, as a heading of the log is: `2026-9-5`
+  fails. A required text is not blank (spaces alone are empty), and no tag is empty. What the
   index lists (`title`, `description` and the tags) is on one line: a line break would end the entry and start a
-  heading or an entry of its own. A title is written into the index with `[`, `]` and `\` escaped, so it stays the text
+  heading or an entry of its own, and so no control character stands in it (a tab, ESC, NUL, U+0085), nor a line
+  or paragraph separator of Unicode (U+2028, U+2029), which a reader of text may break a line at. A title is written into the index with `[`, `]` and `\` escaped, so it stays the text
   of its own link. The one tag is a declared area, and the message lists the declared ones. An alarm has both
   `# When` and `# Do`, neither empty, and only an alarm has `match`: a list of strings, each on one line and named
-  once. A document that breaks one of these is left out of the index, which lists it first, with why.
+  once. A string of `match` is kept and compared without the spaces around it (`" 403 "` is `403`), is not empty,
+  and holds none of the characters above but a tab, which the output it is copied from may hold; `rotproof new
+  --match` writes a string by the same rule. A document that breaks one of these is left out of the index, which lists it first, with why.
 - **Every knowledge document matches the code it follows:** each key of `follows` names a path from the root with
   `/` (a file; a directory with a `/` at its end; a definition of a Python, TypeScript, JavaScript or Rust file after
   `::`, as `f`, `Class` or `Class.method`; a table of a `.toml` file, as `unit` or `workspace.dependencies`) with a
@@ -2023,7 +2052,10 @@ entry can be told, is one.
   range).
 - **Every file Rotproof generates equals what `rotproof index` writes:** `docs/index.md` and `docs/knowledge/index.md`,
   so nobody maintains a list by hand, and `docs/knowledge/rules.md`, so the rules a project reads are the rules its
-  Rotproof checks. A project's own rules go in another guide beside it.
+  Rotproof checks. A project's own rules go in another guide beside it. When one of them is there only under another
+  spelling (`docs/knowledge/Index.md`), `rotproof index` and `rotproof create` write none of the three, name it and
+  exit 2, on every machine: Windows would write into that file and leave its name, and this check, which compares
+  names exactly, would ask for `rotproof index` without end.
 - **The list of who reads the shared units equals what `rotproof index` writes:** `.rotproof/readers.md` is there, as
   written from the imports of the code now, when a unit is shared, and is not there when none is (see "Who reads the
   shared units"). It fails as ``out of date, run `rotproof index`: .rotproof/readers.md``, for a list that is missing,
@@ -2119,7 +2151,8 @@ sizes: domain defines 14 types and no function
 ```
 
 - **What is counted:** the lines of code of the code files in the layers, in the entry files and in the paths of
-  `moving` and of `unchecked`: a line with something on it that is not white space, not a comment, not documentation
+  `moving` and of `unchecked` (the package file of a unit, a Python unit's `__init__.py` directly in its `path`, is
+  counted with the entry files of the unit, in the row `entry`): a line with something on it that is not white space, not a comment, not documentation
   and not a test. A line that holds code and a trailing comment is a line of code, and so is a line inside a string.
   Comments are read by the readers of the language (`#` in Python, `//` and `/* */` in TypeScript, `//`, `///`, `//!`
   and `/* */` in Rust), and a docstring (a string that stands first in a module, a class or a function) is
@@ -2131,8 +2164,8 @@ sizes: domain defines 14 types and no function
   of a layer is counted in its layer too, and is a row of its own under it in `rotproof sizes`, not a part of the total.
   Shares are whole percents, rounded to the nearest; `<1%` is some code that rounds to none, so that no code is said to
   be nothing, and `0%` is none.
-- **The line of `rotproof check`** lists the layers that hold code, the one with the most lines first, then `moving` and
-  `unchecked` when they hold some, so that the shares add up. It is one line for each unit when the project declares
+- **The line of `rotproof check`** lists the layers that hold code, the one with the most lines first, then `entry`,
+  `moving` and `unchecked` when they hold some, so that the shares add up. It is one line for each unit when the project declares
   units (`sizes (billing): ...`), and a repository of records only has none. Two more lines are printed only when they
   are so: the layers that hold no code, and a `domain` whose files define at least one type and no function
   (`domain defines 14 types and no function`; `1 type` for one). A function is a free function or a method with a

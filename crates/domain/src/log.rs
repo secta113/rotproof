@@ -9,12 +9,11 @@ use chrono::NaiveDate;
 use regex::Regex;
 
 use crate::markdown::{heading, visible};
-use crate::schema::Time;
+use crate::schema::{Time, calendar_day, is_written_as_day};
 
 // `owner/repo#n`, as the guide writes the issue of a task
 static ISSUE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+$").unwrap());
-static DATE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\d{4}-\d{2}-\d{2}$").unwrap());
 // A bullet list item, indented by up to 3 spaces as GFM allows
 static LIST_ITEM: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^ {0,3}[*+-](?:[ \t]|$)").unwrap());
@@ -76,7 +75,7 @@ pub fn log_problems(text: &str) -> Vec<String> {
         .peekable();
     // The title: a first-level heading on the first line, unless it is a date (an entry one level up)
     lines.next_if(|line| {
-        heading(line).is_some_and(|(level, title)| level == 1 && !DATE.is_match(title))
+        heading(line).is_some_and(|(level, title)| level == 1 && !is_written_as_day(title))
     });
     // OKF 0.2 (section 9): a flat list of entries grouped under the date headings. An entry is a list item; its
     // indented lines (wrapped text, nested items) belong to it. Anything else, a `### <task>` heading included, is not
@@ -195,9 +194,7 @@ pub fn entry(entry: &Entry) -> Result<Vec<String>, String> {
 
 /// The day the title of a heading is, when it is written `YYYY-MM-DD` and is a day of the calendar.
 fn date_of(title: &str) -> Option<NaiveDate> {
-    DATE.is_match(title)
-        .then(|| NaiveDate::parse_from_str(title, "%Y-%m-%d").ok())
-        .flatten()
+    calendar_day(title)
 }
 
 /// The day a line of the log is the heading of, when it is `## YYYY-MM-DD`.

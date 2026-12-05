@@ -179,13 +179,14 @@ pub(super) fn python(
     let moved_by = by_manifest(moved(tree, parsers, layout, units, &imports, moving)?);
     let mut files: Vec<File> = Vec::new();
     let package_files = package_files(tree, layout, &table(), units)?;
-    let mut code = layer_files(tree, layout, places, |path| module_parts(path).join("/"))?;
-    code.extend(entry_files(tree, &entries));
-    code.extend(
+    let others = entry_files(tree, &entries).into_iter().chain(
         package_files
             .iter()
             .map(|(path, place)| (path.clone(), place)),
     );
+    let code = layer_files(tree, layout, places, others, |path| {
+        module_parts(path).join("/")
+    })?;
     files.extend(code.into_iter().map(|(path, place)| File {
         path,
         unit: place.unit.name.clone(),

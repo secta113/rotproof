@@ -1,12 +1,14 @@
 //! What `rotproof init` tells a project that an upgrade crosses a table that changed what the layers are
 //! (`domain::crossing` names the versions and the words): where the code of each retired layer goes, and what the
 //! screens move out of `ui`; for a project that has a `docs/work/`, what that directory is now; and, for a Python
-//! project, what locking it asks. It reads the tree to say which of it applies, and moves nothing.
+//! project, what locking it asks; and what `rotproof check` fails that it passed before, each said to the project it
+//! applies to. It reads the tree and the declaration to say which of it applies, and moves nothing.
 
 use crate::create::ui_in_tree;
 use domain::crossing::{
-    LOCKED, LOCKED_MOVES, LOCKED_REQUIREMENTS, ONION, PORTS_MOVED, PRESENTATION,
-    PRESENTATION_ADDED, UI_NONE, UI_SPLIT, WORK_LEFT, WORK_STOPPED, crosses, old_paths, retired,
+    DAYS_WRITTEN, INDEX_SPELLED, LINKS_FOLLOWED, LOCKED, LOCKED_MOVES, LOCKED_REQUIREMENTS, ONION,
+    PACKAGE_FILE_JUDGED, PORTS_MOVED, PRESENTATION, PRESENTATION_ADDED, STRICTER,
+    TEXTS_ON_ONE_LINE, UI_NONE, UI_SPLIT, WORK_LEFT, WORK_STOPPED, crosses, old_paths, retired,
 };
 use domain::declaration_upgrade::Fields;
 use domain::layers::{NO_UI, layout};
@@ -28,8 +30,31 @@ pub(super) fn moves(tree: &dyn Tree, declared: &Fields, from: &str, running: &st
     if crosses(LOCKED, from, running) {
         moves.extend(locked_moves(tree, declared.stack.as_deref()));
     }
+    // Said to a project that keeps knowledge documents, of any stack: none is read here, as `rotproof check` names
+    // each document that fails and what it holds
+    if crosses(STRICTER, from, running) && tree.found(KNOWLEDGE_DIR) == Some(true) {
+        moves.push(format!("{KNOWLEDGE_DIR}/: {DAYS_WRITTEN}"));
+        moves.push(format!("{KNOWLEDGE_DIR}/: {TEXTS_ON_ONE_LINE}"));
+        moves.push(format!("{KNOWLEDGE_DIR}/: {INDEX_SPELLED}"));
+    }
+    // Said to a Python project that declares units, whether or not a unit has such a file: none is looked for, as
+    // `rotproof check` names each one that fails
+    if crosses(STRICTER, from, running)
+        && declared.stack.as_deref() == Some("python")
+        && declared.units
+    {
+        moves.push(format!("units: {PACKAGE_FILE_JUDGED}"));
+    }
+    // Said to a project whose tree holds a link, as the walk of the files meets it. A tree that cannot be walked is
+    // told too: the line is short, and the check says what is wrong with the walk
+    if crosses(STRICTER, from, running) && tree.links("").map_or(true, |links| !links.is_empty()) {
+        moves.push(format!("links: {LINKS_FOLLOWED}"));
+    }
     moves
 }
+
+/// Where a project keeps its knowledge documents.
+const KNOWLEDGE_DIR: &str = "docs/knowledge";
 
 /// What a Python project is told on becoming locked: to list its dependencies, lock them and keep one `.venv`, and,
 /// when `requirements-dev.txt` is there, to move the pin of Rotproof out of it. Nothing for another stack.
@@ -345,5 +370,64 @@ mod tests {
         assert!(moves("none", &[], LOCKED).is_empty());
         // Not before the version it comes with
         assert!(moves("python", &["requirements-dev.txt"], "2.0.0-rc.1").is_empty());
+    }
+
+    #[test]
+    fn crossing_the_version_that_reads_the_records_more_strictly_says_what_a_knowledge_document_holds()
+     {
+        let declared = fields("stack = \"none\"\nareas = []\n").unwrap();
+        let with_knowledge = Fake::new(&[("docs/knowledge/a.md", "")]);
+        // A project that keeps knowledge documents is told, whatever its stack, and no document is read or changed
+        assert_eq!(
+            moves(&with_knowledge, &declared, "2.0.0-rc.2", STRICTER),
+            [
+                format!("docs/knowledge/: {DAYS_WRITTEN}"),
+                format!("docs/knowledge/: {TEXTS_ON_ONE_LINE}"),
+                format!("docs/knowledge/: {INDEX_SPELLED}")
+            ]
+        );
+        assert_eq!(
+            with_knowledge.text("docs/knowledge/a.md").as_deref(),
+            Some("")
+        );
+        // One without the directory has no day to write, and an upgrade that does not cross the version says nothing
+        assert!(moves(&Fake::default(), &declared, "2.0.0-rc.2", STRICTER).is_empty());
+        assert!(moves(&with_knowledge, &declared, "2.0.0-rc.1", "2.0.0-rc.2").is_empty());
+        assert!(moves(&with_knowledge, &declared, STRICTER, "2.0.0").is_empty());
+        // A release that follows the candidates crosses it too
+        assert_eq!(moves(&with_knowledge, &declared, "1.0.0", "2.0.0").len(), 3);
+    }
+
+    #[test]
+    fn crossing_the_version_that_reads_the_code_more_strictly_says_that_the_package_file_of_a_unit_is_judged()
+     {
+        let unit = "\n[[unit]]\nname = \"shop\"\npath = \"shop\"\n";
+        let python = fields(&format!("stack = \"python\"\nareas = []\n{unit}")).unwrap();
+        assert_eq!(
+            moves(&Fake::default(), &python, "2.0.0-rc.2", STRICTER),
+            [format!("units: {PACKAGE_FILE_JUDGED}")]
+        );
+        // A project with no unit has no package file of one, and no other stack has such a file
+        let whole = fields("stack = \"python\"\nareas = []\n").unwrap();
+        assert!(moves(&Fake::default(), &whole, "2.0.0-rc.2", STRICTER).is_empty());
+        let typescript = fields(&format!("stack = \"typescript\"\nareas = []\n{unit}")).unwrap();
+        assert!(moves(&Fake::default(), &typescript, "2.0.0-rc.2", STRICTER).is_empty());
+        assert!(moves(&Fake::default(), &python, STRICTER, "2.0.0").is_empty());
+    }
+
+    #[test]
+    fn crossing_the_version_that_follows_links_says_so_to_a_tree_that_holds_one_and_to_no_other() {
+        let declared = fields("stack = \"none\"\nareas = []\n").unwrap();
+        let said = [format!("links: {LINKS_FOLLOWED}")];
+        // A link the walk follows, and one it leaves out: either is a link
+        let followed = Fake::default();
+        followed.link("domain/lib", None);
+        assert_eq!(moves(&followed, &declared, "2.0.0-rc.2", STRICTER), said);
+        let left_out = Fake::default();
+        left_out.link("domain/gone.py", Some("leads to nothing"));
+        assert_eq!(moves(&left_out, &declared, "2.0.0-rc.2", STRICTER), said);
+        // A tree with no link is told nothing, and neither is an upgrade that does not cross the version
+        assert!(moves(&Fake::default(), &declared, "2.0.0-rc.2", STRICTER).is_empty());
+        assert!(moves(&followed, &declared, STRICTER, "2.0.0").is_empty());
     }
 }

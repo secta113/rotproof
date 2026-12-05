@@ -1,12 +1,13 @@
-//! The environment check, read from the tree: the code of every layer but `infrastructure`, and the entry file, read
-//! by the reader of its language, and judged by the rules in `domain`.
+//! The environment check, read from the tree: the code of every layer but `infrastructure`, the entry file and the
+//! package file of a unit, read by the reader of its language, and judged by the rules in `domain`.
 
 use std::io;
 
-use crate::tree::{entry_files, program_files, read_code};
+use crate::direction::outside_the_layers;
+use crate::tree::judged_files;
 use domain::declaration::Declared;
 use domain::environment::{finding, in_python, in_rust, in_typescript, is_judged};
-use domain::layers::{Language, table};
+use domain::layers::Language;
 use protocol::outbound::Parsers;
 use protocol::outbound::Tree;
 
@@ -22,30 +23,24 @@ pub fn problems(
         return Ok(Vec::new());
     };
     let mut found = Vec::new();
-    let mut files = Vec::new();
     // A layer's levels sit in its directory, so walking each layer reads them. A test is judged no more than the files
     // of Python's `tests/` (a TypeScript `*.test.ts`, a Rust test module and a crate's `tests/`), as the check of the
     // I/O of the inner layers reads them: `program_files` is the one place that says which they are, and a crate's
     // `build.rs`, which Rust runs before it compiles the crate, is outside the `src/` it reads
-    for layer in declared
+    let layers = declared
         .places
         .iter()
-        .filter(|p| p.is_layer() && !declared.is_absent(p) && is_judged(p))
-    {
-        files.extend(program_files(
-            tree,
-            layout,
-            layer,
-            "reads of the environment",
-            &mut found,
-        )?);
-    }
-    for (path, _) in entry_files(tree, &declared.entries(&table())) {
-        if let Some(source) = read_code(tree, &path, "reads of the environment", &mut found)? {
-            files.push((path, source));
-        }
-    }
-    for (path, source) in files {
+        .filter(|p| p.is_layer() && !declared.is_absent(p) && is_judged(p));
+    let entries = outside_the_layers(tree, declared, layout)?;
+    let files = judged_files(
+        tree,
+        layout,
+        layers,
+        &entries,
+        "reads of the environment",
+        &mut found,
+    )?;
+    for (path, source, _) in files {
         let reads = match layout.language {
             Language::Python => in_python(&parsers.python(&source, &path).uses),
             Language::TypeScript => in_typescript(&parsers.typescript(&source, &path).uses),
@@ -468,6 +463,74 @@ const all = import.meta.env;
             ]
         );
         assert!(found[2].contains("cannot be read"));
+    }
+
+    #[test]
+    fn the_reads_are_listed_in_the_byte_order_of_the_path_whatever_the_order_of_the_layers() {
+        let read = "import os\nA = os.environ['A']\n";
+        let tree = crate::tree::fake::Fake::new(&[
+            ("domain/__init__.py", ""),
+            ("domain/a.py", read),
+            ("application/__init__.py", ""),
+            ("application/a.py", read),
+            ("protocol/__init__.py", ""),
+            ("protocol/outbound/__init__.py", ""),
+            ("protocol/outbound/a.py", read),
+            ("__main__.py", read),
+        ]);
+        let declared = Declared::new(
+            domain::declaration::parse_declaration(
+                "stack = \"python\"\nareas = []\nui_design = \"none\"\n",
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let found: Vec<String> = problems(&tree, &Readers, &declared)
+            .unwrap()
+            .iter()
+            .map(|finding| finding.lines().next().unwrap().to_string())
+            .collect();
+        // The table names `protocol` before `domain`, and the entry file is read after the layers
+        assert_eq!(
+            found,
+            [
+                "__main__.py:2: os.environ",
+                "application/a.py:2: os.environ",
+                "domain/a.py:2: os.environ",
+                "protocol/outbound/a.py:2: os.environ",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_package_file_of_a_unit_is_judged_as_its_entry_file_is() {
+        let read = "import os\nA = os.environ['A']\n";
+        let tree = crate::tree::fake::Fake::new(&[
+            ("app/__init__.py", read),
+            ("app/__main__.py", read),
+            ("app/domain/__init__.py", ""),
+            ("app/infrastructure/__init__.py", read),
+        ]);
+        let declared = Declared::new(
+            domain::declaration::parse_declaration(
+                "stack = \"python\"\nareas = []\nui_design = \"none\"\n\n[[unit]]\nname = \"app\"\npath = \"app\"\n\
+                 entry = [\"app/__main__.py\"]\n",
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let found: Vec<String> = problems(&tree, &Readers, &declared)
+            .unwrap()
+            .iter()
+            .map(|finding| finding.lines().next().unwrap().to_string())
+            .collect();
+        assert_eq!(
+            found,
+            [
+                "app/__init__.py:2: os.environ",
+                "app/__main__.py:2: os.environ"
+            ]
+        );
     }
 
     #[test]

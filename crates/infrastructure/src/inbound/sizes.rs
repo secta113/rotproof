@@ -7,7 +7,8 @@ use protocol::inbound::{Defined, Part, Size, UnitSizes};
 use super::counted;
 
 /// The lines of `rotproof check` for the units of a project: for each, one line with the share of its lines of code
-/// that each layer holds (the layers with code, the larger first, then `moving` and `unchecked` when they hold some),
+/// that each layer holds (the layers with code, the larger first, then the entry files, `moving` and `unchecked` when
+/// they hold some, so that the shares are of one whole),
 /// and a line for what is nothing: the layers with no code at all, and a `domain` that defines types and no function
 /// (or holds code and defines neither). A project that declares no unit has no unit's name in them.
 pub fn summary(units: &[UnitSizes]) -> Vec<String> {
@@ -27,7 +28,8 @@ pub fn summary(units: &[UnitSizes]) -> Vec<String> {
             unit.parts
                 .iter()
                 .filter(|size| {
-                    matches!(size.part, Part::Moving | Part::Unchecked) && size.lines > 0
+                    matches!(size.part, Part::Entry | Part::Moving | Part::Unchecked)
+                        && size.lines > 0
                 })
                 .map(|size| format!("{} {}", size.name, percent(size.lines, total))),
         );
@@ -282,16 +284,28 @@ mod tests {
                 size("domain", Part::Layer, 3, 60),
                 size("infrastructure", Part::Layer, 2, 30),
                 size("infrastructure.inbound", Part::Level, 1, 10),
-                size("moving", Part::Moving, 4, 9),
+                size("entry", Part::Entry, 1, 5),
+                size("moving", Part::Moving, 4, 4),
             ],
             defined(5, 1),
         )];
+        // The entry files are a share as the table of `rotproof sizes` has them, so the shares are of one whole
         assert_eq!(
             summary(&units),
             [
-                "sizes: domain 60%, infrastructure 30%, composition 1%, moving 9% of the lines of code"
+                "sizes: domain 60%, infrastructure 30%, composition 1%, entry 5%, moving 4% of the lines of code"
             ]
         );
+        // Entry files that hold no code are not said
+        let units = [unit(
+            "",
+            vec![
+                size("domain", Part::Layer, 1, 10),
+                size("entry", Part::Entry, 1, 0),
+            ],
+            defined(1, 0),
+        )];
+        assert_eq!(summary(&units), ["sizes: domain 100% of the lines of code"]);
     }
 
     #[test]
