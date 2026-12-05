@@ -102,7 +102,15 @@ pub fn is_document(name: &str, is_dir: bool) -> bool {
 /// Every file Rotproof generates in the bundle (the index files and the rules) -> what it should contain now, and the
 /// documents left out of the index files, from the documents read in `docs/knowledge/`.
 pub fn expected(knowledge_docs: &Docs, areas: &[String]) -> (Vec<(String, String)>, Problems) {
-    let read = knowledge_with_rules(knowledge_docs, areas);
+    expected_from(&knowledge_with_rules(knowledge_docs, areas), areas)
+}
+
+/// What [`expected`] gives, from the documents of `docs/knowledge/` already sorted out by [`knowledge_with_rules`], for
+/// a reader that sorts them out once for more than one use.
+pub fn expected_from(
+    read: &KnowledgeFolder,
+    areas: &[String],
+) -> (Vec<(String, String)>, Problems) {
     let files = vec![
         (in_docs("index.md"), render_root()),
         (in_knowledge("rules.md"), KNOWLEDGE_RULES.into()),
@@ -113,8 +121,8 @@ pub fn expected(knowledge_docs: &Docs, areas: &[String]) -> (Vec<(String, String
     ];
     let problems = read
         .problems
-        .into_iter()
-        .map(|(name, why)| (format!("{KNOWLEDGE}/{name}"), why))
+        .iter()
+        .map(|(name, why)| (format!("{KNOWLEDGE}/{name}"), why.clone()))
         .collect();
     (files, problems)
 }

@@ -152,7 +152,12 @@ pub fn guide_doc(text: &str) -> Option<Result<Guide, String>> {
     let Ok((meta, _)) = split(text) else {
         return None;
     };
-    let mut fields = Fields::new(&meta);
+    guide_of(&meta)
+}
+
+/// The guide the frontmatter `meta` makes, or why it breaks the format. `None` when its type is not `Guide`.
+fn guide_of(meta: &Hash) -> Option<Result<Guide, String>> {
+    let mut fields = Fields::new(meta);
     if fields.peek("type") != Some(&Yaml::String("Guide".into())) {
         return None;
     }
@@ -169,10 +174,12 @@ pub enum KnowledgeDoc {
 
 /// A document in `docs/knowledge/`, or why it breaks the knowledge format.
 pub fn knowledge_doc(text: &str) -> Result<KnowledgeDoc, String> {
-    if let Some(guide) = guide_doc(text) {
+    // Split once, and read as a guide or as knowledge by its type: a text with no frontmatter is neither, and the
+    // split says why
+    let (meta, sections) = split(text)?;
+    if let Some(guide) = guide_of(&meta) {
         return guide.map(KnowledgeDoc::Guide);
     }
-    let (meta, sections) = split(text)?;
     let mut fields = Fields::new(&meta);
     let knowledge = knowledge_fields(&mut fields);
     let knowledge = fields.finish(knowledge)?;

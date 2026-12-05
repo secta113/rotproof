@@ -4,7 +4,7 @@ use std::io;
 
 use crate::tree::read_text;
 use domain::bundle::{
-    Docs, KNOWLEDGE, KnowledgeFolder, Problems, expected, in_docs, is_document,
+    Docs, KNOWLEDGE, KnowledgeFolder, Problems, expected, expected_from, in_docs, is_document,
     knowledge_with_rules,
 };
 use protocol::outbound::Tree;
@@ -39,12 +39,13 @@ impl<'a> Bundle<'a> {
     /// Every file Rotproof generates in the bundle (the index files and the rules) -> what it should contain now, and
     /// the documents left out of the index files.
     pub fn expected(&self) -> io::Result<(Vec<(String, String)>, Problems)> {
-        Ok(self.expected_of(&self.read_folder(KNOWLEDGE)?))
+        Ok(expected(&self.read_folder(KNOWLEDGE)?, &self.areas))
     }
 
-    /// What [`expected`](Self::expected) gives for `docs`, the documents of `docs/knowledge/` already read.
-    pub fn expected_of(&self, docs: &Docs) -> (Vec<(String, String)>, Problems) {
-        expected(docs, &self.areas)
+    /// What [`expected`](Self::expected) gives for `read`, the documents of `docs/knowledge/` already sorted out by
+    /// [`knowledge_of`](Self::knowledge_of).
+    pub fn expected_from(&self, read: &KnowledgeFolder) -> (Vec<(String, String)>, Problems) {
+        expected_from(read, &self.areas)
     }
 
     /// The documents of `docs/knowledge/`.
