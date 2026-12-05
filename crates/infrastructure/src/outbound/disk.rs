@@ -121,11 +121,15 @@ impl Tree for Disk {
         fs::read_dir(self.root.join(dir))?
             .map(|entry| {
                 let entry = entry?;
-                // A link counts as what it points to, as the checks that follow it read it
-                Ok((
-                    entry.file_name().to_string_lossy().into_owned(),
-                    entry.path().is_dir(),
-                ))
+                // The listing gives the type of an entry without asking the file system again, which costs a call
+                // for each entry of each directory listed. A link counts as what it points to, as the checks that
+                // follow it read it, so only a link is asked where it leads, and so is an entry whose type the
+                // listing does not hold and cannot be read
+                let is_dir = match entry.file_type() {
+                    Ok(kind) if !kind.is_symlink() => kind.is_dir(),
+                    _ => entry.path().is_dir(),
+                };
+                Ok((entry.file_name().to_string_lossy().into_owned(), is_dir))
             })
             .collect()
     }
@@ -307,6 +311,17 @@ mod tests {
         };
         junction(&outside.path().join("lib"), "lib");
         junction(&dir.path().join("domain"), "loop");
+        // A listing names a junction as the directory it leads to
+        let mut listed = disk.entries("domain").unwrap();
+        listed.sort();
+        assert_eq!(
+            listed,
+            [
+                ("a.py".to_string(), false),
+                ("lib".to_string(), true),
+                ("loop".to_string(), true)
+            ]
+        );
         assert_eq!(
             disk.files("").unwrap(),
             ["domain/a.py", "domain/lib/inner.py"]
@@ -347,6 +362,20 @@ mod tests {
             "domain/lib",
         );
         link(&disk, "../infrastructure/db.py", "domain/db.py");
+        link(&disk, "gone", "domain/gone");
+        // A listing names a link as what it leads to, and one that leads to nothing as no directory
+        let mut listed = disk.entries("domain").unwrap();
+        listed.sort();
+        assert_eq!(
+            listed,
+            [
+                ("a.py".to_string(), false),
+                ("db.py".to_string(), false),
+                ("gone".to_string(), false),
+                ("lib".to_string(), true),
+                ("one.py".to_string(), false)
+            ]
+        );
         assert_eq!(
             disk.files("domain").unwrap(),
             [
@@ -365,6 +394,10 @@ mod tests {
             disk.links("").unwrap(),
             [
                 ("domain/db.py".to_string(), None),
+                (
+                    "domain/gone".to_string(),
+                    Some("leads to nothing".to_string())
+                ),
                 ("domain/lib".to_string(), None),
                 ("domain/one.py".to_string(), None)
             ]
