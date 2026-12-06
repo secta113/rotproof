@@ -11217,6 +11217,12 @@ moving                         1      2    14%
 unchecked                      1      1     7%
 total                         17     14
 
+imports between layers (share of the files of the first that import the second; a file with no line of code is not counted):
+  application -> domain       100% of files (1 of 1)
+  application -> protocol       0% of files (0 of 1)
+  infrastructure -> domain      0% of files (0 of 1)
+  infrastructure -> protocol    0% of files (0 of 1)
+
 longest files:
   domain
     4  domain/rules.py
@@ -11434,6 +11440,194 @@ fn sizes_is_said_for_each_unit_and_for_what_no_unit_holds() {
     );
     assert!(
         lines.contains(&"sizes (outside the units): moving 100% of the lines of code"),
+        "{said}"
+    );
+}
+
+/// The lines of the section of `rotproof sizes` that says which layers import which, without its heading.
+fn import_rows(said: &str) -> Vec<&str> {
+    said.lines()
+        .skip_while(|line| !line.starts_with("imports between layers"))
+        .skip(1)
+        .take_while(|line| !line.is_empty())
+        .collect()
+}
+
+#[test]
+fn sizes_says_how_many_files_of_a_python_layer_import_another_layer_or_code_no_check_reads() {
+    let root = clean_repo();
+    let r = root.path();
+    let arg = root_arg(r);
+    declare(
+        r,
+        "stack = \"python\"\nareas = [\"a\"]\nui_design = \"none\"\nmoving = [\"legacy\"]\nunchecked = [\"gen\"]\n",
+    );
+    write_file(r, "domain/a.py", "x = 1\n");
+    write_file(r, "domain/b.py", "y = 1\n");
+    // Two of the four files of `application` that hold code import `domain`, whichever way, and one of them
+    // `protocol` too; its package file, which is empty, is in the table's five and in no share
+    write_file(
+        r,
+        "application/a.py",
+        "import domain.a\nfrom domain import b\nimport protocol.outbound.p\n",
+    );
+    write_file(r, "application/b.py", "import domain.b\nimport domain.b\n");
+    write_file(
+        r,
+        "application/c.py",
+        "import gen.g\nimport legacy.old\nimport os\n",
+    );
+    write_file(r, "application/d.py", "import application.a\n");
+    write_file(r, "protocol/outbound/p.py", "p = 1\n");
+    write_file(r, "gen/g.py", "g = 1\n");
+    write_file(r, "legacy/old.py", "o = 1\n");
+    // A test is no file of a layer, and imports nothing a layer's share is of
+    write_file(
+        r,
+        "tests/test_a.py",
+        "import domain.a\nimport application.a\n",
+    );
+    let out = run(&["--root", &arg, "sizes"]);
+    assert!(out.status.success(), "{}", stdout(&out));
+    let said = stdout(&out);
+    let rows = import_rows(&said);
+    // The table counts the package file the share leaves out, and a layer's own import is no row
+    assert_eq!(
+        lines_starting(&said, "application")[0]
+            .split_whitespace()
+            .nth(1),
+        Some("5"),
+        "{said}"
+    );
+    assert_eq!(
+        rows.iter()
+            .filter(|row| row.starts_with("  application ->"))
+            .copied()
+            .collect::<Vec<_>>(),
+        [
+            "  application -> domain     50% of files (2 of 4)",
+            "  application -> protocol   25% of files (1 of 4)",
+            "  application -> unchecked  25% of files (1 of 4)",
+            "  application -> moving     25% of files (1 of 4)",
+        ],
+        "{said}"
+    );
+    // An inner layer nobody imports is a row, and a layer that holds no file is none
+    assert!(
+        rows.iter()
+            .any(|row| row.starts_with("  protocol -> domain") && row.contains("  0% of files")),
+        "{said}"
+    );
+    assert!(rows.iter().all(|row| !row.contains("ui")), "{said}");
+    assert!(
+        rows.iter().all(|row| !row.starts_with("  domain ->")),
+        "{said}"
+    );
+    // `check` says none of it
+    let out = run(&["--root", &arg, "check"]);
+    assert!(out.status.success(), "{}", stdout(&out));
+    let said = stdout(&out);
+    assert!(!said.contains("imports between layers"), "{said}");
+    assert!(!said.contains("of files ("), "{said}");
+}
+
+#[test]
+fn sizes_says_how_many_files_of_a_typescript_layer_import_another_layer_and_leaves_out_the_tests() {
+    let root = declared(
+        "stack = \"typescript\"\nareas = [\"a\"]\nui_design = \"none\"\nmoving = [\"src/legacy\"]\n",
+    );
+    let r = root.path();
+    let arg = root_arg(r);
+    assert!(
+        create(&["--root", &arg, "create", "--yes"])
+            .status
+            .success()
+    );
+    write_file(r, "src/domain/a.ts", "export const a = 1;\n");
+    write_file(
+        r,
+        "src/application/a.ts",
+        "import { a } from \"../domain/a\";\nexport const x = a;\n",
+    );
+    write_file(
+        r,
+        "src/application/b.ts",
+        "import { l } from \"../legacy/old\";\nexport const y = l;\n",
+    );
+    // A test imports `domain` and is no file of `application`: it is in neither side of the share
+    write_file(
+        r,
+        "src/application/a.test.ts",
+        "import { a } from \"../domain/a\";\nexport const t = a;\n",
+    );
+    write_file(r, "src/legacy/old.ts", "export const l = 1;\n");
+    let out = run(&["--root", &arg, "sizes"]);
+    assert!(out.status.success(), "{}", stdout(&out));
+    let said = stdout(&out);
+    // The files of `application` as the table counts them, which a share is of
+    let files = lines_starting(&said, "application")[0]
+        .split_whitespace()
+        .nth(1)
+        .unwrap()
+        .to_string();
+    let rows = import_rows(&said);
+    let one_of = |pair: &str| {
+        let row = rows.iter().find(|row| row.starts_with(pair));
+        row.is_some_and(|row| row.ends_with(&format!("of files (1 of {files})")))
+    };
+    assert!(one_of("  application -> domain"), "{said}");
+    assert!(one_of("  application -> moving"), "{said}");
+    let out = run(&["--root", &arg, "check"]);
+    assert!(
+        !stdout(&out).contains("imports between layers"),
+        "{}",
+        stdout(&out)
+    );
+}
+
+#[test]
+fn sizes_says_the_imports_between_layers_of_a_rust_project_by_the_crates_its_files_name() {
+    let root = declared("stack = \"rust\"\nareas = [\"a\"]\nui_design = \"none\"\n");
+    let r = root.path();
+    let arg = root_arg(r);
+    assert!(
+        create(&["--root", &arg, "create", "--yes"])
+            .status
+            .success()
+    );
+    write_file(
+        r,
+        "crates/domain/Cargo.toml",
+        "[package]\nname = \"domain\"\n",
+    );
+    write_file(r, "crates/domain/src/lib.rs", "pub struct A;\n");
+    // The manifest is what lets the code name the crate of `domain`
+    write_file(
+        r,
+        "crates/application/Cargo.toml",
+        "[package]\nname = \"application\"\n\n[dependencies]\ndomain = { path = \"../domain\" }\n",
+    );
+    // One file names the crate of `domain`, one names it only in its tests, and one not at all
+    write_file(
+        r,
+        "crates/application/src/lib.rs",
+        "pub mod b;\npub mod c;\npub use domain::A;\n",
+    );
+    write_file(
+        r,
+        "crates/application/src/b.rs",
+        "pub fn b() {}\n#[cfg(test)]\nmod tests {\n    use domain::A;\n}\n",
+    );
+    write_file(r, "crates/application/src/c.rs", "pub fn c() {}\n");
+    let out = run(&["--root", &arg, "sizes"]);
+    assert!(out.status.success(), "{}", stdout(&out));
+    let said = stdout(&out);
+    assert!(said.contains("imports between layers"), "{said}");
+    assert!(
+        said.lines().any(
+            |line| line.trim_start().starts_with("application -> domain")
+                && line.ends_with("33% of files (1 of 3)")
+        ),
         "{said}"
     );
 }

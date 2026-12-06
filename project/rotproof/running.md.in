@@ -99,5 +99,14 @@ too much: that is for you to read, from what the project is for.
   `domain` of constants alone.
 - **A layer far larger or smaller than its role suggests:** open its longest files and read what they are for. A file
   much longer than the others of its layer often holds more than one thing.
+- **The rows under `imports between layers`** (`rotproof sizes` only) say how many of the files of a layer import
+  another layer, as a share of the files the table counts for it that hold a line of code, so a test, and an empty
+  file such as a package file with nothing in it, is in neither number. In Rust a file imports the crate of a layer
+  its manifest depends on when its code names that crate. A file counts once for a
+  pair of layers however many times it imports. An outer layer importing the layers inside it is the direction they
+  are meant to go, so a high share there is usually no problem. A low share of an inner layer in the rows of another
+  may mean that the inner layer is little used, or that what it holds is reached some other way: read the rows of the
+  other layers before you conclude anything. A row to `unchecked` or `moving` shows how far code that no check reads
+  has spread into the layers, and a layer with no such row imports none of it.
 - **What changed since the last run says more than one value.** Compare the line with the one before it, across
   commits: a share that moves with a change is the change's effect, which is what to read.

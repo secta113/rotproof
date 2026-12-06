@@ -23,8 +23,9 @@ use crate::tree::{Resolver, entry_files, is_dir, is_file, read_code};
 use domain::code::{Form, module_parts};
 use domain::declaration::Declared;
 use domain::direction::{Landing, Way, imports_test, judged_landing, landing_of};
+use domain::file_imports::FileImport;
 use domain::layers::{Layout, Place, Table, table};
-use domain::outside::{asks, outside as outside_of};
+use domain::outside::{lists, outside as outside_of};
 use domain::paths::{join, within};
 use domain::readers::read_of;
 use domain::units::Unit;
@@ -86,11 +87,13 @@ pub(super) fn python<'a>(
                 ));
                 continue;
             }
-            // What an inner layer reads of the code that no check reads, which the direction check lets through
-            if asks(declared, from) {
+            // What an inner layer reads of the code that no check reads, which the direction check lets through, and
+            // what a file of any layer does, for the share of its layer that reads it
+            if lists(declared) {
                 direction.outside.extend(outside_of(
                     declared,
                     from,
+                    places,
                     &path,
                     line,
                     &dotted,
@@ -100,6 +103,9 @@ pub(super) fn python<'a>(
             let Some(to) = landing_of(&at, places, units) else {
                 continue;
             };
+            direction
+                .file_imports
+                .push(FileImport::of(&path, from, places, to));
             let what = format!("imports {dotted}");
             // A `protocol.inbound` importing its own unit's `domain` is judged by the names it takes, not by the table
             let named = landings.named(from, to, |place| {

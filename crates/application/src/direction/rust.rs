@@ -8,7 +8,9 @@ use super::{Direction, layer_files};
 use crate::tree::{code_files, entry_files, is_file, read_code};
 use domain::code::{Dependency as ManifestDependency, Manifest, Origin};
 use domain::declaration::Declared;
+use domain::dependencies::rust::normalize;
 use domain::direction::{Landing, Way, judged_landing, landing_of};
+use domain::file_imports::{Crate, CrateName, Site, Target};
 use domain::forbidden::Forbidden;
 use domain::layers::{Layout, Place};
 use domain::members::workspace_dirs;
@@ -72,22 +74,34 @@ pub(super) fn rust<'a>(
         };
         // The crates of other shared units this crate depends on, by the name its code uses, and where each lands
         let mut shared: Vec<(String, &Place)> = Vec::new();
+        // What the code of a crate of a layer may name, for the files of the layer that name it
+        let mut names: Vec<CrateName> = Vec::new();
         for dependency in &manifest.dependencies {
             let Some((target, through)) =
                 manifests.lands(tree, &path, &manifest, dependency, &mut direction.problems)?
             else {
                 continue;
             };
-            // What an inner layer reads of a crate that no check reads, which the direction check lets through
-            direction.outside.extend(outside_of(
+            // What a layer reads of a crate that no check reads, which the direction check lets through
+            let outside = outside_of(
                 declared,
                 from,
+                places,
                 &path,
                 dependency.line,
                 &dependency.name,
                 std::slice::from_ref(&target),
-            ));
-            let Some(to) = landing_of(&target, places, units) else {
+            );
+            let landing = landing_of(&target, places, units);
+            if landing.is_some() || outside.is_some() {
+                names.push(CrateName {
+                    name: normalize(&dependency.name),
+                    to: landing.map(Target::of),
+                    listed: outside.as_ref().map(|found| found.listed),
+                });
+            }
+            direction.outside.extend(outside);
+            let Some(to) = landing else {
                 continue;
             };
             let name = &dependency.name;
@@ -122,6 +136,13 @@ pub(super) fn rust<'a>(
                 &shared,
                 &mut direction.problems,
             )?);
+        }
+        // The package of an entry file is no layer, whose files no share counts
+        if !names.is_empty() && !Site::of(from, places).entry {
+            direction.crates.push(Crate {
+                dir: parent(&path).to_string(),
+                names,
+            });
         }
         if let Some(layer) = layer {
             direction.forbidden.extend(levels(

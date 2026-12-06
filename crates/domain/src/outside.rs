@@ -1,4 +1,4 @@
-//! What the inner layers read of the code outside the layers that no check reads.
+//! What the layers read of the code outside the layers that no check reads, and what of it the inner layers read.
 //!
 //! The direction check lets a layer import the code of its own unit that sits in no layer, which is where a path in
 //! `unchecked` or `moving` is: the code there is not judged, and neither is what an import of it brings in. The check
@@ -7,15 +7,17 @@
 //! findings, and fails nothing for it: the list says where to look, and the helper is moved into a layer, or out of
 //! the inner layers' reach, by a person.
 //!
-//! Only the code of the four layers the I/O check judges (`domain`, `protocol`, `application`, `presentation` and
-//! their levels) is read; a path in `unchecked` or `moving` that holds or sits in a layer switches nothing off and is
-//! not one.
+//! The imports are kept from the code of every layer and entry file, as `rotproof sizes` counts how many files of each
+//! layer make one; `rotproof check` lists only those from the code of the four layers the I/O check judges (`domain`,
+//! `protocol`, `application`, `presentation` and their levels). A path in `unchecked` or `moving` that holds or sits in
+//! a layer switches nothing off and is not one.
 
 use crate::declaration::{Declared, MOVING, UNCHECKED};
+use crate::file_imports::Site;
 use crate::inner_io::is_judged;
 use crate::layers::Place;
 
-/// One import from the code of an inner layer into a path of `unchecked` or `moving`.
+/// One import from the code of a layer or an entry file into a path of `unchecked` or `moving`.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Outside {
     /// The file that imports, from the root
@@ -26,6 +28,12 @@ pub struct Outside {
     pub import: String,
     /// The field of the declaration that lists the path it lands in
     pub listed: &'static str,
+    /// Where the file that imports sits
+    pub from: Site,
+    /// Whether `rotproof check` lists it: an import from one of the four layers the I/O check judges, where it is
+    /// written. In Rust that is the dependency in the manifest; the files of the crate that name it are kept for the
+    /// shares alone
+    pub in_check: bool,
 }
 
 impl Outside {
@@ -38,39 +46,51 @@ impl Outside {
     }
 }
 
-/// Whether an import from the place `from` is worth asking where it lands: `from` is a place of an inner layer, and the
-/// declaration lists a path in `unchecked` or `moving` at all.
-pub fn asks(declared: &Declared, from: &Place) -> bool {
-    is_judged(from)
-        && !(declared.declaration.unchecked.is_empty() && declared.declaration.moving.is_empty())
+/// The lines `rotproof check` prints of `all`: the imports from the code of the inner layers, where they are written,
+/// in the order of `all`.
+pub fn said_in_check(all: &[Outside]) -> Vec<String> {
+    all.iter()
+        .filter(|outside| outside.in_check)
+        .map(Outside::said)
+        .collect()
 }
 
-/// The import of `import` by `file` on `line`, from the place `from`, when it lands in a path of `unchecked` or
-/// `moving`. `lands` is every path the import may be of (a Python module is `legacy/io_helper.py` or
-/// `legacy/io_helper/__init__.py`).
+/// Whether the declaration lists a path in `unchecked` or `moving` at all: if it does not, no import lands in one.
+pub fn lists(declared: &Declared) -> bool {
+    !(declared.declaration.unchecked.is_empty() && declared.declaration.moving.is_empty())
+}
+
+/// The field of the declaration that lists the path an import lands in, `unchecked` before `moving` when it lands in
+/// both: `lands` is every path the import may be of, and it lands in the field that lists any of them.
+pub fn listed_in(declared: &Declared, lands: &[String]) -> Option<&'static str> {
+    if lands.iter().any(|path| declared.is_unchecked(path)) {
+        Some(UNCHECKED)
+    } else if lands.iter().any(|path| declared.is_moving(path)) {
+        Some(MOVING)
+    } else {
+        None
+    }
+}
+
+/// The import of `import` by `file` on `line`, from the place `from`, one of `places` or an entry file, when it lands
+/// in a path of `unchecked` or `moving`, which `rotproof check` lists when `from` is an inner layer. `lands` is every
+/// path the import may be of (a Python module is `legacy/io_helper.py` or `legacy/io_helper/__init__.py`).
 pub fn outside(
     declared: &Declared,
     from: &Place,
+    places: &[&Place],
     file: &str,
     line: usize,
     import: &str,
     lands: &[String],
 ) -> Option<Outside> {
-    if !asks(declared, from) {
-        return None;
-    }
-    let listed = if lands.iter().any(|path| declared.is_unchecked(path)) {
-        UNCHECKED
-    } else if lands.iter().any(|path| declared.is_moving(path)) {
-        MOVING
-    } else {
-        return None;
-    };
     Some(Outside {
         file: file.to_string(),
         line,
         import: import.to_string(),
-        listed,
+        listed: listed_in(declared, lands)?,
+        from: Site::of(from, places),
+        in_check: is_judged(from),
     })
 }
 
@@ -98,17 +118,24 @@ mod tests {
             .clone()
     }
 
-    fn said(declared: &Declared, from: &str, lands: &[&str]) -> Option<String> {
+    fn found(declared: &Declared, from: &str, lands: &[&str]) -> Option<Outside> {
         let lands: Vec<String> = lands.iter().map(|path| path.to_string()).collect();
+        let places: Vec<&Place> = declared.places.iter().collect();
         outside(
             declared,
             &place(declared, from),
+            &places,
             "x.py",
             3,
             "legacy.helper",
             &lands,
         )
-        .map(|found| found.said())
+    }
+
+    /// What `rotproof check` says of it: nothing when it is not found or not from an inner layer.
+    fn said(declared: &Declared, from: &str, lands: &[&str]) -> Option<String> {
+        let found: Vec<Outside> = found(declared, from, lands).into_iter().collect();
+        said_in_check(&found).pop()
     }
 
     #[test]
@@ -133,24 +160,26 @@ mod tests {
     }
 
     #[test]
-    fn what_is_not_an_inner_layer_or_not_a_listed_path_is_not_named() {
+    fn what_another_layer_imports_is_kept_and_not_named_and_a_path_not_listed_is_neither() {
         let declared = declared("unchecked = [\"scripts\"]\nmoving = [\"legacy\"]\n");
-        // `infrastructure` and `composition` are free to read it
-        assert_eq!(
-            said(&declared, "infrastructure.outbound", &["legacy/helper.py"]),
-            None
-        );
-        assert_eq!(said(&declared, "composition", &["legacy/helper.py"]), None);
+        // `infrastructure` and `composition` are free to read it, and `rotproof sizes` counts what they read
+        for from in ["infrastructure.outbound", "composition"] {
+            let kept = found(&declared, from, &["legacy/helper.py"]).unwrap();
+            assert_eq!((kept.listed, kept.in_check), (MOVING, false), "{from}");
+            assert_eq!(said(&declared, from, &["legacy/helper.py"]), None);
+        }
+        let kept = found(&declared, "infrastructure.outbound", &["scripts/h.py"]).unwrap();
+        assert_eq!(kept.from.layer, "infrastructure");
+        assert_eq!(kept.listed, UNCHECKED);
         // A path that is listed in neither
-        assert_eq!(said(&declared, "domain", &["other/helper.py"]), None);
+        assert!(found(&declared, "domain", &["other/helper.py"]).is_none());
     }
 
     #[test]
-    fn a_declaration_that_lists_no_path_asks_for_nothing() {
+    fn a_declaration_that_lists_no_path_finds_nothing() {
         let none = declared("");
-        assert!(!asks(&none, &place(&none, "domain")));
-        let some = declared("moving = [\"legacy\"]\n");
-        assert!(asks(&some, &place(&some, "domain")));
-        assert!(!asks(&some, &place(&some, "composition")));
+        assert!(!lists(&none));
+        assert!(found(&none, "domain", &["legacy/helper.py"]).is_none());
+        assert!(lists(&declared("moving = [\"legacy\"]\n")));
     }
 }
