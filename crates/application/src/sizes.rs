@@ -1,7 +1,9 @@
 //! The size of the code of a project, read from the tree: for each unit, how many files and lines of code each layer
 //! and level holds, the entry files (with the package file of a unit, which is counted as one), and the code in the
 //! paths `moving` and `unchecked` list, and the files of a layer with the most lines. `rotproof sizes` prints it, and
-//! `rotproof check` sums it up in a line.
+//! `rotproof check` sums it up in a line. Given what the direction check read, it also counts for each layer how many
+//! of its files import another layer, or code that no check reads: `rotproof sizes` alone gives it, so that
+//! `rotproof check` reads nothing more for it.
 //!
 //! A line of code is counted by `domain::sizes`. The files are the ones the checks of what the program does read
 //! (`tree::program_files`): a test is none, and no file is counted twice. Nothing here fails: a file that cannot be
@@ -10,15 +12,16 @@
 use std::collections::BTreeSet;
 use std::io;
 
-use crate::direction::{outside_the_layers, present_places, test_dirs};
+use crate::direction::{Direction, outside_the_layers, present_places, test_dirs};
 use crate::tree::{entry_files, exactly, program_files, program_files_in, read_code};
 use domain::declaration::{Declared, MOVING, UNCHECKED};
 use domain::definitions::Kind;
 use domain::direction::DOMAIN;
+use domain::file_imports::{Layer, shares};
 use domain::layers::{Language, Layout};
 use domain::paths::{file_name, inside, within};
 use domain::sizes::{lines_of_code, spans};
-use protocol::inbound::{Defined, Longest, Part, Size, Sizes, UnitSizes};
+use protocol::inbound::{Defined, ImportShare, Longest, Part, Size, Sizes, UnitSizes};
 use protocol::outbound::{Parsers, Tree};
 
 /// How many of the longest files of a layer are said.
@@ -39,7 +42,15 @@ struct Counted {
 /// The size of the code of `declared`: one entry for each unit, in the order it declares them, and one more, last, for
 /// the code in `moving` and `unchecked` that sits in no unit's root. Empty for a repository of records only. An error
 /// is a directory that could not be walked, or a file that could not be read at all.
-pub fn measure(tree: &dyn Tree, parsers: &dyn Parsers, declared: &Declared) -> io::Result<Sizes> {
+///
+/// With the `direction` that was read, a unit of a Python or TypeScript project says how many files of each layer
+/// import what (`UnitSizes::imports`); with none, or for Rust, whose files' imports are not read, it says `None`.
+pub fn measure(
+    tree: &dyn Tree,
+    parsers: &dyn Parsers,
+    declared: &Declared,
+    direction: Option<&Direction>,
+) -> io::Result<Sizes> {
     let Some(layout) = &declared.layout else {
         return Ok(Sizes::default());
     };
@@ -47,11 +58,13 @@ pub fn measure(tree: &dyn Tree, parsers: &dyn Parsers, declared: &Declared) -> i
     let mut unchecked = outside(tree, parsers, declared, layout, Part::Unchecked)?;
     let places = present_places(tree, declared);
     let entries = outside_the_layers(tree, declared, layout)?;
+    let direction = direction.filter(|_| layout.language.reads_file_imports());
     let mut units = Vec::new();
     for (i, unit) in declared.units.iter().enumerate() {
         let mut parts = Vec::new();
         let mut domain_defines = None;
         let mut unread = Vec::new();
+        let mut counted_layers = Vec::new();
         for layer in places
             .iter()
             .filter(|p| p.is_layer() && p.unit.name == unit.name)
@@ -64,6 +77,20 @@ pub fn measure(tree: &dyn Tree, parsers: &dyn Parsers, declared: &Declared) -> i
                 .iter()
                 .map(|(path, source)| count(parsers, layout, path, source))
                 .collect();
+            counted_layers.push(Layer {
+                name: layer.name.clone(),
+                // A file with no line of code imports nothing, so a share is not of it; the layer still holds it
+                files: counts
+                    .iter()
+                    .filter(|file| file.lines > 0)
+                    .map(|file| file.path.clone())
+                    .collect(),
+                holds_file: !counts.is_empty(),
+                imports: std::iter::once(*layer)
+                    .chain(places.iter().copied().filter(|p| p.is_level_of(layer)))
+                    .flat_map(|place| place.imports.iter().cloned())
+                    .collect(),
+            });
             parts.push(size(
                 &layer.name,
                 Part::Layer,
@@ -95,10 +122,36 @@ pub fn measure(tree: &dyn Tree, parsers: &dyn Parsers, declared: &Declared) -> i
         }
         let here = |file: &Counted| belongs(declared, &file.path) == Some(i);
         parts.extend(outside_parts(declared, &mut moving, &mut unchecked, here));
+        let imports = direction.map(|direction| {
+            let listed: Vec<&str> = [
+                (MOVING, &declared.declaration.moving),
+                (UNCHECKED, &declared.declaration.unchecked),
+            ]
+            .into_iter()
+            .filter(|(_, paths)| !paths.is_empty())
+            .map(|(field, _)| field)
+            .collect();
+            shares(
+                &unit.name,
+                &counted_layers,
+                &listed,
+                &direction.file_imports,
+                &direction.file_outside,
+            )
+            .into_iter()
+            .map(|row| ImportShare {
+                from: row.from,
+                to: row.to,
+                importing: row.importing,
+                of: row.of,
+            })
+            .collect()
+        });
         units.push(UnitSizes {
             name: unit.name.clone(),
             parts,
             domain_defines,
+            imports,
         });
     }
     // What no unit's root holds has an entry of its own, when there is any
@@ -109,6 +162,8 @@ pub fn measure(tree: &dyn Tree, parsers: &dyn Parsers, declared: &Declared) -> i
             name: OUTSIDE_THE_UNITS.to_string(),
             parts,
             domain_defines: None,
+            // It holds no layer: what its files import is not said, as it is collected and has nothing to say
+            imports: direction.map(|_| Vec::new()),
         });
     }
     Ok(Sizes { units })
@@ -301,7 +356,7 @@ mod tests {
     /// The size of the project of `declaration` that holds `files`.
     fn measured(declaration: &str, files: &[(&str, &str)]) -> Sizes {
         let declared = Declared::new(parse_declaration(declaration).unwrap()).unwrap();
-        measure(&Fake::new(files), &Readers, &declared).unwrap()
+        measure(&Fake::new(files), &Readers, &declared, None).unwrap()
     }
 
     /// The files and the lines of the part `name` of the unit at `unit`.
@@ -530,5 +585,153 @@ mod tests {
     fn a_repository_of_records_only_has_nothing_to_measure() {
         let sizes = measured("stack = \"none\"\nareas = []\n", &[("a.py", "a = 1\n")]);
         assert_eq!(sizes, Sizes::default());
+    }
+
+    /// The size of the project of `declaration` that holds `files`, with what its files import read.
+    fn measured_with_imports(declaration: &str, files: &[(&str, &str)]) -> Sizes {
+        let declared = Declared::new(parse_declaration(declaration).unwrap()).unwrap();
+        let tree = Fake::new(files);
+        let direction = crate::direction::read(&tree, &Readers, &declared).unwrap();
+        measure(&tree, &Readers, &declared, Some(&direction)).unwrap()
+    }
+
+    /// The rows of the imports of the unit at `unit`, as `from -> to: importing of of`.
+    fn rows(sizes: &Sizes, unit: usize) -> Vec<String> {
+        sizes.units[unit]
+            .imports
+            .as_ref()
+            .expect("the imports were read")
+            .iter()
+            .map(|row| {
+                format!(
+                    "{} -> {}: {} of {}",
+                    row.from, row.to, row.importing, row.of
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_files_of_a_layer_that_import_another_are_counted_of_those_the_table_counts_that_hold_code()
+     {
+        let declaration = format!("{PYTHON}moving = [\"legacy\"]\nunchecked = [\"gen\"]\n");
+        let sizes = measured_with_imports(
+            &declaration,
+            &[
+                ("domain/a.py", ""),
+                ("domain/b.py", ""),
+                ("application/a.py", "import domain.a\nimport domain.b\n"),
+                ("application/b.py", "import gen.g\nimport legacy.old\n"),
+                ("application/c.py", "import application.a\n"),
+                ("application/__init__.py", ""),
+                ("legacy/old.py", ""),
+                ("gen/g.py", ""),
+                // A test is read by no table: its imports are no share
+                ("tests/test_a.py", "import domain.a\n"),
+                ("__main__.py", "import domain.a\n"),
+            ],
+        );
+        assert_eq!(
+            rows(&sizes, 0),
+            [
+                "application -> domain: 1 of 3",
+                "application -> unchecked: 1 of 3",
+                "application -> moving: 1 of 3",
+            ]
+        );
+        // The table counts the empty package file, which is no file a share is of; `domain` holds only empty files,
+        // and is a row of `application` all the same
+        assert_eq!(part(&sizes, 0, "application").0, 4);
+    }
+
+    #[test]
+    fn a_layer_whose_files_hold_no_code_has_no_row_of_its_own_and_is_still_a_row_of_another() {
+        let sizes = measured_with_imports(
+            PYTHON,
+            &[
+                ("domain/__init__.py", ""),
+                ("application/__init__.py", ""),
+                ("application/a.py", "import domain\n"),
+                ("application/b.py", ""),
+            ],
+        );
+        // No row from `domain`, whose only file is empty, and the row to it is of the one file with code
+        assert_eq!(rows(&sizes, 0), ["application -> domain: 1 of 1"]);
+        let sizes = measured_with_imports(
+            PYTHON,
+            &[
+                ("domain/__init__.py", ""),
+                ("application/a.py", "import os\n"),
+                ("application/b.py", ""),
+            ],
+        );
+        assert_eq!(rows(&sizes, 0), ["application -> domain: 0 of 1"]);
+    }
+
+    #[test]
+    fn a_typescript_test_is_in_no_share_though_the_direction_check_reads_it() {
+        let sizes = measured_with_imports(
+            "stack = \"typescript\"\nareas = []\nui_design = \"none\"\n",
+            &[
+                ("src/domain/a.ts", ""),
+                (
+                    "src/application/a.ts",
+                    "import { a } from \"../domain/a\";\n",
+                ),
+                (
+                    "src/application/b.test.ts",
+                    "import { a } from \"../domain/a\";\n",
+                ),
+            ],
+        );
+        assert_eq!(rows(&sizes, 0), ["application -> domain: 1 of 1"]);
+    }
+
+    #[test]
+    fn the_imports_of_a_unit_are_those_of_its_own_layers_to_its_own_layers() {
+        let declaration = format!(
+            "{PYTHON}\n[[unit]]\nname = \"core\"\npath = \"core\"\n\n[[unit]]\nname = \"billing\"\npath = \"billing\"\n"
+        );
+        let sizes = measured_with_imports(
+            &declaration,
+            &[
+                ("core/domain/a.py", ""),
+                ("billing/domain/a.py", ""),
+                ("billing/application/a.py", "import core.domain.a\n"),
+                ("billing/application/b.py", "import billing.domain.a\n"),
+                ("billing/application/c.py", "import billing\n"),
+                ("billing/__init__.py", ""),
+            ],
+        );
+        // An import of another unit and one of the unit's code outside its layers are no row
+        assert_eq!(rows(&sizes, 0), Vec::<String>::new());
+        assert_eq!(rows(&sizes, 1), ["application -> domain: 1 of 3"]);
+    }
+
+    #[test]
+    fn the_imports_are_not_collected_for_rust_nor_when_none_was_read_and_are_empty_for_a_unit_with_none()
+     {
+        let rust = "stack = \"rust\"\nareas = []\nui_design = \"none\"\nmoving = [\"old\"]\n";
+        let files = [
+            ("crates/domain/Cargo.toml", "[package]\nname = \"domain\"\n"),
+            ("crates/domain/src/lib.rs", "pub struct A;\n"),
+            (
+                "crates/application/Cargo.toml",
+                "[package]\nname = \"application\"\n[dependencies]\ndomain = { path = \"../domain\" }\n",
+            ),
+            ("crates/application/src/lib.rs", "pub use domain::A;\n"),
+            ("old/lib.rs", "fn a() {}\n"),
+        ];
+        assert_eq!(measured_with_imports(rust, &files).units[0].imports, None);
+        let python = measured_with_imports(PYTHON, &[("domain/a.py", "")]);
+        assert_eq!(python.units[0].imports, Some(Vec::new()));
+        assert_eq!(
+            measured(PYTHON, &[("domain/a.py", "")]).units[0].imports,
+            None
+        );
+        // What no unit holds has no layer to count
+        let outside = format!("{PYTHON}moving = [\"legacy\"]\n");
+        let sizes = measured_with_imports(&outside, &[("legacy/a.py", "")]);
+        assert_eq!(sizes.units.last().unwrap().imports, Some(Vec::new()));
     }
 }

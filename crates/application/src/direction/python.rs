@@ -96,12 +96,14 @@ pub(super) fn python<'a>(
                     .extend(outside_of(declared, from, &path, line, &dotted, &lands));
                 direction
                     .file_outside
-                    .extend(FileOutside::of(declared, &path, from, &lands));
+                    .extend(FileOutside::of(declared, &path, from, places, &lands));
             }
             let Some(to) = landing_of(&at, places, units) else {
                 continue;
             };
-            direction.file_imports.push(FileImport::of(&path, from, to));
+            direction
+                .file_imports
+                .push(FileImport::of(&path, from, places, to));
             let what = format!("imports {dotted}");
             // A `protocol.inbound` importing its own unit's `domain` is judged by the names it takes, not by the table
             let named = landings.named(from, to, |place| {

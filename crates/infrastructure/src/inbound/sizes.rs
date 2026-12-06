@@ -2,7 +2,7 @@
 //! lines. Nothing here says what a number means: a share is a share, and a layer with no code is said once, when it is
 //! so.
 
-use protocol::inbound::{Defined, Part, Size, UnitSizes};
+use protocol::inbound::{Defined, ImportShare, Part, Size, UnitSizes};
 
 use super::counted;
 
@@ -57,8 +57,9 @@ pub fn summary(units: &[UnitSizes]) -> Vec<String> {
 
 /// The lines of `rotproof sizes`: for each unit, a table of the layers (each followed by its levels, the layers with
 /// the most lines first), the entry files, `moving` and `unchecked`, with files, lines and the share of the unit's
-/// lines of code, then the files of each layer with the most lines. `none` says what is said of a project with no
-/// layer to measure.
+/// lines of code, then, when the imports of its files were read and some cross a layer, the share of the files of
+/// each layer that import another, and the files of each layer with the most lines. `none` says what is said of a
+/// project with no layer to measure.
 pub fn detail(units: &[UnitSizes], none: &str) -> Vec<String> {
     if units.is_empty() {
         return vec![none.to_string()];
@@ -75,6 +76,10 @@ pub fn detail(units: &[UnitSizes], none: &str) -> Vec<String> {
         lines.extend(table(unit));
         if let Some(fact) = domain_fact(unit) {
             lines.push(fact);
+        }
+        if let Some(rows) = unit.imports.as_deref().filter(|rows| !rows.is_empty()) {
+            lines.push(String::new());
+            lines.extend(imports(unit, rows));
         }
         let longest: Vec<&Size> = ranked(unit)
             .into_iter()
@@ -162,6 +167,51 @@ fn domain_fact(unit: &UnitSizes) -> Option<String> {
         )),
         _ => None,
     }
+}
+
+/// The shares of the files of a layer that import another layer or code that no check reads, each as the pair, the
+/// share in whole percent and the files it is of, in the order of the rows of the unit's table: the layers as the table
+/// lists them, and for each its targets as the table lists them, `unchecked` and `moving` last. Nothing says what a
+/// share means.
+fn imports(unit: &UnitSizes, rows: &[ImportShare]) -> Vec<String> {
+    let order: Vec<&str> = ranked(unit)
+        .into_iter()
+        .map(|(layer, _)| layer.name.as_str())
+        .collect();
+    let rank = |name: &str| {
+        order
+            .iter()
+            .position(|layer| *layer == name)
+            .unwrap_or(order.len())
+    };
+    let mut rows: Vec<&ImportShare> = rows.iter().collect();
+    // Stable, so `unchecked` and `moving`, which no layer is named like, keep the order they were given in
+    rows.sort_by_key(|row| (rank(&row.from), rank(&row.to)));
+    let pairs: Vec<String> = rows
+        .iter()
+        .map(|row| format!("{} -> {}", row.from, row.to))
+        .collect();
+    let shares: Vec<String> = rows
+        .iter()
+        .map(|row| percent(row.importing, row.of))
+        .collect();
+    let pair_width = pairs
+        .iter()
+        .map(|pair| pair.chars().count())
+        .max()
+        .unwrap_or_default();
+    let share_width = shares.iter().map(String::len).max().unwrap_or_default();
+    let mut out = vec![
+        "imports between layers (share of the files of the first that import the second; a file with no line of code is not counted):"
+            .to_string(),
+    ];
+    for ((row, pair), share) in rows.iter().zip(&pairs).zip(&shares) {
+        out.push(format!(
+            "  {pair:<pair_width$}  {share:>share_width$} of files ({} of {})",
+            row.importing, row.of
+        ));
+    }
+    out
 }
 
 /// The table of one unit: a header, a row for each part and a last one for the whole.
@@ -260,6 +310,7 @@ mod tests {
             name: name.to_string(),
             parts,
             domain_defines,
+            imports: None,
         }
     }
 
@@ -417,5 +468,88 @@ mod tests {
     fn a_project_with_nothing_to_measure_says_so_once() {
         assert_eq!(detail(&[], "nothing here"), ["nothing here"]);
         assert!(summary(&[]).is_empty());
+    }
+
+    fn share(from: &str, to: &str, importing: usize, of: usize) -> ImportShare {
+        ImportShare {
+            from: from.to_string(),
+            to: to.to_string(),
+            importing,
+            of,
+        }
+    }
+
+    fn with_imports(imports: Option<Vec<ImportShare>>) -> [UnitSizes; 1] {
+        let mut one = unit(
+            "",
+            vec![
+                size("application", Part::Layer, 29, 25),
+                size("domain", Part::Layer, 10, 70),
+                size("protocol", Part::Layer, 20, 5),
+            ],
+            defined(0, 2),
+        );
+        one.imports = imports;
+        [one]
+    }
+
+    #[test]
+    fn the_shares_of_the_imports_are_said_after_the_table_in_the_order_of_its_rows_with_whole_percents()
+     {
+        let units = with_imports(Some(vec![
+            share("application", "domain", 12, 29),
+            share("application", "protocol", 25, 29),
+            share("application", "unchecked", 1, 29),
+            share("protocol", "domain", 0, 20),
+            share("application", "moving", 1, 1000),
+        ]));
+        let lines = detail(&units, "none");
+        let at = lines
+            .iter()
+            .position(|line| line.starts_with("imports between layers"))
+            .unwrap();
+        // After the table and the fact on `domain`, before the longest files, set apart by a blank line
+        assert_eq!(lines[at - 1], "");
+        assert!(lines[at - 2].starts_with("domain defines"), "{lines:#?}");
+        assert_eq!(
+            lines[at..],
+            [
+                "imports between layers (share of the files of the first that import the second; a file with no line of code is not counted):",
+                "  application -> domain     41% of files (12 of 29)",
+                "  application -> protocol   86% of files (25 of 29)",
+                "  application -> unchecked   3% of files (1 of 29)",
+                "  application -> moving     <1% of files (1 of 1000)",
+                "  protocol -> domain         0% of files (0 of 20)",
+                "",
+                "longest files:",
+                "  domain",
+                "    70  domain/a.py",
+                "  application",
+                "    25  application/a.py",
+                "  protocol",
+                "    5  protocol/a.py",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_unit_whose_imports_were_not_collected_or_have_nothing_to_say_has_no_section() {
+        for imports in [None, Some(Vec::new())] {
+            let lines = detail(&with_imports(imports), "none");
+            assert!(
+                lines.iter().all(|line| !line.contains("imports between")),
+                "{lines:#?}"
+            );
+        }
+        assert!(
+            summary(&with_imports(Some(vec![share(
+                "application",
+                "domain",
+                1,
+                2
+            )])))
+            .iter()
+            .all(|line| !line.contains("of files")),
+        );
     }
 }

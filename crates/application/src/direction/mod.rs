@@ -1302,7 +1302,8 @@ import os
                     Target::Place(Site {
                         unit: "core".to_string(),
                         layer: "domain".to_string(),
-                        level: None
+                        level: None,
+                        entry: false
                     })
                 ),
                 (

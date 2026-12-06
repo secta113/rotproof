@@ -34,7 +34,7 @@ rotproof --root <repository> init    # after upgrading Rotproof: update the proj
 rotproof --root <repository> create  # list the layers it would make, writing nothing (makes docs/ when it makes no layer)
 rotproof --root <repository> create --yes  # make the layers .config/rotproof.toml declares, the records and the guide
 rotproof --root <repository> check   # check the layers and the records; exits 1 when a rule is broken
-rotproof --root <repository> sizes   # print how many lines of code each layer holds, and the longest files (see "The size of the code")
+rotproof --root <repository> sizes   # print how many lines of code each layer holds, the longest files, and how many files of a layer import another (see "The size of the code")
 rotproof --root <repository> index   # write the generated files that are out of date (docs/'s index files and the knowledge rules, and who reads the shared units)
 rotproof --root <repository> approve <file> <import>... --reason "<why>"  # keep a forbidden import (see below)
 rotproof --root <repository> approve --prune  # remove the approvals that match no forbidden import
@@ -2180,7 +2180,47 @@ sizes: domain defines 14 types and no function
   under it, then the entry files, `moving` and `unchecked` (a row for each field the declaration lists a path in), and
   the total; the layers with the most lines come first. Under the table, the three files of each layer with the most
   lines, the longest first. It writes nothing and fails nothing: it exits 2 when the declaration cannot be read or a file
-  cannot be read at all, and says so when there is nothing to measure (`stack = "none"`). It prints text only.
+  cannot be read at all, and says so when there is nothing to measure (`stack = "none"`). In a Python or TypeScript
+  project that file may be one the direction check reads to tell what each file imports (`pyproject.toml` and the
+  templates in Python, `tsconfig*.json` and `package.json` in TypeScript), as the section below is made from it. It
+  prints text only.
+- **The imports between layers** are printed by `rotproof sizes` alone, never by `rotproof check`, which reads nothing
+  more for them: for each unit of a Python or TypeScript project, after its table and before the longest files, a
+  section that says how many of the files of a layer import another layer, or code in `unchecked` or in `moving`.
+
+  ```
+  imports between layers (share of the files of the first that import the second; a file with no line of code is not counted):
+    application -> domain          41% of files (12 of 29)
+    application -> protocol        86% of files (25 of 29)
+    infrastructure -> protocol     50% of files (7 of 14)
+    infrastructure -> unchecked     7% of files (1 of 14)
+  ```
+
+  A row is a pair of layers: the files of the first that import the second, as a share of the files of the first, in
+  whole percents as the table's shares are (`<1%` for some that rounds to none, `0%` for none), and the two counts it
+  is made of. The files of the first are those of the files the table counts for it that hold a line of code, so no
+  test is among them, and neither is a file with no line of code, such as an empty package file, which imports nothing
+  and would only lower every share. A file that imports the second layer by several imports, or by one of its levels
+  and another, is one file. A level counts as its layer: a file in `protocol.inbound` is a file of `protocol`, and an
+  import that lands in `ui.pages` is an import of `ui`. A file with code that imports nothing the table counts is in
+  no numerator but is in every denominator of its layer.
+  - **Only layers import and are imported:** an entry file and the package file of a Python unit are no layer, so they
+    are in no row. An import counts only when it lands in a layer of the same unit as the file: one that lands in
+    another unit, or in the code of a unit that sits in none of its layers, is in no row. A layer's import of itself is
+    no row.
+  - **Which rows:** a layer with a file that holds a line of code has a row for every other layer of its unit that
+    holds a file, empty or not, and that the layer table lets it import, with `0%` when no file does (an inner layer
+    nobody imports is the fact to read), and for any other layer a file of it imports, which the table forbids
+    (approved, frozen in the baseline or failing: the verdict is `rotproof check`'s); a layer that holds no file is in
+    none, and one whose files all hold no line of code has none of its own. Then, for each of `unchecked` and `moving`
+    that the declaration lists a path in, a row `<layer> -> unchecked` or `<layer> -> moving` for each layer with a
+    file that imports code in it, and none where no file does. The rows come in the order of the rows of the unit's
+    table: the layers as it lists them, and for each layer the layers it imports in that order, `unchecked` and
+    `moving` last.
+  - **Where nothing is said:** a unit with no row has no section, and a Rust project has none at all, as a crate's
+    imports are the dependencies of its manifest, which no file's are read from yet. A project of units has the section
+    under each unit's table.
+  - **It judges none:** no share is too high or too low, and no row fails or warns of anything.
 
 ### The map in `AGENTS.md`
 

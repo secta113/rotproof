@@ -139,12 +139,14 @@ pub(super) fn typescript<'a>(
                     .extend(outside_of(declared, from, &path, line, &specifier, &lands));
                 direction
                     .file_outside
-                    .extend(FileOutside::of(declared, &path, from, &lands));
+                    .extend(FileOutside::of(declared, &path, from, places, &lands));
             }
             let Some(to) = landing_of(&target, places, units) else {
                 continue;
             };
-            direction.file_imports.push(FileImport::of(&path, from, to));
+            direction
+                .file_imports
+                .push(FileImport::of(&path, from, places, to));
             let what = format!("imports {specifier} ({target})");
             // A `protocol.inbound` importing the `domain` of its own unit is judged by what the file it lands in
             // defines, and by the table when that cannot be told: no file is there, or it cannot be parsed

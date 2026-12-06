@@ -202,6 +202,20 @@ pub struct Defined {
     pub types: usize,
 }
 
+/// How many of the files of a layer import another layer, or code in `unchecked` or `moving`: the files are those the
+/// layer's row of `Size` counts that hold a line of code, since a file with none imports nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportShare {
+    /// The layer whose files are counted, as a layer is named in `Size`
+    pub from: String,
+    /// The layer they import, or `unchecked` or `moving`
+    pub to: String,
+    /// How many of the files of `from` import `to`
+    pub importing: usize,
+    /// How many files of `from` hold a line of code
+    pub of: usize,
+}
+
 /// The size of the code of one unit of a project.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnitSizes {
@@ -211,6 +225,10 @@ pub struct UnitSizes {
     pub parts: Vec<Size>,
     /// What the files of `domain` define, when the unit has a `domain` there
     pub domain_defines: Option<Defined>,
+    /// The shares of the files of each layer that import another layer or code that no check reads. `None` when they
+    /// were not collected (the imports of a Rust project's files are not read, and `rotproof check` does not read
+    /// them), told from an empty list, which is collected and has nothing to say
+    pub imports: Option<Vec<ImportShare>>,
 }
 
 /// The size of the code of a project, per unit, as `rotproof sizes` prints it and `rotproof check` sums it up. Empty
