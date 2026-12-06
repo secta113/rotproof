@@ -136,7 +136,7 @@ pub fn measure(
                 &counted_layers,
                 &listed,
                 &direction.file_imports,
-                &direction.file_outside,
+                &direction.outside,
             )
             .into_iter()
             .map(|row| ImportShare {

@@ -18,7 +18,7 @@ use domain::forbidden::Rule;
 use domain::guide::GUIDE;
 use domain::markers::KNOWLEDGE_HEADING;
 use domain::moving::Candidates;
-use domain::outside::Outside;
+use domain::outside::said_of_inner;
 use domain::project::MAP_HEADING;
 use domain::running::{PATH as RUNNING_PATH, RUNNING};
 use domain::schema::Time;
@@ -97,7 +97,7 @@ fn code(
             .collect(),
         more: order.more,
     });
-    report.outside = direction.outside.iter().map(Outside::said).collect();
+    report.outside = said_of_inner(&direction.outside);
     report.sizes = Some(crate::sizes::measure(tree, parsers, declared, None)?);
     report.templates = direction.templates.map(|premise| Templates {
         read_as: premise.read_as,

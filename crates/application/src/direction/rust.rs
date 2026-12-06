@@ -78,10 +78,11 @@ pub(super) fn rust<'a>(
             else {
                 continue;
             };
-            // What an inner layer reads of a crate that no check reads, which the direction check lets through
+            // What a layer reads of a crate that no check reads, which the direction check lets through
             direction.outside.extend(outside_of(
                 declared,
                 from,
+                places,
                 &path,
                 dependency.line,
                 &dependency.name,

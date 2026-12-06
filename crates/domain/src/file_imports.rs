@@ -3,16 +3,16 @@
 //!
 //! The direction check judges an import and forgets it: how many of the files of a layer import another layer is not
 //! in its verdicts. These are the facts it passes over, one for each file and what it imports: the place the file sits
-//! in, and the place (or the unit's code outside its layers) its import lands in, or the field of the declaration that
-//! lists the path it lands in. They are plain values: the import of a file's own layer is a fact like any other, and
-//! [`shares`] is what counts them.
+//! in, and the place (or the unit's code outside its layers) its import lands in. An import that lands in a path of
+//! `unchecked` or `moving` is kept by [`crate::outside`]. They are plain values: the import of a file's own layer is a
+//! fact like any other, and [`shares`] is what counts them.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::declaration::{Declared, MOVING, UNCHECKED};
+use crate::declaration::{MOVING, UNCHECKED};
 use crate::direction::Landing;
 use crate::layers::{Place, layer_of};
-use crate::outside::listed_in;
+use crate::outside::Outside;
 
 /// Where a file sits, or where an import lands: a layer of a unit, and the level of it when it sits in one.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -94,36 +94,6 @@ impl FileImport {
     }
 }
 
-/// One file importing code in a path of `unchecked` or of `moving`, whatever layer the file is in: the check of the
-/// inner layers lists only the four it judges (`outside`), and a share of a layer wants every layer. A file that
-/// imports code of both is two facts, and one that imports a path twice is one.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub struct FileOutside {
-    /// The file that imports, from the root
-    pub file: String,
-    pub from: Site,
-    /// The field of the declaration that lists the path it lands in
-    pub listed: &'static str,
-}
-
-impl FileOutside {
-    /// The fact for the file `file`, which sits in `from`, one of `places` or an entry file, importing a module that
-    /// may be any of the paths `lands`, when one is in a path of `unchecked` or `moving` (`unchecked` when both are).
-    pub fn of(
-        declared: &Declared,
-        file: &str,
-        from: &Place,
-        places: &[&Place],
-        lands: &[String],
-    ) -> Option<FileOutside> {
-        Some(FileOutside {
-            file: file.to_string(),
-            from: Site::of(from, places),
-            listed: listed_in(declared, lands)?,
-        })
-    }
-}
-
 /// A layer of a unit, as the shares count it: the files of it that a share is of, whether it holds a file at all, and
 /// what the table lets it import.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -169,7 +139,7 @@ pub fn shares(
     layers: &[Layer],
     listed: &[&str],
     imports: &[FileImport],
-    outside: &[FileOutside],
+    outside: &[Outside],
 ) -> Vec<Share> {
     let here = |site: &Site| site.unit == unit && !site.entry;
     // The files that import a layer, by the layer they sit in, and the files that import what is listed
@@ -232,7 +202,7 @@ pub fn shares(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::declaration::parse_declaration;
+    use crate::declaration::{Declared, parse_declaration};
     use crate::layers::{UnitTag, table};
     use crate::units::Unit;
 
@@ -321,23 +291,6 @@ mod tests {
                 unit: "core".to_string()
             }
         );
-    }
-
-    #[test]
-    fn a_file_of_any_layer_importing_a_listed_path_is_a_fact_of_the_field_that_lists_it() {
-        let declared = declared("unchecked = [\"scripts\"]\nmoving = [\"legacy\"]\n");
-        let layers: Vec<&Place> = declared.places.iter().collect();
-        let of = |from: &str, lands: &[&str]| {
-            let lands: Vec<String> = lands.iter().map(|path| path.to_string()).collect();
-            FileOutside::of(&declared, "x.py", &place(&declared, from), &layers, &lands)
-                .map(|f| f.listed)
-        };
-        assert_eq!(
-            of("infrastructure.outbound", &["legacy/h.py"]),
-            Some("moving")
-        );
-        assert_eq!(of("ui.pages", &["scripts/h.py"]), Some("unchecked"));
-        assert_eq!(of("domain", &["other/h.py"]), None);
     }
 
     fn site(unit: &str, layer: &str, level: Option<&str>) -> Site {
@@ -549,18 +502,23 @@ mod tests {
 
     #[test]
     fn unchecked_and_moving_are_a_row_for_a_layer_a_file_of_which_imports_them_and_when_listed() {
-        let outside = |file: &str, layer: &str, listed: &'static str| FileOutside {
+        let outside = |file: &str, line: usize, layer: &str, listed: &'static str| Outside {
             file: file.to_string(),
-            from: site("", layer, None),
+            line,
+            import: "legacy.helper".to_string(),
             listed,
+            from: site("", layer, None),
+            inner: layer != "infrastructure",
         };
         let facts = [
-            outside("application/a.py", "application", MOVING),
-            outside("application/b.py", "application", UNCHECKED),
-            outside("application/c.py", "application", UNCHECKED),
-            outside("domain/a.py", "domain", MOVING),
+            outside("application/a.py", 1, "application", MOVING),
+            outside("application/b.py", 1, "application", UNCHECKED),
+            outside("application/c.py", 1, "application", UNCHECKED),
+            // A file that imports a listed path twice is counted once
+            outside("application/c.py", 2, "application", UNCHECKED),
+            outside("domain/a.py", 1, "domain", MOVING),
             // Not a file of the layer
-            outside("elsewhere/a.py", "protocol", MOVING),
+            outside("elsewhere/a.py", 1, "protocol", MOVING),
         ];
         let rows = shares("", &layers(), &[MOVING, UNCHECKED], &[], &facts);
         assert_eq!(

@@ -11,7 +11,7 @@ use domain::code::{Aliases, Reach, is_source, without_extension};
 use domain::declaration::Declared;
 use domain::definitions::Shape;
 use domain::direction::{Landing, Way, imports_test, judged_landing, landing_of};
-use domain::file_imports::{FileImport, FileOutside};
+use domain::file_imports::FileImport;
 use domain::layers::{Language, Layout, Place};
 use domain::outside::{lists, outside as outside_of};
 use domain::paths::{join, parent, relative};
@@ -133,13 +133,15 @@ pub(super) fn typescript<'a>(
             // What an inner layer reads of the code that no check reads, which the direction check lets through, and
             // what a file of any layer does, for the share of its layer that reads it
             if lists(declared) {
-                let lands = module_candidates(&target);
-                direction
-                    .outside
-                    .extend(outside_of(declared, from, &path, line, &specifier, &lands));
-                direction
-                    .file_outside
-                    .extend(FileOutside::of(declared, &path, from, places, &lands));
+                direction.outside.extend(outside_of(
+                    declared,
+                    from,
+                    places,
+                    &path,
+                    line,
+                    &specifier,
+                    &module_candidates(&target),
+                ));
             }
             let Some(to) = landing_of(&target, places, units) else {
                 continue;

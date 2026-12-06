@@ -14,7 +14,7 @@ use std::io;
 use crate::tree::{code_files, exactly, is_dir};
 use domain::declaration::Declared;
 use domain::direction::{Edge, Landing, cycles, edge, place_of};
-use domain::file_imports::{FileImport, FileOutside};
+use domain::file_imports::FileImport;
 use domain::forbidden::Forbidden;
 use domain::layers::{Language, Layout, Place, table};
 use domain::moving::Order;
@@ -46,16 +46,14 @@ pub struct Direction {
     pub moving: Option<Order>,
     /// How the references between templates were read, in a project whose `ui` holds a template: said on every run
     pub templates: Option<Premise>,
-    /// Every import from the code of an inner layer into a path of `unchecked` or `moving`, which no check judges: said
-    /// on every run, in the order of the file and the line, and failing nothing
+    /// Every import from the code of a layer or an entry file into a path of `unchecked` or `moving`, which no check
+    /// judges, in the order of the file and the line: those from an inner layer are said on every run, failing nothing,
+    /// and every one is counted in the share of its layer that reads such code
     pub outside: Vec<Outside>,
     /// Every file with each place it imports, once, in the order of the file: for Python and TypeScript, in the layers
     /// and the entry files, whatever the rules say of the import. Rust is left out: there a layer is a crate and the
     /// check reads the manifests, which no file's imports are read from
     pub file_imports: Vec<FileImport>,
-    /// Every file of any layer with each of `unchecked` and `moving` it imports code in, once, in the order of the
-    /// file: for Python and TypeScript, as `file_imports` is. `outside` is the same for the four inner layers alone
-    pub file_outside: Vec<FileOutside>,
 }
 
 impl Direction {
@@ -122,8 +120,6 @@ pub fn read(tree: &dyn Tree, parsers: &dyn Parsers, declared: &Declared) -> io::
     direction.outside.dedup();
     direction.file_imports.sort();
     direction.file_imports.dedup();
-    direction.file_outside.sort();
-    direction.file_outside.dedup();
     Ok(direction)
 }
 
@@ -221,8 +217,10 @@ mod tests {
     use crate::tree::fake::Fake;
     use domain::declaration::parse_declaration;
     use domain::file_imports::{Site, Target};
+    use domain::outside::said_of_inner;
     use domain::units::Unit;
     use infrastructure::outbound::readers::Readers;
+    use std::collections::BTreeSet;
 
     /// A Python project whose units, made in code, are `core` and `steps` (both shared) and `app`, at the directories
     /// of the same names.
@@ -989,7 +987,7 @@ import os
         let declared = Declared::new(parse_declaration(declaration).unwrap()).unwrap();
         let found = read(&Fake::new(files), &Readers, &declared).unwrap();
         assert!(found.forbidden.is_empty(), "{:?}", found.forbidden);
-        found.outside.iter().map(Outside::said).collect()
+        said_of_inner(&found.outside)
     }
 
     /// [`outside_in`] for a Python project with the layers, which lists `scripts` as unchecked and `legacy` as moving
@@ -1108,8 +1106,9 @@ import os
                 format!("{}: {} -> {to}", fact.file, site_said(&fact.from))
             })
             .collect();
-        let outside = found
-            .file_outside
+        // A file is one fact for each field it imports code in, however many of its lines do
+        let outside: BTreeSet<String> = found
+            .outside
             .iter()
             .map(|fact| {
                 format!(
@@ -1120,7 +1119,7 @@ import os
                 )
             })
             .collect();
-        (imports, outside)
+        (imports, outside.into_iter().collect())
     }
 
     #[test]
@@ -1336,7 +1335,7 @@ import os
             ("crates/domain/src/lib.rs", ""),
         ]);
         let found = read(&tree, &Readers, &declared).unwrap();
-        assert!(found.file_imports.is_empty() && found.file_outside.is_empty());
+        assert!(found.file_imports.is_empty());
     }
 
     #[test]

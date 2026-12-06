@@ -23,7 +23,7 @@ use crate::tree::{Resolver, entry_files, is_dir, is_file, read_code};
 use domain::code::{Form, module_parts};
 use domain::declaration::Declared;
 use domain::direction::{Landing, Way, imports_test, judged_landing, landing_of};
-use domain::file_imports::{FileImport, FileOutside};
+use domain::file_imports::FileImport;
 use domain::layers::{Layout, Place, Table, table};
 use domain::outside::{lists, outside as outside_of};
 use domain::paths::{join, within};
@@ -90,13 +90,15 @@ pub(super) fn python<'a>(
             // What an inner layer reads of the code that no check reads, which the direction check lets through, and
             // what a file of any layer does, for the share of its layer that reads it
             if lists(declared) {
-                let lands = python_files(&at);
-                direction
-                    .outside
-                    .extend(outside_of(declared, from, &path, line, &dotted, &lands));
-                direction
-                    .file_outside
-                    .extend(FileOutside::of(declared, &path, from, places, &lands));
+                direction.outside.extend(outside_of(
+                    declared,
+                    from,
+                    places,
+                    &path,
+                    line,
+                    &dotted,
+                    &python_files(&at),
+                ));
             }
             let Some(to) = landing_of(&at, places, units) else {
                 continue;
