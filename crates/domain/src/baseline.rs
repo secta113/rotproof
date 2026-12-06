@@ -2,7 +2,8 @@
 //! which `rotproof baseline` writes once.
 //!
 //! - **An entry is keyed as an approval is,** by the file that imports and what it imports as `rotproof check` names it
-//!   (the entry of Rotproof's table, for the I/O of the inner layers), never by the line. It has no reason and no name:
+//!   (the entry of Rotproof's table, for the I/O of the inner layers; the raw type, for the `protocol` layer), never by
+//!   the line. It has no reason and no name:
 //!   nobody decided to keep it, it was there.
 //! - **A baselined violation passes, and nothing is printed for it** but one line with how many entries remain. A new
 //!   violation fails.
@@ -34,11 +35,11 @@ pub const COUNT_HEADING: &str = "the baseline stays within its count";
 
 /// What the baseline file says at its top.
 const HEADER: &str = "\
-# The violations the project had when `rotproof baseline` froze them: forbidden imports and uses of the I/O the inner
-# layers do none of, each as `rotproof check` names it. `rotproof check` passes them, and fails on any other, on an
-# entry that matches nothing, and on more entries than `count`, which is the number written. The file only shrinks:
-# fix a violation and run `rotproof baseline --prune`, which removes the entries that match nothing and lowers `count`.
-# Never write this file again and never raise `count` to pass the check.
+# The violations the project had when `rotproof baseline` froze them: forbidden imports, uses of the I/O the inner
+# layers do none of and raw types of the protocol layer, each as `rotproof check` names it. `rotproof check` passes
+# them, and fails on any other, on an entry that matches nothing, and on more entries than `count`, which is the number
+# written. The file only shrinks: fix a violation and run `rotproof baseline --prune`, which removes the entries that
+# match nothing and lowers `count`. Never write this file again and never raise `count` to pass the check.
 ";
 
 /// A violation the project froze.

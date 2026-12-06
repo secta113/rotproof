@@ -15,6 +15,9 @@
 //!   apart (`Source::docstrings`), for the count of the lines of code, which leaves documentation out.
 //! - **Its uses** (`uses.rs`, `domain::code::Use`): every name that resolves to something outside the file's own code,
 //!   as Python's scopes resolve it, which the environment check, and the checks after it, judge.
+//! - **What it says of types** (`uses.rs`, `domain::code::Typing`, for `domain::raw_types`): the names in the type
+//!   positions of its contract, resolved as a use is and with whether a subscript follows, and the parameters and
+//!   returns it leaves with no annotation.
 //! - **Its outline** ([`outline()`]), every function and class with its names and its range, for a knowledge document
 //!   that follows one and for a link that names one, and the shape of a class at the top that is a vocabulary: bases
 //!   from `enum` (with `str` or `int` beside them), and a body of literal or `auto()` members and dunder or sunder
@@ -84,6 +87,7 @@ pub fn read(source: &str, path: &str) -> Source<Vec<String>> {
         methods: read.methods,
         defined: read.defined,
         raw_html: Vec::new(),
+        typing: read.typing,
         error,
     }
 }

@@ -83,6 +83,7 @@ fn layers_section(layout: &Layout) -> String {
         crate::environment::guide(layout.language),
         crate::suppressions::guide(layout.language).to_string(),
         crate::raw_html::guide(layout.language).to_string(),
+        crate::raw_types::guide(layout.language),
         crate::dependencies::guide(layout.language).to_string(),
     ]
     .concat();
@@ -356,6 +357,22 @@ mod tests {
         assert!(!ts(NO_UI).contains("holds no view"));
         assert!(!guide("python", layout("python", "atomic").as_ref()).contains("holds no view"));
         assert!(!guide("rust", layout("rust", NO_UI).as_ref()).contains("holds no view"));
+    }
+
+    #[test]
+    fn the_guide_of_a_stack_with_layers_says_the_protocol_layer_writes_no_raw_type_in_its_language()
+    {
+        let said = "The `protocol` layer and its levels write no raw type.";
+        for (stack, counts) in [
+            ("python", "`typing.Any` and `object`"),
+            ("typescript", "the type `any`"),
+            ("rust", "`std::any::Any`"),
+        ] {
+            let text = guide_named(stack, None).unwrap();
+            assert!(text.contains(said) && text.contains(counts), "{stack}");
+        }
+        // A repository of records only has no layer to judge
+        assert!(!guide_named("none", None).unwrap().contains("raw type"));
     }
 
     #[test]

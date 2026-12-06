@@ -65,10 +65,10 @@ pub fn check(tree: &dyn Tree, parsers: &dyn Parsers, now: Time) -> io::Result<Re
     Ok(report)
 }
 
-/// Every broken rule of the code of `declared`, into `report`: the direction with its approvals, the markers, who
-/// reads the environment, and the comments that switch the type checker off. The approvals go in `report` too, as they
-/// are printed apart from what fails, and so do the comments tied to an issue; the comments that may make the checker
-/// check less are returned, as warnings.
+/// Every broken rule of the code of `declared`, into `report`: the direction with its approvals, the raw types, the
+/// markers, who reads the environment, and the comments that switch the type checker off. The approvals go in `report`
+/// too, as they are printed apart from what fails, and so do the comments tied to an issue; the comments that may make
+/// the checker check less are returned, as warnings.
 fn code(
     tree: &dyn Tree,
     parsers: &dyn Parsers,
@@ -109,12 +109,15 @@ fn code(
     // what it imports, or the entry of the table of I/O it uses
     let io = crate::inner_io::problems(tree, parsers, declared)?;
     report.io_net = io.excluded.line();
+    // So is a raw type of the protocol layer, by its file and what it is (`typing.Any`, `any`)
+    let raw = crate::raw_types::problems(tree, parsers, declared)?;
     // So is the one file that writes HTML as a string, by the file and the key of its text as it is now
     let html = crate::raw_html::problems(tree, parsers, declared)?;
     let forbidden: Vec<_> = direction
         .forbidden
         .iter()
         .chain(&io.forbidden)
+        .chain(&raw.forbidden)
         .chain(&html.forbidden)
         .cloned()
         .collect();
@@ -128,20 +131,31 @@ fn code(
     // What the approvals leave is judged by the baseline: a violation it froze passes, and any other fails
     let frozen = crate::baseline::read(tree)?;
     let rest = baseline::sort(&unapproved, frozen.entries());
-    let of_rule = |direction: bool| {
+    let of_rule = |is: fn(&Rule) -> bool| {
         rest.forbidden
             .iter()
-            .filter(move |f| (f.rule == Rule::Direction) == direction)
+            .filter(move |f| is(&f.rule))
             .map(|f| f.detail.clone())
             .collect::<Vec<_>>()
     };
     report.findings.extend(under(
         "the layers import only what the layer table in .rotproof/AGENTS.md allows",
-        direction.problems.into_iter().chain(of_rule(true)),
+        direction
+            .problems
+            .into_iter()
+            .chain(of_rule(|rule| *rule == Rule::Direction)),
     ));
     report.findings.extend(under(
         domain::inner_io::HEADING,
-        io.problems.into_iter().chain(of_rule(false)),
+        io.problems
+            .into_iter()
+            .chain(of_rule(|rule| matches!(rule, Rule::InnerIo { .. }))),
+    ));
+    report.findings.extend(under(
+        domain::raw_types::HEADING,
+        raw.problems
+            .into_iter()
+            .chain(of_rule(|rule| *rule == Rule::RawType)),
     ));
     report.findings.extend(under(
         crate::dependencies::HEADING,
@@ -356,6 +370,7 @@ mod tests {
                 "import os\nfrom legacy import old\n\n\nclass A:\n    def go(self):\n        return os.getcwd()\n",
             ),
             ("application/b.py", "import json\nfrom domain import a\n"),
+            ("protocol/inbound/p.py", "from typing import Any\nx: Any\n"),
             ("legacy/old.py", "import shutil\nimport legacy.older\n"),
             ("legacy/older.py", "import sys\n"),
             ("tests/test_a.py", "import domain.a\n"),
@@ -365,6 +380,7 @@ mod tests {
         for path in [
             "domain/a.py",
             "application/b.py",
+            "protocol/inbound/p.py",
             "legacy/old.py",
             "legacy/older.py",
         ] {
@@ -387,6 +403,7 @@ mod tests {
                 "import fs from 'node:fs';\nimport { old } from '../../legacy/old';\n",
             ),
             ("src/application/b.ts", "import { a } from '../domain/a';\n"),
+            ("src/protocol/inbound/p.ts", "export type T = Array<any>;\n"),
             (
                 "legacy/old.ts",
                 "import path from 'node:path';\nimport { older } from './older';\n",
@@ -398,6 +415,7 @@ mod tests {
         for path in [
             "src/domain/a.ts",
             "src/application/b.ts",
+            "src/protocol/inbound/p.ts",
             "legacy/old.ts",
             "legacy/older.ts",
         ] {
@@ -409,5 +427,103 @@ mod tests {
             forgetting.values().any(|times| *times > 1),
             "{forgetting:?}"
         );
+    }
+
+    const APPROVED: &str = "[[kept]]\nfrom = \"protocol/inbound/a.py\"\nimport = \"typing.Any\"\nreason = \"r\"\n\
+                            approved = { by = \"someone\", at = \"2026-10-06T09:00:00+09:00\" }\n";
+
+    /// What `rotproof check` says of a Python project that holds `files`, under the heading of the raw types and
+    /// under the one of the approvals that match nothing, and the lines it prints for the approvals and the baseline.
+    fn raw_types_said(
+        files: &[(&str, &str)],
+    ) -> (Vec<String>, Vec<String>, Vec<String>, Option<String>) {
+        let mut all = vec![(
+            ".config/rotproof.toml",
+            "stack = \"python\"\nareas = []\nui_design = \"none\"\n",
+        )];
+        all.extend_from_slice(files);
+        let tree = Fake::new(&all);
+        let now = chrono::DateTime::parse_from_rfc3339("2026-11-15T12:00:00+09:00").unwrap();
+        let report = check(&tree, &Readers, now).unwrap();
+        let under = |heading: &str| -> Vec<String> {
+            report
+                .findings
+                .iter()
+                .filter(|f| f.check == heading)
+                .map(|f| f.detail.clone())
+                .collect()
+        };
+        (
+            under(domain::raw_types::HEADING),
+            under("every approval matches a forbidden import"),
+            report.approved,
+            report.baseline,
+        )
+    }
+
+    #[test]
+    fn a_raw_type_of_protocol_fails_under_its_own_heading_with_the_line_of_code() {
+        let (raw, _, _, _) = raw_types_said(&[(
+            "protocol/inbound/a.py",
+            "from typing import Any\n\n\ndef f(x: Any) -> int: ...\n",
+        )]);
+        assert_eq!(
+            raw,
+            ["protocol/inbound/a.py:4: typing.Any\ndef f(x: Any) -> int: ..."]
+        );
+        assert!(
+            domain::raw_types::HEADING
+                .starts_with("the protocol layer and its levels write no raw type")
+        );
+        // Another layer writes the same and passes
+        let (raw, _, _, _) = raw_types_said(&[("domain/a.py", "from typing import Any\nx: Any\n")]);
+        assert!(raw.is_empty(), "{raw:?}");
+    }
+
+    #[test]
+    fn an_approval_passes_a_raw_type_by_its_name_and_is_printed_and_a_stale_one_fails() {
+        let source = "from typing import Any\nx: Any\ny: Any\nz: object\n";
+        let (raw, stale, approved, _) = raw_types_said(&[
+            ("protocol/inbound/a.py", source),
+            (domain::approvals::APPROVALS, APPROVED),
+        ]);
+        // One approval of `typing.Any` covers every line of the file that writes it, and not `object`
+        assert_eq!(raw, ["protocol/inbound/a.py:4: object\nz: object"]);
+        assert!(stale.is_empty(), "{stale:?}");
+        assert_eq!(
+            approved,
+            ["typing.Any in protocol/inbound/a.py: r (someone, 2026-10-06T09:00:00+09:00)"]
+        );
+        // Once the file writes none, the approval matches nothing and fails
+        let (raw, stale, _, _) = raw_types_said(&[
+            ("protocol/inbound/a.py", "x: int = 1\n"),
+            (domain::approvals::APPROVALS, APPROVED),
+        ]);
+        assert!(raw.is_empty(), "{raw:?}");
+        assert_eq!(stale.len(), 1, "{stale:?}");
+        assert!(
+            stale[0].contains(
+                "approved, but no such forbidden import: typing.Any in protocol/inbound/a.py"
+            ),
+            "{stale:?}"
+        );
+    }
+
+    #[test]
+    fn the_baseline_freezes_a_raw_type_and_fails_the_next_one() {
+        let frozen =
+            "count = 1\n\n[[entry]]\nfrom = \"protocol/inbound/a.py\"\nimport = \"typing.Any\"\n";
+        let files = |source| {
+            vec![
+                ("protocol/inbound/a.py", source),
+                (domain::baseline::BASELINE, frozen),
+            ]
+        };
+        let (raw, _, _, line) = raw_types_said(&files("from typing import Any\nx: Any\n"));
+        assert!(raw.is_empty(), "{raw:?}");
+        assert!(line.is_some());
+        // Another name in the file is new
+        let (raw, _, _, _) = raw_types_said(&files("from typing import Any\nx: Any\ny: object\n"));
+        assert_eq!(raw, ["protocol/inbound/a.py:3: object\ny: object"]);
     }
 }

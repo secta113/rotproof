@@ -137,6 +137,15 @@ pub fn problems(root: &Path) -> Result<Vec<String>, String> {
             .chain(io.forbidden.into_iter().map(|f| f.detail))
             .map(|why| format!("inner I/O: {}", why.replace('\n', "\n    "))),
     );
+    // Nor a raw type in `protocol`: no approval and no baseline here either
+    let raw =
+        application::raw_types::problems(&tree, &Readers, &declared).map_err(|e| e.to_string())?;
+    found.extend(
+        raw.problems
+            .into_iter()
+            .chain(raw.forbidden.into_iter().map(|f| f.detail))
+            .map(|why| format!("raw types: {}", why.replace('\n', "\n    "))),
+    );
     // Rust has no comment that switches the type checker off, so the markers alone are read here
     let mut markers = application::markers::problems(&tree, &Readers, &declared)
         .map_err(|e| e.to_string())?

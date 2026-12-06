@@ -10,7 +10,7 @@ writes changes this file in the same commit.
 Rotproof makes the layer directories, checks that they are where the project declares them, and checks their
 direction: from the imports in Python and TypeScript, and in Rust from the dependencies each crate declares and, for
 the levels inside a crate, from the paths its code names. From the same reading of the code it checks that only
-`infrastructure` reads the environment variables, that the inner layers do no I/O and import only the packages they are allowed, that no comment switches the type checker off, that no code of a TypeScript project writes a string into the page as HTML, and that the manifest
+`infrastructure` reads the environment variables, that the inner layers do no I/O and import only the packages they are allowed, that the protocol layer writes no raw type, that no comment switches the type checker off, that no code of a TypeScript project writes a string into the page as HTML, and that the manifest
 of each package lists the dependencies its code imports, no more and no fewer (see "What `rotproof check` checks"). A project made of several parts that each hold the layers declares them as units, and all
 of this holds in each unit, with the imports between units judged too (see "Units").
 
@@ -181,7 +181,10 @@ that has a declaration:
   character and no line or paragraph separator of Unicode, and a string of `match` none but a tab, read without the
   spaces around it; and that `rotproof index` and `rotproof create` write no index file when one is there only under
   another spelling. To a Python project that declares units: that the `__init__.py` directly in the `path` of a unit
-  is read as the unit's entry files are, by the environment check and in the sizes. A declaration that names the field `ui`, as
+  is read as the unit's entry files are, by the environment check and in the sizes. To a project with code (any stack
+  but `none`): that the `protocol` layer and its levels write no raw type, what counts, and how to resolve a finding
+  (give the value a type, `rotproof approve` with a reason the user gave, or `rotproof baseline`, with `raw_types` in
+  the declaration for a library's own raw type), whether or not a raw type is there. A declaration that names the field `ui`, as
   one written before 2.0.0-rc.2 does, has it renamed `ui_design` first, on its line, with its value and comments kept
   (`renamed in .config/rotproof.toml: ui to ui_design`); until then `rotproof check` fails on the field it does not
   know, and says that `rotproof init` renames it. For a project that declares units and has no
@@ -291,7 +294,10 @@ is approved by the package as the finding names it (a Python distribution as PEP
 `-`, `_` and `.` one `-`): `rotproof approve domain/report.py requests --reason "..."`. Several imports of one file that are kept for one reason
 are named together (`rotproof approve domain/report.py shutil clock --reason "..."`): each gets an entry of its own,
 the same as when it is approved alone, and when any of them is not forbidden, is approved already or is named twice,
-none is written, and every reason is said.
+none is written, and every reason is said. A raw type of the protocol layer (see "What `rotproof check` checks") is
+approved the same way, and the import is what the finding names (`typing.Any`, `object`, `any`, `std::any::Any`,
+`parameter x of f has no annotation`, a name of `raw_types`): `rotproof approve protocol/inbound/order.py typing.Any
+--reason "..."` covers every line of the file that writes it.
 `rotproof approve` shows the forbidden import, signs with git's `user.name`, and adds the entry (the file keeps a byte
 order mark and its line endings, CRLF on every line when one line had it, and so it does when `--prune` removes
 entries). It asks nothing, so an agent's shell can run it, but it takes no approval without `--reason` (an empty one
@@ -347,9 +353,10 @@ rotproof baseline
 ```
 
 It writes `.config/rotproof-baseline.toml` with every violation `rotproof approve` could keep: a forbidden import of
-the layer table, and a use of the I/O the inner layers do none of (see "The inner layers do no I/O"), each keyed as an
+the layer table, a use of the I/O the inner layers do none of (see "The inner layers do no I/O") and a raw type of the
+protocol layer (see "What `rotproof check` checks"), each keyed as an
 approval is, by the file that imports and what it imports as `rotproof check` names it (the entry of Rotproof's table,
-for the I/O), never by the line, and one entry for each such pair whatever lines it is on. An entry has no reason and
+for the I/O; what the finding names, for a raw type), never by the line, and one entry for each such pair whatever lines it is on. An entry has no reason and
 no name, as nobody decided to keep it: it was there. What an approval covers is left out, so each violation has one
 home. The file records how many entries it was written with:
 
@@ -366,7 +373,8 @@ from = "domain/report.py"
 import = "shutil"
 ```
 
-Environment reads, strings written as HTML, comments that switch the type checker off, markers and missing
+A raw type of the protocol layer is frozen, as an entry of the I/O table is, with the name the finding prints as its
+import. Environment reads, strings written as HTML, comments that switch the type checker off, markers and missing
 dependencies are not frozen: they stay failures to fix, and `rotproof baseline` says so.
 
 - **It is written once.** `rotproof baseline` exits 2, writing nothing, when the file is there already, when `moving`
@@ -415,6 +423,7 @@ moving = ["legacy"]      # optional: paths of the project's own code that is not
 todo_link = "number"     # optional, number | key: a TODO may stay when it names its issue (see below)
 approved_max = 3         # optional, a count: the most approvals the project holds (see "Approving a forbidden import")
 raw_html = "src/ui/atoms/RawHtml.tsx"  # optional, typescript: the one file that may write a string as HTML, once approved
+raw_types = ["pydantic.JsonValue"]      # optional: the project's own raw types, by the full name its code writes (see below)
 
 [dependencies]           # optional: what the manifests and the tree cannot say (see "What `rotproof check` checks")
 imports = { dotenv = "python-dotenv" }  # Python only: the distribution an import is of
@@ -422,11 +431,18 @@ without_import = ["openpyxl"]           # dependencies the code uses without imp
 allowed = { domain = ["pydantic"], "presentation.models" = ["zustand"] }  # Python and TypeScript: the packages an inner layer may import
 ```
 
-`todo_link`, `approved_max`, `raw_html` and `allowed` (under `[dependencies]`, below) are the keys of the declaration that
-`rotproof init` and `rotproof create` never write: a project that wants one adds it by hand, and everything else is as
-without it. Without `todo_link` the marker
+`todo_link`, `approved_max`, `raw_html`, `raw_types` and `allowed` (under `[dependencies]`, below) are the keys of the
+declaration that `rotproof init` and `rotproof create` never write: a project that wants one adds it by hand, and
+everything else is as without it. Without `todo_link` the marker
 check below fails on every `TODO`; without `approved_max` the number of approvals has no limit; without `raw_html` no
-file may write a string into the page as HTML. `todo_link` is `"number"` for `TODO(#123): what is left`, or `"key"`
+file may write a string into the page as HTML; without `raw_types` only the raw types of the language fail in the
+protocol layer. `raw_types` is a list of names, each the full name a library's raw type is written with in the code:
+in Python the dotted name its import resolves to (`pydantic.JsonValue`), in TypeScript the specifier of the import and
+the export (`type-fest.JsonValue`, `@prisma/client.Prisma.JsonValue`), in Rust the path of the item
+(`serde_json::Value`). The declaration fails on a name that is empty, holds a space, or is not written so (Python: at
+least two dotted parts, none empty; TypeScript: a dot in it, and not at its start or end; Rust: at least two parts
+joined by `::`, none empty), and with `stack = "none"`, which has no code to read. A name that no code writes passes: the
+list says what the project holds raw, and is no list of what exists. `todo_link` is `"number"` for `TODO(#123): what is left`, or `"key"`
 for `TODO(ABC-123): what is left`; any other value fails, naming
 the two, and so does the key with `stack = "none"`, which has no code to read. The declaration is read strictly, with
 a field Rotproof does not know failing it, so a Rotproof older than the one that brought `todo_link` cannot read a
@@ -579,6 +595,7 @@ What a test is in each rule that follows, the same in Python and TypeScript:
 | Only `infrastructure` reads the environment | it is not judged |
 | No code writes a string into the page as HTML | it is not judged, and is no file `raw_html` may name |
 | The inner layers do no I/O | it is not judged (see "The inner layers do no I/O") |
+| The protocol layer writes no raw type | it is not judged |
 | No marker (`TODO` and the like) in a comment, and no comment that switches the type checker off | its comments are read, as the code's |
 
 In Rust no name tells a test: `[dev-dependencies]` are never judged, a crate's `tests/` are read by the dependencies
@@ -1910,7 +1927,7 @@ entry can be told, is one.
   (`Rotproof-Approved.toml`) approves nothing, and fails. With `approved_max` in the declaration, **the approvals stay
   within it**: more entries than it lets fails, as one finding that names both files.
 - **A baseline, where a project froze one, keeps what it froze and nothing more** (see "Freezing the violations there
-  are"): what the approvals leave of the forbidden imports and the uses of I/O of the inner layers is judged by
+  are"): what the approvals leave of the forbidden imports, the uses of I/O of the inner layers and the raw types is judged by
   `.config/rotproof-baseline.toml`, and a violation with an entry there for its file and import passes, with one line
   printed on every run (how many entries remain); one without fails. An entry that matches none fails, so does a file
   that cannot be read (a `count` missing, an unknown field, an entry with a field empty, two entries for one import,
@@ -1942,6 +1959,52 @@ entry can be told, is one.
   was read, it fails (`no code file was read: the <stack> layout finds none in the tree`) instead of passing with
   nothing read. A project that declares `todo_link`
   may keep a `TODO` that names the issue tracking its work: see "Work put off that an issue tracks".
+- **The protocol layer and its levels write no raw type**: a type that holds any value says nothing of what crosses the
+  boundary, and the ports and the plain data of `protocol.inbound` and `protocol.outbound` are that boundary. The code
+  of `protocol` and of its levels, in every unit, fails on the following, and no other layer does, nor the entry file,
+  a test (as the check of the I/O reads tests: see "Tests") or the code that is `unchecked` or `moving`:
+  - **Python:** `typing.Any` (`typing_extensions.Any` too) and `object`, anywhere in a type position, nested too
+    (`list[Any]`, `dict[str, Any]`); a generic container written with no type arguments (`dict`, `list`, `tuple`, `set`,
+    `frozenset`, and the same of `typing` (`Dict`, `List`, `Tuple`, `Set`, `FrozenSet`, `Mapping`, `MutableMapping`,
+    `Sequence`, `MutableSequence`, `Iterable`, `Iterator`, `Collection`) and of `collections.abc`); a parameter with no
+    annotation (`*args` and `**kwargs` too; not the first of a method, `self` or `cls`, unless the method is a
+    `@staticmethod`) and a function or method with no return annotation (not the `__init__` of a class). A type position
+    is what a module or a class says outside any function body: the annotation of a parameter, a return or an
+    attribute, the value of a `type` statement or of `X: TypeAlias = ...`, the value of an assignment to a name with no
+    annotation when it is written as a type (`Json = Any`, `Payload = dict[str, Any]`, `Maybe = Any | None`: a name,
+    an attribute, one subscripted, or a union of them with `|`), which a type checker reads as an alias, and a bound
+    or default of a type parameter; not what a function's body annotates, a call in an annotation or assigned
+    (`SENTINEL = object()`), a literal assigned, a base class (`class C(object)`) or a string annotation, which is not
+    resolved.
+  - **TypeScript:** the keyword type `any` anywhere in a type (`any[]`, `Array<any>`, `Record<string, any>`), and a
+    parameter with no annotation and no default in a function declaration (an overload and `declare function` too), a
+    method, accessor or constructor of a class, a method or call signature of an interface or a type literal, and a
+    function type; not in an arrow function, a function expression or the method of an object literal, which may be
+    typed from where it is written. `unknown` is not raw, no return is asked of, and nothing is read inside a function
+    body, a `static {}` block or a cast (`as`, `satisfies`, `<T>x`). A `.js` file has none.
+  - **Rust:** `std::any::Any`, named by its path, through a `use`, a rename or a glob of `std::any`, outside
+    `#[cfg(test)]`.
+  - **The project's own raw types** (`raw_types` in the declaration, see "The layers"): each name is raw wherever it is
+    written, and is resolved as the code of the language resolves it. In Python the dotted name an import gives the
+    name, in a type position (`from pydantic import JsonValue` then `JsonValue`, `p.JsonValue` after `import pydantic
+    as p`, subscripted or not); in TypeScript the specifier of the import and the export, in a type reference of the
+    same places (`JsonValue` after `import type { JsonValue } from 'type-fest'`, `J` after `{ JsonValue as J }`,
+    `tf.JsonValue` after `import * as tf from 'type-fest'`, `Prisma.JsonValue` after `import { Prisma } from
+    '@prisma/client'` as `@prisma/client.Prisma.JsonValue`, and `import('type-fest').JsonValue`), where a name that no
+    import binds (a type of the file, a type parameter, a global such as `Record`) is never resolved and never raw; in
+    Rust the path of the item, found as `std::any::Any` is.
+
+  A finding is one for each file and each thing it names, with every line it is on, as `path:line: what, on lines ...`
+  and the text of the first line, under the heading `the protocol layer and its levels write no raw type`, which says
+  the way out: give the value a type of the fields it has, approve what cannot be fixed now, or freeze it. It is a
+  forbidden import as the I/O of the inner layers is (see "Approving a forbidden import"): its key is the name the
+  finding prints, with no line (`typing.Any`, `object`, `dict without type arguments`, `parameter x of f has no
+  annotation`, `f has no return annotation`, `any`, `parameter x of f has no type annotation`, `std::any::Any`, or a
+  name of `raw_types`), so `rotproof approve <file> typing.Any --reason "..."` approves every `Any` of that file, an
+  approval that matches nothing fails, and `rotproof baseline` freezes it. Two functions of one name that both lack the
+  same parameter are one key. A name bound through another module is not followed (`from .types import Json`, where
+  `Json` is an alias of `Any` written elsewhere): the alias is judged where it is written, and only if that is in the
+  protocol layer. Aliasing a raw type is no fix: it is the type that crosses.
 - **No code writes a string into the page as HTML** (TypeScript): React escapes what an element holds, and the DOM
   does when text is set as text; a string put in as HTML is parsed, and runs whatever it holds. Whether the string was
   cleaned first cannot be read from the code, so each form fails where it is written, in the code of every layer and
@@ -2061,7 +2124,7 @@ entry can be told, is one.
   shared units"). It fails as ``out of date, run `rotproof index`: .rotproof/readers.md``, for a list that is missing,
   edited, or no longer what the code says, with the names that changed under it (see "Who reads the shared units").
 
-What a check finds file by file (the layers' imports, the markers, `NOTE`, the environment variables, the strings written as HTML, the I/O of the inner layers and the
+What a check finds file by file (the layers' imports, the markers, `NOTE`, the environment variables, the strings written as HTML, the I/O of the inner layers, the raw types and the
 type-checker suppressions; the dependencies by manifest, each in the order of the files that need it) is listed in the byte order of the whole path, written with `/` from the root and compared
 as bytes compare: `Beta.py`, `_under.py`, `alpha.py`, and `mid2.py` before `mid2/x.py`, since `.` comes before `/`. It
 is the same on every operating system, whatever order its file system lists files in, so two machines that run the

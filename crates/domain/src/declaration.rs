@@ -78,6 +78,13 @@ pub struct Declaration {
     /// and never a list, so that a second place shows in the diff of this file
     #[serde(default)]
     pub raw_html: Option<String>,
+    /// The project's own raw types, by the full name its code writes (`raw_types.rs`): a type of a library that holds
+    /// any value, which the `protocol` layer may not write as it may not write `Any`. In Python the dotted name an
+    /// import resolves to (`pydantic.JsonValue`), in TypeScript the specifier of the import and the export
+    /// (`type-fest.JsonValue`), in Rust the path of the item (`serde_json::Value`). Optional, and never written by
+    /// `rotproof init` or `rotproof create`: absent, only the raw types of the language fail
+    #[serde(default)]
+    pub raw_types: Vec<String>,
     /// The version of Rotproof the project's files are up to (`upgrade.rs`). `None` is the first release; only
     /// `rotproof init` writes it
     #[serde(default)]
@@ -434,6 +441,10 @@ impl Declared {
         found.extend(levels_without_their_layer(&units, &places));
         found.extend(screens_absent(&declaration, &layout));
         found.extend(dependency_problems(&declaration));
+        found.extend(crate::raw_types::problems(
+            layout.language,
+            &declaration.raw_types,
+        ));
         let (allowed, problems) = Allowlist::read(&declaration, &layout, &units, &places);
         found.extend(problems);
         let todo_link = declaration.todo_link.as_deref().and_then(|value| {
@@ -488,6 +499,12 @@ impl Declared {
         if let Some(path) = &declaration.raw_html {
             found.push(format!(
                 "{DECLARATION}: stack = \"none\" has no layers, so it has no code to read and no raw_html: take out raw_html = {path:?}"
+            ));
+        }
+        if !declaration.raw_types.is_empty() {
+            found.push(format!(
+                "{DECLARATION}: stack = \"none\" has no layers, so it has no code to read and no raw_types: take out raw_types = {:?}",
+                declaration.raw_types
             ));
         }
         if let Some(max) = declaration.approved_max {
@@ -807,6 +824,60 @@ mod tests {
             .as_deref(),
             Some("src/ui/atoms/Raw.tsx")
         );
+    }
+
+    #[test]
+    fn raw_types_are_names_in_the_form_of_the_language_that_nothing_writes() {
+        let declared = |text: &str| Declared::new(parse_declaration(text).unwrap());
+        let python = "stack = \"python\"\nareas = []\nui_design = \"none\"\n";
+        assert!(declared(python).unwrap().declaration.raw_types.is_empty());
+        let listed = declared(&format!(
+            "{python}raw_types = [\"pydantic.JsonValue\", \"typing_extensions.Any\"]\n"
+        ))
+        .unwrap();
+        assert_eq!(
+            listed.declaration.raw_types,
+            ["pydantic.JsonValue", "typing_extensions.Any"]
+        );
+        // Each in the form the language writes a name, or it could never match
+        for (head, name, shape) in [
+            (python, "JsonValue", "a dotted name"),
+            (
+                "stack = \"typescript\"\nareas = []\nui_design = \"none\"\n",
+                "JsonValue",
+                "the specifier of the import",
+            ),
+            (
+                "stack = \"rust\"\nareas = []\nui_design = \"none\"\n",
+                "serde_json.Value",
+                "a path to an item of a module",
+            ),
+        ] {
+            let found = declared(&format!("{head}raw_types = [{name:?}]\n")).unwrap_err();
+            assert_eq!(found.len(), 1, "{found:?}");
+            assert!(
+                found[0].starts_with(&format!(
+                    ".config/rotproof.toml: raw_types lists {name:?}, which is not {shape}"
+                )),
+                "{found:?}"
+            );
+        }
+        // Not a list of strings
+        assert!(parse_declaration(&format!("{python}raw_types = \"a.B\"\n")).is_err());
+        assert!(parse_declaration(&format!("{python}raw_types = [1]\n")).is_err());
+        // No layers, no code to read: it fails as raw_html does
+        let found = declared("stack = \"none\"\nareas = []\nraw_types = [\"a.B\"]\n").unwrap_err();
+        assert_eq!(
+            found,
+            [
+                ".config/rotproof.toml: stack = \"none\" has no layers, so it has no code to read and no raw_types: \
+              take out raw_types = [\"a.B\"]"
+            ]
+        );
+        // The declaration init writes does not hold it: it is documented in the specification alone
+        for stack in known_stacks() {
+            assert!(!declaration_text(stack, "none").contains("raw_types"));
+        }
     }
 
     #[test]
