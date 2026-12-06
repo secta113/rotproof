@@ -1,5 +1,5 @@
-//! What a TypeScript file says of types, for `domain::raw_types`: every keyword type `any` it writes, and the
-//! parameters it leaves without an annotation (`domain::code::Typing`).
+//! What a TypeScript file says of types, for `domain::raw_types`: every keyword type `any` it writes, the parameters it
+//! leaves without an annotation, and the names its type references resolve to (`domain::code::Typing`).
 //!
 //! Only what the file offers is read, as in Python: nothing in the body of a function or of a `static {}` block,
 //! where a value's type is the function's own business.
@@ -16,41 +16,138 @@
 //!   (`x = 1`) takes the type of the default, and is not read. No return is asked of: what a function returns,
 //!   TypeScript reads from its body.
 //!
-//! A JavaScript file has neither, as no type can be written in it: nothing is read from it.
+//! - **A type reference** is read wherever a type writes one, with the name its import gives it, as the specifier and
+//!   the export: `JsonValue` after `import type { JsonValue } from 'type-fest'` is `type-fest.JsonValue`, so is `J`
+//!   after `import { JsonValue as J } from 'type-fest'` and `tf.JsonValue` after `import * as tf from 'type-fest'`, and
+//!   a name below an export keeps the rest of its path (`Prisma.JsonValue` after `import { Prisma } from
+//!   '@prisma/client'` is `@prisma/client.Prisma.JsonValue`). An import type (`import('type-fest').JsonValue`) names
+//!   what it imports as written. A name no import binds (a type of the file's own, a global such as `Record`, a
+//!   type parameter) is not resolved, and is not read: a project names the raw types of a library, which only an
+//!   import can bring in.
+//!
+//! A JavaScript file has none of them, as no type can be written in it: nothing is read from it.
+
+use std::collections::HashMap;
 
 use oxc_ast::ast::{
-    BindingPattern, FormalParameters, Function, FunctionBody, FunctionType, MethodDefinition,
-    MethodDefinitionKind, Program, PropertyKey, StaticBlock, TSAnyKeyword, TSAsExpression,
-    TSCallSignatureDeclaration, TSConstructSignatureDeclaration, TSConstructorType, TSFunctionType,
-    TSMethodSignature, TSSatisfiesExpression, TSTypeAssertion,
+    BindingPattern, FormalParameters, Function, FunctionBody, FunctionType,
+    ImportDeclarationSpecifier, MethodDefinition, MethodDefinitionKind, Program, PropertyKey,
+    Statement, StaticBlock, TSAnyKeyword, TSAsExpression, TSCallSignatureDeclaration,
+    TSConstructSignatureDeclaration, TSConstructorType, TSFunctionType, TSImportType,
+    TSImportTypeQualifier, TSMethodSignature, TSModuleReference, TSSatisfiesExpression,
+    TSTypeAssertion, TSTypeName, TSTypeReference,
 };
 use oxc_ast_visit::{Visit, walk};
-use oxc_semantic::ScopeFlags;
+use oxc_semantic::{ScopeFlags, Scoping, SymbolId};
 
-use domain::code::{Missing, Typing, Unannotated};
+use domain::code::{Missing, TypeName, Typing, Unannotated};
 use domain::text::line_of;
 
-/// What the file whose syntax tree is `program` says of types; `typescript` is whether it is TypeScript, which can
-/// write them.
-pub fn read(source: &str, program: &Program, typescript: bool) -> Typing {
+/// What the file whose syntax tree is `program` and whose scopes are `scoping` says of types; `typescript` is whether
+/// it is TypeScript, which can write them.
+pub fn read(source: &str, program: &Program, scoping: &Scoping, typescript: bool) -> Typing {
     let mut reader = Reader {
         source,
+        scoping,
+        imports: HashMap::new(),
         found: Typing::default(),
     };
     if typescript {
+        reader.bind_imports(program);
         reader.visit_program(program);
         reader.found.any.sort_unstable();
         reader.found.unannotated.sort_by_key(|lacking| lacking.line);
+        reader.found.names.sort_by_key(|name| name.line);
     }
     reader.found
 }
 
+/// What an import binds: the module it names, and the path below the module that the name stands for (the export,
+/// none for a namespace).
+struct Bound {
+    module: String,
+    path: Vec<String>,
+}
+
 struct Reader<'s> {
     source: &'s str,
+    scoping: &'s Scoping,
+    /// The symbols the imports at the top of the file bind, type-only ones too
+    imports: HashMap<SymbolId, Bound>,
     found: Typing,
 }
 
 impl Reader<'_> {
+    /// The symbols the imports of the file bind.
+    fn bind_imports(&mut self, program: &Program) {
+        for statement in &program.body {
+            match statement {
+                Statement::ImportDeclaration(import) => {
+                    let module = import.source.value.as_str();
+                    for specifier in import.specifiers.iter().flatten() {
+                        let (local, path) = match specifier {
+                            ImportDeclarationSpecifier::ImportSpecifier(named) => {
+                                (&named.local, vec![named.imported.name().to_string()])
+                            }
+                            ImportDeclarationSpecifier::ImportDefaultSpecifier(default) => {
+                                (&default.local, vec!["default".to_string()])
+                            }
+                            ImportDeclarationSpecifier::ImportNamespaceSpecifier(namespace) => {
+                                (&namespace.local, Vec::new())
+                            }
+                        };
+                        self.bind(local.symbol_id.get(), module, path);
+                    }
+                }
+                Statement::TSImportEqualsDeclaration(import) => {
+                    if let TSModuleReference::ExternalModuleReference(reference) =
+                        &import.module_reference
+                    {
+                        self.bind(
+                            import.id.symbol_id.get(),
+                            reference.expression.value.as_str(),
+                            Vec::new(),
+                        );
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn bind(&mut self, symbol: Option<SymbolId>, module: &str, path: Vec<String>) {
+        if let Some(symbol) = symbol {
+            self.imports.insert(
+                symbol,
+                Bound {
+                    module: module.to_string(),
+                    path,
+                },
+            );
+        }
+    }
+
+    /// The name `type_name` stands for through an import, as the module and the path: `None` when its root is no
+    /// import's.
+    fn resolve(&self, type_name: &TSTypeName) -> Option<String> {
+        let mut keys = Vec::new();
+        let mut at = type_name;
+        let root = loop {
+            match at {
+                TSTypeName::IdentifierReference(identifier) => break identifier,
+                TSTypeName::QualifiedName(qualified) => {
+                    keys.push(qualified.right.name.to_string());
+                    at = &qualified.left;
+                }
+                TSTypeName::ThisExpression(_) => return None,
+            }
+        };
+        let reference = self.scoping.get_reference(root.reference_id.get()?);
+        let bound = self.imports.get(&reference.symbol_id()?)?;
+        keys.reverse();
+        Some(dotted(&bound.module, bound.path.iter().chain(&keys)))
+    }
+
     /// The parameters of `function` that have no annotation and no default.
     fn parameters(&mut self, function: &str, parameters: &FormalParameters) {
         let line = |reader: &Self, at: u32| line_of(reader.source, at as usize);
@@ -77,6 +174,11 @@ impl Reader<'_> {
     }
 }
 
+/// The name an import gives: the module and the path below it, joined with dots.
+fn dotted<'p>(module: &str, path: impl Iterator<Item = &'p String>) -> String {
+    path.fold(module.to_string(), |name, part| format!("{name}.{part}"))
+}
+
 /// The name a parameter binds, or `{...}` or `[...]` for a destructured one.
 fn parameter_name(pattern: &BindingPattern) -> String {
     match pattern.get_identifier_name() {
@@ -99,6 +201,43 @@ impl<'a> Visit<'a> for Reader<'_> {
         self.found
             .any
             .push(line_of(self.source, it.span.start as usize));
+    }
+
+    fn visit_ts_type_reference(&mut self, it: &TSTypeReference<'a>) {
+        if let Some(name) = self.resolve(&it.type_name) {
+            self.found.names.push(TypeName {
+                line: line_of(self.source, it.span.start as usize),
+                name,
+                subscripted: it.type_arguments.is_some(),
+            });
+        }
+        walk::walk_ts_type_reference(self, it);
+    }
+
+    fn visit_ts_import_type(&mut self, it: &TSImportType<'a>) {
+        let mut keys = Vec::new();
+        let mut at = it.qualifier.as_ref();
+        while let Some(qualifier) = at {
+            match qualifier {
+                TSImportTypeQualifier::Identifier(name) => {
+                    keys.push(name.name.to_string());
+                    at = None;
+                }
+                TSImportTypeQualifier::QualifiedName(qualified) => {
+                    keys.push(qualified.right.name.to_string());
+                    at = Some(&qualified.left);
+                }
+            }
+        }
+        if !keys.is_empty() {
+            keys.reverse();
+            self.found.names.push(TypeName {
+                line: line_of(self.source, it.span.start as usize),
+                name: dotted(&it.source.value, keys.iter()),
+                subscripted: it.type_arguments.is_some(),
+            });
+        }
+        walk::walk_ts_import_type(self, it);
     }
 
     fn visit_function(&mut self, it: &Function<'a>, flags: ScopeFlags) {
@@ -174,10 +313,96 @@ mod tests {
     fn raw(source: &str, path: &str) -> Vec<String> {
         let read = read(source, path);
         assert_eq!(read.error, None, "{path}");
-        domain::raw_types::in_typescript(&read.typing)
+        domain::raw_types::in_typescript(&read.typing, &[])
             .into_iter()
             .map(|(line, what)| format!("{line}:{what}"))
             .collect()
+    }
+
+    /// The names the type references of a file take from its imports, as `line:name`.
+    fn names(source: &str, path: &str) -> Vec<String> {
+        let read = read(source, path);
+        assert_eq!(read.error, None, "{path}");
+        read.typing
+            .names
+            .into_iter()
+            .map(|name| format!("{}:{}", name.line, name.name))
+            .collect()
+    }
+
+    #[test]
+    fn a_type_reference_takes_the_name_its_import_gives_it_whichever_way_it_is_imported() {
+        let source = "\
+import type { JsonValue } from 'type-fest';
+import { JsonObject as J } from 'type-fest';
+import * as tf from 'type-fest';
+import { Prisma } from '@prisma/client';
+import Default from './default';
+import fs = require('node:fs');
+export type A = JsonValue;
+export type B = { k: J[] };
+export type C = Promise<tf.JsonArray>;
+export type D = Prisma.JsonValue;
+export type E = Prisma.Sub.Deep;
+export interface F { m(x: Default): fs.Stats }
+export type G = import('type-fest').Primitive;
+export type H = import('@prisma/client').Prisma.JsonObject;
+";
+        assert_eq!(
+            names(source, "src/protocol/a.ts"),
+            [
+                "7:type-fest.JsonValue",
+                "8:type-fest.JsonObject",
+                "9:type-fest.JsonArray",
+                "10:@prisma/client.Prisma.JsonValue",
+                "11:@prisma/client.Prisma.Sub.Deep",
+                "12:./default.default",
+                "12:node:fs.Stats",
+                "13:type-fest.Primitive",
+                "14:@prisma/client.Prisma.JsonObject",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_name_no_import_binds_is_not_resolved() {
+        let source = "\
+import { Other, JsonObject } from 'type-fest';
+type JsonValue = string;
+export type A = JsonValue;
+export type B<T> = T;
+export type C = Record<string, string>;
+export type D = Array<Other>;
+export class K<JsonObject> { x: JsonObject; y: this; }
+declare namespace N { type Inner = number }
+export type E = N.Inner;
+";
+        assert_eq!(names(source, "src/protocol/a.ts"), ["6:type-fest.Other"]);
+    }
+
+    #[test]
+    fn the_names_are_read_where_the_contract_is_and_not_in_a_body_or_a_cast() {
+        let source = "\
+import type { JsonValue } from 'type-fest';
+export function f(x: JsonValue): void {
+    const y: JsonValue = x as JsonValue;
+}
+const v = value as JsonValue;
+const w = <JsonValue>value;
+class C { m(): void { let a: JsonValue; } static { let b: JsonValue; } k: JsonValue = 1; }
+";
+        assert_eq!(
+            names(source, "src/protocol/a.ts"),
+            ["2:type-fest.JsonValue", "7:type-fest.JsonValue"]
+        );
+        // JavaScript writes no type
+        assert!(
+            names(
+                "import { J } from 'x';\n/** @type {J} */\nlet a;\n",
+                "src/protocol/a.js"
+            )
+            .is_empty()
+        );
     }
 
     #[test]

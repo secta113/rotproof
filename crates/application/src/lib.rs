@@ -26,6 +26,7 @@ pub mod log;
 pub mod markers;
 pub mod project;
 pub mod raw_html;
+pub mod raw_types;
 pub mod readers;
 pub mod records;
 pub mod scaffold;

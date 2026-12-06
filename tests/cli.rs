@@ -11652,3 +11652,113 @@ fn a_repository_of_records_only_has_nothing_to_measure_and_sizes_fails_without_a
     assert_eq!(out.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&out.stderr).contains(".config/rotproof.toml"));
 }
+
+const RAW_TYPES_HEADING: &str = "the protocol layer and its levels write no raw type";
+
+#[test]
+fn the_protocol_layer_and_its_levels_write_no_raw_type_in_python_and_each_way_out_passes() {
+    let root = clean_repo();
+    let r = root.path();
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+    let source = "from typing import Any\n\n\ndef f(x: Any) -> int: ...\n";
+    // Another layer writes it and passes, and so does a test
+    put(r, "domain/x.py", source);
+    put(r, "tests/test_x.py", source);
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+    // Each level of protocol fails, under the heading, with the line and the text of the line
+    put(r, "protocol/inbound/x.py", source);
+    put(r, "protocol/outbound/y.py", "def g(a): ...\n");
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(said.contains(RAW_TYPES_HEADING), "{said}");
+    assert!(
+        said.contains("  protocol/inbound/x.py:4: typing.Any\n    def f(x: Any) -> int: ..."),
+        "{said}"
+    );
+    assert!(
+        said.contains("  protocol/outbound/y.py:1: g has no return annotation")
+            && said.contains("  protocol/outbound/y.py:1: parameter a of g has no annotation"),
+        "{said}"
+    );
+    assert!(!said.contains("domain/x.py:"), "{said}");
+
+    // Approved by the name the check prints, it passes and is printed on every run
+    let named = Some("[user]\n\tname = Someone Else\n");
+    let out = approve_with_git(
+        r,
+        named,
+        &[
+            "protocol/inbound/x.py",
+            "typing.Any",
+            "--reason",
+            "the wire format is open",
+        ],
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}{}",
+        stdout(&out),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let (_, said) = checked(r);
+    assert!(!said.contains("protocol/inbound/x.py:4"), "{said}");
+    assert!(
+        said.contains(
+            "typing.Any in protocol/inbound/x.py: the wire format is open (Someone Else, "
+        ),
+        "{said}"
+    );
+    // What the baseline freezes is the rest, and it says how many remain
+    let out = baseline_in(r, &[]);
+    assert_eq!(out.status.code(), Some(0), "{}", stdout(&out));
+    assert!(
+        stdout(&out).contains("wrote .config/rotproof-baseline.toml: 2 entries"),
+        "{}",
+        stdout(&out)
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(said.contains("baseline: 2 entries remain"), "{said}");
+    // A new raw type in a file the baseline knows fails
+    put(
+        r,
+        "protocol/inbound/x.py",
+        "from typing import Any\n\n\ndef f(x: Any, y: object) -> int: ...\n",
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(said.contains("  protocol/inbound/x.py:4: object"), "{said}");
+}
+
+#[test]
+fn a_raw_type_the_project_names_in_the_declaration_fails_in_typescript() {
+    let root = declared(
+        "stack = \"typescript\"\nareas = [\"a\"]\nui_design = \"none\"\nraw_types = [\"type-fest.JsonValue\"]\n",
+    );
+    let out = create(&["--root", &root_arg(root.path()), "create", "--yes"]);
+    assert!(out.status.success(), "{}", stdout(&out));
+    let r = root.path();
+    fs::write(
+        r.join("docs/log.md"),
+        "# Log\n\n## 2026-10-02\n\n* Something\n",
+    )
+    .unwrap();
+    put(r, "package.json", "{\"name\":\"x\"}\n");
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+    put(
+        r,
+        "src/protocol/inbound/a.ts",
+        "import type { JsonValue as J } from 'type-fest';\nexport type Body = { data: J };\n",
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(said.contains(RAW_TYPES_HEADING), "{said}");
+    assert!(
+        said.contains("  src/protocol/inbound/a.ts:2: type-fest.JsonValue\n    export type Body = { data: J };"),
+        "{said}"
+    );
+}

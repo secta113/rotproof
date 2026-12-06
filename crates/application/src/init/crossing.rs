@@ -7,7 +7,7 @@
 use crate::create::ui_in_tree;
 use domain::crossing::{
     DAYS_WRITTEN, INDEX_SPELLED, LINKS_FOLLOWED, LOCKED, LOCKED_MOVES, LOCKED_REQUIREMENTS, ONION,
-    PACKAGE_FILE_JUDGED, PORTS_MOVED, PRESENTATION, PRESENTATION_ADDED, STRICTER,
+    PACKAGE_FILE_JUDGED, PORTS_MOVED, PRESENTATION, PRESENTATION_ADDED, RAW_TYPES_FAIL, STRICTER,
     TEXTS_ON_ONE_LINE, UI_NONE, UI_SPLIT, WORK_LEFT, WORK_STOPPED, crosses, old_paths, retired,
 };
 use domain::declaration_upgrade::Fields;
@@ -44,6 +44,16 @@ pub(super) fn moves(tree: &dyn Tree, declared: &Fields, from: &str, running: &st
         && declared.units
     {
         moves.push(format!("units: {PACKAGE_FILE_JUDGED}"));
+    }
+    // Said to a project with code, whether or not its protocol layer holds a raw type: none is looked for, as `rotproof
+    // check` names each one it finds. A repository of records only has no layer to judge
+    if crosses(STRICTER, from, running)
+        && declared
+            .stack
+            .as_deref()
+            .is_some_and(|stack| layout(stack, NO_UI).is_some())
+    {
+        moves.push(format!("protocol: {RAW_TYPES_FAIL}"));
     }
     // Said to a project whose tree holds a link, as the walk of the files meets it. A tree that cannot be walked is
     // told too: the line is short, and the check says what is wrong with the walk
@@ -401,18 +411,49 @@ mod tests {
     #[test]
     fn crossing_the_version_that_reads_the_code_more_strictly_says_that_the_package_file_of_a_unit_is_judged()
      {
+        // What is said of the unit's package file alone: the rule of the raw types is said to every project with code
+        let units = |declared: &Fields, from: &str, running: &str| -> Vec<String> {
+            moves(&Fake::default(), declared, from, running)
+                .into_iter()
+                .filter(|said| said.starts_with("units: "))
+                .collect()
+        };
         let unit = "\n[[unit]]\nname = \"shop\"\npath = \"shop\"\n";
         let python = fields(&format!("stack = \"python\"\nareas = []\n{unit}")).unwrap();
         assert_eq!(
-            moves(&Fake::default(), &python, "2.0.0-rc.2", STRICTER),
+            units(&python, "2.0.0-rc.2", STRICTER),
             [format!("units: {PACKAGE_FILE_JUDGED}")]
         );
         // A project with no unit has no package file of one, and no other stack has such a file
         let whole = fields("stack = \"python\"\nareas = []\n").unwrap();
-        assert!(moves(&Fake::default(), &whole, "2.0.0-rc.2", STRICTER).is_empty());
+        assert!(units(&whole, "2.0.0-rc.2", STRICTER).is_empty());
         let typescript = fields(&format!("stack = \"typescript\"\nareas = []\n{unit}")).unwrap();
-        assert!(moves(&Fake::default(), &typescript, "2.0.0-rc.2", STRICTER).is_empty());
-        assert!(moves(&Fake::default(), &python, STRICTER, "2.0.0").is_empty());
+        assert!(units(&typescript, "2.0.0-rc.2", STRICTER).is_empty());
+        assert!(units(&python, STRICTER, "2.0.0").is_empty());
+    }
+
+    #[test]
+    fn crossing_the_version_that_judges_raw_types_says_so_to_a_project_with_code_and_to_no_other() {
+        let said = [format!("protocol: {RAW_TYPES_FAIL}")];
+        for stack in ["python", "typescript", "rust"] {
+            let declared = fields(&format!("stack = \"{stack}\"\nareas = []\n")).unwrap();
+            assert_eq!(
+                moves(&Fake::default(), &declared, "2.0.0-rc.2", STRICTER),
+                said,
+                "{stack}"
+            );
+            // Said once: not by an upgrade that starts at the version or after it
+            assert!(moves(&Fake::default(), &declared, STRICTER, "2.0.0").is_empty());
+            assert!(moves(&Fake::default(), &declared, "2.0.0-rc.2", "2.0.0-rc.2").is_empty());
+        }
+        // A repository of records only has no protocol layer, and a declaration with no stack says nothing
+        let records = fields("stack = \"none\"\nareas = []\n").unwrap();
+        assert!(moves(&Fake::default(), &records, "2.0.0-rc.2", STRICTER).is_empty());
+        let unnamed = fields("areas = []\n").unwrap();
+        assert!(moves(&Fake::default(), &unnamed, "2.0.0-rc.2", STRICTER).is_empty());
+        for word in ["approve", "baseline", "raw_types", "any value"] {
+            assert!(RAW_TYPES_FAIL.contains(word), "{word}");
+        }
     }
 
     #[test]

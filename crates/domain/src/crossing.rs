@@ -126,6 +126,17 @@ pub const PACKAGE_FILE_JUDGED: &str = "the __init__.py directly in the path of a
                                        settings type, and let composition pass that on), and `rotproof sizes` \
                                        counts its lines in the row entry";
 
+/// What crossing [`STRICTER`] asks of a project with code: the `protocol` layer and its levels write no raw type.
+pub const RAW_TYPES_FAIL: &str = "the protocol layer and its levels write no raw type now: `rotproof check` fails \
+                                  a type that holds any value there (Python's Any, object, a container with no type \
+                                  arguments, a parameter or a return with no annotation; TypeScript's any and a \
+                                  parameter with no type annotation; Rust's std::any::Any), and names each. Give \
+                                  the value a type; where that cannot be done now, `rotproof approve` keeps it \
+                                  with a reason the user gave, or `rotproof baseline` freezes what is there once \
+                                  (the code must be out of moving first); raw_types in .config/rotproof.toml \
+                                  names a library's own raw type (serde_json::Value, pydantic.JsonValue, \
+                                  type-fest.JsonValue)";
+
 /// Whether an upgrade from `files` to `running` crosses the version `at`.
 pub fn crosses(at: &str, files: &str, running: &str) -> bool {
     let at = version(at);

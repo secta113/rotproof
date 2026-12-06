@@ -26,8 +26,8 @@ pub const APPROVALS: &str = ".config/rotproof-approved.toml";
 
 /// What the approvals file says at its top, when `rotproof approve` starts it.
 const HEADER: &str = "\
-# Imports the layer table forbids, kept with a reason. `rotproof check` passes each one and prints it on every run, and
-# fails on an entry that matches no forbidden import.
+# Imports the layer table forbids, and the I/O and the raw types that are named as an import is, kept with a reason.
+# `rotproof check` passes each one and prints it on every run, and fails on an entry that matches no forbidden import.
 # `rotproof approve <file> <import>... --reason \"<why>\"` adds an entry for each, when the user asked for the exception;
 # `rotproof approve --prune` removes the entries that match nothing.
 ";

@@ -508,7 +508,7 @@ fn remedy(layer: &str, language: Language) -> String {
 
 /// What a finding of more than one line says after what it found, with every line in ascending order, the first
 /// included: `, on lines 3, 8, 21`. Nothing for one line, which the finding names at its start.
-fn on_lines(lines: &[usize]) -> String {
+pub(crate) fn on_lines(lines: &[usize]) -> String {
     if lines.len() < 2 {
         return String::new();
     }

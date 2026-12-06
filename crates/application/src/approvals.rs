@@ -62,9 +62,9 @@ pub fn read(tree: &dyn Tree) -> io::Result<Approvals> {
     })
 }
 
-/// Every import the table forbids in the project, and every entry of the table of I/O the inner layers use, approved
-/// or not, with the declaration they were found by: `None` for a repository of records only, which has no layers.
-/// `Err` when the declaration cannot be read.
+/// Every import the table forbids in the project, every entry of the table of I/O the inner layers use and every raw
+/// type of the protocol layer, approved or not, with the declaration they were found by: `None` for a repository of
+/// records only, which has no layers. `Err` when the declaration cannot be read.
 pub(crate) fn project(
     tree: &dyn Tree,
     parsers: &dyn Parsers,
@@ -86,6 +86,12 @@ pub(crate) fn project(
     // The I/O of the inner layers is approved as an import is, by its file and the entry of the table it uses
     found.extend(
         crate::inner_io::problems(tree, parsers, &declared)
+            .map_err(|e| e.to_string())?
+            .forbidden,
+    );
+    // So is a raw type of the protocol layer, by its file and what it is
+    found.extend(
+        crate::raw_types::problems(tree, parsers, &declared)
             .map_err(|e| e.to_string())?
             .forbidden,
     );
@@ -245,6 +251,38 @@ mod tests {
                 "crlf {crlf}, bom {bom}"
             );
         }
+    }
+
+    #[test]
+    fn a_raw_type_is_approved_by_the_name_the_check_prints_and_by_no_other() {
+        let tree = Fake::new(&[
+            (
+                ".config/rotproof.toml",
+                "stack = \"typescript\"\nareas = []\nui_design = \"none\"\n",
+            ),
+            ("package.json", "{\"name\":\"x\"}\n"),
+            (
+                "src/protocol/inbound/a.ts",
+                "export type T = Array<any>;\nexport type U = any;\n",
+            ),
+        ]);
+        let found = pending(&tree, &Readers, "src/protocol/inbound/a.ts", "any").unwrap();
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].rule, domain::forbidden::Rule::RawType);
+        assert!(
+            found[0]
+                .detail
+                .starts_with("src/protocol/inbound/a.ts:1: any, on lines 1, 2\n"),
+            "{}",
+            found[0].detail
+        );
+        let why = pending(&tree, &Readers, "src/protocol/inbound/a.ts", "unknown").unwrap_err();
+        assert!(why.contains("no forbidden import of unknown"), "{why}");
+        // The domain layer is not judged, so nothing is there to approve
+        tree.write("src/domain/a.ts", "export type T = any;\n")
+            .unwrap();
+        let why = pending(&tree, &Readers, "src/domain/a.ts", "any").unwrap_err();
+        assert!(why.contains("no forbidden import of any"), "{why}");
     }
 
     #[test]

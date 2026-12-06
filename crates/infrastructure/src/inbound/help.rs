@@ -86,7 +86,11 @@ TypeScript they import only the packages allowed for the layer or level (allowed
 declaration, the person's decision, to which a unit adds in its own table; the layout allows react in \
 presentation.models in TypeScript; a name no manifest lists or no file of its place imports fails; in Rust the \
 [dependencies] of the layer's crate are that list, and allowed fails; a package no list allows is approved by its \
-file and the package), that no \
+file and the package), that the protocol layer and its levels write no raw type (a type that holds any value: Any, \
+object, a container with no type arguments and a parameter or a return with no annotation in Python; any and a parameter with \
+no type annotation in TypeScript; std::any::Any in Rust; and the names raw_types in the declaration lists, as the code \
+resolves them; not in another layer, the entry file, a test or moving code; approved or frozen as an import is, by its \
+file and the name the finding prints, one finding for each name of a file), that no \
 comment holds {markers}, that no comment switches the type checker off (# type: ignore, # pyright: ignore and the \
 like in Python, @ts-ignore, @ts-expect-error and @ts-nocheck in TypeScript), that the project's files are up to this version (files in the declaration; `rotproof init` \
 updates them), that .rotproof/AGENTS.md and .rotproof/running.md are up to date, that the project answered whether its agent reads .rotproof/AGENTS.md \

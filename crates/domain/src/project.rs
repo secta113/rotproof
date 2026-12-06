@@ -394,6 +394,7 @@ mod tests {
                 todo_link: None,
                 approved_max: None,
                 raw_html: None,
+                raw_types: Vec::new(),
                 files: None,
                 declined: Vec::new(),
                 dependencies: Default::default(),

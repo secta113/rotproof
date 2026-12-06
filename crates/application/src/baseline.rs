@@ -114,8 +114,8 @@ pub fn baseline(tree: &dyn Tree, parsers: &dyn Parsers, out: &dyn Writer) -> Res
     let sorted = sort_approved(&found, &approvals.entries);
     let Some((text, entries)) = written(&sorted.forbidden) else {
         return Err(format!(
-            "nothing to baseline: no forbidden import or use of I/O of the inner layers is left that {APPROVALS} does \
-             not approve"
+            "nothing to baseline: no forbidden import, use of I/O of the inner layers or raw type of the protocol layer \
+             is left that {APPROVALS} does not approve"
         ));
     };
     out.write(BASELINE, &text)
@@ -224,6 +224,35 @@ mod tests {
         );
         let again = baseline(&tree, &Readers, &tree).unwrap_err();
         assert!(again.contains("is there already"), "{again}");
+    }
+
+    #[test]
+    fn it_freezes_a_raw_type_of_protocol_by_its_name_once_for_every_line_and_prunes_it_when_fixed()
+    {
+        let tree = project_with(&[(
+            "protocol/inbound/a.py",
+            "from typing import Any\nx: Any\ny: Any\nz: object\n",
+        )]);
+        let done = baseline(&tree, &Readers, &tree).unwrap();
+        assert_eq!(done.entries, 2, "{done:?}");
+        let read = parse(&tree.text(BASELINE).unwrap()).unwrap();
+        let keys: Vec<(&str, &str)> = read
+            .entries
+            .iter()
+            .map(|entry| (entry.from.as_str(), entry.import.as_str()))
+            .collect();
+        assert_eq!(
+            keys,
+            [
+                ("protocol/inbound/a.py", "object"),
+                ("protocol/inbound/a.py", "typing.Any")
+            ]
+        );
+        // The code is fixed: both entries match nothing, and the prune takes them away
+        tree.write("protocol/inbound/a.py", "x: int = 1\n").unwrap();
+        let pruned = prune(&tree, &Readers, &tree).unwrap();
+        assert_eq!(pruned.removed.len(), 2, "{pruned:?}");
+        assert_eq!(pruned.count, (2, 0));
     }
 
     #[test]

@@ -1,0 +1,11 @@
+- **The `protocol` layer and its levels write no raw type.** A type that holds any value says nothing of what
+  crosses the boundary, and the ports and the plain data of `protocol` are that boundary: give the value a type of the
+  fields it has, and let `application` and `infrastructure` convert to it. `rotproof check` fails on {raw} in the code
+  of `protocol.inbound` and `protocol.outbound`, in every unit. It does not judge `domain`, `application` or any other
+  layer, the entry file, {tests}, or the code in `unchecked` or `moving`. An alias (`Json = Any` in another file) is
+  not a fix: the type it stands for is the one that crosses. A finding is one for each thing it names, with every line
+  it is on, and the name is its key (`typing.Any`, `any`, `parameter x of f has no annotation`). A finding that cannot
+  be fixed now is approved as any forbidden import is, with `rotproof approve <file> <name> --reason "<why>"` (the user
+  asks for it), and one approval covers every use of that name in the file; or frozen by the baseline with the rest
+  of what was there before. A library's own raw type is named as `raw_types` in `.config/rotproof.toml`, by {own}:
+  that list is the user's to write, so never take a name out of it, or change one, to pass the check.

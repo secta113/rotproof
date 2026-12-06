@@ -102,7 +102,11 @@ pub struct Typing {
     /// attribute (an annotated assignment in a class body or at the top of a module), the value of a `type` statement
     /// and of an alias written `X: TypeAlias = ...`, and the bound or default of a type parameter. What a function's
     /// body annotates (`x: Any = f()`), and a function defined in one, is no part of it. A call in a type position, and
-    /// all it holds, is no type (`Annotated[int, Field(default_factory=dict)]` names `int`)
+    /// all it holds, is no type (`Annotated[int, Field(default_factory=dict)]` names `int`).
+    ///
+    /// **TypeScript.** Every type reference that an import binds, in the same places and outside the same casts, in
+    /// the order of the lines, as the specifier of the import and the path of the export (`type-fest.JsonValue`, and
+    /// `@prisma/client.Prisma.JsonValue` for a name below an export). A name no import binds is not here
     pub names: Vec<TypeName>,
     /// **TypeScript.** The line of every keyword type `any`, wherever it is written in a type (`Array<any>`,
     /// `Record<string, any>`, `any[]`, `value as any`)
@@ -117,12 +121,12 @@ pub struct Typing {
     pub unannotated: Vec<Unannotated>,
 }
 
-/// One name in a type position of a Python file, resolved to what it stands for.
+/// One name in a type position of a Python or TypeScript file, resolved to what it stands for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypeName {
     /// The line (from 1) the name starts on
     pub line: usize,
-    /// The dotted name it resolves to, as [`Use::name`]
+    /// The dotted name it resolves to, as [`Use::name`]: in TypeScript the specifier of the import and the export
     pub name: String,
     /// Whether the name is subscripted where it is written (`list[int]`), so that it says what it holds
     pub subscripted: bool,

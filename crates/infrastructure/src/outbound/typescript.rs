@@ -9,8 +9,8 @@
 //!   semantic analysis (`oxc_semantic`) resolves: a name an import binds, and a global. `process.env` and
 //!   `import.meta.env` are read from them. What a file cannot be read for is in `unread`.
 //! - **Where it writes a string as HTML** (`raw_html.rs`, for `domain::raw_html`), by the forms the syntax shows.
-//! - **What it says of types** (`typing.rs`, for `domain::raw_types`): each `any` it writes and the parameters it
-//!   leaves without an annotation, from a TypeScript file.
+//! - **What it says of types** (`typing.rs`, for `domain::raw_types`): each `any` it writes, the parameters it leaves
+//!   without an annotation, and the names its type references take from its imports, from a TypeScript file.
 //! - **Its outline** ([`outline`], in `outline.rs`), every definition with its names and its range, for a knowledge
 //!   document that follows one.
 //! - **The aliases an import resolves through** ([`aliases`], in `aliases.rs`): `compilerOptions.paths` and `baseUrl`
@@ -92,7 +92,12 @@ pub fn read(source: &str, path: &str) -> Source<Import> {
         uses: found.uses,
         unread: found.unread,
         raw_html: raw_html::read(source, &parsed.program),
-        typing: typing::read(source, &parsed.program, source_type(path).is_typescript()),
+        typing: typing::read(
+            source,
+            &parsed.program,
+            scoping,
+            source_type(path).is_typescript(),
+        ),
         error: first_error(source, &parsed),
         ..Source::default()
     }

@@ -37,10 +37,11 @@
 //! position are resolved as a use is, and kept with whether a subscript follows them (`list` and `list[int]`) when the
 //! position is part of the contract: outside every function body (an annotation of a parameter, a return or an
 //! attribute, the value of a `type` statement or of `X: TypeAlias = ...`, which is known once the annotation resolves
-//! to `typing.TypeAlias`, and the bound of a type parameter). A local variable's annotation, and a function defined in
-//! a body, say nothing of what the module offers. A parameter or a return with no annotation is kept for the same
-//! functions, but for the first parameter of a method in a class body, which is `self` or `cls` (not of a
-//! `@staticmethod`), and the return of a class's `__init__`, which is `None` by the language.
+//! to `typing.TypeAlias`, the value of an assignment with no annotation to a name when it is written as a type is
+//! (`Json = Any`, an alias to a type checker), and the bound of a type parameter). A local variable's annotation, and
+//! a function defined in a body, say nothing of what the module offers. A parameter or a return with no annotation is
+//! kept for the same functions, but for the first parameter of a method in a class body, which is `self` or `cls`
+//! (not of a `@staticmethod`), and the return of a class's `__init__`, which is `None` by the language.
 //!
 //! What it does not resolve: a name through an assignment (`o = os`, then `o.environ`), through `globals()`,
 //! `getattr` or `exec`, an attribute of an object (`Path("~").expanduser()`, `self.clock.now()`), a string annotation,
@@ -52,8 +53,8 @@ use std::mem::replace;
 
 use ruff_python_ast::visitor::{Visitor, walk_pattern, walk_stmt};
 use ruff_python_ast::{
-    Arguments, Comprehension, ExceptHandler, Expr, ExprContext, Parameter, Parameters, Pattern,
-    Stmt, StmtClassDef, StmtFunctionDef, TypeParam, TypeParams,
+    Arguments, Comprehension, ExceptHandler, Expr, ExprContext, Operator, Parameter, Parameters,
+    Pattern, Stmt, StmtClassDef, StmtFunctionDef, TypeParam, TypeParams,
 };
 
 use domain::code::{Defined, First, How, Method, Missing, TypeName, Typing, Unannotated, Use};
@@ -742,6 +743,21 @@ fn chain(expr: &Expr) -> Option<(Vec<String>, usize)> {
     }
 }
 
+/// Whether `expr` is written as a type is: a name or a chain of attributes (`Any`, `typing.Any`), one subscripted
+/// (`dict[str, Any]`), or a union of them with `|`, `None` among them.
+fn written_as_a_type(expr: &Expr) -> bool {
+    match expr {
+        Expr::Name(_) | Expr::Attribute(_) => chain(expr).is_some(),
+        Expr::Subscript(subscript) => chain(&subscript.value).is_some(),
+        Expr::BinOp(union) if union.op == Operator::BitOr => {
+            let side =
+                |side: &Expr| matches!(side, Expr::NoneLiteral(_)) || written_as_a_type(side);
+            side(&union.left) && side(&union.right)
+        }
+        _ => false,
+    }
+}
+
 impl<'a> Visitor<'a> for Reader<'_> {
     fn visit_stmt(&mut self, stmt: &'a Stmt) {
         match stmt {
@@ -781,6 +797,25 @@ impl<'a> Visitor<'a> for Reader<'_> {
                 }
                 self.visit_annotation(&assign.annotation);
                 self.visit_expr(&assign.target);
+            }
+            // A type given a name outside every function body is an alias with no annotation, as a type checker reads
+            // it (PEP 613): `Json = Any`, `Payload = dict[str, Any]`. Its names are the contract's, or an alias would
+            // hide a raw type from the protocol layer. Only a value written as a type is one; a call (`object()`,
+            // `dict(a=1)`) and a literal are values
+            Stmt::Assign(assign)
+                if !self.in_function()
+                    && assign
+                        .targets
+                        .iter()
+                        .all(|target| matches!(target, Expr::Name(_)))
+                    && written_as_a_type(&assign.value) =>
+            {
+                let was = replace(&mut self.keep, Keep::Yes);
+                self.visit_expr(&assign.value);
+                self.keep = was;
+                for target in &assign.targets {
+                    self.visit_expr(target);
+                }
             }
             _ => walk_stmt(self, stmt),
         }
@@ -1935,6 +1970,8 @@ X: Any = 1
             [
                 "5:typing.Any",
                 "6:typing.Any",
+                // An alias in the class body, as `d` has no annotation
+                "8:dict without type arguments",
                 "10:object",
                 "11:list without type arguments",
                 "12:typing.Any",
@@ -1965,8 +2002,42 @@ class G[T: object]: ...
                 "5:list without type arguments",
                 "6:dict without type arguments",
                 "8:typing.Any",
+                "10:dict without type arguments",
                 "11:typing.Any",
                 "12:object",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_type_given_a_name_with_no_annotation_is_an_alias_and_a_value_is_not() {
+        let source = "\
+import typing
+from typing import Any, Union
+Json = Any
+Payload = dict[str, Any]
+Maybe = typing.Any | None
+A = B = list
+Either = Union[int, Any]
+class C:
+    Inner = object
+SENTINEL = object()
+CONFIG = dict(a=1)
+LIMIT = 10
+NAMES = ['a']
+first, second = Any, Any
+def f() -> None:
+    Local = Any
+";
+        assert_eq!(
+            raw(source),
+            [
+                "3:typing.Any",
+                "4:typing.Any",
+                "5:typing.Any",
+                "6:list without type arguments",
+                "7:typing.Any",
+                "9:object",
             ]
         );
     }
@@ -1998,7 +2069,7 @@ from typing import Annotated, Any
 from pydantic import Field
 class C(object): ...
 x = isinstance(1, object)
-y = dict
+y = [dict]
 def f(a: Annotated[int, Field(default_factory=dict)], b: Annotated[Any, Field(default_factory=dict)]) -> int: ...
 def g(a: int = object, b=typing.Any) -> int: ...
 def h(x: \"Any\") -> \"dict\": ...

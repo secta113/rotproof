@@ -154,8 +154,10 @@ enum Command {
     /// as written in a reference; for the I/O of the inner layers, the entry of Rotproof's table that the finding
     /// names: `shutil`, `urllib.request`, `fs`, `bun:`, `std::fs`, `std::os::fs`, `std::io`, one approval for a file
     /// and an entry, whatever names it uses; for a package no list allows in an inner layer, the package the finding
-    /// names). Several imports of the one file, kept for one reason, may be named together: each gets an entry of its
-    /// own, and when any of them cannot be approved, none is written and every reason is said. It shows the forbidden
+    /// names; for a raw type in the protocol layer, what the finding names: `typing.Any`, `any`, `std::any::Any`,
+    /// `parameter x of f has no annotation`, one approval for a file and a name, on every line it is on). Several
+    /// imports of the one file, kept for one reason, may be named together: each gets an entry of its own, and when
+    /// any of them cannot be approved, none is written and every reason is said. It shows the forbidden
     /// import, signs with git's user.name, and adds the entry, with the reason, to .config/rotproof-approved.toml,
     /// which keeps a byte order mark and its line endings (CRLF on every line when one line had it), as does --prune.
     /// It asks nothing and needs no terminal, but it takes no approval without a reason, and `rotproof check` prints
@@ -190,8 +192,9 @@ enum Command {
     /// nothing (--prune)
     ///
     /// `rotproof baseline` writes every violation `rotproof approve` could keep, that is, every forbidden import of
-    /// the layer table and every use of the I/O the inner layers do none of, that .config/rotproof-approved.toml does
-    /// not approve, each by its file and what it imports as `rotproof check` names it, and the count of them. It
+    /// the layer table, every use of the I/O the inner layers do none of and every raw type of the protocol layer, that
+    /// .config/rotproof-approved.toml does not approve, each by its file and what it imports (or, for a raw type, what
+    /// it is) as `rotproof check` names it, and the count of them. It
     /// writes it once: it exits 2, writing nothing, when the file is there already, when `moving` in
     /// .config/rotproof.toml still lists a path (move the code into the layers first, then freeze what is left), when
     /// the approvals file cannot be read, or when there is nothing to freeze. An entry has no reason and no name. After
