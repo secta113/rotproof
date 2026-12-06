@@ -65,6 +65,9 @@ pub struct Source<I> {
     /// assignment, a call of a method), in the order of the lines: the line (from 1), and what
     /// `domain::raw_html::written` names it. TypeScript's reader gives them; Python's does not
     pub raw_html: Vec<(usize, String)>,
+    /// What the file says of types, for `domain::raw_types`: the names in its type positions, the `any` it writes and
+    /// the parameters and returns it leaves without an annotation. See [`Typing`]
+    pub typing: Typing,
     /// The first syntax error, if any: its line and what the parser says. The parser recovers, but what follows may be
     /// misread
     pub error: Option<(usize, String)>,
@@ -82,9 +85,68 @@ impl<I> Default for Source<I> {
             methods: Vec::new(),
             defined: Vec::new(),
             raw_html: Vec::new(),
+            typing: Typing::default(),
             error: None,
         }
     }
+}
+
+/// What a Python or TypeScript file says of types, as facts of the one file: the readers give them and
+/// `domain::raw_types` judges them, as the checks judge the uses. A file of another language, and a JavaScript file,
+/// has none of them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Typing {
+    /// **Python.** Every name in a type position of the contract, in the order of the lines, resolved as a [`Use`]
+    /// is (`typing.Any`, `builtins.dict`, `pydantic.JsonValue`), with whether a subscript follows it. The contract is
+    /// what a module or a class says outside any function body: the annotation of a parameter or of a return, of an
+    /// attribute (an annotated assignment in a class body or at the top of a module), the value of a `type` statement
+    /// and of an alias written `X: TypeAlias = ...`, and the bound or default of a type parameter. What a function's
+    /// body annotates (`x: Any = f()`), and a function defined in one, is no part of it. A call in a type position, and
+    /// all it holds, is no type (`Annotated[int, Field(default_factory=dict)]` names `int`)
+    pub names: Vec<TypeName>,
+    /// **TypeScript.** The line of every keyword type `any`, wherever it is written in a type (`Array<any>`,
+    /// `Record<string, any>`, `any[]`, `value as any`)
+    pub any: Vec<usize>,
+    /// The parameters and the returns that have no annotation, in the order of the lines. **Python:** a parameter of
+    /// a function that is no part of another's body, but for the first parameter of a method in a class body (`self`
+    /// or `cls`) unless the method is a `@staticmethod`, with `*args` and `**kwargs` among them, and a function with no
+    /// `->`. **TypeScript:** a parameter of a function declaration (an overload and a `declare function` too), of a
+    /// method, accessor or constructor of a class, and of a method signature or a call signature of an interface or a
+    /// type literal; not one of an arrow function, a function expression or a method of an object literal, which may
+    /// be typed from where it is written, and no return
+    pub unannotated: Vec<Unannotated>,
+}
+
+/// One name in a type position of a Python file, resolved to what it stands for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TypeName {
+    /// The line (from 1) the name starts on
+    pub line: usize,
+    /// The dotted name it resolves to, as [`Use::name`]
+    pub name: String,
+    /// Whether the name is subscripted where it is written (`list[int]`), so that it says what it holds
+    pub subscripted: bool,
+}
+
+/// A parameter or a return that a file leaves without an annotation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unannotated {
+    /// The line (from 1) of the parameter, or of the name of the function for its return
+    pub line: usize,
+    /// The name of the function: `constructor` for a constructor, `call signature` for a call signature, and the name
+    /// the key gives a method (`[computed]` for one that is built at run time)
+    pub function: String,
+    /// What it lacks
+    pub missing: Missing,
+}
+
+/// What an [`Unannotated`] lacks an annotation on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Missing {
+    /// The parameter of that name: for a destructured one, `{...}` or `[...]`
+    Parameter(String),
+    /// The return
+    Return,
 }
 
 /// How one entry of a Python file's `imports` was written. The entry names `module` alone, or `module.name` when the

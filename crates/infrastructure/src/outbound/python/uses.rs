@@ -33,6 +33,15 @@
 //! alone, since the type of its receiver cannot be read, asks for them. And it gives every method a class defines,
 //! with how many parameters it takes without `self`, for what that rule leaves out.
 //!
+//! It gives, for `domain::raw_types`, what the file says of types (`domain::code::Typing`). The names in a type
+//! position are resolved as a use is, and kept with whether a subscript follows them (`list` and `list[int]`) when the
+//! position is part of the contract: outside every function body (an annotation of a parameter, a return or an
+//! attribute, the value of a `type` statement or of `X: TypeAlias = ...`, which is known once the annotation resolves
+//! to `typing.TypeAlias`, and the bound of a type parameter). A local variable's annotation, and a function defined in
+//! a body, say nothing of what the module offers. A parameter or a return with no annotation is kept for the same
+//! functions, but for the first parameter of a method in a class body, which is `self` or `cls` (not of a
+//! `@staticmethod`), and the return of a class's `__init__`, which is `None` by the language.
+//!
 //! What it does not resolve: a name through an assignment (`o = os`, then `o.environ`), through `globals()`,
 //! `getattr` or `exec`, an attribute of an object (`Path("~").expanduser()`, `self.clock.now()`), a string annotation,
 //! a name a star import brings in, and the name a class body takes from the module before it binds it (`os = os` in a
@@ -43,11 +52,11 @@ use std::mem::replace;
 
 use ruff_python_ast::visitor::{Visitor, walk_pattern, walk_stmt};
 use ruff_python_ast::{
-    Arguments, Comprehension, ExceptHandler, Expr, ExprContext, Parameters, Pattern, Stmt,
-    StmtClassDef, StmtFunctionDef, TypeParam, TypeParams,
+    Arguments, Comprehension, ExceptHandler, Expr, ExprContext, Parameter, Parameters, Pattern,
+    Stmt, StmtClassDef, StmtFunctionDef, TypeParam, TypeParams,
 };
 
-use domain::code::{Defined, First, How, Method, Use};
+use domain::code::{Defined, First, How, Method, Missing, TypeName, Typing, Unannotated, Use};
 use domain::python_builtins::is_builtin;
 use domain::text::Lines;
 
@@ -58,6 +67,9 @@ const IMPORTS: [&str; 2] = ["importlib.import_module", "builtins.__import__"];
 
 /// The builtins that run code a reader cannot read: called or taken as a value, they are unread.
 const RUNS_CODE: [&str; 2] = ["builtins.eval", "builtins.exec"];
+
+/// The names that make an annotated assignment a type alias (`X: TypeAlias = list[int]`).
+const ALIASES: [&str; 2] = ["typing.TypeAlias", "typing_extensions.TypeAlias"];
 
 /// What the reader gives of one file.
 pub struct Found {
@@ -72,6 +84,8 @@ pub struct Found {
     pub methods: Vec<Method>,
     /// Every method a class defines
     pub defined: Vec<Defined>,
+    /// What the file says of types: the names in the type positions of its contract, and what it leaves unannotated
+    pub typing: Typing,
 }
 
 /// Read a file's body, whose relative imports start from `package`.
@@ -82,9 +96,12 @@ pub fn read(source: &str, body: &[Stmt], package: &[String]) -> Found {
         scopes: vec![Scope::new(Kind::Module, None)],
         current: 0,
         in_type: false,
+        keep: Keep::No,
         entries: Vec::new(),
         methods: Vec::new(),
         defined: Vec::new(),
+        aliases: Vec::new(),
+        unannotated: Vec::new(),
     };
     reader.visit_body(body);
     reader.finish()
@@ -147,6 +164,18 @@ struct Call {
     arguments_line: usize,
 }
 
+/// Whether the names of a type position are kept as the names the contract says (`Typing::names`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Keep {
+    /// A position that is no part of the contract: the annotation of a local variable, or any name at all
+    No,
+    /// A type position outside every function body
+    Yes,
+    /// The value of an annotated assignment whose annotation may be `TypeAlias`, the alias of the same index in
+    /// `Reader::aliases`: its value is a type once the annotation is known to resolve to it
+    IfAlias(usize),
+}
+
 /// A use whose name is not yet resolved: scopes are known once the file is read.
 struct Pending {
     scope: usize,
@@ -154,6 +183,9 @@ struct Pending {
     line: usize,
     call: Option<Call>,
     in_type: bool,
+    keep: Keep,
+    /// Whether a subscript follows the chain (`list[int]`)
+    subscripted: bool,
 }
 
 enum Entry {
@@ -185,9 +217,14 @@ struct Reader<'s> {
     scopes: Vec<Scope>,
     current: usize,
     in_type: bool,
+    keep: Keep,
     entries: Vec<Entry>,
     methods: Vec<PendingMethod>,
     defined: Vec<Defined>,
+    /// The scope and the chain of the annotation of each annotated assignment whose annotation is a name: it is an
+    /// alias when it resolves to `typing.TypeAlias`
+    aliases: Vec<(usize, Vec<String>)>,
+    unannotated: Vec<Unannotated>,
 }
 
 impl Reader<'_> {
@@ -233,8 +270,8 @@ impl Reader<'_> {
         at
     }
 
-    /// Record a use of the chain of names that starts at the byte `at`.
-    fn record(&mut self, chain: Vec<String>, at: usize, call: Option<Call>) {
+    /// Record a use of the chain of names that starts at the byte `at`, `subscripted` when a subscript follows it.
+    fn record(&mut self, chain: Vec<String>, at: usize, call: Option<Call>, subscripted: bool) {
         let line = self.line(at);
         self.entries.push(Entry::Pending(Pending {
             scope: self.current,
@@ -242,7 +279,73 @@ impl Reader<'_> {
             line,
             call,
             in_type: self.in_type,
+            keep: self.keep,
+            subscripted,
         }));
+    }
+
+    /// Whether the current scope is a function, or sits in one: what is written there is no part of the contract.
+    fn in_function(&self) -> bool {
+        let mut at = Some(self.current);
+        while let Some(scope) = at {
+            if self.scopes[scope].kind == Kind::Function {
+                return true;
+            }
+            at = self.scopes[scope].parent;
+        }
+        false
+    }
+
+    /// Read `expr` as a type position, whose names are the contract's when it is written outside every function body.
+    fn type_position<'a>(&mut self, expr: &'a Expr, keep: Keep)
+    where
+        Self: Visitor<'a>,
+    {
+        let was = (replace(&mut self.in_type, true), self.keep);
+        self.keep = if self.in_function() { Keep::No } else { keep };
+        self.visit_expr(expr);
+        (self.in_type, self.keep) = was;
+    }
+
+    /// The parameters of `def`, and its return, that have no annotation, when the function is no part of another's
+    /// body. The first parameter of a method in a class body is `self` or `cls`, unless the method is a
+    /// `@staticmethod`. The `__init__` of a class returns `None` by the language, so its return is not asked for.
+    fn note_unannotated(&mut self, def: &StmtFunctionDef, is_static: bool) {
+        if self.in_function() {
+            return;
+        }
+        let function = def.name.to_string();
+        let method = self.scopes[self.current].kind == Kind::Class && !is_static;
+        let parameters = &def.parameters;
+        let positional = parameters.posonlyargs.iter().chain(&parameters.args);
+        let variadic = parameters.vararg.iter().chain(&parameters.kwarg);
+        let found: Vec<&Parameter> = positional
+            .map(|with_default| &with_default.parameter)
+            .skip(usize::from(method))
+            .chain(
+                parameters
+                    .kwonlyargs
+                    .iter()
+                    .map(|with_default| &with_default.parameter),
+            )
+            .chain(variadic.map(|parameter| &**parameter))
+            .filter(|parameter| parameter.annotation.is_none())
+            .collect();
+        for parameter in found {
+            self.unannotated.push(Unannotated {
+                line: self.line(parameter.range.start().to_usize()),
+                function: function.clone(),
+                missing: Missing::Parameter(parameter.name.to_string()),
+            });
+        }
+        let constructor = self.scopes[self.current].kind == Kind::Class && function == "__init__";
+        if def.returns.is_none() && !constructor {
+            self.unannotated.push(Unannotated {
+                line: self.line(def.name.range.start().to_usize()),
+                function,
+                missing: Missing::Return,
+            });
+        }
     }
 
     /// What a call says of itself.
@@ -318,10 +421,11 @@ impl Reader<'_> {
     }
 
     fn function(&mut self, def: &StmtFunctionDef) {
+        let is_static = def.decorator_list.iter().any(|decorator| {
+            matches!(&decorator.expression, Expr::Name(name) if name.id.as_str() == "staticmethod")
+        });
+        self.note_unannotated(def, is_static);
         if self.scopes[self.current].kind == Kind::Class {
-            let is_static = def.decorator_list.iter().any(|decorator| {
-                matches!(&decorator.expression, Expr::Name(name) if name.id.as_str() == "staticmethod")
-            });
             let all = def.parameters.iter().count();
             self.defined.push(Defined {
                 name: def.name.to_string(),
@@ -490,6 +594,7 @@ impl Reader<'_> {
         let mut uses = Vec::new();
         let mut dynamic = Vec::new();
         let mut unread = Vec::new();
+        let mut names = Vec::new();
         for entry in &self.entries {
             let pending = match entry {
                 Entry::Resolved(used) => {
@@ -529,6 +634,13 @@ impl Reader<'_> {
                     },
                     None => How::Value,
                 };
+                if self.in_contract(pending.keep) {
+                    names.push(TypeName {
+                        line: pending.line,
+                        name: name.clone(),
+                        subscripted: pending.subscripted,
+                    });
+                }
                 uses.push(Use {
                     line: pending.line,
                     name,
@@ -554,12 +666,35 @@ impl Reader<'_> {
             })
             .collect();
         methods.sort_by_key(|method| method.line);
+        names.sort_by_key(|name| name.line);
+        let mut unannotated = self.unannotated;
+        unannotated.sort_by_key(|missing| missing.line);
         Found {
             uses,
             dynamic,
             unread,
             methods,
             defined: self.defined,
+            typing: Typing {
+                names,
+                unannotated,
+                ..Typing::default()
+            },
+        }
+    }
+
+    /// Whether names kept as `keep` say something of the contract: in a type position outside every function body, or
+    /// the value of an annotated assignment whose annotation is `TypeAlias`.
+    fn in_contract(&self, keep: Keep) -> bool {
+        match keep {
+            Keep::No => false,
+            Keep::Yes => true,
+            Keep::IfAlias(at) => {
+                let (scope, chain) = &self.aliases[at];
+                self.names_of(*scope, chain)
+                    .iter()
+                    .any(|name| ALIASES.contains(&name.as_str()))
+            }
         }
     }
 
@@ -626,26 +761,44 @@ impl<'a> Visitor<'a> for Reader<'_> {
             Stmt::TypeAlias(alias) => {
                 let outer = self.current;
                 self.type_params(alias.type_params.as_deref());
-                let was = replace(&mut self.in_type, true);
-                self.visit_expr(&alias.value);
-                self.in_type = was;
+                self.type_position(&alias.value, Keep::Yes);
                 self.current = outer;
                 self.visit_expr(&alias.name);
+            }
+            // The value is evaluated before the annotation. When the annotation is a name, the value is an alias's if
+            // the name turns out to be `TypeAlias`, which is known once every scope is
+            Stmt::AnnAssign(assign) => {
+                if let Some(value) = &assign.value {
+                    let was = self.keep;
+                    if let Some((names, _)) = chain(&assign.annotation)
+                        && !self.in_function()
+                    {
+                        self.aliases.push((self.current, names));
+                        self.keep = Keep::IfAlias(self.aliases.len() - 1);
+                    }
+                    self.visit_expr(value);
+                    self.keep = was;
+                }
+                self.visit_annotation(&assign.annotation);
+                self.visit_expr(&assign.target);
             }
             _ => walk_stmt(self, stmt),
         }
     }
 
     fn visit_annotation(&mut self, expr: &'a Expr) {
-        let was = replace(&mut self.in_type, true);
-        self.visit_expr(expr);
-        self.in_type = was;
+        self.type_position(expr, Keep::Yes);
     }
 
     fn visit_type_param(&mut self, param: &'a TypeParam) {
-        let was = replace(&mut self.in_type, true);
+        let was = (replace(&mut self.in_type, true), self.keep);
+        self.keep = if self.in_function() {
+            Keep::No
+        } else {
+            Keep::Yes
+        };
         ruff_python_ast::visitor::walk_type_param(self, param);
-        self.in_type = was;
+        (self.in_type, self.keep) = was;
     }
 
     fn visit_expr(&mut self, expr: &'a Expr) {
@@ -656,6 +809,7 @@ impl<'a> Visitor<'a> for Reader<'_> {
                         vec![name.id.to_string()],
                         name.range.start().to_usize(),
                         None,
+                        false,
                     );
                 }
                 ExprContext::Store | ExprContext::Del => {
@@ -664,12 +818,22 @@ impl<'a> Visitor<'a> for Reader<'_> {
                 ExprContext::Invalid => {}
             },
             Expr::Attribute(attribute) => match chain(expr) {
-                Some((names, at)) => self.record(names, at, None),
+                Some((names, at)) => self.record(names, at, None, false),
                 None => self.visit_expr(&attribute.value),
             },
+            Expr::Subscript(subscript) => {
+                match chain(&subscript.value) {
+                    Some((names, at)) => self.record(names, at, None, true),
+                    None => self.visit_expr(&subscript.value),
+                }
+                self.visit_expr(&subscript.slice);
+            }
             Expr::Call(call) => {
                 // A call runs when the annotation it is in is evaluated: it, its callee and its arguments are no type
-                let was = replace(&mut self.in_type, false);
+                let was = (
+                    replace(&mut self.in_type, false),
+                    replace(&mut self.keep, Keep::No),
+                );
                 if let Expr::Attribute(attribute) = call.func.as_ref() {
                     let pending = PendingMethod {
                         scope: self.current,
@@ -683,12 +847,12 @@ impl<'a> Visitor<'a> for Reader<'_> {
                 match chain(&call.func) {
                     Some((names, at)) => {
                         let info = self.call(&call.arguments);
-                        self.record(names, at, Some(info));
+                        self.record(names, at, Some(info), false);
                     }
                     None => self.visit_expr(&call.func),
                 }
                 self.visit_arguments(&call.arguments);
-                self.in_type = was;
+                (self.in_type, self.keep) = was;
             }
             Expr::Named(named) => {
                 self.visit_expr(&named.value);
@@ -1635,6 +1799,235 @@ def free(a, b): ...
                 "noself/0",
                 "deep/1",
                 "outer/0",
+            ]
+        );
+    }
+
+    /// The raw types of a file, as `line:what`.
+    fn raw(source: &str) -> Vec<String> {
+        raw_with(source, &[])
+    }
+
+    fn raw_with(source: &str, extra: &[&str]) -> Vec<String> {
+        let extra: Vec<String> = extra.iter().map(|name| name.to_string()).collect();
+        domain::raw_types::in_python(&all(source).typing, &extra)
+            .into_iter()
+            .map(|(line, what)| format!("{line}:{what}"))
+            .collect()
+    }
+
+    #[test]
+    fn any_and_object_are_raw_wherever_a_type_position_names_them_nested_too() {
+        let source = "\
+import typing
+import typing as t
+import typing_extensions as te
+from typing import Any, Optional, Callable
+def a(x: Any, y: list[Any], z: dict[str, Any]) -> typing.Any: ...
+def b(x: t.Any, y: te.Any, z: Optional[Any]) -> object: ...
+def c(x: Callable[[int], Any], y: Any | None, z: tuple[int, ...]) -> list[list[Any]]: ...
+def d(x: Optional[int], y: Callable[[int], str], z: dict[str, int]) -> list[int]: ...
+";
+        assert_eq!(
+            raw(source),
+            [
+                "5:typing.Any",
+                "6:object",
+                "6:typing.Any",
+                "6:typing_extensions.Any",
+                "7:typing.Any",
+            ]
+        );
+        // A name the file binds is its own: `Any` here is a class of the file
+        assert_eq!(
+            raw("class Any: ...\ndef f(x: Any) -> int: ...\n"),
+            nothing()
+        );
+    }
+
+    #[test]
+    fn a_container_without_type_arguments_is_raw_and_with_them_is_not() {
+        let source = "\
+import collections.abc
+from typing import Dict, List, Mapping, Sequence
+def a(w: dict, x: list, y: tuple, z: set, v: frozenset) -> None: ...
+def b(w: dict[str, int], x: list[int], y: tuple[int, str], z: set[int], v: frozenset[int]) -> None: ...
+def c(w: Dict, x: List, y: Mapping, z: Sequence) -> None: ...
+def d(w: Dict[str, int], x: List[int], y: Mapping[str, int], z: Sequence[int]) -> None: ...
+def e(x: collections.abc.Iterable, y: collections.abc.Collection[int]) -> None: ...
+def f(x: dict | None, y: list[dict]) -> None: ...
+";
+        assert_eq!(
+            raw(source),
+            [
+                "3:dict without type arguments",
+                "3:frozenset without type arguments",
+                "3:list without type arguments",
+                "3:set without type arguments",
+                "3:tuple without type arguments",
+                "5:typing.Dict without type arguments",
+                "5:typing.List without type arguments",
+                "5:typing.Mapping without type arguments",
+                "5:typing.Sequence without type arguments",
+                "7:collections.abc.Iterable without type arguments",
+                "8:dict without type arguments",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_parameter_and_a_return_with_no_annotation_are_raw_but_for_self_and_cls() {
+        let source = "\
+def free(a, b: int = 1, *args, c, **kwargs):
+    return a
+class A:
+    def m(self, x): ...
+    @classmethod
+    def k(cls, x: int) -> int: ...
+    @staticmethod
+    def s(x, y: int) -> int: ...
+    def n(): ...
+    def o(self, /, p, *, q): ...
+    async def p(self, *args: int) -> None: ...
+    def __init__(self, v: int): ...
+def __init__(v: int): ...
+";
+        assert_eq!(
+            raw(source),
+            [
+                "1:free has no return annotation",
+                "1:parameter a of free has no annotation",
+                "1:parameter args of free has no annotation",
+                "1:parameter c of free has no annotation",
+                "1:parameter kwargs of free has no annotation",
+                "4:m has no return annotation",
+                "4:parameter x of m has no annotation",
+                "8:parameter x of s has no annotation",
+                "9:n has no return annotation",
+                "10:o has no return annotation",
+                "10:parameter p of o has no annotation",
+                "10:parameter q of o has no annotation",
+                "13:__init__ has no return annotation",
+            ]
+        );
+        // A lambda is no function a contract names
+        assert_eq!(raw("f = lambda x: x\n"), nothing());
+    }
+
+    #[test]
+    fn the_attributes_of_a_class_and_of_a_module_are_type_positions() {
+        let source = "\
+from dataclasses import dataclass
+from typing import Any, TypedDict
+@dataclass
+class A:
+    a: Any
+    b: dict[str, Any] = None
+    c: int = 0
+    d = dict
+class T(TypedDict):
+    k: object
+    v: list
+X: Any = 1
+";
+        assert_eq!(
+            raw(source),
+            [
+                "5:typing.Any",
+                "6:typing.Any",
+                "10:object",
+                "11:list without type arguments",
+                "12:typing.Any",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_type_alias_and_the_bound_of_a_type_parameter_are_type_positions() {
+        let source = "\
+from typing import Any, TypeAlias
+import typing
+import typing_extensions as te
+type A = dict[str, Any]
+type B[T] = list
+B2: TypeAlias = dict
+C: typing.TypeAlias = \"dict\"
+D: te.TypeAlias = list[Any]
+E: int = dict
+F = dict
+def f[T: Any](x: T) -> T: ...
+class G[T: object]: ...
+";
+        assert_eq!(
+            raw(source),
+            [
+                "4:typing.Any",
+                "5:list without type arguments",
+                "6:dict without type arguments",
+                "8:typing.Any",
+                "11:typing.Any",
+                "12:object",
+            ]
+        );
+    }
+
+    #[test]
+    fn what_a_function_body_writes_is_no_part_of_the_contract() {
+        let source = "\
+from typing import Any
+def f(x: int) -> int:
+    y: Any = x
+    def inner(a, b: Any): ...
+    class K:
+        z: Any
+        def m(self, p): ...
+    return y
+class C:
+    def m(self) -> int:
+        w: dict = {}
+        return 1
+";
+        assert_eq!(raw(source), nothing());
+    }
+
+    #[test]
+    fn a_call_and_a_default_in_an_annotation_are_no_type_and_a_base_class_is_no_type_position() {
+        let source = "\
+import typing
+from typing import Annotated, Any
+from pydantic import Field
+class C(object): ...
+x = isinstance(1, object)
+y = dict
+def f(a: Annotated[int, Field(default_factory=dict)], b: Annotated[Any, Field(default_factory=dict)]) -> int: ...
+def g(a: int = object, b=typing.Any) -> int: ...
+def h(x: \"Any\") -> \"dict\": ...
+";
+        assert_eq!(
+            raw(source),
+            ["7:typing.Any", "8:parameter b of g has no annotation"]
+        );
+    }
+
+    #[test]
+    fn the_names_a_project_lists_are_raw_subscripted_or_not() {
+        let source = "\
+import pydantic
+from pydantic import JsonValue
+def f(x: JsonValue) -> int: ...
+def g(x: list[JsonValue]) -> int: ...
+def h(x: pydantic.JsonValue) -> int: ...
+def i(x: other.JsonValue) -> int: ...
+def j(x: JsonValue[int]) -> int: ...
+";
+        assert_eq!(raw(source), nothing());
+        assert_eq!(
+            raw_with(source, &["pydantic.JsonValue"]),
+            [
+                "3:pydantic.JsonValue",
+                "4:pydantic.JsonValue",
+                "5:pydantic.JsonValue",
+                "7:pydantic.JsonValue",
             ]
         );
     }
