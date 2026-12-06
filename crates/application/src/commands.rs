@@ -102,19 +102,11 @@ impl Commands for Rotproof<'_> {
     fn sizes(&self, root: &Path) -> Result<Sizes, String> {
         let files = self.machine.files(root);
         let declared = crate::declaration::declared(&*files).map_err(|e| e.to_string())??;
-        // What each file imports is the direction check's to read; its verdicts are `rotproof check`'s to say. A
-        // language whose files' imports are not read does not run it, so that what it reads cannot stop this command
+        // What each file imports is the direction check's to read; its verdicts are `rotproof check`'s to say
         let parsers = self.machine.parsers();
-        let reads = declared
-            .layout
-            .as_ref()
-            .is_some_and(|layout| layout.language.reads_file_imports());
-        let direction = if reads {
-            Some(crate::direction::read(&*files, parsers, &declared).map_err(|e| e.to_string())?)
-        } else {
-            None
-        };
-        crate::sizes::measure(&*files, parsers, &declared, direction.as_ref())
+        let direction =
+            crate::direction::read(&*files, parsers, &declared).map_err(|e| e.to_string())?;
+        crate::sizes::measure(&*files, parsers, &declared, Some(&direction))
             .map_err(|e| e.to_string())
     }
 

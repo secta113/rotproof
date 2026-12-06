@@ -14,7 +14,7 @@ use std::io;
 use crate::tree::{code_files, exactly, is_dir};
 use domain::declaration::Declared;
 use domain::direction::{Edge, Landing, cycles, edge, place_of};
-use domain::file_imports::FileImport;
+use domain::file_imports::{Crate, FileImport};
 use domain::forbidden::Forbidden;
 use domain::layers::{Language, Layout, Place, table};
 use domain::moving::Order;
@@ -54,6 +54,9 @@ pub struct Direction {
     /// and the entry files, whatever the rules say of the import. Rust is left out: there a layer is a crate and the
     /// check reads the manifests, which no file's imports are read from
     pub file_imports: Vec<FileImport>,
+    /// For Rust, each crate of a layer with what its manifest lets its code name, and where each lands: the files are
+    /// not read for it here, as only `rotproof sizes` counts them, from the code it reads
+    pub crates: Vec<Crate>,
 }
 
 impl Direction {
@@ -217,7 +220,7 @@ mod tests {
     use crate::tree::fake::Fake;
     use domain::declaration::parse_declaration;
     use domain::file_imports::{Site, Target};
-    use domain::outside::said_of_inner;
+    use domain::outside::said_in_check;
     use domain::units::Unit;
     use infrastructure::outbound::readers::Readers;
     use std::collections::BTreeSet;
@@ -987,7 +990,7 @@ import os
         let declared = Declared::new(parse_declaration(declaration).unwrap()).unwrap();
         let found = read(&Fake::new(files), &Readers, &declared).unwrap();
         assert!(found.forbidden.is_empty(), "{:?}", found.forbidden);
-        said_of_inner(&found.outside)
+        said_in_check(&found.outside)
     }
 
     /// [`outside_in`] for a Python project with the layers, which lists `scripts` as unchecked and `legacy` as moving

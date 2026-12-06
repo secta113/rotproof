@@ -11586,7 +11586,7 @@ fn sizes_says_how_many_files_of_a_typescript_layer_import_another_layer_and_leav
 }
 
 #[test]
-fn sizes_says_nothing_of_the_imports_between_layers_in_a_rust_project() {
+fn sizes_says_the_imports_between_layers_of_a_rust_project_by_the_crates_its_files_name() {
     let root = declared("stack = \"rust\"\nareas = [\"a\"]\nui_design = \"none\"\n");
     let r = root.path();
     let arg = root_arg(r);
@@ -11595,14 +11595,41 @@ fn sizes_says_nothing_of_the_imports_between_layers_in_a_rust_project() {
             .status
             .success()
     );
+    write_file(
+        r,
+        "crates/domain/Cargo.toml",
+        "[package]\nname = \"domain\"\n",
+    );
     write_file(r, "crates/domain/src/lib.rs", "pub struct A;\n");
-    write_file(r, "crates/application/src/lib.rs", "pub use domain::A;\n");
+    // The manifest is what lets the code name the crate of `domain`
+    write_file(
+        r,
+        "crates/application/Cargo.toml",
+        "[package]\nname = \"application\"\n\n[dependencies]\ndomain = { path = \"../domain\" }\n",
+    );
+    // One file names the crate of `domain`, one names it only in its tests, and one not at all
+    write_file(
+        r,
+        "crates/application/src/lib.rs",
+        "pub mod b;\npub mod c;\npub use domain::A;\n",
+    );
+    write_file(
+        r,
+        "crates/application/src/b.rs",
+        "pub fn b() {}\n#[cfg(test)]\nmod tests {\n    use domain::A;\n}\n",
+    );
+    write_file(r, "crates/application/src/c.rs", "pub fn c() {}\n");
     let out = run(&["--root", &arg, "sizes"]);
     assert!(out.status.success(), "{}", stdout(&out));
     let said = stdout(&out);
-    assert!(said.contains("domain"), "{said}");
-    assert!(!said.contains("imports between layers"), "{said}");
-    assert!(!said.contains("of files ("), "{said}");
+    assert!(said.contains("imports between layers"), "{said}");
+    assert!(
+        said.lines().any(
+            |line| line.trim_start().starts_with("application -> domain")
+                && line.ends_with("33% of files (1 of 3)")
+        ),
+        "{said}"
+    );
 }
 
 #[test]

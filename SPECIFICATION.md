@@ -2180,13 +2180,13 @@ sizes: domain defines 14 types and no function
   under it, then the entry files, `moving` and `unchecked` (a row for each field the declaration lists a path in), and
   the total; the layers with the most lines come first. Under the table, the three files of each layer with the most
   lines, the longest first. It writes nothing and fails nothing: it exits 2 when the declaration cannot be read or a file
-  cannot be read at all, and says so when there is nothing to measure (`stack = "none"`). In a Python or TypeScript
-  project that file may be one the direction check reads to tell what each file imports (`pyproject.toml` and the
-  templates in Python, `tsconfig*.json` and `package.json` in TypeScript), as the section below is made from it. It
+  cannot be read at all, and says so when there is nothing to measure (`stack = "none"`). That file may be one the
+  direction check reads to tell what each file imports (`pyproject.toml` and the templates in Python, `tsconfig*.json`
+  and `package.json` in TypeScript, the `Cargo.toml` of a crate in Rust), as the section below is made from it. It
   prints text only.
 - **The imports between layers** are printed by `rotproof sizes` alone, never by `rotproof check`, which reads nothing
-  more for them: for each unit of a Python or TypeScript project, after its table and before the longest files, a
-  section that says how many of the files of a layer import another layer, or code in `unchecked` or in `moving`.
+  more for them: for each unit, after its table and before the longest files, a section that says how many of the
+  files of a layer import another layer, or code in `unchecked` or in `moving`.
 
   ```
   imports between layers (share of the files of the first that import the second; a file with no line of code is not counted):
@@ -2204,6 +2204,13 @@ sizes: domain defines 14 types and no function
   and another, is one file. A level counts as its layer: a file in `protocol.inbound` is a file of `protocol`, and an
   import that lands in `ui.pages` is an import of `ui`. A file with code that imports nothing the table counts is in
   no numerator but is in every denominator of its layer.
+  - **What a file imports:** in Python and TypeScript, what the direction check reads of it, whatever its verdict. In
+    Rust, where the check reads the manifests and no file, a file imports the crate of another layer when its code
+    names it, as the dependencies check reads a crate named: a path that starts with it, in a `use`, an expression, a
+    type, an attribute or a macro, a name bound to it with `as`, `extern crate` and a `use` of the crate alone. The
+    names are those the `[dependencies]` of the file's crate give it (`-` written `_`), and only a dependency that lands
+    in a layer, or in a path of `unchecked` or `moving`, makes a row; what a file names under `#[cfg(test)]` is a test
+    and is not read, as it is not counted.
   - **Only layers import and are imported:** an entry file and the package file of a Python unit are no layer, so they
     are in no row. An import counts only when it lands in a layer of the same unit as the file: one that lands in
     another unit, or in the code of a unit that sits in none of its layers, is in no row. A layer's import of itself is
@@ -2217,9 +2224,8 @@ sizes: domain defines 14 types and no function
     file that imports code in it, and none where no file does. The rows come in the order of the rows of the unit's
     table: the layers as it lists them, and for each layer the layers it imports in that order, `unchecked` and
     `moving` last.
-  - **Where nothing is said:** a unit with no row has no section, and a Rust project has none at all, as a crate's
-    imports are the dependencies of its manifest, which no file's are read from yet. A project of units has the section
-    under each unit's table.
+  - **Where nothing is said:** a unit with no row has no section. A project of units has the section under each unit's
+    table.
   - **It judges none:** no share is too high or too low, and no row fails or warns of anything.
 
 ### The map in `AGENTS.md`

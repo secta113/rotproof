@@ -5,7 +5,8 @@
 //! in its verdicts. These are the facts it passes over, one for each file and what it imports: the place the file sits
 //! in, and the place (or the unit's code outside its layers) its import lands in. An import that lands in a path of
 //! `unchecked` or `moving` is kept by [`crate::outside`]. They are plain values: the import of a file's own layer is a
-//! fact like any other, and [`shares`] is what counts them.
+//! fact like any other, and [`shares`] is what counts them. In Rust the check reads the manifests and no file, so a
+//! file's facts are read from its code, by the names its crate's manifest lets it write ([`of_rust_file`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -13,6 +14,7 @@ use crate::declaration::{MOVING, UNCHECKED};
 use crate::direction::Landing;
 use crate::layers::{Place, layer_of};
 use crate::outside::Outside;
+use crate::text::line_of;
 
 /// Where a file sits, or where an import lands: a layer of a unit, and the level of it when it sits in one.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -92,6 +94,68 @@ impl FileImport {
             to: Target::of(to),
         }
     }
+}
+
+/// What the code of a Rust crate may name of another crate, as the crate's manifest says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CrateName {
+    /// The name the code writes for the dependency: its name in the manifest, with `-` as `_`
+    pub name: String,
+    /// Where it lands, when it lands where the check places
+    pub to: Option<Target>,
+    /// The field of the declaration that lists its path, when one does
+    pub listed: Option<&'static str>,
+}
+
+/// A crate of a layer of a Rust project, with what its code may name of the other crates.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Crate {
+    /// The directory of its manifest, from the root
+    pub dir: String,
+    pub names: Vec<CrateName>,
+}
+
+/// The facts of the Rust file `file`, which sits in `from` and is of a crate whose code may name `names`, from its code
+/// alone with its tests blanked (`code`): a file that names a crate as the dependencies check reads it (a path, a name
+/// bound with `as`, `extern crate`, a `use` of the crate alone) imports the place the crate lands in, and the code in a
+/// path it lists, once each, at the first line that names it. Neither is said by `rotproof check`, which lists the
+/// dependency in the manifest.
+pub fn of_rust_file(
+    file: &str,
+    from: &Site,
+    code: &str,
+    names: &[CrateName],
+) -> (Vec<FileImport>, Vec<Outside>) {
+    let crates: Vec<&str> = names.iter().map(|named| named.name.as_str()).collect();
+    let mut seen = BTreeSet::new();
+    let (mut imports, mut outside) = (Vec::new(), Vec::new());
+    // In the order of the offset, so the first line that names a crate is the one kept
+    for (at, name) in crate::dependencies::rust::names(code, &crates) {
+        let Some(named) = names.iter().find(|named| named.name == name) else {
+            continue;
+        };
+        if !seen.insert(named.name.as_str()) {
+            continue;
+        }
+        if let Some(to) = &named.to {
+            imports.push(FileImport {
+                file: file.to_string(),
+                from: from.clone(),
+                to: to.clone(),
+            });
+        }
+        if let Some(listed) = named.listed {
+            outside.push(Outside {
+                file: file.to_string(),
+                line: line_of(code, at),
+                import: named.name.clone(),
+                listed,
+                from: from.clone(),
+                in_check: false,
+            });
+        }
+    }
+    (imports, outside)
 }
 
 /// A layer of a unit, as the shares count it: the files of it that a share is of, whether it holds a file at all, and
@@ -291,6 +355,38 @@ mod tests {
                 unit: "core".to_string()
             }
         );
+    }
+
+    #[test]
+    fn a_rust_file_imports_each_crate_it_names_once_at_the_first_line_and_none_is_said_by_the_check()
+     {
+        let from = site("", "application", None);
+        let names = [
+            CrateName {
+                name: "domain".to_string(),
+                to: Some(lands("", "domain", None)),
+                listed: None,
+            },
+            CrateName {
+                name: "legacy_io".to_string(),
+                to: Some(Target::OutsideLayers {
+                    unit: String::new(),
+                }),
+                listed: Some(MOVING),
+            },
+        ];
+        let code = "use domain::A;\nfn f() {\n    legacy_io::g();\n    legacy_io::h();\n    other::x();\n}\n";
+        let (imports, outside) = of_rust_file("a.rs", &from, code, &names);
+        let to: Vec<&Target> = imports.iter().map(|fact| &fact.to).collect();
+        assert_eq!(
+            to,
+            [&names[0].to.clone().unwrap(), &names[1].to.clone().unwrap()]
+        );
+        let said: Vec<(usize, &str, &str, bool)> = outside
+            .iter()
+            .map(|fact| (fact.line, fact.import.as_str(), fact.listed, fact.in_check))
+            .collect();
+        assert_eq!(said, [(3, "legacy_io", MOVING, false)]);
     }
 
     fn site(unit: &str, layer: &str, level: Option<&str>) -> Site {
@@ -508,7 +604,7 @@ mod tests {
             import: "legacy.helper".to_string(),
             listed,
             from: site("", layer, None),
-            inner: layer != "infrastructure",
+            in_check: layer != "infrastructure",
         };
         let facts = [
             outside("application/a.py", 1, "application", MOVING),

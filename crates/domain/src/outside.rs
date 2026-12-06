@@ -30,8 +30,10 @@ pub struct Outside {
     pub listed: &'static str,
     /// Where the file that imports sits
     pub from: Site,
-    /// Whether the file sits in one of the four layers the I/O check judges, whose imports `rotproof check` lists
-    pub inner: bool,
+    /// Whether `rotproof check` lists it: an import from one of the four layers the I/O check judges, where it is
+    /// written. In Rust that is the dependency in the manifest; the files of the crate that name it are kept for the
+    /// shares alone
+    pub in_check: bool,
 }
 
 impl Outside {
@@ -44,10 +46,11 @@ impl Outside {
     }
 }
 
-/// The lines `rotproof check` prints of `all`: the imports from the code of the inner layers, in the order of `all`.
-pub fn said_of_inner(all: &[Outside]) -> Vec<String> {
+/// The lines `rotproof check` prints of `all`: the imports from the code of the inner layers, where they are written,
+/// in the order of `all`.
+pub fn said_in_check(all: &[Outside]) -> Vec<String> {
     all.iter()
-        .filter(|outside| outside.inner)
+        .filter(|outside| outside.in_check)
         .map(Outside::said)
         .collect()
 }
@@ -70,8 +73,8 @@ pub fn listed_in(declared: &Declared, lands: &[String]) -> Option<&'static str> 
 }
 
 /// The import of `import` by `file` on `line`, from the place `from`, one of `places` or an entry file, when it lands
-/// in a path of `unchecked` or `moving`. `lands` is every path the import may be of (a Python module is
-/// `legacy/io_helper.py` or `legacy/io_helper/__init__.py`).
+/// in a path of `unchecked` or `moving`, which `rotproof check` lists when `from` is an inner layer. `lands` is every
+/// path the import may be of (a Python module is `legacy/io_helper.py` or `legacy/io_helper/__init__.py`).
 pub fn outside(
     declared: &Declared,
     from: &Place,
@@ -87,7 +90,7 @@ pub fn outside(
         import: import.to_string(),
         listed: listed_in(declared, lands)?,
         from: Site::of(from, places),
-        inner: is_judged(from),
+        in_check: is_judged(from),
     })
 }
 
@@ -132,7 +135,7 @@ mod tests {
     /// What `rotproof check` says of it: nothing when it is not found or not from an inner layer.
     fn said(declared: &Declared, from: &str, lands: &[&str]) -> Option<String> {
         let found: Vec<Outside> = found(declared, from, lands).into_iter().collect();
-        said_of_inner(&found).pop()
+        said_in_check(&found).pop()
     }
 
     #[test]
@@ -162,7 +165,7 @@ mod tests {
         // `infrastructure` and `composition` are free to read it, and `rotproof sizes` counts what they read
         for from in ["infrastructure.outbound", "composition"] {
             let kept = found(&declared, from, &["legacy/helper.py"]).unwrap();
-            assert_eq!((kept.listed, kept.inner), (MOVING, false), "{from}");
+            assert_eq!((kept.listed, kept.in_check), (MOVING, false), "{from}");
             assert_eq!(said(&declared, from, &["legacy/helper.py"]), None);
         }
         let kept = found(&declared, "infrastructure.outbound", &["scripts/h.py"]).unwrap();

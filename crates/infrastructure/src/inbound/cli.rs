@@ -114,14 +114,15 @@ enum Command {
     /// holds code and a comment is a line of code. For each part it prints the files read, the lines and the share of
     /// the unit's lines of code (in whole percent, `<1%` for some that rounds to none), a row for each level under its
     /// layer, the layers with the most lines first; then, for each layer, its three longest files. Says, too, when a
-    /// domain defines types and no function (a method is a function). In a Python or TypeScript project it prints, too,
-    /// for each layer, how many of its files import each other layer its table lets it import, or code in unchecked or
-    /// moving (the share of its files that hold a line of code, whole percent, and the count), which `rotproof check`
-    /// does not. It prints facts and judges none: which share is too little or too much is for the reader to say, and
-    /// `rotproof check` prints the shares of the layers on every run, in one line. Writes nothing and fails nothing.
-    /// Exits 2 when the declaration cannot be read or a file cannot be read at all, in Python and TypeScript one the
-    /// direction check reads too (pyproject.toml and the templates, tsconfig*.json and package.json), and says there is
-    /// nothing to measure for a repository of records only.
+    /// domain defines types and no function (a method is a function). It prints, too, for each layer, how many of its
+    /// files import each other layer its table lets it import, or code in unchecked or moving (the share of its files
+    /// that hold a line of code, whole percent, and the count; in Rust a file imports a crate of its manifest's
+    /// [dependencies] its code names outside its tests), which `rotproof check` does not. It prints facts and judges
+    /// none: which share is too little or too much is for the reader to say, and `rotproof check` prints the shares of
+    /// the layers on every run, in one line. Writes nothing and fails nothing. Exits 2 when the declaration cannot be
+    /// read or a file cannot be read at all, one the direction check reads too included (pyproject.toml and the
+    /// templates, tsconfig*.json and package.json, Cargo.toml), and says there is nothing to measure for a repository
+    /// of records only.
     Sizes,
     /// Print the rules Rotproof keeps for a stack, the text of .rotproof/AGENTS.md, writing nothing
     ///

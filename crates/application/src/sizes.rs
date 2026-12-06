@@ -17,7 +17,7 @@ use crate::tree::{entry_files, exactly, program_files, program_files_in, read_co
 use domain::declaration::{Declared, MOVING, UNCHECKED};
 use domain::definitions::Kind;
 use domain::direction::DOMAIN;
-use domain::file_imports::{Layer, shares};
+use domain::file_imports::{Layer, Site, of_rust_file, shares};
 use domain::layers::{Language, Layout};
 use domain::paths::{file_name, inside, within};
 use domain::sizes::{lines_of_code, spans};
@@ -43,8 +43,9 @@ struct Counted {
 /// the code in `moving` and `unchecked` that sits in no unit's root. Empty for a repository of records only. An error
 /// is a directory that could not be walked, or a file that could not be read at all.
 ///
-/// With the `direction` that was read, a unit of a Python or TypeScript project says how many files of each layer
-/// import what (`UnitSizes::imports`); with none, or for Rust, whose files' imports are not read, it says `None`.
+/// With the `direction` that was read, a unit says how many files of each layer import what (`UnitSizes::imports`):
+/// in Python and TypeScript from what the direction check read of each file, in Rust from the code of each file counted
+/// here, by the names its crate's manifest lets it write. With none it says `None`.
 pub fn measure(
     tree: &dyn Tree,
     parsers: &dyn Parsers,
@@ -58,18 +59,39 @@ pub fn measure(
     let mut unchecked = outside(tree, parsers, declared, layout, Part::Unchecked)?;
     let places = present_places(tree, declared);
     let entries = outside_the_layers(tree, declared, layout)?;
-    let direction = direction.filter(|_| layout.language.reads_file_imports());
     let mut units = Vec::new();
     for (i, unit) in declared.units.iter().enumerate() {
         let mut parts = Vec::new();
         let mut domain_defines = None;
         let mut unread = Vec::new();
         let mut counted_layers = Vec::new();
+        // What the Rust files of the unit's layers import, read here from the code counted, as the check reads none
+        let (mut rust_imports, mut rust_outside) = (Vec::new(), Vec::new());
         for layer in places
             .iter()
             .filter(|p| p.is_layer() && p.unit.name == unit.name)
         {
             let files = program_files(tree, layout, layer, WHAT, &mut unread)?;
+            if let Some(direction) = direction
+                && layout.language == Language::Rust
+            {
+                // A level counts as its layer in a share, so a file is given its layer
+                let from = Site::of(layer, &places);
+                for (path, source) in &files {
+                    let Some(of) = direction
+                        .crates
+                        .iter()
+                        .filter(|of| within(path, &of.dir))
+                        .max_by_key(|of| of.dir.len())
+                    else {
+                        continue;
+                    };
+                    let code = domain::rust::without_tests(&domain::rust::code(source));
+                    let (imports, outside) = of_rust_file(path, &from, &code, &of.names);
+                    rust_imports.extend(imports);
+                    rust_outside.extend(outside);
+                }
+            }
             if layer.name == DOMAIN {
                 domain_defines = Some(definitions(parsers, layout, &files));
             }
@@ -131,21 +153,21 @@ pub fn measure(
             .filter(|(_, paths)| !paths.is_empty())
             .map(|(field, _)| field)
             .collect();
-            shares(
-                &unit.name,
-                &counted_layers,
-                &listed,
-                &direction.file_imports,
-                &direction.outside,
-            )
-            .into_iter()
-            .map(|row| ImportShare {
-                from: row.from,
-                to: row.to,
-                importing: row.importing,
-                of: row.of,
-            })
-            .collect()
+            let (imports, outside) = match layout.language {
+                Language::Rust => (&rust_imports, &rust_outside),
+                Language::Python | Language::TypeScript => {
+                    (&direction.file_imports, &direction.outside)
+                }
+            };
+            shares(&unit.name, &counted_layers, &listed, imports, outside)
+                .into_iter()
+                .map(|row| ImportShare {
+                    from: row.from,
+                    to: row.to,
+                    importing: row.importing,
+                    of: row.of,
+                })
+                .collect()
         });
         units.push(UnitSizes {
             name: unit.name.clone(),
@@ -709,20 +731,51 @@ mod tests {
     }
 
     #[test]
-    fn the_imports_are_not_collected_for_rust_nor_when_none_was_read_and_are_empty_for_a_unit_with_none()
-     {
+    fn a_rust_file_imports_the_crates_of_its_manifest_it_names_outside_its_tests() {
         let rust = "stack = \"rust\"\nareas = []\nui_design = \"none\"\nmoving = [\"old\"]\n";
         let files = [
             ("crates/domain/Cargo.toml", "[package]\nname = \"domain\"\n"),
             ("crates/domain/src/lib.rs", "pub struct A;\n"),
             (
                 "crates/application/Cargo.toml",
-                "[package]\nname = \"application\"\n[dependencies]\ndomain = { path = \"../domain\" }\n",
+                "[package]\nname = \"application\"\n[dependencies]\ndomain = { path = \"../domain\" }\n\
+                 legacy-io = { path = \"../../old\" }\n",
             ),
-            ("crates/application/src/lib.rs", "pub use domain::A;\n"),
-            ("old/lib.rs", "fn a() {}\n"),
+            (
+                "crates/application/src/lib.rs",
+                "pub mod b;\npub mod c;\npub mod d;\npub mod e;\npub use domain::A;\n",
+            ),
+            // `extern crate`, and the name of the manifest with `-` written `_`
+            (
+                "crates/application/src/b.rs",
+                "extern crate legacy_io;\npub fn b() { legacy_io::f(); }\n",
+            ),
+            // A name bound with `as`
+            (
+                "crates/application/src/c.rs",
+                "use domain as d;\npub fn c() -> d::A { d::A }\n",
+            ),
+            // Named in a test alone, and named by no manifest
+            (
+                "crates/application/src/d.rs",
+                "pub fn d() { other::x(); }\n#[cfg(test)]\nmod tests {\n    use domain::A;\n}\n",
+            ),
+            ("crates/application/src/e.rs", "pub fn e() {}\n"),
+            ("old/Cargo.toml", "[package]\nname = \"legacy-io\"\n"),
+            ("old/src/lib.rs", "pub fn f() {}\n"),
         ];
-        assert_eq!(measured_with_imports(rust, &files).units[0].imports, None);
+        let sizes = measured_with_imports(rust, &files);
+        assert_eq!(
+            rows(&sizes, 0),
+            [
+                "application -> domain: 2 of 5",
+                "application -> moving: 1 of 5"
+            ]
+        );
+    }
+
+    #[test]
+    fn the_imports_are_not_collected_when_none_was_read_and_are_empty_for_a_unit_with_none() {
         let python = measured_with_imports(PYTHON, &[("domain/a.py", "")]);
         assert_eq!(python.units[0].imports, Some(Vec::new()));
         assert_eq!(

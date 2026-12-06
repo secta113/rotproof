@@ -325,12 +325,6 @@ impl Language {
         self != Language::Rust
     }
 
-    /// Whether what each file imports is read: Python and TypeScript read it. A Rust project's imports are its crates'
-    /// dependencies, which are no files'.
-    pub fn reads_file_imports(self) -> bool {
-        self != Language::Rust
-    }
-
     /// What the guide calls a test that the checks of what the program does (the environment, the I/O of the inner
     /// layers) do not judge, in this language.
     pub fn tests_in_the_guide(self) -> &'static str {
