@@ -58,6 +58,26 @@ pub enum Kind {
     Development,
 }
 
+/// What a manifest asks of the version of a dependency, as it writes it. The dependencies check reads none of it: it
+/// is kept for the one rule that compares a version, the pin of Rotproof (`pin.rs`), which reads it by the dialect of
+/// the manifest.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum Requirement {
+    /// Not kept: a manifest whose versions no rule reads (a crate's)
+    #[default]
+    Unread,
+    /// PEP 508: what follows the name in the string (`==2.0.0rc2`, `[extra]>=2`, `@ https://example.com/x.whl`, or
+    /// nothing), with its environment marker still there
+    Pep508(String),
+    /// Poetry's own constraint, the string of its table or the `version` of its inline table, where a bare version is
+    /// exact (`2.0.0rc2`) and `^2.0` is not
+    Poetry(String),
+    /// npm's: the string a dependency is written as (`2.0.0-rc.2`, `^2`, `latest`, `file:../x`)
+    Npm(String),
+    /// A source or a list of requirements in place of a version: what the table names (`git`, `path`, `url`, `a list`)
+    Source(String),
+}
+
 /// One dependency a manifest lists.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Dep {
@@ -71,6 +91,8 @@ pub struct Dep {
     /// The group it is in: the extra of Python's `[project.optional-dependencies]` or the group of
     /// `[dependency-groups]` it is listed in, "" for the others
     pub group: String,
+    /// The version it asks for, as the manifest writes it
+    pub requirement: Requirement,
 }
 
 /// What a manifest lists: the name of its own package, when it has one, and its dependencies in the order written.
@@ -370,6 +392,7 @@ mod tests {
             line,
             kind,
             group: String::new(),
+            requirement: Requirement::Unread,
         }
     }
 

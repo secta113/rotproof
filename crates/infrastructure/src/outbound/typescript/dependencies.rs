@@ -7,11 +7,12 @@
 //!
 //! The names are npm's, compared as written. JSON has no lines in `serde_json`, so the line of a dependency is the
 //! first line that holds its quoted name after the line of the table it is in: a message points at the right place
-//! unless the same name is written twice in the file before it.
+//! unless the same name is written twice in the file before it. What a dependency asks of the version is kept as
+//! written, the string of its value ([`Requirement`]).
 
 use serde_json::Value;
 
-use domain::dependencies::{Dep, Kind, Listing};
+use domain::dependencies::{Dep, Kind, Listing, Requirement};
 use domain::tree::with_lf;
 
 /// The tables of `package.json` that list dependencies, with the kind each lists.
@@ -35,13 +36,17 @@ pub fn read(source: &str) -> Result<Listing, (usize, String)> {
             continue;
         };
         let from = line_of_key(&text, table, 0).unwrap_or(1);
-        for name in entries.keys() {
+        for (name, value) in entries {
             listing.deps.push(Dep {
                 name: name.clone(),
                 shown: name.clone(),
                 line: line_of_key(&text, name, from.saturating_sub(1)).unwrap_or(from),
                 kind,
                 group: String::new(),
+                requirement: match value.as_str() {
+                    Some(range) => Requirement::Npm(range.to_string()),
+                    None => Requirement::Source("a value that is no string".to_string()),
+                },
             });
         }
     }
@@ -85,6 +90,30 @@ mod tests {
                 ("vite", 11, Kind::Optional),
                 ("react", 8, Kind::Development),
                 ("vitest", 9, Kind::Development),
+            ]
+        );
+    }
+
+    #[test]
+    fn what_a_dependency_asks_of_the_version_is_the_string_it_is_written_as() {
+        let source = "{\"dependencies\": {\"a\": \"2.0.0-rc.3\", \"b\": \"^2\", \"c\": \"file:../c\", \"d\": 3}}";
+        let kept: Vec<(String, Requirement)> = read(source)
+            .unwrap()
+            .deps
+            .into_iter()
+            .map(|dep| (dep.name, dep.requirement))
+            .collect();
+        let npm = |text: &str| Requirement::Npm(text.to_string());
+        assert_eq!(
+            kept,
+            [
+                ("a".to_string(), npm("2.0.0-rc.3")),
+                ("b".to_string(), npm("^2")),
+                ("c".to_string(), npm("file:../c")),
+                (
+                    "d".to_string(),
+                    Requirement::Source("a value that is no string".to_string())
+                ),
             ]
         );
     }

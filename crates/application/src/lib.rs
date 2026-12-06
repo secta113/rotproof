@@ -24,6 +24,7 @@ pub mod links;
 pub mod locked;
 pub mod log;
 pub mod markers;
+pub mod pin;
 pub mod project;
 pub mod raw_html;
 pub mod raw_types;

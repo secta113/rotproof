@@ -23,7 +23,7 @@ use toml_edit::{Item, TableLike};
 use super::toml_read::{key_line, parse, table};
 use domain::code::{Dependency, Manifest, Origin};
 use domain::dependencies::rust::normalize;
-use domain::dependencies::{Dep, Kind, Listing};
+use domain::dependencies::{Dep, Kind, Listing, Requirement};
 
 /// The tables of dependencies, at the top or under `[target.<cfg>]`, with the kind each lists: the build dependencies
 /// are optional, as only a build script uses them, which the check does not read. [`read`] reads the ones that are not
@@ -55,6 +55,7 @@ pub fn listing(source: &str) -> Result<Listing, (usize, String)> {
                     line: key_line(source, entries, name, item),
                     kind,
                     group: String::new(),
+                    requirement: Requirement::Unread,
                 });
             }
         }

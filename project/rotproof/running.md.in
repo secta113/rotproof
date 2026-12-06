@@ -53,8 +53,14 @@ Upgrade in a commit of its own, so that what the new rules bring is read apart f
 
 1. Change the version where the project pins it (its `README.md` says where), and install it. A Python project pins it in
    `dev` of `[dependency-groups]` in `pyproject.toml`, and locks again with its tool (`uv lock`, `poetry lock`,
-   `pdm lock`) before it installs: a lock file made before still names the old version. Run `rotproof --version`: a
-   binary left on the `PATH` from before would check the project by the old rules.
+   `pdm lock`) before it installs: a lock file made before still names the old version. Run `rotproof --version`.
+   `rotproof check` fails a pin of another version than the Rotproof that runs, so a binary left on the `PATH` from
+   before is found, and a pin that is no one exact version (a range, a tag, a URL) fails too. The pin is the dependency
+   named `rotproof` in `pyproject.toml` or `package.json` (at the root and at the root of each unit), and
+   `ROTPROOF_VERSION` in `.github/workflows/ci.yml` where the project installs Rotproof from its GitHub Release. The
+   finding says which way to go: raise the pin when the Rotproof that runs is newer, and run the Rotproof the project
+   pins (`uv run rotproof`, `npx rotproof`, the one CI installs) when it is older. A project with no pin is caught only
+   when the Rotproof that runs is older than the project's files (`files` in `.config/rotproof.toml`).
 2. Run `rotproof init`. Until it has run, `rotproof check` fails. It applies what the new version brings to the files
    `rotproof create` wrote once, rewrites the files Rotproof generates, sets `files` in `.config/rotproof.toml` to the new
    version and never moves or rewrites a record. Read its output line by line:

@@ -11762,3 +11762,216 @@ fn a_raw_type_the_project_names_in_the_declaration_fails_in_typescript() {
         "{said}"
     );
 }
+
+const PIN_HEADING: &str = "the project pins the Rotproof that runs";
+
+#[test]
+fn a_pin_of_another_version_than_the_one_that_runs_fails_in_every_form_it_is_written_in() {
+    let version = env!("CARGO_PKG_VERSION");
+    // A Python project that pins the version that runs, as `rotproof create` writes the pin, passes
+    let root = clean_repo();
+    let r = root.path();
+    let made = format!(
+        "[project]\nname = \"x\"\nversion = \"0.1.0\"\ndependencies = []\n\n[dependency-groups]\ndev = [\"rotproof=={}\"]\n",
+        version.replace("-rc.", "rc")
+    );
+    let line = 7;
+    put(r, "pyproject.toml", &made);
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(!said.contains(PIN_HEADING), "{said}");
+    // The same pin of an older version: the line, both versions, and the way out
+    put(
+        r,
+        "pyproject.toml",
+        &made.replace(
+            &format!("rotproof=={}", version.replace("-rc.", "rc")),
+            "rotproof==0.0.1",
+        ),
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(said.contains(PIN_HEADING), "{said}");
+    assert!(
+        said.contains(&format!(
+            "  pyproject.toml:{line}: pins rotproof 0.0.1, and this Rotproof is {version}, which is newer than the pin: raise the pin"
+        )),
+        "{said}"
+    );
+    // A pin of a newer version says to run the Rotproof the project pins
+    put(
+        r,
+        "pyproject.toml",
+        &made.replace(
+            &format!("rotproof=={}", version.replace("-rc.", "rc")),
+            "rotproof==99.0.0",
+        ),
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains("which is older than the pin: run the Rotproof the project pins"),
+        "{said}"
+    );
+    // A range is no one exact version
+    put(
+        r,
+        "pyproject.toml",
+        &made.replace(
+            &format!("rotproof=={}", version.replace("-rc.", "rc")),
+            "rotproof>=2",
+        ),
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains("pins rotproof as `rotproof>=2`, which is not one exact version"),
+        "{said}"
+    );
+    // The text written another way is the same version: no finding
+    put(
+        r,
+        "pyproject.toml",
+        &made.replace(
+            &format!("rotproof=={}", version.replace("-rc.", "rc")),
+            &format!("Rotproof == {version}"),
+        ),
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+    // The lock file is not read: whatever it names, the manifest decides
+    put(r, "uv.lock", "name = \"rotproof\"\nversion = \"0.0.1\"\n");
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+
+    // A TypeScript project pins it in package.json
+    let root = declared("stack = \"typescript\"\nareas = [\"a\"]\nui_design = \"none\"\n");
+    let r = root.path();
+    let out = create(&["--root", &root_arg(r), "create", "--yes"]);
+    assert!(out.status.success(), "{}", stdout(&out));
+    fs::write(
+        r.join("docs/log.md"),
+        "# Log\n\n## 2026-10-02\n\n* Something\n",
+    )
+    .unwrap();
+    put(r, "package.json", "{\"name\":\"x\"}\n");
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "no pin passes: {said}");
+    put(
+        r,
+        "package.json",
+        &format!("{{\"name\":\"x\",\n\"devDependencies\":{{\"rotproof\":\"^{version}\"}}}}\n"),
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains(&format!("  package.json:2: pins rotproof as `\"rotproof\": \"^{version}\"`, which is not one exact version")),
+        "{said}"
+    );
+    put(
+        r,
+        "package.json",
+        &format!("{{\"name\":\"x\",\n\"devDependencies\":{{\"rotproof\":\"{version}\"}}}}\n"),
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+
+    // A project that installs from the release pins it in its workflow
+    let root = declared("stack = \"none\"\nareas = [\"a\"]\n");
+    let r = root.path();
+    let out = create(&["--root", &root_arg(r), "create", "--yes"]);
+    assert!(out.status.success(), "{}", stdout(&out));
+    fs::write(
+        r.join("docs/log.md"),
+        "# Log\n\n## 2026-10-02\n\n* Something\n",
+    )
+    .unwrap();
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+    let workflow = fs::read_to_string(r.join(".github/workflows/ci.yml")).unwrap();
+    assert!(
+        workflow.contains(&format!("ROTPROOF_VERSION: \"{version}\"")),
+        "{workflow}"
+    );
+    put(
+        r,
+        ".github/workflows/ci.yml",
+        &workflow.replace(
+            &format!("ROTPROOF_VERSION: \"{version}\""),
+            "ROTPROOF_VERSION: \"0.0.1\"",
+        ),
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(said.contains(PIN_HEADING), "{said}");
+    assert!(
+        said.contains(&format!(
+            ".github/workflows/ci.yml:16: pins rotproof 0.0.1, and this Rotproof is {version}"
+        )),
+        "{said}"
+    );
+    // A workflow written again without the key is not followed
+    put(
+        r,
+        ".github/workflows/ci.yml",
+        "name: CI\non: push\njobs: {}\n",
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+}
+
+#[test]
+fn files_newer_than_the_running_rotproof_say_that_an_older_rotproof_runs() {
+    let root = declared("stack = \"none\"\nareas = [\"a\"]\nfiles = \"99.0.0\"\n");
+    let r = root.path();
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains("the project's files are up to this version of Rotproof"),
+        "{said}"
+    );
+    assert!(
+        said.contains("an older Rotproof than the project's files is running"),
+        "{said}"
+    );
+    assert!(said.contains("run the Rotproof the project pins"), "{said}");
+}
+
+#[test]
+fn init_tells_a_project_that_pins_what_the_check_fails_once_it_crosses_the_version_that_fails_it() {
+    let version = env!("CARGO_PKG_VERSION");
+    // The line is said by the upgrade that crosses 2.0.0-rc.3, which no earlier build does: this asserts both, so that
+    // it protects the call of the command from the first build that crosses it
+    let crosses = !matches!(version, "2.0.0-rc.1" | "2.0.0-rc.2");
+    let line = "move by hand: pin: `rotproof check` fails a pin of another version";
+    let declaration =
+        "stack = \"python\"\nareas = [\"a\"]\nui_design = \"none\"\nfiles = \"2.0.0-rc.2\"\n";
+    let manifest = format!(
+        "[project]\nname = \"x\"\ndependencies = []\n\n[dependency-groups]\ndev = [\"rotproof=={}\"]\n",
+        version.replace("-rc.", "rc")
+    );
+    let root = declared(declaration);
+    let r = root.path();
+    put(r, "pyproject.toml", &manifest);
+    let out = run(&["--root", &root_arg(r), "init"]);
+    let said = stdout(&out);
+    assert_eq!(
+        said.contains(line),
+        crosses,
+        "{said}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    // No manifest is edited
+    assert_eq!(
+        fs::read_to_string(r.join("pyproject.toml")).unwrap(),
+        manifest
+    );
+    // A project that pins nothing is told nothing of it
+    let root = declared(declaration);
+    let out = run(&["--root", &root_arg(root.path()), "init"]);
+    assert!(
+        !stdout(&out).contains("move by hand: pin: "),
+        "{}",
+        stdout(&out)
+    );
+}

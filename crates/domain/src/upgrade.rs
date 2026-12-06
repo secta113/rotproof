@@ -4,7 +4,9 @@
 //!   to 0.1.0, the first release. Only `rotproof init` writes it: added by `rotproof create`, as it adds the fields a
 //!   declaration lacks, it would mark a project made by 0.1.0 as up to date and skip every update.
 //! - **`rotproof check` fails while `files` is older than the running Rotproof,** whether or not an update applies, so
-//!   every upgrade runs `rotproof init` once and the field never stays behind unseen.
+//!   every upgrade runs `rotproof init` once and the field never stays behind unseen. It fails while `files` is newer
+//!   too: an older Rotproof than the project's files is running, which a project with no pin has no other way to
+//!   learn.
 //! - **An update has a name and belongs to the version that brings it.** It changes one file, can tell whether it is
 //!   needed, applies the same way every time, does nothing the second time, and only adds, or takes out what Rotproof
 //!   itself wrote and no longer keeps, matched exactly: it never changes or removes what the project wrote. What it
@@ -149,7 +151,9 @@ fn versions(files: &str, running: &str) -> Result<(Version, Version), String> {
     let to = version(running).expect("Rotproof's own version reads");
     if from > to {
         return Err(format!(
-            "{DECLARATION}: files is {files}, newer than this Rotproof ({running}): install {files} or newer"
+            "{DECLARATION}: files is {files}, newer than this Rotproof ({running}): an older Rotproof than the \
+             project's files is running, so run the Rotproof the project pins (`uv run rotproof`, `npx rotproof`, \
+             the one its CI installs), as an older one on the PATH may be what ran, or install {files} or newer"
         ));
     }
     Ok((from, to))
@@ -225,6 +229,32 @@ mod tests {
         assert!(problems(Some("0.4.0"), &[], "1.0.0-rc.1")[0].contains("run `rotproof init`"));
         assert!(problems(Some("1.0.0-rc.1"), &[], "1.0.0")[0].contains("run `rotproof init`"));
         assert!(problems(Some("1.0.0"), &[], "1.0.0-rc.1")[0].contains("newer than this Rotproof"));
+    }
+
+    #[test]
+    fn the_check_fails_while_the_files_are_newer_and_says_an_older_rotproof_is_running() {
+        let found = problems(Some("2.0.0-rc.3"), &[], "2.0.0-rc.2");
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(
+            found[0].contains("files is 2.0.0-rc.3, newer than this Rotproof (2.0.0-rc.2)"),
+            "{found:?}"
+        );
+        assert!(
+            found[0].contains("an older Rotproof than the project's files is running"),
+            "{found:?}"
+        );
+        assert!(
+            found[0].contains("run the Rotproof the project pins (`uv run rotproof`, `npx rotproof`, the one its CI installs)"),
+            "{found:?}"
+        );
+        // As a version, not as text: rc.10 is newer than rc.9, and a release than its pre-release
+        assert_eq!(problems(Some("2.0.0-rc.9"), &[], "2.0.0-rc.10").len(), 1);
+        assert!(
+            problems(Some("2.0.0-rc.9"), &[], "2.0.0-rc.10")[0].contains("run `rotproof init`")
+        );
+        assert!(problems(Some("2.0.0"), &[], "2.0.0-rc.10")[0].contains("an older Rotproof"));
+        // The files the running Rotproof is up to: nothing
+        assert!(problems(Some("2.0.0-rc.3"), &[], "2.0.0-rc.3").is_empty());
     }
 
     #[test]

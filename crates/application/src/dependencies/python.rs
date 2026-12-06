@@ -266,6 +266,7 @@ pub(super) fn python(
             found.push(problem.said(Language::Python, manifest, hint.as_deref()));
         }
     }
+    read.listings = listings;
     Ok(read)
 }
 

@@ -13,12 +13,14 @@
 //! - **With units,** an upgrade also drafts, once, the knowledge document of the units (`draft`), which needs the
 //!   parsers to read the imports between them.
 //! - **The parts:** `updates` applies one update to its file, `crossing` says what a person moves when an upgrade
-//!   crosses a table that changed what the layers are, and `draft` writes the document of the units.
+//!   crosses a table that changed what the layers are (and, with the readers of the manifests, what a project that pins
+//!   Rotproof raises), and `draft` writes the document of the units.
 
 mod crossing;
 mod draft;
 mod updates;
 
+pub use crossing::pinned;
 pub use draft::draft;
 
 use crate::create::refresh;

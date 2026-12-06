@@ -137,6 +137,18 @@ pub const RAW_TYPES_FAIL: &str = "the protocol layer and its levels write no raw
                                   names a library's own raw type (serde_json::Value, pydantic.JsonValue, \
                                   type-fest.JsonValue)";
 
+/// What crossing [`STRICTER`] asks of a project that pins Rotproof, by any of the forms `rotproof check` reads. Said
+/// by the version of the pin and the running one apart, as `rotproof check` names each pin that differs, and edits no
+/// file, as for the lock: a manifest is the project's.
+pub const PIN_MATCHES: &str = "`rotproof check` fails a pin of another version than the Rotproof that runs now, \
+                               and a pin that is no one exact version (a range, a tag, a URL, a path): raise each to \
+                               this version, rotproof==<version> in dev of [dependency-groups] (or the table of uv, \
+                               PDM or Poetry that lists it) in pyproject.toml, rotproof in package.json \
+                               (`npm install -D -E rotproof@<version>`), and ROTPROOF_VERSION in the env of \
+                               .github/workflows/ci.yml, and install it; `rotproof init` edits none of them. An \
+                               older Rotproof on the PATH than the one a project pins fails the same way: run the \
+                               one the project pins (`uv run rotproof`, `npx rotproof`, the one its CI installs)";
+
 /// Whether an upgrade from `files` to `running` crosses the version `at`.
 pub fn crosses(at: &str, files: &str, running: &str) -> bool {
     let at = version(at);
