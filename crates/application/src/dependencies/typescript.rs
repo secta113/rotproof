@@ -244,6 +244,10 @@ pub(super) fn typescript(
         read.listed
             .extend(root.deps.iter().map(|dep| dep.name.clone()));
     }
+    read.listings = listings;
+    if let Some(root) = root {
+        read.listings.entry(root_manifest).or_insert(root);
+    }
     Ok(read)
 }
 

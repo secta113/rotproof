@@ -35,6 +35,7 @@ pub mod modules;
 pub mod moving;
 pub mod outside;
 pub mod paths;
+pub mod pin;
 pub mod pointer;
 pub mod project;
 pub mod python_builtins;

@@ -82,6 +82,19 @@ const RELEASE_DEVELOPMENT: &str = include_str!("../../../project/release/develop
 const NPM_WORKFLOW: &str = include_str!("../../../project/npm/ci.yml.in");
 const NPM_DEVELOPMENT: &str = include_str!("../../../project/npm/development.md.in");
 
+/// The workflow of the project that `rotproof create` writes, and the key of its `env` that pins Rotproof's version in
+/// a stack that installs it from the GitHub Release.
+pub const WORKFLOW: &str = ".github/workflows/ci.yml";
+pub const RELEASE_PIN: &str = "ROTPROOF_VERSION";
+
+/// Whether a project of `stack` installs Rotproof from the GitHub Release, so that [`RELEASE_PIN`] in its workflow is
+/// where it pins the version: `rust` and `none`.
+pub fn installs_from_release(stack: &str) -> bool {
+    CHANNEL
+        .iter()
+        .any(|(s, channel)| *s == stack && *channel == Channel::Release)
+}
+
 fn channel(stack: &str) -> Channel {
     CHANNEL
         .iter()
@@ -152,12 +165,12 @@ pub fn project_files<'a>(
                 "pyproject.toml",
                 fill(&PYPI_PYPROJECT.replace("{package}", &distribution(name))),
             ));
-            files.push((".github/workflows/ci.yml", fill(workflow)));
+            files.push((WORKFLOW, fill(workflow)));
             return (files, python.not_written());
         }
-        Channel::Release => files.push((".github/workflows/ci.yml", fill(RELEASE_WORKFLOW))),
+        Channel::Release => files.push((WORKFLOW, fill(RELEASE_WORKFLOW))),
         Channel::Npm => {
-            files.push((".github/workflows/ci.yml", NPM_WORKFLOW.to_string()));
+            files.push((WORKFLOW, NPM_WORKFLOW.to_string()));
             return (
                 files,
                 Some(format!(

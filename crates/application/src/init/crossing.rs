@@ -3,16 +3,46 @@
 //! screens move out of `ui`; for a project that has a `docs/work/`, what that directory is now; and, for a Python
 //! project, what locking it asks; and what `rotproof check` fails that it passed before, each said to the project it
 //! applies to. It reads the tree and the declaration to say which of it applies, and moves nothing.
+//!
+//! What it says to a project that pins Rotproof needs the readers of the manifests, which the rest does not, so it is
+//! said apart ([`pinned`]), after the upgrade, as the document of the units is drafted.
 
 use crate::create::ui_in_tree;
+use crate::declaration::declared;
 use domain::crossing::{
     DAYS_WRITTEN, INDEX_SPELLED, LINKS_FOLLOWED, LOCKED, LOCKED_MOVES, LOCKED_REQUIREMENTS, ONION,
-    PACKAGE_FILE_JUDGED, PORTS_MOVED, PRESENTATION, PRESENTATION_ADDED, RAW_TYPES_FAIL, STRICTER,
-    TEXTS_ON_ONE_LINE, UI_NONE, UI_SPLIT, WORK_LEFT, WORK_STOPPED, crosses, old_paths, retired,
+    PACKAGE_FILE_JUDGED, PIN_MATCHES, PORTS_MOVED, PRESENTATION, PRESENTATION_ADDED,
+    RAW_TYPES_FAIL, STRICTER, TEXTS_ON_ONE_LINE, UI_NONE, UI_SPLIT, WORK_LEFT, WORK_STOPPED,
+    crosses, old_paths, retired,
 };
 use domain::declaration_upgrade::Fields;
 use domain::layers::{NO_UI, layout};
-use protocol::outbound::Tree;
+use protocol::inbound::Upgraded;
+use protocol::outbound::{Parsers, Tree};
+
+/// What an upgrade from `upgraded.from` to `running` tells a project that pins Rotproof, in any of the forms
+/// `rotproof check` reads: one more line of `upgraded.moves`, when the upgrade crosses [`STRICTER`]. A project that
+/// pins nothing is told nothing, and one whose manifest or workflow cannot be read is told, as it may pin there and
+/// `rotproof check` says why it cannot be read. Nothing for a declaration that cannot be read (the other checks say
+/// why). It edits no manifest and no workflow.
+pub fn pinned(
+    tree: &dyn Tree,
+    parsers: &dyn Parsers,
+    upgraded: &mut Upgraded,
+    running: &str,
+) -> Result<(), String> {
+    if !crosses(STRICTER, &upgraded.from, running) {
+        return Ok(());
+    }
+    let Ok(declared) = declared(tree).map_err(|e| e.to_string())? else {
+        return Ok(());
+    };
+    let found = crate::pin::pins(tree, parsers, &declared, None).map_err(|e| e.to_string())?;
+    if !found.pins.is_empty() || !found.unread.is_empty() {
+        upgraded.moves.push(format!("pin: {PIN_MATCHES}"));
+    }
+    Ok(())
+}
 
 /// What a person is told to move for the tables an upgrade from `from` to `running` crosses, in the order the tables
 /// came. Nothing when it crosses none.
@@ -147,6 +177,7 @@ mod tests {
     use crate::tree::fake::Fake;
     use domain::declaration::DECLARATION;
     use domain::declaration_upgrade::fields;
+    use infrastructure::outbound::readers::Readers;
     use protocol::inbound::Initialized;
     use protocol::outbound::Writer;
 
@@ -470,5 +501,151 @@ mod tests {
         // A tree with no link is told nothing, and neither is an upgrade that does not cross the version
         assert!(moves(&Fake::default(), &declared, "2.0.0-rc.2", STRICTER).is_empty());
         assert!(moves(&followed, &declared, STRICTER, "2.0.0").is_empty());
+    }
+
+    /// What `pinned` adds to the moves of an upgrade from `from` to `running` of the project of `declaration` that
+    /// holds `files`, and the files as they are after it.
+    fn pin_said(
+        declaration: &str,
+        files: &[(&str, &str)],
+        from: &str,
+        running: &str,
+    ) -> (Vec<String>, Fake) {
+        let mut all = vec![(DECLARATION, declaration)];
+        all.extend_from_slice(files);
+        let tree = Fake::new(&all);
+        let mut upgraded = Upgraded {
+            from: from.to_string(),
+            ..Upgraded::default()
+        };
+        pinned(&tree, &Readers, &mut upgraded, running).unwrap();
+        (upgraded.moves, tree)
+    }
+
+    const PYTHON: &str = "stack = \"python\"\nareas = []\nui_design = \"none\"\n";
+
+    #[test]
+    fn crossing_the_version_that_fails_a_pin_of_another_version_says_so_to_a_project_that_pins_and_edits_nothing()
+     {
+        let said = [format!("pin: {PIN_MATCHES}")];
+        let pinned = "[dependency-groups]\ndev = [\"rotproof==2.0.0rc2\"]\n";
+        let (moves, tree) = pin_said(
+            PYTHON,
+            &[("pyproject.toml", pinned)],
+            "2.0.0-rc.2",
+            STRICTER,
+        );
+        assert_eq!(moves, said);
+        // No manifest is edited
+        assert_eq!(tree.text("pyproject.toml").as_deref(), Some(pinned));
+        // Any pin counts, a range as well as the exact version, in a unit's manifest too
+        let unit = format!("{PYTHON}[[unit]]\nname = \"shop\"\npath = \"shop\"\n");
+        let ranged = "[dependency-groups]\ndev = [\"rotproof>=2\"]\n";
+        assert_eq!(
+            pin_said(
+                &unit,
+                &[("shop/pyproject.toml", ranged)],
+                "2.0.0-rc.2",
+                STRICTER
+            )
+            .0,
+            said
+        );
+        let package = "{\"devDependencies\": {\"rotproof\": \"2.0.0-rc.2\"}}";
+        let typescript = "stack = \"typescript\"\nareas = []\nui_design = \"none\"\n";
+        assert_eq!(
+            pin_said(
+                typescript,
+                &[("package.json", package)],
+                "2.0.0-rc.2",
+                STRICTER
+            )
+            .0,
+            said
+        );
+        // The workflow of a stack that installs from the release: the key is read, and nothing else
+        let workflow = "env:\n  ROTPROOF_VERSION: \"2.0.0-rc.2\"\n";
+        let (moves, tree) = pin_said(
+            "stack = \"none\"\nareas = []\n",
+            &[(".github/workflows/ci.yml", workflow)],
+            "2.0.0-rc.2",
+            STRICTER,
+        );
+        assert_eq!(moves, said);
+        assert_eq!(
+            tree.text(".github/workflows/ci.yml").as_deref(),
+            Some(workflow)
+        );
+        // A manifest that cannot be read may hold the pin, and `rotproof check` says why it cannot be read
+        assert_eq!(
+            pin_said(
+                PYTHON,
+                &[("pyproject.toml", "[project\n")],
+                "2.0.0-rc.2",
+                STRICTER
+            )
+            .0,
+            said
+        );
+    }
+
+    #[test]
+    fn a_project_that_pins_nothing_is_told_nothing_of_the_pin_and_nor_is_an_upgrade_that_does_not_cross()
+     {
+        let pinned = "[dependency-groups]\ndev = [\"rotproof==2.0.0rc2\"]\n";
+        let none = [
+            // Nothing pinned: a dependency of another name, a workflow with no key, a repository of records
+            pin_said(
+                PYTHON,
+                &[("pyproject.toml", "[dependency-groups]\ndev = [\"ruff\"]\n")],
+                "2.0.0-rc.2",
+                STRICTER,
+            )
+            .0,
+            pin_said(PYTHON, &[], "2.0.0-rc.2", STRICTER).0,
+            pin_said(
+                "stack = \"none\"\nareas = []\n",
+                &[(".github/workflows/ci.yml", "name: CI\n")],
+                "2.0.0-rc.2",
+                STRICTER,
+            )
+            .0,
+            pin_said(
+                "stack = \"none\"\nareas = []\n",
+                &[],
+                "2.0.0-rc.2",
+                STRICTER,
+            )
+            .0,
+            // The version is crossed once: not by an upgrade that starts at it or after it, or ends before it
+            pin_said(PYTHON, &[("pyproject.toml", pinned)], STRICTER, "2.0.0").0,
+            pin_said(
+                PYTHON,
+                &[("pyproject.toml", pinned)],
+                "2.0.0-rc.1",
+                "2.0.0-rc.2",
+            )
+            .0,
+            // A declaration that cannot be read is told by the other checks
+            pin_said(
+                "not toml = = =",
+                &[("pyproject.toml", pinned)],
+                "2.0.0-rc.2",
+                STRICTER,
+            )
+            .0,
+        ];
+        for moves in none {
+            assert!(moves.is_empty(), "{moves:?}");
+        }
+        for word in [
+            "rotproof==",
+            "package.json",
+            "ROTPROOF_VERSION",
+            "exact version",
+            "edits none",
+        ] {
+            assert!(PIN_MATCHES.contains(word), "{word}");
+        }
     }
 }

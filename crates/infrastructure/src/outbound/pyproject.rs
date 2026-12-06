@@ -10,14 +10,16 @@
 //!   `[tool.poetry.group.<name>.dependencies]`.
 //! - **The name:** `[project] name`, or `[tool.poetry] name`.
 //!
-//! A requirement that names no distribution (a path, a URL) is left out. Names are compared as PEP 503 says, and the
-//! line is the one the requirement is written on.
+//! A requirement that names no distribution (a path, a URL) is left out. Names are compared as PEP 508 and PEP 503
+//! say, and the line is the one the requirement is written on. What a dependency asks of the version is kept as written
+//! ([`Requirement`]): what follows the name of a PEP 508 string, and, for Poetry, the string of its table or the
+//! `version` of its inline table, or the source that stands for a version (`git`, `path`, `url`).
 
 use toml_edit::{Item, TableLike};
 
 use super::toml_read::{key_line, parse, table};
 use domain::dependencies::python::{normalize, requirement_name};
-use domain::dependencies::{Dep, Kind, Listing};
+use domain::dependencies::{Dep, Kind, Listing, Requirement};
 use domain::text::line_of;
 
 /// Read one `pyproject.toml`, or `Err` with the line of the first error and what the parser says.
@@ -104,7 +106,9 @@ impl Reader<'_> {
             let line = value
                 .span()
                 .map_or(0, |span| line_of(self.source, span.start));
-            self.push(shown, line, kind, group);
+            // The name is ASCII and starts the trimmed text, so its length cuts what follows it
+            let rest = text.trim()[shown.len()..].to_string();
+            self.push(shown, line, kind, group, Requirement::Pep508(rest));
         }
     }
 
@@ -115,19 +119,49 @@ impl Reader<'_> {
                 continue;
             }
             let line = key_line(self.source, keys, name, item);
-            self.push(name.to_string(), line, kind, group);
+            self.push(name.to_string(), line, kind, group, poetry(item));
         }
     }
 
-    fn push(&mut self, shown: String, line: usize, kind: Kind, group: &str) {
+    fn push(
+        &mut self,
+        shown: String,
+        line: usize,
+        kind: Kind,
+        group: &str,
+        requirement: Requirement,
+    ) {
         self.deps.push(Dep {
             name: normalize(&shown),
             shown,
             line,
             kind,
             group: group.to_string(),
+            requirement,
         });
     }
+}
+
+/// What a dependency of Poetry's asks of the version: its string, the `version` of its table, or the source the table
+/// names in place of one (`git`, `path`, `url`); a list of tables is several requirements, which no one version is.
+fn poetry(item: &Item) -> Requirement {
+    if let Some(text) = item.as_str() {
+        return Requirement::Poetry(text.to_string());
+    }
+    if item.is_array() || item.is_array_of_tables() {
+        return Requirement::Source("a list of requirements".to_string());
+    }
+    let Some(own) = item.as_table_like() else {
+        return Requirement::Source("no version".to_string());
+    };
+    if let Some(version) = own.get("version").and_then(Item::as_str) {
+        return Requirement::Poetry(version.to_string());
+    }
+    let source = ["git", "path", "url"]
+        .into_iter()
+        .find(|key| own.contains_key(key))
+        .unwrap_or("no version");
+    Requirement::Source(source.to_string())
 }
 
 #[cfg(test)]
@@ -208,6 +242,59 @@ docs = [\"mkdocs\"]
                 ("mkdocs".to_string(), Kind::Development),
                 ("httpx".to_string(), Kind::Runtime),
                 ("pytest".to_string(), Kind::Development),
+            ]
+        );
+    }
+
+    #[test]
+    fn what_a_dependency_asks_of_the_version_is_kept_as_written() {
+        let source = "\
+[project]
+name = \"x\"
+dependencies = [
+    \"rotproof[extra] == 2.0.0rc3 ; python_version >= '3.10'\",
+    \"requests\",
+    \"rotproof @ https://example.com/rotproof.whl\",
+]
+
+[tool.poetry.dependencies]
+python = \"^3.12\"
+a = \"^2\"
+b = { version = \"2.0.0rc3\", extras = [\"x\"] }
+c = { git = \"https://example.com/c.git\" }
+d = { path = \"../d\" }
+e = { url = \"https://example.com/e.whl\" }
+f = [{ version = \"1\", python = \"<3.12\" }, { version = \"2\", python = \">=3.12\" }]
+g = { extras = [\"x\"] }
+";
+        let kept: Vec<(String, Requirement)> = read(source)
+            .unwrap()
+            .deps
+            .into_iter()
+            .map(|dep| (dep.name, dep.requirement))
+            .collect();
+        let pep508 = |rest: &str| Requirement::Pep508(rest.to_string());
+        let poetry = |text: &str| Requirement::Poetry(text.to_string());
+        let source = |what: &str| Requirement::Source(what.to_string());
+        assert_eq!(
+            kept,
+            [
+                (
+                    "rotproof".to_string(),
+                    pep508("[extra] == 2.0.0rc3 ; python_version >= '3.10'")
+                ),
+                ("requests".to_string(), pep508("")),
+                (
+                    "rotproof".to_string(),
+                    pep508(" @ https://example.com/rotproof.whl")
+                ),
+                ("a".to_string(), poetry("^2")),
+                ("b".to_string(), poetry("2.0.0rc3")),
+                ("c".to_string(), source("git")),
+                ("d".to_string(), source("path")),
+                ("e".to_string(), source("url")),
+                ("f".to_string(), source("a list of requirements")),
+                ("g".to_string(), source("no version")),
             ]
         );
     }

@@ -157,13 +157,19 @@ fn code(
             .into_iter()
             .chain(of_rule(|rule| *rule == Rule::RawType)),
     ));
-    report.findings.extend(under(
-        crate::dependencies::HEADING,
-        crate::dependencies::problems(tree, parsers, declared)?,
-    ));
+    // The manifests the dependencies check read are read no more by the check of the pin of Rotproof
+    let manifests = crate::dependencies::checked(tree, parsers, declared)?;
+    report
+        .findings
+        .extend(under(crate::dependencies::HEADING, manifests.found));
     report.findings.extend(under(
         domain::locked::HEADING,
         crate::locked::problems(tree, declared)?,
+    ));
+    // The pin is no import: it is neither approved nor frozen by the baseline, so it is never in `forbidden`
+    report.findings.extend(under(
+        domain::pin::HEADING,
+        crate::pin::problems(tree, parsers, declared, &manifests.listings)?,
     ));
     report.findings.extend(under(
         "every approval matches a forbidden import",
@@ -525,5 +531,106 @@ mod tests {
         // Another name in the file is new
         let (raw, _, _, _) = raw_types_said(&files("from typing import Any\nx: Any\ny: object\n"));
         assert_eq!(raw, ["protocol/inbound/a.py:3: object\ny: object"]);
+    }
+
+    /// Every finding `rotproof check` prints under `heading` for a project of `stack` that holds `files`, with its
+    /// declaration `declaration` after the stack.
+    fn found_under(
+        heading: &str,
+        stack: &str,
+        declaration: &str,
+        files: &[(&str, &str)],
+    ) -> Vec<String> {
+        let text = format!("stack = \"{stack}\"\nareas = []\nui_design = \"none\"\n{declaration}");
+        let mut all = vec![(".config/rotproof.toml", text.as_str())];
+        all.extend_from_slice(files);
+        let tree = Fake::new(&all);
+        let now = chrono::DateTime::parse_from_rfc3339("2026-11-15T12:00:00+09:00").unwrap();
+        let report = check(&tree, &Readers, now).unwrap();
+        report
+            .findings
+            .iter()
+            .filter(|f| f.check == heading)
+            .map(|f| f.detail.clone())
+            .collect()
+    }
+
+    #[test]
+    fn a_pin_of_another_version_fails_under_its_own_heading_and_no_approval_or_baseline_keeps_it() {
+        let pinned = "[project]\nname = \"x\"\ndependencies = []\n[dependency-groups]\ndev = [\"rotproof==0.0.1\"]\n";
+        let found = |extra: &[(&str, &str)]| {
+            let mut files = vec![("pyproject.toml", pinned), ("uv.lock", "")];
+            files.extend_from_slice(extra);
+            found_under(domain::pin::HEADING, "python", "", &files)
+        };
+        let expected =
+            format!("pyproject.toml:5: pins rotproof 0.0.1, and this Rotproof is {VERSION}");
+        let said = found(&[]);
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(said[0].starts_with(&expected), "{said:?}");
+        // An approval and a baseline entry for the same words keep nothing: a pin is no import
+        let approved = "[[kept]]\nfrom = \"pyproject.toml\"\nimport = \"rotproof==0.0.1\"\nreason = \"r\"\n\
+                        approved = { by = \"someone\", at = \"2026-10-06T09:00:00+09:00\" }\n";
+        let said = found(&[(domain::approvals::APPROVALS, approved)]);
+        assert_eq!(said.len(), 1, "{said:?}");
+        let frozen =
+            "count = 1\n\n[[entry]]\nfrom = \"pyproject.toml\"\nimport = \"rotproof==0.0.1\"\n";
+        let said = found(&[(domain::baseline::BASELINE, frozen)]);
+        assert_eq!(said.len(), 1, "{said:?}");
+        // The version that runs passes, and so does no pin at all
+        let ours = format!(
+            "[dependency-groups]\ndev = [\"rotproof=={}\"]\n",
+            domain::version::pep440_spelling(VERSION)
+        );
+        let said = found_under(
+            domain::pin::HEADING,
+            "python",
+            "",
+            &[("pyproject.toml", &ours), ("uv.lock", "")],
+        );
+        assert!(said.is_empty(), "{said:?}");
+        let said = found_under(
+            domain::pin::HEADING,
+            "python",
+            "",
+            &[
+                ("pyproject.toml", "[project]\nname = \"x\"\n"),
+                ("uv.lock", ""),
+            ],
+        );
+        assert!(said.is_empty(), "{said:?}");
+    }
+
+    #[test]
+    fn the_workflow_of_a_project_that_installs_from_the_release_is_checked_for_its_pin() {
+        let workflow = "env:\n  ROTPROOF_VERSION: \"0.0.1\"\n";
+        let said = found_under(
+            domain::pin::HEADING,
+            "rust",
+            "",
+            &[(".github/workflows/ci.yml", workflow)],
+        );
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(
+            said[0].starts_with(".github/workflows/ci.yml:2: pins rotproof 0.0.1"),
+            "{said:?}"
+        );
+    }
+
+    #[test]
+    fn files_newer_than_the_running_rotproof_fail_under_the_heading_of_the_files() {
+        let heading = "the project's files are up to this version of Rotproof";
+        let said = found_under(heading, "rust", "files = \"99.0.0\"\n", &[]);
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(
+            said[0].contains("an older Rotproof than the project's files is running"),
+            "{said:?}"
+        );
+        assert!(
+            said[0].contains("run the Rotproof the project pins"),
+            "{said:?}"
+        );
+        let said = found_under(heading, "rust", &format!("files = \"{VERSION}\"\n"), &[]);
+        assert!(said.is_empty(), "{said:?}");
     }
 }

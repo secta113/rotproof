@@ -70,7 +70,12 @@ the code of a layer uses runtime dependencies only, a test both (in Python a fil
 import are said in [dependencies] of the declaration; nothing is installed, and what a .venv provides only words a \
 message), that a Python project is locked (a pyproject.toml at the root of each unit, a lock file in that directory or \
 above it: uv.lock, poetry.lock, pdm.lock or pylock.toml, committed; and no virtual environment but a .venv beside a lock \
-file that the .gitignore excludes: a directory that holds a pyvenv.cfg is found even where the .gitignore hides it), that only \
+file that the .gitignore excludes: a directory that holds a pyvenv.cfg is found even where the .gitignore hides it), \
+that the project pins the Rotproof that runs (a dependency named rotproof in the pyproject.toml of a Python project or \
+the package.json of a TypeScript one, at the root and at the root of each unit, in any table of dependencies, and \
+ROTPROOF_VERSION in .github/workflows/ci.yml of a rust or none project: each one exact version, the one that runs, \
+compared as a version, not a range, a tag, a URL or a path; no pin passes; a lock file is not read; neither approved \
+nor frozen), that only \
 infrastructure reads or writes the environment variables (os.environ and os.getenv in Python, process.env and \
 import.meta.env in TypeScript, std::env::var in Rust; not in another layer or the entry file), that no code of a \
 TypeScript project writes a string into the page as HTML (dangerouslySetInnerHTML and srcDoc, an assignment to \
@@ -92,8 +97,8 @@ no type annotation in TypeScript; std::any::Any in Rust; and the names raw_types
 resolves them; not in another layer, the entry file, a test or moving code; approved or frozen as an import is, by its \
 file and the name the finding prints, one finding for each name of a file), that no \
 comment holds {markers}, that no comment switches the type checker off (# type: ignore, # pyright: ignore and the \
-like in Python, @ts-ignore, @ts-expect-error and @ts-nocheck in TypeScript), that the project's files are up to this version (files in the declaration; `rotproof init` \
-updates them), that .rotproof/AGENTS.md and .rotproof/running.md are up to date, that the project answered whether its agent reads .rotproof/AGENTS.md \
+like in Python, @ts-ignore, @ts-expect-error and @ts-nocheck in TypeScript), that the project's files are up to this version (files in the declaration, neither older, which `rotproof init` \
+updates, nor newer, which says an older Rotproof than the project's files is running), that .rotproof/AGENTS.md and .rotproof/running.md are up to date, that the project answered whether its agent reads .rotproof/AGENTS.md \
 (the root's AGENTS.md or CLAUDE.md names its path, or guide-pointer is in declined), that .rotproof/readers.md lists who reads each shared unit as `rotproof index` \
 would write it (there with a shared unit, not there without), that every knowledge document in docs/knowledge/ keeps its \
 rules (docs/knowledge/rules.md), has one of the areas the declaration lists as its tag and matches the code it \

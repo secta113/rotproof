@@ -139,6 +139,8 @@ is never changed, so an upgrade fails only on what the new rules find.
 ### Upgrading Rotproof
 
 Upgrade in a commit of its own: change the pinned version, install it, run `rotproof init`, then `rotproof check`.
+`rotproof check` fails a pin of another version than the Rotproof that runs, so an older one left on the `PATH` is
+found before it checks the project by rules the project did not pin (see "What `rotproof check` checks").
 
 The files `rotproof create` writes once are the project's from then on, so a later version cannot simply rewrite
 them. What it adds to them comes as named updates instead, which `rotproof init` applies when it runs on a project
@@ -184,7 +186,12 @@ that has a declaration:
   is read as the unit's entry files are, by the environment check and in the sizes. To a project with code (any stack
   but `none`): that the `protocol` layer and its levels write no raw type, what counts, and how to resolve a finding
   (give the value a type, `rotproof approve` with a reason the user gave, or `rotproof baseline`, with `raw_types` in
-  the declaration for a library's own raw type), whether or not a raw type is there. A declaration that names the field `ui`, as
+  the declaration for a library's own raw type), whether or not a raw type is there. To a project that pins Rotproof,
+  in a manifest or in `ROTPROOF_VERSION` of its workflow (read as `rotproof check` reads them, so a manifest that cannot
+  be read is told too): that `rotproof check` fails a pin of another version than the Rotproof that runs, and one that is
+  no one exact version, so each pin is raised to the version that runs, in the forms it names, and installed;
+  `rotproof init` edits none of those files, as it edits no lock file, and none of its updates rewrites
+  `ROTPROOF_VERSION`. A declaration that names the field `ui`, as
   one written before 2.0.0-rc.2 does, has it renamed `ui_design` first, on its line, with its value and comments kept
   (`renamed in .config/rotproof.toml: ui to ui_design`); until then `rotproof check` fails on the field it does not
   know, and says that `rotproof init` renames it. For a project that declares units and has no
@@ -1935,7 +1942,50 @@ entry can be told, is one.
 - **The project's files are up to this version of Rotproof** (see "Upgrading Rotproof"): `files` in the declaration
   (0.1.0 when it is missing) is a version as SemVer writes it, a pre-release such as `2.0.0-rc.1` included, neither
   older nor newer than the running Rotproof,
-  and every name in `declined` is an update or `guide-pointer`.
+  and every name in `declined` is an update or `guide-pointer`. `files` older says to run `rotproof init`; `files`
+  newer says that an older Rotproof than the project's files is running, and to run the one the project pins
+  (`uv run rotproof`, `npx rotproof`, the one its CI installs), as an older one on the `PATH` may be what ran. The
+  versions are compared as versions, so `2.0.0-rc.10` is newer than `2.0.0-rc.9`.
+- **The project pins the Rotproof that runs** (see "Upgrading Rotproof"): `rotproof check` runs by the rules of the
+  Rotproof that runs, so it looks at its own installation, which a binary installed by hand or an older one left on the
+  `PATH` would otherwise leave unseen. A pin is written in one of three forms, the ones Rotproof writes or tells the
+  project to write, and each must be one exact version, the version that runs:
+  - **a dependency named `rotproof`** in the manifest of a Python or a TypeScript project, at the root of the project
+    and at the root of each unit: the `pyproject.toml` (in any table of dependencies: `[project]` and its extras,
+    `[dependency-groups]`, the tables of uv, PDM and Poetry) and the `package.json` (`dependencies`,
+    `devDependencies`, `peerDependencies`, `optionalDependencies`). In `pyproject.toml` a PEP 508 string is exact with
+    `==` or `===` (extras, parentheses and a marker may stand around it: `rotproof[extra]==2.0.0rc3 ; ...`); in a table
+    of Poetry's, as poetry-core reads a constraint, a bare version (`"2.0.0rc3"`), `"=2.0.0rc3"` and `"==2.0.0rc3"`,
+    the `version` of an inline table too; in `package.json` `"2.0.0-rc.3"` and `"=2.0.0-rc.3"`, with a `v` before the
+    version and build metadata (`+...`) that npm's `semver` leaves out of a comparison;
+  - **`ROTPROOF_VERSION`** in `.github/workflows/ci.yml`, in a project whose stack installs Rotproof from the GitHub
+    Release (`rust` and `none`), where `rotproof create` writes it: the line that starts with the key, past its
+    indentation, whose value is the version as SemVer writes it, quoted or not, followed by a comment or not. The file
+    is read by its lines, as text, and no YAML: a workflow the project wrote again without that key is not followed.
+
+  A range (`>=2`, `~=2.0`, `^2.0.0`, `~2.0.0`, `*`, `==2.*`, `x`), a tag (`latest`), a URL, a path, a source (`git`) and
+  a list of requirements are no one exact version, and fail, with the exact way to write the version that runs. A
+  version is compared as a version: a Python pin as PEP 440 writes it, in every spelling that normalizes to one
+  (`2.0.0rc3`, `2.0.0-rc.3`, `2.0.0.RC3`, `2.0` for `2.0.0`), the others as SemVer, ordered as SemVer orders them (a
+  pre-release before its release, `rc.10` after `rc.9`); a PEP 440 version no Rotproof is (an epoch, a post-release, a
+  development or local version, a fourth number) is exact and differs from every version that runs. The finding names
+  the file, the line, the version pinned and the one that runs, and the way out by the direction: when the Rotproof
+  that runs is newer, raise the pin in a commit of its own, install it, and run `rotproof init`; when it is older, run
+  the Rotproof the project pins (`uv run rotproof`, `npx rotproof`, the one its CI installs), as an older one on the
+  `PATH` may be what ran:
+
+  ```text
+  pyproject.toml:12: pins rotproof 2.0.0rc2, and this Rotproof is 2.0.0-rc.3, which is newer than the pin: raise the pin to `rotproof==2.0.0rc3` ... then `rotproof check`
+  package.json:7: pins rotproof as `"rotproof": "^2.0.0"`, which is not one exact version: pin the version this Rotproof is (2.0.0-rc.3) as ...
+  ```
+
+  A lock file is not read (`uv.lock`, `poetry.lock`, `package-lock.json`): the tools refuse a lock that disagrees with
+  the manifest themselves. A project with no pin passes, a binary installed by hand being a way to run Rotproof; the
+  finding for a `files` newer than the running version catches an older binary there too. A manifest that cannot be read
+  as TOML or JSON, or a file that is not UTF-8, fails as one whose pin cannot be compared. The pin is no import: it is
+  neither approved nor frozen by the baseline. Not read as a pin: `[tool.uv.sources]`, which can point a dependency to
+  another place, a requirement that names no distribution (a bare URL or path), and a package that is Rotproof under
+  another name (`"rp": "npm:rotproof@2.0.0-rc.3"`).
 - **`.rotproof/AGENTS.md` is up to date:** it equals what `rotproof create` writes for the stack with this version of
   Rotproof (see "Upgrading Rotproof"), so it fails after an upgrade until `rotproof init` has run, and when edited by
   hand. The finding names the command that applies: `rotproof create` when `files` names the running version (the

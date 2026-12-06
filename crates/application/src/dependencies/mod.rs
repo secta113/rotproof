@@ -43,6 +43,10 @@ struct ManifestsRead {
     /// Every import of a package in the files that are moving, which the check reads for nothing else: they are no part
     /// of what the manifests are compared with. Only for the files `read_all` was asked for (`Ask::Moving`)
     moving: Vec<Use>,
+    /// What each manifest of a unit that could be read lists, by its path (the project's own too, in TypeScript, when
+    /// a unit's is another): what the check of the pin of Rotproof reads again from here, so that a run reads each
+    /// manifest once. Python and TypeScript
+    listings: BTreeMap<String, Listing>,
 }
 
 impl ManifestsRead {
@@ -145,9 +149,24 @@ pub fn problems(
     parsers: &dyn Parsers,
     declared: &Declared,
 ) -> io::Result<Vec<String>> {
+    Ok(checked(tree, parsers, declared)?.found)
+}
+
+/// What the dependencies check found, with the manifests it read.
+#[derive(Debug, Default)]
+pub struct Checked {
+    /// Every finding, in the order of the manifests
+    pub found: Vec<String>,
+    /// What each manifest of a unit lists, by its path: only a manifest that was there and could be read (one that
+    /// could not is a finding in `found`)
+    pub listings: BTreeMap<String, Listing>,
+}
+
+/// [`problems`], and the manifests it read, for the check that reads the same files after it.
+pub fn checked(tree: &dyn Tree, parsers: &dyn Parsers, declared: &Declared) -> io::Result<Checked> {
     let Some(layout) = &declared.layout else {
         // A repository of records only has no code to compare
-        return Ok(Vec::new());
+        return Ok(Checked::default());
     };
     let mut found = Vec::new();
     // The files that are moving are read for one rule: a runtime dependency only they import is used. Rust has none to
@@ -169,7 +188,10 @@ pub fn problems(
             ));
         }
     }
-    Ok(found)
+    Ok(Checked {
+        found,
+        listings: read.listings,
+    })
 }
 
 /// What a reading is for.
@@ -248,7 +270,7 @@ fn holder<'a>(units: &'a [Unit], path: &str) -> Option<(&'a Unit, bool)> {
 
 /// The manifest at `path`, read: `None` when there is none, which is no finding (a unit with no manifest is not
 /// compared with it), or when it cannot be read, which is one in `found`.
-fn listing(
+pub(crate) fn listing(
     tree: &dyn Tree,
     parsers: &dyn Parsers,
     language: Language,
@@ -293,7 +315,7 @@ fn judge_manifest(
 }
 
 /// The path of the manifest `unit` is compared with.
-fn manifest_of(layout: &Layout, unit: &Unit) -> String {
+pub(crate) fn manifest_of(layout: &Layout, unit: &Unit) -> String {
     join(unit.manifest_dir(), &layout.manifest)
 }
 
