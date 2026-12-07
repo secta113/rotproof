@@ -1,6 +1,7 @@
 //! The pin of Rotproof, read from the tree and judged by `domain::pin`: the dependency named `rotproof` in the manifest
-//! at the root of the project and at the root of each unit (Python and TypeScript), and `ROTPROOF_VERSION` in the
-//! workflow of a project whose stack installs Rotproof from the GitHub Release.
+//! at the root of the project (of each part, for a project that declares parts) and at the root of each unit (Python
+//! and TypeScript), and `ROTPROOF_VERSION` in the workflow of a project whose stack installs Rotproof from the GitHub
+//! Release (of a project with parts, when the stack of any part does: the workflow is the repository's, read once).
 //!
 //! A manifest of a unit is the one the dependencies check read, taken from what it read (`known`), so a run reads each
 //! once; the manifest at the root of a project that declares units, which is no unit's, is read here. A lock file is
@@ -14,6 +15,7 @@ use crate::tree::{is_file, read_code};
 use domain::declaration::Declared;
 use domain::dependencies::Listing;
 use domain::layers::Language;
+use domain::paths::join;
 use domain::pin::{Pin, in_listing, in_workflow, problems as judged};
 use domain::project::{WORKFLOW, installs_from_release};
 use domain::version::VERSION;
@@ -28,10 +30,46 @@ pub struct Found {
 }
 
 /// Every pin of Rotproof in the project of `declared`, in the order of the manifests (the project's own, then each
-/// unit's), then the workflow. `known` is what the dependencies check read of the manifests of the units, by path, when
-/// it has run: the manifest of a unit that is not in it was tried and cannot be read, which that check says. With
-/// `None`, every manifest is read here. An error is a file that could not be read at all.
+/// unit's), then the workflow; a project with parts has the manifests of each part in turn, and the workflow after
+/// them all. `known` is what the dependencies check read of the manifests of the units, by path, when it has run: the
+/// manifest of a unit that is not in it was tried and cannot be read, which that check says. With `None`, every
+/// manifest is read here. An error is a file that could not be read at all.
 pub fn pins(
+    tree: &dyn Tree,
+    parsers: &dyn Parsers,
+    declared: &Declared,
+    known: Option<&BTreeMap<String, Listing>>,
+) -> io::Result<Found> {
+    let mut found = Found::default();
+    for view in declared.views() {
+        let mut own = pins_of(tree, parsers, view, known)?;
+        found.pins.append(&mut own.pins);
+        found.unread.append(&mut own.unread);
+    }
+    let mut workflow = Found::default();
+    read_workflow(tree, declared, &mut workflow)?;
+    found.pins.append(&mut workflow.pins);
+    found.unread.append(&mut workflow.unread);
+    Ok(found)
+}
+
+/// The pin in the workflow, when the stack of the project, or of a part of it, installs Rotproof from the Release.
+fn read_workflow(tree: &dyn Tree, declared: &Declared, found: &mut Found) -> io::Result<()> {
+    if declared
+        .views()
+        .iter()
+        .any(|view| installs_from_release(&view.declaration.stack))
+        && is_file(tree, WORKFLOW)
+        && let Some(text) = read_code(tree, WORKFLOW, "pin of Rotproof", &mut found.unread)?
+    {
+        found.pins.extend(in_workflow(&text));
+    }
+    Ok(())
+}
+
+/// The pins in the manifests of the project that is `declared`, a view of one part or the project of one stack, as
+/// [`pins`] says them: the workflow is not among them, which the project has once.
+fn pins_of(
     tree: &dyn Tree,
     parsers: &dyn Parsers,
     declared: &Declared,
@@ -46,7 +84,7 @@ pub fn pins(
             .iter()
             .map(|unit| manifest_of(layout, unit))
             .collect();
-        let mut manifests = vec![layout.manifest.clone()];
+        let mut manifests = vec![join(&declared.home, &layout.manifest)];
         for path in &units {
             if !manifests.contains(path) {
                 manifests.push(path.clone());
@@ -67,12 +105,6 @@ pub fn pins(
                 found.pins.extend(in_listing(&path, listing));
             }
         }
-    }
-    if installs_from_release(&declared.declaration.stack)
-        && is_file(tree, WORKFLOW)
-        && let Some(text) = read_code(tree, WORKFLOW, "pin of Rotproof", &mut found.unread)?
-    {
-        found.pins.extend(in_workflow(&text));
     }
     Ok(found)
 }
@@ -110,18 +142,38 @@ fn read(
 }
 
 /// Every finding of the check of the pin of Rotproof in the project of `declared`, against the Rotproof that runs: the
-/// files that could not be read, then each pin that is not the exact version of this one. An error is a file that could
-/// not be read at all.
+/// files that could not be read, then each pin that is not the exact version of this one, each part's in turn for a
+/// project with parts, with the part named. An error is a file that could not be read at all.
 pub fn problems(
     tree: &dyn Tree,
     parsers: &dyn Parsers,
     declared: &Declared,
     known: &BTreeMap<String, Listing>,
 ) -> io::Result<Vec<String>> {
-    let found = pins(tree, parsers, declared, Some(known))?;
-    let mut said = found.unread;
-    said.extend(judged(&found.pins, VERSION));
-    Ok(said)
+    let mut unread = Vec::new();
+    let mut said = Vec::new();
+    let judge = |said: &mut Vec<String>, pins: &[Pin], of: &str| {
+        // One at a time: each pin gives at most one finding, and it is told whose it is
+        for pin in pins {
+            said.extend(
+                judged(std::slice::from_ref(pin), VERSION)
+                    .into_iter()
+                    .map(|line| format!("{of}{line}")),
+            );
+        }
+    };
+    for view in declared.views() {
+        let found = pins_of(tree, parsers, view, Some(known))?;
+        let of = view.said_of();
+        unread.extend(found.unread.into_iter().map(|line| format!("{of}{line}")));
+        judge(&mut said, &found.pins, &of);
+    }
+    let mut workflow = Found::default();
+    read_workflow(tree, declared, &mut workflow)?;
+    unread.extend(workflow.unread);
+    judge(&mut said, &workflow.pins, "");
+    unread.extend(said);
+    Ok(unread)
 }
 
 #[cfg(test)]

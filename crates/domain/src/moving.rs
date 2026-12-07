@@ -164,7 +164,7 @@ pub fn order(files: &[File], places: &[&Place], units: &[Unit], allowed: &Allowl
 fn candidates(file: &File, places: &[&Place], units: &[Unit], allowed: &Allowlist) -> Candidates {
     let home = units
         .iter()
-        .filter(|unit| unit.path.is_empty() || within(&file.path, &unit.path))
+        .filter(|unit| unit.at_home() || within(&file.path, &unit.path))
         .max_by_key(|unit| unit.path.len());
     let possible: Vec<&&Place> = places
         .iter()
@@ -480,6 +480,7 @@ mod tests {
             name: name.to_string(),
             path: name.to_string(),
             root: name.to_string(),
+            home: String::new(),
             shared,
             entries: Vec::new(),
             absent: Vec::new(),

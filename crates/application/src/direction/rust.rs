@@ -604,6 +604,7 @@ mod tests {
                 name: name.to_string(),
                 path: path.to_string(),
                 root: path.to_string(),
+                home: String::new(),
                 shared: *shared,
                 entries: entries.iter().map(|e| e.to_string()).collect(),
                 absent: Vec::new(),

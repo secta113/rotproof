@@ -170,6 +170,7 @@ pub fn measure(
                 .collect()
         });
         units.push(UnitSizes {
+            part: declared.part.clone().unwrap_or_default(),
             name: unit.name.clone(),
             parts,
             domain_defines,
@@ -181,6 +182,7 @@ pub fn measure(
     let parts = outside_parts(declared, &mut moving, &mut unchecked, loose);
     if parts.iter().any(|part| part.files > 0) {
         units.push(UnitSizes {
+            part: declared.part.clone().unwrap_or_default(),
             name: OUTSIDE_THE_UNITS.to_string(),
             parts,
             domain_defines: None,

@@ -408,13 +408,14 @@ pub fn verdict(from: &Place, to: Landing, way: &Way) -> Verdict {
 }
 
 /// The place or the unit a path from the root lands in: the longest place it is in, or else the unit whose directory
-/// it is in, when it is in none of its places. No path is in a unit whose directory is the root (`within` takes ""
-/// for no directory), so a unit there is landed in by its places alone.
+/// it is in, when it is in none of its places. No path is in a unit whose directory is the root of its project (the
+/// root of the repository, or of the part: a bare module name or a package is looked up there, and is not that unit's
+/// code), so a unit there is landed in by its places alone.
 pub fn landing_of<'a>(path: &str, places: &[&'a Place], units: &'a [Unit]) -> Option<Landing<'a>> {
     let place = place_of(path, places);
     let unit = units
         .iter()
-        .filter(|unit| within(path, &unit.path))
+        .filter(|unit| !unit.at_home() && within(path, &unit.path))
         .max_by_key(|unit| unit.path.len());
     match (place, unit) {
         (Some(place), Some(unit)) if place.path.len() < unit.path.len() => {
@@ -846,6 +847,7 @@ mod tests {
             name: name.into(),
             path: path.into(),
             root: path.into(),
+            home: String::new(),
             shared,
             entries: entry.map(str::to_string).into_iter().collect(),
             absent: Vec::new(),

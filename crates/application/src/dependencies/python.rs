@@ -50,6 +50,8 @@ struct Imports<'a> {
     mapped: &'a BTreeMap<String, String>,
     /// The distribution of each unit, by its name
     distributions: BTreeMap<String, String>,
+    /// The directory the project starts at, which no directory above it is looked in
+    home: String,
     /// The directories modules of the project are found in, besides those above the importing file
     bases: Vec<String>,
     /// What the directories asked about hold, each read once
@@ -64,7 +66,7 @@ impl Imports<'_> {
         let Some(first) = module.first() else {
             return Needs::Nothing;
         };
-        let (target, _) = path_of(module, &self.imported);
+        let (target, _) = path_of(module, &self.imported, &self.home);
         let at = self.resolver.of(&target);
         if let Some(landing) = landing_of(&at, self.places, self.units) {
             let to = match landing {
@@ -90,7 +92,7 @@ impl Imports<'_> {
     fn is_module_of_project(&self, file: &str, name: &str) -> bool {
         let mut at = parent(file);
         let mut directories = vec![at.to_string()];
-        while !at.is_empty() {
+        while at != self.home && !at.is_empty() {
             at = parent(at);
             directories.push(at.to_string());
         }
@@ -136,7 +138,7 @@ pub(super) fn python(
     let units = &declared.units;
     let entries = declared.entries(&table());
     let listings = read_listings(tree, parsers, layout, units, found)?;
-    let mut bases = vec![String::new()];
+    let mut bases = vec![declared.home.clone()];
     for unit in units.iter().filter(|unit| unit.declared) {
         for base in [&unit.root, &unit.path, &parent(&unit.path).to_string()] {
             if !bases.contains(base) {
@@ -162,6 +164,7 @@ pub(super) fn python(
                 )
             })
             .collect(),
+        home: declared.home.clone(),
         bases,
         directories: RefCell::new(BTreeMap::new()),
         resolver: Resolver::new(tree),
@@ -246,7 +249,7 @@ pub(super) fn python(
         packages,
         ..ManifestsRead::default()
     };
-    let mut venvs = Venvs::new(tree);
+    let mut venvs = Venvs::new(tree, &declared.home);
     for (manifest, listing) in &listings {
         read.add_listing(listing);
         for problem in judge_manifest(
@@ -310,13 +313,16 @@ fn moved(
 /// The environments read for the hint of a message, each once.
 struct Venvs<'a> {
     tree: &'a dyn Tree,
+    /// The directory of the project, whose `.venv` is the other one asked for
+    home: &'a str,
     read: BTreeMap<String, Option<Venv>>,
 }
 
 impl<'a> Venvs<'a> {
-    fn new(tree: &'a dyn Tree) -> Self {
+    fn new(tree: &'a dyn Tree, home: &'a str) -> Self {
         Venvs {
             tree,
+            home,
             read: BTreeMap::new(),
         }
     }
@@ -326,7 +332,7 @@ impl<'a> Venvs<'a> {
     /// as, when there is one, and else how to say which distribution it is of.
     fn hint(&mut self, directory: &str, import: &str, package: &str) -> String {
         let tree = self.tree;
-        let found = [join(directory, ".venv"), ".venv".to_string()]
+        let found = [join(directory, ".venv"), join(self.home, ".venv")]
             .into_iter()
             .find(|dir| {
                 self.read

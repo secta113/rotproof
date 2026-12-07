@@ -12,10 +12,12 @@ use serde::Deserialize;
 
 use crate::declaration_text::ADDED;
 use crate::inner_io::Allowlist;
-use crate::layers::{Layout, NO_UI, Place, RECORDS_ONLY, Table, known_stacks, layout, table, uis};
+use crate::layers::{
+    Layout, NO_UI, Place, RECORDS_ONLY, STACKS, Table, known_stacks, layout, table, uis,
+};
 use crate::markers::TodoLink;
-use crate::paths::within;
-use crate::units::{self, Unit};
+use crate::paths::{inside, miswritten, within};
+use crate::units::{self, Unit, shown, written};
 
 /// Where a project declares its structure, from the root
 pub const DECLARATION: &str = ".config/rotproof.toml";
@@ -40,9 +42,12 @@ pub fn unreadable(why: &str) -> String {
 }
 
 /// What a project declares in `.config/rotproof.toml`.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Declaration {
+    /// The stack of a project of one stack. Read as a string that may be left out, so that a declaration with parts,
+    /// which holds none, reads: [`parse_declaration`] fails with the field it lacks when there is no part either
+    #[serde(default)]
     pub stack: String,
     /// The areas the records are grouped by, in this order. Required, so a declaration written before areas existed
     /// fails with the field it lacks rather than with every record's tag
@@ -99,6 +104,38 @@ pub struct Declaration {
     pub dependencies: DependenciesDeclaration,
     /// The units the code is made of, each a `[[unit]]` table. None: the whole project is one unit. Read as the file
     /// says, and checked against the layout in [`Declared::new`]
+    #[serde(default, rename = "unit")]
+    pub units: Vec<UnitDeclaration>,
+    /// The parts of a repository whose code is in more than one stack, each a `[[part]]` table: a project of one stack
+    /// inside the repository. None: the whole repository is one project, of the `stack` at the top. Checked against
+    /// the layouts in [`Declared::new`]
+    #[serde(default, rename = "part")]
+    pub parts: Vec<PartDeclaration>,
+}
+
+/// One `[[part]]` of the declaration: a project of one stack inside the repository, with the fields a project of one
+/// stack holds at the top of the declaration that name a layer or belong to its stack.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PartDeclaration {
+    /// The directory, from the root, where the part starts, written as `unchecked` writes a path; `.` is the root
+    pub root: String,
+    /// Read as a string that may be left out, so that a part with no stack is refused with its root named
+    #[serde(default)]
+    pub stack: String,
+    /// As `ui_design` at the top
+    #[serde(default, rename = "ui_design")]
+    pub ui: Option<String>,
+    #[serde(default)]
+    pub absent: Vec<String>,
+    /// The part's own `raw_html`, from the root of the repository
+    #[serde(default)]
+    pub raw_html: Option<String>,
+    #[serde(default)]
+    pub raw_types: Vec<String>,
+    #[serde(default)]
+    pub dependencies: DependenciesDeclaration,
+    /// The units the part is made of, each a `[[part.unit]]` table. None: the whole part is one unit
     #[serde(default, rename = "unit")]
     pub units: Vec<UnitDeclaration>,
 }
@@ -253,11 +290,15 @@ pub fn area_problems(areas: &[String]) -> Vec<String> {
 
 /// The declaration `text` holds, or why it cannot be read.
 pub fn parse_declaration(text: &str) -> Result<Declaration, String> {
-    toml::from_str(text).map_err(|e| {
+    let declaration: Declaration = toml::from_str(text).map_err(|e| {
         let why = e.message().to_string();
         // A field an older Rotproof wrote under another name: the upgrade renames it
         if why.starts_with("unknown field `ui`,") {
             return format!("{why}: {RENAMED_UI}");
+        }
+        // The stack is the first field a declaration lacks, as it was when it was required
+        if why == MISSING_AREAS && names_no_stack(text) {
+            return MISSING_STACK.to_string();
         }
         // A field a newer Rotproof requires: the upgrade is not to look the field up
         match ADDED
@@ -267,7 +308,20 @@ pub fn parse_declaration(text: &str) -> Result<Declaration, String> {
             Some(_) => missing_field(&why),
             None => why,
         }
-    })
+    })?;
+    if declaration.stack.is_empty() && declaration.parts.is_empty() && names_no_stack(text) {
+        return Err(MISSING_STACK.to_string());
+    }
+    Ok(declaration)
+}
+
+const MISSING_STACK: &str = "missing field `stack`";
+const MISSING_AREAS: &str = "missing field `areas`";
+
+/// Whether the declaration `text` names neither a `stack` nor a `[[part]]`: what a project must do, one of the two.
+fn names_no_stack(text: &str) -> bool {
+    toml::from_str::<toml::Table>(text)
+        .is_ok_and(|table| !table.contains_key("stack") && !table.contains_key("part"))
 }
 
 /// What a declaration that still names the field `ui` says: it is `ui_design` from 2.0.0-rc.2, and the upgrade renames
@@ -365,6 +419,111 @@ fn absent_without_place(
     left_out
 }
 
+/// What a declaration with parts holds at the top that is a part's: each field a project of one stack holds there that
+/// names a layer or belongs to its stack, with where it goes instead.
+fn held_at_the_top(declaration: &Declaration) -> Vec<String> {
+    let dependencies = &declaration.dependencies;
+    let held = [
+        ("stack", "stack", !declaration.stack.is_empty()),
+        ("ui_design", "ui_design", declaration.ui.is_some()),
+        ("absent", "absent", !declaration.absent.is_empty()),
+        ("raw_html", "raw_html", declaration.raw_html.is_some()),
+        ("raw_types", "raw_types", !declaration.raw_types.is_empty()),
+        (
+            "[dependencies]",
+            "[part.dependencies]",
+            !dependencies.imports.is_empty()
+                || !dependencies.without_import.is_empty()
+                || !dependencies.allowed.is_empty(),
+        ),
+        ("[[unit]]", "[[part.unit]]", !declaration.units.is_empty()),
+    ];
+    held.into_iter()
+        .filter(|(_, _, held)| *held)
+        .map(|(name, inside, _)| {
+            unreadable(&format!(
+                "{name} at the top, and the project declares parts: it is each part's own, so write it in the [[part]] it \
+                 belongs to ({inside}) and take it out of the top"
+            ))
+        })
+        .collect()
+}
+
+/// The root of `part` as it is compared (`.` is ""), or `None`, with the reason in `found`, when it is not written as
+/// `unchecked` writes a path.
+fn part_root(part: &PartDeclaration, found: &mut Vec<String>) -> Option<String> {
+    let raw = part.root.as_str();
+    // `.` is the root; every other path is written as `unchecked` writes one
+    let why = (raw != ".")
+        .then(|| miswritten(raw.trim_end_matches('/')))
+        .flatten();
+    match why {
+        Some(why) => {
+            found.push(unreadable(&format!(
+                "part has root {raw:?}: {}",
+                why.advice("ui or apps/web")
+            )));
+            None
+        }
+        None => Some(written(raw)),
+    }
+}
+
+/// Why the stack of `part` (whose root is shown as `said`) cannot be one: none is named, or it is `none`, which has no
+/// layers to make a part of. A stack Rotproof does not know is the layout's to say.
+fn stack_problem(part: &PartDeclaration, said: &str) -> Option<String> {
+    let known: Vec<&str> = STACKS.iter().map(|(name, _)| *name).collect();
+    if part.stack.is_empty() {
+        Some(unreadable(&format!(
+            "part {said} has no stack: write stack = one of {}",
+            known.join(", ")
+        )))
+    } else if part.stack == RECORDS_ONLY {
+        Some(unreadable(&format!(
+            "part {said} has stack = \"{RECORDS_ONLY}\", which has no layers: a part is a project of a stack with code \
+             ({}); to leave its code unread, list its path in unchecked and take the part out",
+            known.join(", ")
+        )))
+    } else {
+        None
+    }
+}
+
+/// `line`, a reason a part cannot be read, as the declaration says it of the part whose root is shown as `said`.
+fn in_part(said: &str, line: &str) -> String {
+    let lead = format!("{DECLARATION}: ");
+    match line.strip_prefix(&lead) {
+        Some(rest) => format!("{lead}part {said}: {rest}"),
+        None => format!("part {said}: {line}"),
+    }
+}
+
+/// The units that two parts name alike: what `.rotproof/readers.md` and the document of the units say of a unit is
+/// by its name, so a name is one unit of the repository. Each name is said once, with the parts that declare it.
+fn units_named_alike(views: &[Declared]) -> Vec<String> {
+    let mut named: Vec<(&str, Vec<&str>)> = Vec::new();
+    for view in views {
+        let part = view.part.as_deref().unwrap_or_default();
+        for unit in view.units.iter().filter(|unit| unit.declared) {
+            match named.iter_mut().find(|(name, _)| *name == unit.name) {
+                Some((_, parts)) => parts.push(part),
+                None => named.push((&unit.name, vec![part])),
+            }
+        }
+    }
+    named
+        .into_iter()
+        .filter(|(_, parts)| parts.len() > 1)
+        .map(|(name, parts)| {
+            unreadable(&format!(
+                "two units are named {name:?}, in the parts {}: the name of a unit is one of the repository, so name \
+                 them apart",
+                parts.join(" and ")
+            ))
+        })
+        .collect()
+}
+
 /// The layout a declaration names, by its stack and the `ui_design` that picks the layers of its screens, or the one
 /// reason it names none.
 fn named_layout(declaration: &Declaration) -> Result<Layout, Vec<String>> {
@@ -409,18 +568,87 @@ pub struct Declared {
     pub todo_link: Option<TodoLink>,
     /// The packages the inner layers may import: what the layout allows, the project's `allowed` and each unit's
     pub allowed: Allowlist,
+    /// The directory, from the root of the repository, where the project this is the view of starts: "" for a project
+    /// of one stack and for a part at the root, and the part's `root` otherwise. The layout, the units and the places
+    /// are under it, and so is everything a project of one stack reads at its root (the manifest, the `tsconfig` files,
+    /// the lock file)
+    pub home: String,
+    /// The roots of the parts inside this part, from the root of the repository: the code under them is theirs, so the
+    /// checks of this part read none of it
+    pub inner: Vec<String>,
+    /// The `root` of the part this is the view of, as the declaration writes it (`.` for the root), which a finding
+    /// names it by: `None` for a project that declares no part
+    pub part: Option<String>,
+    /// The view of each part, in the order the declaration lists them, when the project declares parts: the checks of
+    /// the code run on each of these, and the declaration of the project has no layout, units or places of its own.
+    /// Empty for a project of one stack, which is its own one view ([`Declared::views`])
+    pub parts: Vec<Declared>,
+    /// Whether the checks of this view say what the declaration says of the repository as a whole, once: how
+    /// `unchecked` and `moving` are written and whether the paths they list are there. True for a project of one
+    /// stack, and for the first part of a project that declares parts
+    pub lists: bool,
 }
 
 impl Declared {
+    /// The declaration with the layout or layouts it names. A declaration with parts is read part by part, each as a
+    /// project of its stack that starts at the part's root, and fails with every reason any of them does.
     pub fn new(declaration: Declaration) -> Result<Self, Vec<String>> {
+        if declaration.parts.is_empty() {
+            Self::of_one(declaration, "", Vec::new())
+        } else {
+            Self::parted(declaration)
+        }
+    }
+
+    /// The views the checks of the code run on: one for each part, or the project itself when it declares none.
+    pub fn views(&self) -> Vec<&Declared> {
+        if self.parts.is_empty() {
+            vec![self]
+        } else {
+            self.parts.iter().collect()
+        }
+    }
+
+    /// Whether the project declares parts.
+    pub fn is_parted(&self) -> bool {
+        !self.parts.is_empty()
+    }
+
+    /// Whether some layer of some part is checked: not a repository of records only.
+    pub fn has_layers(&self) -> bool {
+        self.layout.is_some() || self.is_parted()
+    }
+
+    /// What a finding about this view starts with: `part ui: ` for a part, nothing for a project of one stack.
+    pub fn said_of(&self) -> String {
+        self.part
+            .as_ref()
+            .map_or_else(String::new, |root| format!("part {root}: "))
+    }
+
+    /// The part whose view holds the file at `path`: the innermost part whose root holds it. `None` for a project that
+    /// declares no part, and for a path no part holds.
+    pub fn part_of(&self, path: &str) -> Option<&Declared> {
+        self.parts
+            .iter()
+            .filter(|part| inside(path, &part.home))
+            .max_by_key(|part| part.home.len())
+    }
+
+    /// A project that starts at `home` and holds the parts at `inner` inside it, read as a project of one stack.
+    fn of_one(
+        declaration: Declaration,
+        home: &str,
+        inner: Vec<String>,
+    ) -> Result<Self, Vec<String>> {
         if declaration.stack == RECORDS_ONLY {
             return Self::records_only(declaration);
         }
-        let layout = named_layout(&declaration)?;
+        let layout = named_layout(&declaration)?.rooted(home);
         let table = table();
         let mut found = Vec::new();
         let units = if declaration.units.is_empty() {
-            vec![Unit::implicit(&layout, &declaration.absent)]
+            vec![Unit::implicit(&layout, &declaration.absent).at(home)]
         } else {
             if !declaration.absent.is_empty() {
                 found.push(format!(
@@ -428,8 +656,13 @@ impl Declared {
                     declaration.absent
                 ));
             }
-            let (units, problems) =
-                units::declared(&declaration.stack, &layout, &table, &declaration.units);
+            let (units, problems) = units::declared(
+                &declaration.stack,
+                &layout,
+                &table,
+                home,
+                &declaration.units,
+            );
             found.extend(problems);
             units
         };
@@ -468,6 +701,106 @@ impl Declared {
             left_out,
             todo_link,
             allowed,
+            home: home.to_string(),
+            inner,
+            part: None,
+            parts: Vec::new(),
+            lists: true,
+        })
+    }
+
+    /// A declaration with parts: each part read as a project of its stack that starts at its root
+    /// ([`Declared::of_one`]), so that a check of a project of one stack runs on it as it is. The project itself has
+    /// no layer: it holds the views of the parts, and what is the repository's alone (`areas`, `files`, `declined`,
+    /// `unchecked`, `moving`, `todo_link` and `approved_max`).
+    fn parted(declaration: Declaration) -> Result<Self, Vec<String>> {
+        let mut found = held_at_the_top(&declaration);
+        let mut roots: Vec<Option<String>> = Vec::new();
+        for part in &declaration.parts {
+            roots.push(part_root(part, &mut found));
+        }
+        let mut said_twice: Vec<&str> = Vec::new();
+        for (i, root) in roots.iter().enumerate() {
+            let Some(root) = root else { continue };
+            let again = roots[..i].iter().flatten().any(|earlier| earlier == root);
+            if again && !said_twice.contains(&root.as_str()) {
+                said_twice.push(root);
+                found.push(unreadable(&format!(
+                    "two parts have root {:?}",
+                    shown(root)
+                )));
+            }
+        }
+        let mut todo_link = None;
+        if let Some(value) = declaration.todo_link.as_deref() {
+            todo_link = TodoLink::parse(value);
+            if todo_link.is_none() {
+                found.push(format!(
+                    "{DECLARATION}: unknown todo_link {value:?} (known: {})",
+                    TodoLink::KNOWN.join(", ")
+                ));
+            }
+        }
+        let mut views: Vec<Declared> = Vec::new();
+        for (part, root) in declaration.parts.iter().zip(&roots) {
+            let Some(root) = root else { continue };
+            let said = shown(root).to_string();
+            if let Some(why) = stack_problem(part, &said) {
+                found.push(why);
+                continue;
+            }
+            let inner = roots
+                .iter()
+                .flatten()
+                .filter(|other| *other != root && inside(other, root))
+                .cloned()
+                .collect();
+            let one = Declaration {
+                stack: part.stack.clone(),
+                areas: declaration.areas.clone(),
+                ui: part.ui.clone(),
+                absent: part.absent.clone(),
+                unchecked: declaration.unchecked.clone(),
+                moving: declaration.moving.clone(),
+                // Said once, above, and set on each view below
+                todo_link: None,
+                approved_max: declaration.approved_max,
+                raw_html: part.raw_html.clone(),
+                raw_types: part.raw_types.clone(),
+                files: declaration.files.clone(),
+                declined: declaration.declined.clone(),
+                dependencies: part.dependencies.clone(),
+                units: part.units.clone(),
+                parts: Vec::new(),
+            };
+            match Self::of_one(one, root, inner) {
+                Ok(mut view) => {
+                    view.part = Some(said);
+                    view.lists = views.is_empty();
+                    view.todo_link = todo_link;
+                    view.declaration.todo_link = declaration.todo_link.clone();
+                    views.push(view);
+                }
+                Err(lines) => found.extend(lines.iter().map(|line| in_part(&said, line))),
+            }
+        }
+        found.extend(units_named_alike(&views));
+        if !found.is_empty() {
+            return Err(found);
+        }
+        Ok(Declared {
+            declaration,
+            layout: None,
+            units: Vec::new(),
+            places: Vec::new(),
+            left_out: Vec::new(),
+            todo_link,
+            allowed: Allowlist::default(),
+            home: String::new(),
+            inner: Vec::new(),
+            part: None,
+            parts: views,
+            lists: true,
         })
     }
 
@@ -538,6 +871,11 @@ impl Declared {
             left_out: Vec::new(),
             todo_link: None,
             allowed: Allowlist::default(),
+            home: String::new(),
+            inner: Vec::new(),
+            part: None,
+            parts: Vec::new(),
+            lists: true,
         })
     }
 
@@ -1399,5 +1737,363 @@ absent = {both}
                      path = \"apps/web/src\"\n\n[[unit]]\nname = \"api\"\npath = \"apps/api/src\"\n\
                      absent = [\"ui\", \"presentation\"]\n";
         assert!(Declared::new(parse_declaration(units).unwrap()).is_ok());
+    }
+
+    /// What reading a declaration of parts, the fields a project of parts keeps at the top first, gives.
+    fn parted(parts: &str) -> Result<Declared, Vec<String>> {
+        Declared::new(
+            parse_declaration(&format!("areas = []\nfiles = \"2.0.0\"\n{parts}"))
+                .unwrap_or_else(|e| panic!("{e}\n{parts}")),
+        )
+    }
+
+    /// A Rust workspace at the root with the React front end of a Tauri app in `ui/`.
+    const TAURI: &str = "[[part]]\nroot = \".\"\nstack = \"rust\"\nui_design = \"none\"\n\n\
+                         [[part]]\nroot = \"ui\"\nstack = \"typescript\"\nui_design = \"atomic\"\n";
+
+    fn said(parts: &str) -> Vec<String> {
+        parted(parts).unwrap_err()
+    }
+
+    #[test]
+    fn a_declaration_without_a_part_is_one_view_of_itself_as_it_was() {
+        let declared = Declared::new(
+            parse_declaration("stack = \"python\"\nareas = []\nui_design = \"none\"\n").unwrap(),
+        )
+        .unwrap();
+        assert!(!declared.is_parted() && declared.has_layers());
+        assert!(declared.parts.is_empty() && declared.inner.is_empty() && declared.lists);
+        assert_eq!(
+            (declared.home.as_str(), declared.part.as_deref()),
+            ("", None)
+        );
+        assert_eq!(declared.views().len(), 1);
+        assert!(std::ptr::eq(declared.views()[0], &declared));
+        assert_eq!(declared.said_of(), "");
+        assert!(declared.part_of("domain/a.py").is_none());
+        // The layout is the stack's, with nothing moved
+        let layout = declared.layout.as_ref().unwrap();
+        assert_eq!(layout.scope, "");
+        assert_eq!(declared.units[0].manifest_dir(), "");
+        assert!(declared.units[0].at_home());
+    }
+
+    #[test]
+    fn a_declaration_that_names_neither_a_stack_nor_a_part_fails_as_it_did_with_the_field_it_lacks()
+    {
+        for text in [
+            "areas = []\n",
+            "",
+            "unchecked = []\n",
+            "files = \"2.0.0\"\n",
+        ] {
+            assert_eq!(
+                parse_declaration(text).unwrap_err(),
+                "missing field `stack`",
+                "{text:?}"
+            );
+        }
+        // The stack is the first field named, as it was when it was required, and an empty one is an unknown one
+        assert_eq!(
+            parse_declaration("stack = \"\"\nareas = []\n").map(|_| ()),
+            Ok(())
+        );
+        let declared = Declared::new(parse_declaration("stack = \"\"\nareas = []\n").unwrap());
+        assert!(declared.unwrap_err()[0].starts_with(".config/rotproof.toml: unknown stack \"\""));
+        // A declaration that has a part and no stack at the top is read
+        assert!(parse_declaration("areas = []\n[[part]]\nroot = \".\"\n").is_ok());
+        // Another error is said before the one for the stack, as serde says the first it meets
+        assert!(
+            parse_declaration("areas = []\nbogus = 1\n")
+                .unwrap_err()
+                .starts_with("unknown field `bogus`")
+        );
+    }
+
+    #[test]
+    fn each_part_is_a_project_of_its_stack_that_starts_at_its_root() {
+        let declared = parted(TAURI).unwrap();
+        assert!(declared.is_parted() && declared.has_layers());
+        // The project holds no layer, unit or place of its own: the views of its parts do
+        assert!(
+            declared.layout.is_none() && declared.units.is_empty() && declared.places.is_empty()
+        );
+        let [rust, ui] = &declared.views()[..] else {
+            panic!("two views")
+        };
+        assert_eq!(declared.views().len(), 2);
+        assert_eq!((rust.home.as_str(), rust.part.as_deref()), ("", Some(".")));
+        assert_eq!((ui.home.as_str(), ui.part.as_deref()), ("ui", Some("ui")));
+        // The outer part reads nothing inside the inner one, which reads all of its own
+        assert_eq!(rust.inner, ["ui"]);
+        assert!(ui.inner.is_empty());
+        assert!(rust.lists && !ui.lists);
+        assert_eq!(rust.declaration.stack, "rust");
+        assert_eq!(ui.declaration.stack, "typescript");
+        // The layers are where the stack puts them, under the part's root
+        let paths = |view: &Declared| -> Vec<String> {
+            view.places
+                .iter()
+                .filter(|p| p.is_layer())
+                .map(|p| p.path.clone())
+                .collect()
+        };
+        assert!(paths(rust).contains(&"crates/domain".to_string()));
+        assert!(paths(ui).contains(&"ui/src/domain".to_string()));
+        assert!(paths(ui).iter().all(|path| path.starts_with("ui/src/")));
+        assert_eq!(rust.units[0].entries, ["src/main.rs"]);
+        assert_eq!(ui.units[0].entries, ["ui/src/main.tsx"]);
+        // What a project reads at its root, a part reads at its own
+        assert_eq!(ui.units[0].manifest_dir(), "ui");
+        assert_eq!(ui.layout.as_ref().unwrap().scope, "ui/src");
+        assert_eq!(rust.layout.as_ref().unwrap().scope, "crates");
+        // A file is in the part of the innermost root that holds it, and a finding about it names the part
+        assert_eq!(declared.part_of("ui/src/domain/a.ts").unwrap().home, "ui");
+        assert_eq!(
+            declared.part_of("crates/domain/src/lib.rs").unwrap().home,
+            ""
+        );
+        assert_eq!(
+            (rust.said_of(), ui.said_of()),
+            ("part .: ".into(), "part ui: ".into())
+        );
+        // What the declaration keeps at the top is every part's
+        assert!(
+            ui.declaration.areas.is_empty() && ui.declaration.files.as_deref() == Some("2.0.0")
+        );
+    }
+
+    #[test]
+    fn a_part_that_declares_units_places_each_in_its_own_root() {
+        let declared = parted(
+            "[[part]]\nroot = \"server\"\nstack = \"python\"\nui_design = \"none\"\n\n\
+             [[part.unit]]\nname = \"core\"\npath = \"server/core\"\nshared = true\n\n\
+             [[part.unit]]\nname = \"api\"\npath = \"server/api\"\nentry = [\"server/api/__main__.py\"]\n",
+        )
+        .unwrap();
+        let view = &declared.views()[0];
+        let names: Vec<&str> = view.units.iter().map(|u| u.name.as_str()).collect();
+        assert_eq!(names, ["core", "api"]);
+        assert!(
+            view.units
+                .iter()
+                .all(|unit| unit.home == "server" && !unit.at_home())
+        );
+        assert!(view.places.iter().any(|p| p.path == "server/core/domain"));
+        assert_eq!(view.units[1].entries, ["server/api/__main__.py"]);
+        // The unit that is the part's own directory is at its root, as one at the root of a project is
+        let one = parted(
+            "[[part]]\nroot = \"server\"\nstack = \"python\"\nui_design = \"none\"\n\n\
+             [[part.unit]]\nname = \"api\"\npath = \".\"\nroot = \"server\"\n",
+        );
+        assert!(
+            one.is_err(),
+            "`.` is the root of the repository, outside the part"
+        );
+        let one = parted(
+            "[[part]]\nroot = \"server\"\nstack = \"python\"\nui_design = \"none\"\n\n\
+             [[part.unit]]\nname = \"api\"\npath = \"server\"\n",
+        )
+        .unwrap();
+        assert!(one.views()[0].units[0].at_home());
+    }
+
+    #[test]
+    fn the_fields_of_a_part_are_not_held_at_the_top() {
+        let top = [
+            ("stack", "stack = \"rust\"\n"),
+            ("ui_design", "ui_design = \"none\"\n"),
+            ("absent", "absent = [\"domain\"]\n"),
+            ("raw_html", "raw_html = \"ui/a.tsx\"\n"),
+            ("raw_types", "raw_types = [\"serde_json::Value\"]\n"),
+            (
+                "[dependencies]",
+                "[dependencies]\nwithout_import = [\"x\"]\n",
+            ),
+        ];
+        for (name, line) in top {
+            let found = said(&format!("{line}\n{TAURI}"));
+            assert!(
+                found.iter().any(|line| line.contains(&format!(
+                    "{name} at the top, and the project declares parts"
+                ))),
+                "{name}: {found:#?}"
+            );
+        }
+        let found = said(&format!("[[unit]]\nname = \"a\"\npath = \"a\"\n\n{TAURI}"));
+        assert!(
+            found.iter().any(|line| line
+                .contains("[[unit]] at the top, and the project declares parts")
+                && line.contains("[[part.unit]]")),
+            "{found:#?}"
+        );
+        // What the top keeps is read
+        assert!(
+            parted(&format!(
+                "unchecked = [\"scripts\"]\nmoving = [\"legacy\"]\ntodo_link = \"number\"\napproved_max = 3\n{TAURI}"
+            ))
+            .is_ok()
+        );
+        // A part has no entry of its own
+        let text = "areas = []\n[[part]]\nroot = \".\"\nstack = \"python\"\nentry = [\"x.py\"]\n";
+        assert!(
+            parse_declaration(text)
+                .unwrap_err()
+                .starts_with("unknown field `entry`")
+        );
+    }
+
+    #[test]
+    fn a_root_is_written_as_unchecked_writes_a_path_and_names_one_part() {
+        for root in ["./ui", "/ui", "ui//x", "a/../b", "C:/ui", "", "ui\\x"] {
+            let found = said(&format!(
+                "[[part]]\nroot = {root:?}\nstack = \"rust\"\nui_design = \"none\"\n"
+            ));
+            assert_eq!(found.len(), 1, "{root:?}: {found:#?}");
+            assert!(
+                found[0].starts_with(&format!(".config/rotproof.toml: part has root {root:?}: ")),
+                "{root:?}: {found:#?}"
+            );
+        }
+        // A `/` at its end counts for nothing, and `.` is the root: both name a part twice
+        let found = said(
+            "[[part]]\nroot = \"ui\"\nstack = \"typescript\"\nui_design = \"none\"\n\n\
+             [[part]]\nroot = \"ui/\"\nstack = \"typescript\"\nui_design = \"none\"\n\n\
+             [[part]]\nroot = \".\"\nstack = \"rust\"\nui_design = \"none\"\n\n\
+             [[part]]\nroot = \".\"\nstack = \"python\"\nui_design = \"none\"\n",
+        );
+        assert_eq!(
+            found,
+            [
+                ".config/rotproof.toml: two parts have root \"ui\"",
+                ".config/rotproof.toml: two parts have root \".\""
+            ]
+        );
+    }
+
+    #[test]
+    fn a_part_has_a_stack_with_layers_and_a_ui_that_stack_offers() {
+        let part = |lines: &str| format!("[[part]]\nroot = \"x\"\n{lines}");
+        assert_eq!(
+            said(&part("ui_design = \"none\"\n")),
+            [
+                ".config/rotproof.toml: part x has no stack: write stack = one of python, typescript, rust"
+            ]
+        );
+        let found = said(&part("stack = \"none\"\n"));
+        assert_eq!(found.len(), 1);
+        assert!(
+            found[0].starts_with(
+                ".config/rotproof.toml: part x has stack = \"none\", which has no layers"
+            ),
+            "{found:#?}"
+        );
+        assert_eq!(
+            said(&part("stack = \"cobol\"\nui_design = \"none\"\n")),
+            [
+                ".config/rotproof.toml: part x: unknown stack \"cobol\" (known: python, typescript, rust, none)"
+            ]
+        );
+        let found = said(&part("stack = \"rust\"\n"));
+        assert_eq!(found.len(), 1, "{found:#?}");
+        assert!(found[0].starts_with(".config/rotproof.toml: part x: missing field `ui_design`"));
+        // Rust offers none, as it does at the top
+        let found = said(&part("stack = \"rust\"\nui_design = \"atomic\"\n"));
+        assert!(
+            found[0].starts_with(
+                ".config/rotproof.toml: part x: unknown ui_design \"atomic\" for the rust stack"
+            ),
+            "{found:#?}"
+        );
+    }
+
+    #[test]
+    fn a_unit_of_a_part_lies_inside_its_root_and_every_reason_a_unit_fails_holds_in_the_part() {
+        let part = |units: &str| {
+            format!(
+                "[[part]]\nroot = \"ui\"\nstack = \"typescript\"\nui_design = \"none\"\n\n{units}"
+            )
+        };
+        let unit = |lines: &str| format!("[[part.unit]]\nname = \"a\"\n{lines}");
+        for (lines, what) in [
+            ("path = \"packages/a/src\"\n", "has path \"packages/a/src\""),
+            ("path = \"ui/a/src\"\nroot = \".\"\n", "has root \".\""),
+            (
+                "path = \"ui/a/src\"\nentry = [\"apps/a/main.tsx\"]\n",
+                "has entry \"apps/a/main.tsx\"",
+            ),
+        ] {
+            let found = said(&part(&unit(lines)));
+            assert!(
+                found.iter().any(|line| line.contains(what)
+                    && line.contains("outside the root of its part (ui)")
+                    && line.starts_with(".config/rotproof.toml: part ui: unit \"a\"")),
+                "{lines}: {found:#?}"
+            );
+        }
+        // A unit inside the root is read, and the reasons a unit fails with are the part's, said with its name
+        assert!(parted(&part(&unit("path = \"ui/a/src\"\n"))).is_ok());
+        let found = said(&part(&format!(
+            "{}\n{}",
+            unit("path = \"ui/a/src\"\n"),
+            unit("path = \"ui/a/src\"\n")
+        )));
+        assert!(
+            found.iter().any(|line| line
+                .starts_with(".config/rotproof.toml: part ui: two units are named \"a\"")),
+            "{found:#?}"
+        );
+        let found = said(
+            "[[part]]\nroot = \"ui\"\nstack = \"python\"\nui_design = \"none\"\n\n[[part.unit]]\nname = \"b\"\n\
+             path = \"ui/billing\"\n",
+        );
+        assert!(
+            found
+                .iter()
+                .any(|line| line.contains("Python imports a unit as the name of its directory")),
+            "{found:#?}"
+        );
+        // The name of a unit is the repository's: two parts do not name two units alike
+        let found = said(
+            "[[part]]\nroot = \"a\"\nstack = \"typescript\"\nui_design = \"none\"\n\n\
+             [[part.unit]]\nname = \"core\"\npath = \"a/core/src\"\n\n\
+             [[part]]\nroot = \"b\"\nstack = \"typescript\"\nui_design = \"none\"\n\n\
+             [[part.unit]]\nname = \"core\"\npath = \"b/core/src\"\n",
+        );
+        assert_eq!(found.len(), 1, "{found:#?}");
+        assert!(
+            found[0].contains("two units are named \"core\", in the parts a and b"),
+            "{found:#?}"
+        );
+    }
+
+    #[test]
+    fn the_checks_of_a_part_that_fails_name_it_and_the_others_still_say_what_they_find() {
+        // Both parts fail: both are said, in the order of the declaration
+        let found = said(
+            "[[part]]\nroot = \"a\"\nstack = \"typescript\"\nui_design = \"none\"\nabsent = [\"nothing\"]\n\n\
+             [[part]]\nroot = \"b\"\nstack = \"rust\"\nui_design = \"none\"\nabsent = [\"nothing\"]\n",
+        );
+        assert_eq!(
+            found,
+            [
+                ".config/rotproof.toml: part a: absent names \"nothing\", which the typescript layout does not have",
+                ".config/rotproof.toml: part b: absent names \"nothing\", which the rust layout does not have",
+            ]
+        );
+        // `todo_link` is the repository's, and is said once
+        let found = said(&format!("todo_link = \"bogus\"\n{TAURI}"));
+        assert_eq!(found.len(), 1, "{found:#?}");
+        let declared = parted(&format!("todo_link = \"number\"\n{TAURI}")).unwrap();
+        assert!(declared.views().iter().all(|view| view.todo_link.is_some()));
+    }
+
+    #[test]
+    fn the_declaration_of_a_project_with_parts_needs_no_ui_design_at_the_top() {
+        let text = "areas = []\n[[part]]\nroot = \".\"\nstack = \"rust\"\nui_design = \"none\"\n";
+        assert_eq!(lacking(text), Some(vec![]));
+        assert_eq!(fields(text).unwrap().stack, None);
+        assert!(fields(text).unwrap().parts);
+        assert!(!fields("stack = \"rust\"\n").unwrap().parts);
     }
 }

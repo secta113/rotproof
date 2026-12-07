@@ -149,6 +149,7 @@ mod tests {
             name: name.into(),
             path: name.into(),
             root: name.into(),
+            home: String::new(),
             shared,
             entries: if entry {
                 vec![format!("{name}/main.py")]

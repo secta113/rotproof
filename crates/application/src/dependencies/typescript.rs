@@ -31,7 +31,7 @@ use domain::declaration::Declared;
 use domain::dependencies::typescript::{Specifier, specifier};
 use domain::dependencies::{Dep, Kind, Listing};
 use domain::layers::{Language, Layout, Place, table};
-use domain::paths::within;
+use domain::paths::{join, within};
 use domain::units::{Unit, declared_roots};
 use protocol::outbound::{Parsers, Tree};
 
@@ -94,16 +94,19 @@ pub(super) fn typescript(
     let entries = declared.entries(&table());
     let listings = read_listings(tree, parsers, layout, units, found)?;
     // The project's own manifest, whose development dependencies every package of a workspace may use
-    let root_manifest = layout.manifest.clone();
+    let root_manifest = join(&declared.home, &layout.manifest);
     let root = match listings.get(&root_manifest) {
         Some(root) => Some(root.clone()),
-        None if units.iter().any(|unit| !unit.manifest_dir().is_empty()) => {
+        None if units
+            .iter()
+            .any(|unit| unit.manifest_dir() != declared.home) =>
+        {
             listing(tree, parsers, Language::TypeScript, &root_manifest, found)?
         }
         None => None,
     };
     let roots = declared_roots(units);
-    let aliases = parsers.typescript_aliases(tree, &roots)?;
+    let aliases = parsers.typescript_aliases(tree, &declared.home, &roots)?;
     let nothing = Listing::default();
     // The files that are moving, for the packages they import alone: no manifest is compared with them, as none is with
     // the code outside the layers

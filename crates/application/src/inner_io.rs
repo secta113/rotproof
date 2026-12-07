@@ -74,7 +74,7 @@ fn aliases_of(
 ) -> io::Result<Option<Aliases>> {
     match layout.language {
         Language::TypeScript => parsers
-            .typescript_aliases(tree, &declared_roots(&declared.units))
+            .typescript_aliases(tree, &declared.home, &declared_roots(&declared.units))
             .map(Some),
         Language::Python | Language::Rust => Ok(None),
     }

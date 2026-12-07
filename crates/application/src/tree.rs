@@ -5,8 +5,9 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
+use domain::declaration::Declared;
 use domain::layers::{Language, Layout, Place};
-use domain::paths::{file_name, join, parent};
+use domain::paths::{file_name, join, parent, within};
 use domain::tree::{Written, as_windows_reads, with_lf};
 use protocol::outbound::Tree;
 
@@ -185,6 +186,81 @@ pub fn unfollowed(tree: &dyn Tree) -> io::Result<Vec<String>> {
         .collect())
 }
 
+/// The tree as one part of a repository reads it: the files under the roots of the parts inside it are left out of what
+/// the walks give (`files`, `links`), so that a part reads nothing of the code of a part inside it, as a unit does not
+/// read inside a unit nested in it. A path asked for by its name (`entries`, `read`, `found`, `landed`) is the tree's:
+/// `unchecked` may name a path inside such a part, and that path is there.
+pub struct Masked<'a> {
+    tree: &'a dyn Tree,
+    hidden: &'a [String],
+}
+
+impl<'a> Masked<'a> {
+    /// The tree as the part of `declared` reads it.
+    pub fn of(tree: &'a dyn Tree, declared: &'a Declared) -> Self {
+        Masked {
+            tree,
+            hidden: &declared.inner,
+        }
+    }
+
+    fn visible(&self, path: &str) -> bool {
+        !self.hidden.iter().any(|root| within(path, root))
+    }
+}
+
+impl Tree for Masked<'_> {
+    fn read(&self, path: &str) -> io::Result<String> {
+        self.tree.read(path)
+    }
+
+    fn entries(&self, dir: &str) -> io::Result<Vec<(String, bool)>> {
+        self.tree.entries(dir)
+    }
+
+    fn files(&self, dir: &str) -> io::Result<Vec<String>> {
+        let mut files = self.tree.files(dir)?;
+        if !self.hidden.is_empty() {
+            files.retain(|path| self.visible(path));
+        }
+        Ok(files)
+    }
+
+    fn links(&self, dir: &str) -> io::Result<Vec<(String, Option<String>)>> {
+        let mut links = self.tree.links(dir)?;
+        if !self.hidden.is_empty() {
+            links.retain(|(path, _)| self.visible(path));
+        }
+        Ok(links)
+    }
+
+    fn ignored(&self, path: &str) -> bool {
+        self.tree.ignored(path)
+    }
+
+    fn landed(&self, dir: &str, rel: &str) -> Option<String> {
+        self.tree.landed(dir, rel)
+    }
+
+    fn found(&self, path: &str) -> Option<bool> {
+        self.tree.found(path)
+    }
+}
+
+/// What `read` makes of each view of the project `declared` (the project itself when it declares no part), each read
+/// through the tree as its part reads it ([`Masked`]), with the view it is of.
+pub fn per_view<'a, T>(
+    tree: &dyn Tree,
+    declared: &'a Declared,
+    mut read: impl FnMut(&dyn Tree, &'a Declared) -> io::Result<T>,
+) -> io::Result<Vec<(&'a Declared, T)>> {
+    declared
+        .views()
+        .into_iter()
+        .map(|view| Ok((view, read(&Masked::of(tree, view), view)?)))
+        .collect()
+}
+
 /// The entry files that are there as files, each with itself as its place. They are code outside the layers, so the
 /// walk of the layers does not find them.
 pub(crate) fn entry_files<'a>(tree: &dyn Tree, entries: &'a [Place]) -> Vec<(String, &'a Place)> {
@@ -239,6 +315,16 @@ impl<'a> Resolver<'a> {
         let at = resolved(self.tree, path);
         self.known.borrow_mut().insert(path.to_string(), at.clone());
         at
+    }
+}
+
+/// Every file in the directory `dir` and below, as [`Tree::files`] gives them: none when `dir` is not a directory by
+/// its exact name, as for a part whose root is not made yet. The root of the repository ("") is always one.
+pub fn files_in(tree: &dyn Tree, dir: &str) -> io::Result<Vec<String>> {
+    if dir.is_empty() || is_dir(tree, dir) {
+        tree.files(dir)
+    } else {
+        Ok(Vec::new())
     }
 }
 

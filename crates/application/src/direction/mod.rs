@@ -239,6 +239,7 @@ mod tests {
                 name: name.to_string(),
                 path: name.to_string(),
                 root: name.to_string(),
+                home: String::new(),
                 shared: shared.contains(name),
                 entries: Vec::new(),
                 absent: Vec::new(),

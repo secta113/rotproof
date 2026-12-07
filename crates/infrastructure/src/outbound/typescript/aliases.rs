@@ -24,10 +24,17 @@ struct Options {
     paths: Option<(Vec<(String, String)>, String)>,
 }
 
-/// The aliases of the project in `tree`. An error is a config that cannot be read at all.
+/// The aliases of the project in `tree`, which starts at its root. An error is a config that cannot be read at all.
+#[cfg(test)]
 pub fn aliases(tree: &dyn Tree) -> io::Result<Aliases> {
+    aliases_in(tree, "")
+}
+
+/// The aliases of the project in `tree` that starts at the directory `home`, from the root: a part of a repository.
+/// The paths they name are from the root of the tree. An error is a config that cannot be read at all.
+pub fn aliases_in(tree: &dyn Tree, home: &str) -> io::Result<Aliases> {
     let mut aliases = Aliases::default();
-    for name in config_names(tree)? {
+    for name in config_names(tree, home)? {
         let mut seen = Vec::new();
         let Some(options) = load(tree, &name, &mut seen, &mut aliases.problems)? else {
             continue;
@@ -49,16 +56,21 @@ pub fn aliases(tree: &dyn Tree) -> io::Result<Aliases> {
     Ok(aliases)
 }
 
-/// The `tsconfig*.json` files at the root, in the order they are read.
-fn config_names(tree: &dyn Tree) -> io::Result<Vec<String>> {
+/// The `tsconfig*.json` files at the root of the project, which is at `home`, in the order they are read.
+fn config_names(tree: &dyn Tree, home: &str) -> io::Result<Vec<String>> {
     let mut names: Vec<String> = Vec::new();
-    for (name, is_dir) in tree.entries("")? {
+    // A part whose root is not made yet has none
+    let entries = match tree.entries(home) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
+        found => found?,
+    };
+    for (name, is_dir) in entries {
         if name.starts_with("tsconfig") && name.ends_with(".json") && !is_dir {
             names.push(name);
         }
     }
     names.sort();
-    Ok(names)
+    Ok(names.into_iter().map(|name| join(home, &name)).collect())
 }
 
 /// The alias one entry of `paths` in the config `name` makes ([`Alias::from_entry`]), its target resolved against

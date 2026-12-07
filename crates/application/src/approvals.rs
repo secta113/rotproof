@@ -77,30 +77,24 @@ pub(crate) fn project(
             .cloned()
             .unwrap_or_else(|| "the declaration cannot be read".into()));
     };
-    if declared.layout.is_none() {
+    if !declared.has_layers() {
         return Ok(None);
     }
-    let mut found = crate::direction::read(tree, parsers, &declared)
-        .map_err(|e| e.to_string())?
-        .forbidden;
-    // The I/O of the inner layers is approved as an import is, by its file and the entry of the table it uses
-    found.extend(
-        crate::inner_io::problems(tree, parsers, &declared)
-            .map_err(|e| e.to_string())?
-            .forbidden,
-    );
-    // So is a raw type of the protocol layer, by its file and what it is
-    found.extend(
-        crate::raw_types::problems(tree, parsers, &declared)
-            .map_err(|e| e.to_string())?
-            .forbidden,
-    );
-    // So is the one file that writes HTML as a string, by its file and the key of its text
-    found.extend(
-        crate::raw_html::problems(tree, parsers, &declared)
-            .map_err(|e| e.to_string())?
-            .forbidden,
-    );
+    let mut found = Vec::new();
+    for (_, part) in crate::tree::per_view(tree, &declared, |tree, view| {
+        let mut found = crate::direction::read(tree, parsers, view)?.forbidden;
+        // The I/O of the inner layers is approved as an import is, by its file and the entry of the table it uses
+        found.extend(crate::inner_io::problems(tree, parsers, view)?.forbidden);
+        // So is a raw type of the protocol layer, by its file and what it is
+        found.extend(crate::raw_types::problems(tree, parsers, view)?.forbidden);
+        // So is the one file that writes HTML as a string, by its file and the key of its text
+        found.extend(crate::raw_html::problems(tree, parsers, view)?.forbidden);
+        Ok(found)
+    })
+    .map_err(|e| e.to_string())?
+    {
+        found.extend(part);
+    }
     Ok(Some((declared, found)))
 }
 

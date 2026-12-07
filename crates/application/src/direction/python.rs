@@ -4,9 +4,9 @@
 //! imports a unit as the name of its directory (`billing`), from a directory that is on its path, so an import whose
 //! first part is such a name is looked up in the directory that holds the unit (`packages/billing/src`), and lands in
 //! its layers or, `import billing` and the like, in the unit outside them. A bare layer name (`domain`) is looked up
-//! from the root, as Python does when the program starts there: it lands in the layer of a unit at the root and, where
-//! the root has none, nowhere, so what it imports is not judged. The `__init__.py` directly in a unit's directory is
-//! read too, as a place that imports no layer.
+//! from the root of the project (a part's root, for a part), as Python does when the program starts there: it lands in
+//! the layer of a unit at the root and, where the root has none, nowhere, so what it imports is not judged. The
+//! `__init__.py` directly in a unit's directory is read too, as a place that imports no layer.
 //!
 //! An import by a `protocol.inbound` file of its own unit's `domain` is judged by the names it takes, as the reader
 //! says it was written (`Source::forms`), not by the table: a module and a glob take no name, and a name is judged by
@@ -73,7 +73,7 @@ pub(super) fn python<'a>(
                 .push(misread(&path, "Python", line, &why));
         }
         for (index, (line, module)) in read.imports.into_iter().enumerate() {
-            let (target, by_unit) = path_of(&module, &imported);
+            let (target, by_unit) = path_of(&module, &imported, &declared.home);
             let at = resolver.of(&target);
             moving.read_by(from, || python_files(&at));
             let dotted = module.join(".");
@@ -110,7 +110,7 @@ pub(super) fn python<'a>(
             // A `protocol.inbound` importing its own unit's `domain` is judged by the names it takes, not by the table
             let named = landings.named(from, to, |place| {
                 let form = read.forms.get(index)?;
-                named_in(tree, &resolver, &imported, place, form)
+                named_in(tree, &resolver, &imported, &declared.home, place, form)
             })?;
             if let Some((taken, defined)) = named {
                 direction.forbidden.extend(vocabulary::judged(
@@ -133,7 +133,9 @@ pub(super) fn python<'a>(
             direction.reads.extend(read_of(from, to, &dotted));
         }
     }
-    read_moving(tree, parsers, &resolver, &imported, places, units, moving)?;
+    read_moving(
+        tree, parsers, &resolver, &imported, places, declared, moving,
+    )?;
     direction.templates = templates(
         tree,
         layout,
@@ -154,7 +156,7 @@ fn read_moving<'a>(
     resolver: &Resolver,
     imported: &BTreeMap<&str, &str>,
     places: &[&'a Place],
-    units: &'a [Unit],
+    declared: &'a Declared,
     moving: &mut Moving<'a>,
 ) -> io::Result<()> {
     for path in moving.files() {
@@ -162,23 +164,33 @@ fn read_moving<'a>(
             continue;
         };
         for (_, module) in parsers.python(&source, &path).imports {
-            let (target, _) = path_of(&module, imported);
+            let (target, _) = path_of(&module, imported, &declared.home);
             let at = resolver.of(&target);
-            moving.imports(&path, python_files(&at), landing_of(&at, places, units));
+            moving.imports(
+                &path,
+                python_files(&at),
+                landing_of(&at, places, &declared.units),
+            );
         }
     }
     Ok(())
 }
 
 /// The path a module is looked up at, from the root, and whether a unit named it: a module whose first part is the
-/// name of a unit is in the directory that holds the unit, and any other is a path from the root.
-pub(crate) fn path_of(module: &[String], imported: &BTreeMap<&str, &str>) -> (String, bool) {
+/// name of a unit is in the directory that holds the unit, and any other is a path from the root of the project, which
+/// is `home` (a part's root; "" for a project of one stack).
+pub(crate) fn path_of(
+    module: &[String],
+    imported: &BTreeMap<&str, &str>,
+    home: &str,
+) -> (String, bool) {
     match module
         .first()
         .and_then(|first| imported.get(first.as_str()))
     {
         Some(directory) => (join(directory, &module.join("/")), true),
-        None => (module.join("/"), false),
+        None if module.is_empty() => (String::new(), false),
+        None => (join(home, &module.join("/")), false),
     }
 }
 
@@ -195,10 +207,11 @@ fn named_in(
     tree: &dyn Tree,
     resolver: &Resolver,
     imported: &BTreeMap<&str, &str>,
+    home: &str,
     to: &Place,
     form: &Form,
 ) -> Option<(String, Vec<String>)> {
-    let (target, _) = path_of(&form.module, imported);
+    let (target, _) = path_of(&form.module, imported, home);
     if target.is_empty() {
         return None;
     }
@@ -230,7 +243,7 @@ fn at_root(to: Landing, units: &[Unit]) -> bool {
     match to {
         Landing::Place(place) => units
             .iter()
-            .any(|unit| unit.name == place.unit.name && unit.path.is_empty()),
+            .any(|unit| unit.name == place.unit.name && unit.at_home()),
         Landing::InUnit(_) => false,
     }
 }
@@ -245,10 +258,7 @@ pub(crate) fn package_files(
     units: &[Unit],
 ) -> io::Result<Vec<(String, Place)>> {
     let mut found = Vec::new();
-    for unit in units
-        .iter()
-        .filter(|unit| unit.declared && !unit.path.is_empty())
-    {
+    for unit in units.iter().filter(|unit| unit.declared && !unit.at_home()) {
         if !is_dir(tree, &unit.path) {
             continue;
         }

@@ -43,7 +43,7 @@ pub(super) fn typescript<'a>(
     let units = &declared.units;
     // The packages are the declared units': the implicit unit of a project that declares none is no package
     let roots = declared_roots(units);
-    let aliases = parsers.typescript_aliases(tree, &roots)?;
+    let aliases = parsers.typescript_aliases(tree, &declared.home, &roots)?;
     let mut direction = Direction {
         problems: aliases
             .problems

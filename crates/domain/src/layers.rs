@@ -659,6 +659,41 @@ impl Layout {
         join(base, inside)
     }
 
+    /// This layout for a project of this stack that starts at `root`, a directory from the root of the repository (""
+    /// is the repository's root, and the layout is then the same): every path it names, the scope, the directories it
+    /// also looks in, the paths that are no layers, where a layer and a level live, the entry file and the files
+    /// written at the root, is under `root`. The names of files it tells by (the manifest, the tests, the code) are
+    /// not paths and stay as they are, and so do the files made inside a layer, which are written from the layer.
+    pub fn rooted(&self, root: &str) -> Layout {
+        if root.is_empty() {
+            return self.clone();
+        }
+        let under = |path: &str| {
+            if path.is_empty() {
+                root.to_string()
+            } else {
+                join(root, path)
+            }
+        };
+        let mut layout = self.clone();
+        layout.scope = under(&self.scope);
+        for also in &mut layout.also_code {
+            also.scope = under(&also.scope);
+        }
+        for path in &mut layout.not_layers {
+            *path = under(path);
+        }
+        layout.layer.path = under(&self.layer.path);
+        if let Some(level) = &mut layout.level {
+            level.path = under(&level.path);
+        }
+        layout.entry = self.entry.as_deref().map(under);
+        for file in layout.files.iter_mut().chain(&mut layout.unit_root_files) {
+            file.path = under(&file.path);
+        }
+        layout
+    }
+
     /// The files this stack's toolchain needs at the root, written once: those of `unit_root_files` for a project that
     /// declares units, when the layout has any, and `files` otherwise.
     pub fn root_files(&self, units: bool) -> &[File] {
@@ -1430,5 +1465,68 @@ mod tests {
         // A Rust layout's code files are manifests; the comments are in the `.rs` files
         let rust = layout("rust", "none").unwrap();
         assert!(rust.has_comments("lib.rs") && !rust.has_comments("Cargo.toml"));
+    }
+
+    #[test]
+    fn a_layout_rooted_at_a_directory_has_every_path_under_it_and_at_the_root_is_the_layout() {
+        let table = table();
+        for (stack, ui) in [
+            ("python", "atomic"),
+            ("typescript", "atomic"),
+            ("rust", NO_UI),
+        ] {
+            let layout = layout(stack, ui).unwrap();
+            let same = layout.rooted("");
+            assert_eq!(
+                same.places(&table),
+                layout.places(&table),
+                "{stack}: no root, no change"
+            );
+            let rooted = layout.rooted("ui");
+            // The same places, each moved under the directory, and the layout's own paths with them
+            let moved = layout.places_in(&table, &rooted.scope, &UnitTag::default());
+            assert_eq!(rooted.places(&table), moved, "{stack}");
+            assert_eq!(
+                rooted.scope,
+                if layout.scope.is_empty() {
+                    "ui".to_string()
+                } else {
+                    format!("ui/{}", layout.scope)
+                }
+            );
+            assert_eq!(
+                rooted.entry,
+                layout.entry.as_ref().map(|entry| join("ui", entry)),
+                "{stack}"
+            );
+            assert!(rooted.not_layers.iter().all(|path| path.starts_with("ui/")));
+            assert!(
+                rooted
+                    .also_code
+                    .iter()
+                    .all(|also| also.scope.starts_with("ui/"))
+            );
+            assert!(rooted.files.iter().all(|file| file.path.starts_with("ui/")));
+            assert!(
+                rooted
+                    .unit_root_files
+                    .iter()
+                    .all(|file| file.path.starts_with("ui/"))
+            );
+            // What tells a file by its name is no path
+            assert_eq!(rooted.manifest, layout.manifest);
+            assert_eq!(rooted.code, layout.code);
+            // The layers of a part sit under its root, and the place of each file is found there
+            assert!(
+                rooted
+                    .places(&table)
+                    .iter()
+                    .all(|p| p.path.starts_with("ui/"))
+            );
+            assert_eq!(
+                rooted.is_code_in("ui/src", "a.ts"),
+                layout.is_code_in("src", "a.ts")
+            );
+        }
     }
 }

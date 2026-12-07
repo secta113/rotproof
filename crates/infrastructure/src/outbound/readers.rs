@@ -38,8 +38,13 @@ impl Parsers for Readers {
         crate::outbound::typescript::read(source, path)
     }
 
-    fn typescript_aliases(&self, tree: &dyn Tree, roots: &[String]) -> io::Result<Aliases> {
-        crate::outbound::typescript::aliases(tree, roots)
+    fn typescript_aliases(
+        &self,
+        tree: &dyn Tree,
+        home: &str,
+        roots: &[String],
+    ) -> io::Result<Aliases> {
+        crate::outbound::typescript::aliases(tree, home, roots)
     }
 
     fn manifest(&self, source: &str) -> Result<Manifest, (usize, String)> {
@@ -139,8 +144,13 @@ impl<P: Parsers> Parsers for Remembering<P> {
         })
     }
 
-    fn typescript_aliases(&self, tree: &dyn Tree, roots: &[String]) -> io::Result<Aliases> {
-        self.inner.typescript_aliases(tree, roots)
+    fn typescript_aliases(
+        &self,
+        tree: &dyn Tree,
+        home: &str,
+        roots: &[String],
+    ) -> io::Result<Aliases> {
+        self.inner.typescript_aliases(tree, home, roots)
     }
 
     fn manifest(&self, source: &str) -> Result<Manifest, (usize, String)> {
@@ -186,8 +196,13 @@ mod tests {
             Readers.typescript(source, path)
         }
 
-        fn typescript_aliases(&self, tree: &dyn Tree, roots: &[String]) -> io::Result<Aliases> {
-            Readers.typescript_aliases(tree, roots)
+        fn typescript_aliases(
+            &self,
+            tree: &dyn Tree,
+            home: &str,
+            roots: &[String],
+        ) -> io::Result<Aliases> {
+            Readers.typescript_aliases(tree, home, roots)
         }
 
         fn manifest(&self, source: &str) -> Result<Manifest, (usize, String)> {

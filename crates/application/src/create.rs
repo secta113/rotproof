@@ -51,6 +51,10 @@ pub fn create(tree: &dyn Tree, out: &dyn Writer, name: &str, yes: bool) -> Resul
     )
 }
 
+/// What `rotproof create` and `rotproof init` say of a project that declares parts, whose layers and files they do not
+/// make or bring up to date yet: `rotproof check` reads it as it reads any other.
+pub const NOT_MADE_FOR_PARTS: &str = "the declaration has [[part]] tables, and rotproof create and rotproof init do not make or upgrade the files of a project with parts yet: make the layers of each part by hand, where its stack puts them under the part's root (rotproof guide --stack <stack> lists them), and rotproof check says what is missing";
+
 /// What `rotproof create` does after an upgrade, never making a layer: the fields the declaration lacks, the files
 /// Rotproof generates, and the records skeleton and the project's files where they are missing. A layer that is
 /// missing stays missing, for `rotproof check` to name.
@@ -65,6 +69,9 @@ pub fn refresh(tree: &dyn Tree, out: &dyn Writer, name: &str) -> Result<Made, St
 fn make(tree: &dyn Tree, out: &dyn Writer, name: &str, mode: Layers) -> Result<Made, String> {
     let mut made = Made::default();
     let (declared, completed) = read_declared(tree)?;
+    if declared.is_parted() {
+        return Err(NOT_MADE_FOR_PARTS.to_string());
+    }
     let layers = to_make(tree, &declared, mode)?;
     // Known before anything is written: an entry file with no place for its package stops the run
     let packages = if mode == Layers::Leave {

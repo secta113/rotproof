@@ -12,7 +12,7 @@
 use std::collections::BTreeSet;
 use std::io;
 
-use crate::tree::is_file;
+use crate::tree::{files_in, is_file};
 use domain::declaration::Declared;
 use domain::layers::Language;
 use domain::locked::{CONFIG, Environment, VENV, is_lock, no_lock, no_manifest};
@@ -29,7 +29,7 @@ pub fn problems(tree: &dyn Tree, declared: &Declared) -> io::Result<Vec<String>>
     if layout.language != Language::Python {
         return Ok(Vec::new());
     }
-    let files = tree.files("")?;
+    let files = files_in(tree, &declared.home)?;
     let locks: BTreeSet<&str> = files
         .iter()
         .filter(|path| is_lock(file_name(path)))
@@ -44,7 +44,7 @@ pub fn problems(tree: &dyn Tree, declared: &Declared) -> io::Result<Vec<String>>
         if !is_file(tree, &manifest) {
             found.push((manifest.clone(), no_manifest(root, &layout.manifest)));
         }
-        if !locked_at_or_above(&locks, root) {
+        if !locked_at_or_above(&locks, root, &declared.home) {
             found.push((manifest, no_lock(root, &layout.manifest)));
         }
     }
@@ -54,26 +54,27 @@ pub fn problems(tree: &dyn Tree, declared: &Declared) -> io::Result<Vec<String>>
     Ok(found.into_iter().map(|(_, said)| said).collect())
 }
 
-/// Whether a lock file is in `dir` or in a directory above it.
-fn locked_at_or_above(locks: &BTreeSet<&str>, dir: &str) -> bool {
+/// Whether a lock file is in `dir` or in a directory above it, up to the directory `home` the project starts at.
+fn locked_at_or_above(locks: &BTreeSet<&str>, dir: &str, home: &str) -> bool {
     let mut at = dir;
     loop {
         if locks.contains(at) {
             return true;
         }
-        if at.is_empty() {
+        if at == home || at.is_empty() {
             return false;
         }
         at = parent(at);
     }
 }
 
-/// The directories the walk reaches: the root, and each directory that holds a file it gives, or holds one that does.
-fn walked(files: &[String]) -> BTreeSet<&str> {
-    let mut dirs = BTreeSet::from([""]);
+/// The directories the walk reaches: the root of the project, which is `home`, and each directory that holds a file it
+/// gives, or holds one that does.
+fn walked<'a>(files: &'a [String], home: &'a str) -> BTreeSet<&'a str> {
+    let mut dirs = BTreeSet::from([home]);
     for file in files {
         let mut at = parent(file);
-        while !at.is_empty() && dirs.insert(at) {
+        while at != home && !at.is_empty() && dirs.insert(at) {
             at = parent(at);
         }
     }
@@ -89,7 +90,7 @@ fn environments(
     locks: &BTreeSet<&str>,
 ) -> Vec<(String, String)> {
     let mut found = Vec::new();
-    for dir in walked(files) {
+    for dir in walked(files, &declared.home) {
         // A directory that cannot be listed holds no environment that can be told of
         let Ok(entries) = tree.entries(dir) else {
             continue;

@@ -10,7 +10,8 @@ use super::counted;
 /// that each layer holds (the layers with code, the larger first, then the entry files, `moving` and `unchecked` when
 /// they hold some, so that the shares are of one whole),
 /// and a line for what is nothing: the layers with no code at all, and a `domain` that defines types and no function
-/// (or holds code and defines neither). A project that declares no unit has no unit's name in them.
+/// (or holds code and defines neither). A project that declares no unit has no unit's name in them. The lines are of
+/// the units given: the caller of a part leads them with the part's name.
 pub fn summary(units: &[UnitSizes]) -> Vec<String> {
     let mut lines = Vec::new();
     for unit in units {
@@ -68,8 +69,14 @@ pub fn detail(units: &[UnitSizes], none: &str) -> Vec<String> {
         "lines of code (not counted: blank lines, comments, tests); share: of the total row"
             .to_string(),
     ];
+    let mut part = "";
     for unit in units {
         lines.push(String::new());
+        // The units of a part of a project that declares parts come under the part's root, once
+        if unit.part != part {
+            part = &unit.part;
+            lines.push(format!("part {part}:"));
+        }
         if !unit.name.is_empty() {
             lines.push(format!("unit {}:", unit.name));
         }
@@ -307,6 +314,7 @@ mod tests {
 
     fn unit(name: &str, parts: Vec<Size>, domain_defines: Option<Defined>) -> UnitSizes {
         UnitSizes {
+            part: String::new(),
             name: name.to_string(),
             parts,
             domain_defines,

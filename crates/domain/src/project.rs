@@ -412,6 +412,7 @@ mod tests {
                 declined: Vec::new(),
                 dependencies: Default::default(),
                 units: Vec::new(),
+                parts: Vec::new(),
             })
             .unwrap();
             let (files, not_written) = project_files(&declared, "x", &[], &PythonTree::default());

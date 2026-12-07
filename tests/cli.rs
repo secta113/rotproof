@@ -11975,3 +11975,540 @@ fn init_tells_a_project_that_pins_what_the_check_fails_once_it_crosses_the_versi
         stdout(&out)
     );
 }
+
+// --- Parts: a repository whose code is in more than one stack ---
+
+/// A project of one stack as `rotproof create` makes it, its files up to this version of Rotproof and its agent
+/// pointed at the guide, so that it passes the check as made. A Python project gets the manifest and the lock file at
+/// its root, which `rotproof create` leaves to the project.
+fn made(stack: &str, ui: &str) -> tempfile::TempDir {
+    let root = tempfile::tempdir().unwrap();
+    let r = root_arg(root.path());
+    let out = run(&["--root", &r, "init", "--stack", stack, "--ui-design", ui]);
+    assert!(out.status.success(), "{}", stdout(&out));
+    // Answered before the layers are made, as `rotproof create` asks the question until it is
+    point_at_the_guide(root.path());
+    let out = create(&["--root", &r, "create", "--yes"]);
+    assert!(out.status.success(), "{}", stdout(&out));
+    if stack == "python" {
+        locked(root.path(), &[""]);
+    }
+    root
+}
+
+/// `files` written under `root`, each from its path.
+fn plant(root: &Path, files: &[(&str, &str)]) {
+    for (path, text) in files {
+        let at = root.join(path);
+        fs::create_dir_all(at.parent().unwrap()).unwrap();
+        fs::write(at, text).unwrap();
+    }
+}
+
+/// `from` and everything in it copied to `to`.
+fn copy_all(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_all(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+/// The declaration of a project whose parts are `parts`, with what a project of parts keeps at the top.
+fn parts_declaration(parts: &str) -> String {
+    format!(
+        "areas = []\nfiles = \"{}\"\ndeclined = []\n\n{parts}",
+        env!("CARGO_PKG_VERSION")
+    )
+}
+
+/// `project`, a project of one stack, moved into the part `root` of a repository that declares it as a part: its
+/// layers and its manifest are under `root`, and what a repository has once (`docs/`, `.rotproof/`, the guide pointer)
+/// stays at the root.
+fn as_part(
+    project: &Path,
+    layers: &[&str],
+    root: &str,
+    stack: &str,
+    ui: &str,
+) -> tempfile::TempDir {
+    let repository = tempfile::tempdir().unwrap();
+    copy_all(project, repository.path());
+    for layer in layers {
+        let to = repository.path().join(root).join(layer);
+        fs::create_dir_all(to.parent().unwrap()).unwrap();
+        fs::rename(repository.path().join(layer), to).unwrap();
+    }
+    fs::write(
+        repository.path().join(".config/rotproof.toml"),
+        parts_declaration(&format!(
+            "[[part]]\nroot = \"{root}\"\nstack = \"{stack}\"\nui_design = \"{ui}\"\n"
+        )),
+    )
+    .unwrap();
+    repository
+}
+
+/// What a check of a repository with parts says, as a project of one stack would say it: the name of the part and its
+/// directory taken out of every line.
+fn without_the_part(said: &str, part: &str, directory: &str) -> String {
+    said.replace(&format!("part {part}: "), "")
+        .replace(directory, "")
+}
+
+#[test]
+fn a_typescript_project_under_the_root_of_a_part_has_the_same_findings_naming_the_part() {
+    let project = made("typescript", "atomic");
+    let p = project.path();
+    plant(
+        p,
+        &[
+            (
+                "src/domain/a.ts",
+                "import { b } from '../infrastructure/outbound/b';\n// TODO: later\n",
+            ),
+            ("src/infrastructure/outbound/b.ts", "export const b = 1;\n"),
+            // An alias, read from the part's own `tsconfig.json`
+            (
+                "tsconfig.json",
+                "{\"compilerOptions\": {\"baseUrl\": \".\", \"paths\": {\"@/*\": [\"src/*\"]}}}\n",
+            ),
+            (
+                "src/domain/c.ts",
+                "import { b } from '@/infrastructure/outbound/b';\n",
+            ),
+            (
+                "src/protocol/inbound/p.ts",
+                "import fs from 'node:fs';\nexport type T = any;\nexport const f = fs;\n",
+            ),
+        ],
+    );
+    let (code, one) = checked(p);
+    assert_eq!(code, Some(1), "{one}");
+    for heading in [
+        "the layers import only what",
+        "the inner layers do no I/O",
+        "no comment holds TODO",
+    ] {
+        assert!(one.contains(heading), "{heading}: {one}");
+    }
+    assert!(
+        one.contains("  src/domain/c.ts:1: imports @/infrastructure/outbound/b"),
+        "{one}"
+    );
+    let repository = as_part(p, &["src", "tsconfig.json"], "ui", "typescript", "atomic");
+    let (code, parted) = checked(repository.path());
+    assert_eq!(code, Some(1), "{parted}");
+    // Every line of a finding names the part and the paths are under its root, and nothing else differs
+    assert!(
+        parted.contains("  part ui: ui/src/domain/a.ts:1: imports ../infrastructure/outbound/b"),
+        "{parted}"
+    );
+    assert!(
+        parted.contains("  part ui: ui/src/protocol/inbound/p.ts:1: "),
+        "{parted}"
+    );
+    assert!(
+        parted.contains("  part ui: ui/src/domain/a.ts:2\n"),
+        "{parted}"
+    );
+    assert_eq!(without_the_part(&parted, "ui", "ui/"), one);
+    // The same declaration with the part's code at the root is not the same project: no part, no prefix
+    assert!(!one.contains("part "), "{one}");
+}
+
+/// A Python manifest that pins another Rotproof than this one and lists nothing the code imports.
+const PYTHON_MANIFEST: &str = "[project]\nname = \"x\"\ndependencies = []\n\n[dependency-groups]\ndev = [\"rotproof==0.0.1\"]\n";
+
+#[test]
+fn a_python_project_under_the_root_of_a_part_has_the_same_findings_naming_the_part() {
+    let project = made("python", "none");
+    let p = project.path();
+    plant(
+        p,
+        &[
+            ("domain/a.py", "import infrastructure.db\n# TODO: later\n"),
+            ("domain/e.py", "import os\nx = os.environ['A']\n"),
+            ("infrastructure/outbound/d.py", "import requests\n"),
+            ("scripts/run.py", "x = 1\n"),
+        ],
+    );
+    // The manifest lists no `requests`, and pins another Rotproof than this one
+    fs::write(p.join("pyproject.toml"), PYTHON_MANIFEST).unwrap();
+    let (code, one) = checked(p);
+    assert_eq!(code, Some(1), "{one}");
+    assert!(
+        one.contains("pyproject.toml:6: pins rotproof 0.0.1"),
+        "{one}"
+    );
+    assert!(
+        one.contains("imports requests, which needs the package requests, and pyproject.toml does not list it"),
+        "{one}"
+    );
+    // Its manifest and lock file are the part's, at its root
+    let repository = as_part(
+        p,
+        &[
+            "application",
+            "composition",
+            "domain",
+            "infrastructure",
+            "protocol",
+            "scripts",
+        ],
+        "server",
+        "python",
+        "none",
+    );
+    fs::remove_file(repository.path().join("uv.lock")).unwrap();
+    locked(repository.path(), &["server"]);
+    fs::rename(
+        repository.path().join("uv.lock"),
+        repository.path().join("server/uv.lock"),
+    )
+    .unwrap();
+    fs::write(
+        repository.path().join("server/pyproject.toml"),
+        PYTHON_MANIFEST,
+    )
+    .unwrap();
+    let (code, parted) = checked(repository.path());
+    assert_eq!(code, Some(1), "{parted}");
+    assert!(
+        parted.contains("  part server: server/domain/a.py:1: imports infrastructure.db"),
+        "{parted}"
+    );
+    assert!(
+        parted.contains("  part server: server/domain/e.py:2:"),
+        "{parted}"
+    );
+    assert!(
+        parted.contains("code outside the layers: server/scripts"),
+        "{parted}"
+    );
+    // A bare module name is looked up from the part's root: `infrastructure.db` is in the layer of the part
+    assert_eq!(without_the_part(&parted, "server", "server/"), one);
+}
+
+/// A Python project at the root and a TypeScript project in `ui/`: a server beside its front end.
+fn server_and_front_end() -> tempfile::TempDir {
+    let python = made("python", "none");
+    let typescript = made("typescript", "atomic");
+    let repository = as_part(python.path(), &[], ".", "python", "none");
+    copy_all(
+        &typescript.path().join("src"),
+        &repository.path().join("ui/src"),
+    );
+    fs::write(
+        repository.path().join(".config/rotproof.toml"),
+        parts_declaration(
+            "[[part]]\nroot = \".\"\nstack = \"python\"\nui_design = \"none\"\n\n\
+             [[part]]\nroot = \"ui\"\nstack = \"typescript\"\nui_design = \"atomic\"\n",
+        ),
+    )
+    .unwrap();
+    repository
+}
+
+#[test]
+fn a_part_inside_another_is_read_by_its_own_stack_alone_and_a_finding_is_said_once_by_its_part() {
+    let repository = server_and_front_end();
+    let r = repository.path();
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(said.contains("part ui: tests: "), "{said}");
+    // Python reads every `.py` file of the root, and this one is in the part inside it
+    plant(
+        r,
+        &[
+            ("ui/tools/gen.py", "import os\n# TODO: gen\n"),
+            ("domain/a.py", "import infrastructure.db\n"),
+            ("ui/src/domain/a.ts", "// TODO: ui\nexport const a = 1;\n"),
+        ],
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    let count = |text: &str| said.matches(text).count();
+    assert_eq!(
+        count("  part .: domain/a.py:1: imports infrastructure.db"),
+        1,
+        "{said}"
+    );
+    assert_eq!(count("  part ui: ui/src/domain/a.ts:1\n"), 1, "{said}");
+    assert!(!said.contains("ui/tools"), "{said}");
+    // Every finding is of one part: nothing is said twice, nor about the other's files
+    assert!(
+        !said.contains("part .: ui/") && !said.contains("part ui: domain/"),
+        "{said}"
+    );
+    // The repository's own files are read once, whatever the parts: the one list of what `unchecked` names
+    fs::write(
+        r.join(".config/rotproof.toml"),
+        parts_declaration(
+            "unchecked = [\"nowhere\"]\n\n[[part]]\nroot = \".\"\nstack = \"python\"\nui_design = \"none\"\n\n\
+             [[part]]\nroot = \"ui\"\nstack = \"typescript\"\nui_design = \"atomic\"\n",
+        ),
+    )
+    .unwrap();
+    let (_, said) = checked(r);
+    assert_eq!(
+        said.matches("unchecked lists nowhere, which does not exist")
+            .count(),
+        1,
+        "{said}"
+    );
+    // With the front end no part, Python reads what is in `ui/` as its own
+    fs::write(
+        r.join(".config/rotproof.toml"),
+        parts_declaration("[[part]]\nroot = \".\"\nstack = \"python\"\nui_design = \"none\"\n"),
+    )
+    .unwrap();
+    let (_, said) = checked(r);
+    assert!(said.contains("code outside the layers: ui"), "{said}");
+}
+
+#[test]
+fn a_rust_workspace_and_the_front_end_of_a_tauri_app_each_report_their_own_findings_once() {
+    let rust = made("rust", "none");
+    let typescript = made("typescript", "atomic");
+    let repository = as_part(rust.path(), &[], ".", "rust", "none");
+    let r = repository.path();
+    copy_all(&typescript.path().join("src"), &r.join("ui/src"));
+    fs::write(
+        r.join(".config/rotproof.toml"),
+        parts_declaration(
+            "[[part]]\nroot = \".\"\nstack = \"rust\"\nui_design = \"none\"\n\n\
+             [[part]]\nroot = \"ui\"\nstack = \"typescript\"\nui_design = \"atomic\"\n",
+        ),
+    )
+    .unwrap();
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+    // The lines said on every run are said once for each part that has them, each naming it
+    assert!(said.contains("part .: sizes: "), "{said}");
+    assert!(said.contains("part ui: sizes: "), "{said}");
+    assert!(
+        said.contains("part ui: tests: 0 files read as tests"),
+        "{said}"
+    );
+    assert!(!said.contains("part .: tests:"), "{said}");
+    plant(
+        r,
+        &[
+            (
+                "crates/domain/src/lib.rs",
+                "//! The domain.\nuse std::fs;\npub fn f() { let _ = fs::read(\"x\"); }\n",
+            ),
+            (
+                "ui/src/domain/a.ts",
+                "import fs from 'node:fs';\nexport const f = fs;\n",
+            ),
+        ],
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    let count = |text: &str| said.matches(text).count();
+    assert_eq!(
+        count("  part .: crates/domain/src/lib.rs:2: move the I/O"),
+        1,
+        "{said}"
+    );
+    assert_eq!(
+        count("  part ui: ui/src/domain/a.ts:1: move the I/O"),
+        1,
+        "{said}"
+    );
+    // The workspace is the Rust part's, with the crates of its layers: the front end holds none
+    assert!(!said.contains("part .: ui/"), "{said}");
+    assert_eq!(count("the inner layers do no I/O"), 1, "{said}");
+}
+
+#[test]
+fn a_declaration_of_parts_that_cannot_be_read_says_every_reason_before_the_tree_is_looked_at() {
+    let repository = tempfile::tempdir().unwrap();
+    let r = repository.path();
+    plant(
+        r,
+        &[(
+            ".config/rotproof.toml",
+            &parts_declaration(
+                "stack = \"rust\"\n\n[[part]]\nroot = \"ui/\"\nstack = \"none\"\n\n\
+                 [[part]]\nroot = \"ui\"\nstack = \"typescript\"\nui_design = \"none\"\n\n\
+                 [[part]]\nroot = \"./api\"\nstack = \"python\"\nui_design = \"none\"\n",
+            ),
+        )],
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    for line in [
+        "stack at the top, and the project declares parts",
+        "part has root \"./api\"",
+        "two parts have root \"ui\"",
+        "part ui has stack = \"none\", which has no layers",
+    ] {
+        assert!(said.contains(line), "{line}: {said}");
+    }
+    // A declaration with no part and no stack fails as it did
+    plant(r, &[(".config/rotproof.toml", "areas = []\n")]);
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains(".config/rotproof.toml: missing field `stack`"),
+        "{said}"
+    );
+}
+
+#[test]
+fn rotproof_create_and_init_make_nothing_for_a_project_with_parts_and_say_so() {
+    let repository = server_and_front_end();
+    let r = root_arg(repository.path());
+    let before = fs::read_to_string(repository.path().join(".config/rotproof.toml")).unwrap();
+    for args in [["create", "--yes"].as_slice(), ["init"].as_slice()] {
+        let mut all = vec!["--root", r.as_str()];
+        all.extend_from_slice(args);
+        let out = run(&all);
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            said.contains("do not make or upgrade the files of a project with parts yet"),
+            "{said}"
+        );
+    }
+    assert_eq!(
+        fs::read_to_string(repository.path().join(".config/rotproof.toml")).unwrap(),
+        before
+    );
+    assert!(!repository.path().join("ui/src/main.tsx").exists());
+}
+
+#[test]
+fn the_sizes_of_a_project_with_parts_are_a_table_for_each_part_and_the_approvals_are_one_file() {
+    let repository = server_and_front_end();
+    let r = repository.path();
+    let out = run(&["--root", &root_arg(r), "sizes"]);
+    assert_eq!(out.status.code(), Some(0));
+    let said = stdout(&out);
+    let at = |text: &str| said.find(text).unwrap_or_else(|| panic!("{text}: {said}"));
+    assert!(at("part .:") < at("part ui:"), "{said}");
+    assert_eq!(
+        said.lines()
+            .filter(|line| line.starts_with("part "))
+            .count(),
+        2,
+        "{said}"
+    );
+    // An approval is by a file of the repository and what it imports, whichever part holds the file
+    plant(
+        r,
+        &[(
+            "ui/src/domain/a.ts",
+            "import { b } from '../infrastructure/outbound/b';\n",
+        )],
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    let out = approve_with_git(
+        r,
+        Some("[user]\n\tname = Someone\n"),
+        &[
+            "ui/src/domain/a.ts",
+            "../infrastructure/outbound/b",
+            "--reason",
+            "kept",
+        ],
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(
+        said.contains("approved in .config/rotproof-approved.toml (1):"),
+        "{said}"
+    );
+    // Once the file imports nothing, the approval matches nothing: said once, as about the repository's own file
+    plant(r, &[("ui/src/domain/a.ts", "export const a = 1;\n")]);
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert_eq!(
+        said.matches("approved, but no such forbidden import")
+            .count(),
+        1,
+        "{said}"
+    );
+}
+
+#[test]
+fn what_is_said_on_every_run_of_the_code_comes_from_every_part_and_the_listed_todos_are_one_list() {
+    let repository = server_and_front_end();
+    let r = repository.path();
+    fs::write(
+        r.join(".config/rotproof.toml"),
+        parts_declaration(
+            "moving = [\"legacy\", \"ui/legacy\"]\ntodo_link = \"number\"\n\n\
+             [[part]]\nroot = \".\"\nstack = \"python\"\nui_design = \"none\"\n\n\
+             [[part]]\nroot = \"ui\"\nstack = \"typescript\"\nui_design = \"atomic\"\n",
+        ),
+    )
+    .unwrap();
+    plant(
+        r,
+        &[
+            ("legacy/old.py", "import os\n"),
+            ("ui/legacy/old.ts", "export const old = 1;\n"),
+            (
+                "ui/src/domain/a.ts",
+                "// TODO(#7): ui\nexport const a = 1;\n",
+            ),
+            ("domain/a.py", "# TODO(#3): python\n"),
+        ],
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+    // The code that is moving is each part's, by the language it is read as
+    assert!(
+        said.contains("part .: moving: 1 file is not in a layer yet"),
+        "{said}"
+    );
+    assert!(
+        said.contains("part ui: moving: 1 file is not in a layer yet"),
+        "{said}"
+    );
+    // The comments tied to an issue are one list, in the order of the paths
+    let at = |text: &str| said.find(text).unwrap_or_else(|| panic!("{text}: {said}"));
+    assert!(said.contains("linked TODO (2)"), "{said}");
+    assert!(at("domain/a.py:1") < at("ui/src/domain/a.ts:1"), "{said}");
+}
+
+#[test]
+fn a_layer_a_part_lacks_is_said_with_its_part_and_is_made_by_hand() {
+    let repository = tempfile::tempdir().unwrap();
+    let r = repository.path();
+    plant(
+        r,
+        &[(
+            ".config/rotproof.toml",
+            &parts_declaration(
+                "[[part]]\nroot = \"ui\"\nstack = \"typescript\"\nui_design = \"none\"\n",
+            ),
+        )],
+    );
+    point_at_the_guide(r);
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains(
+            "  part ui: domain is missing: ui/src/domain/ (make it, or declare it in absent in .config/rotproof.toml)"
+        ),
+        "{said}"
+    );
+    assert!(!said.contains("is missing: ui/src/domain/ (run"), "{said}");
+}

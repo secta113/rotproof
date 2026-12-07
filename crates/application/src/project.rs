@@ -23,6 +23,12 @@ pub fn guide_for(tree: &dyn Tree, stack: Option<&str>, ui: Option<&str>) -> Resu
         None => {
             let stacks = known_stacks().join(", ");
             match parsed(tree).map_err(|e| e.to_string())? {
+                Some(Ok(declaration)) if !declaration.parts.is_empty() => {
+                    return Err(format!(
+                        "{DECLARATION} declares parts, each of a stack of its own: name the stack with --stack \
+                         ({stacks})"
+                    ));
+                }
                 Some(Ok(declaration)) => (declaration.stack, declaration.ui),
                 None => {
                     return Err(format!(

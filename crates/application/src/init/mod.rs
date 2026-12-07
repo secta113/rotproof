@@ -83,6 +83,9 @@ fn upgrade(
     // A declaration written before the field was renamed is read as renamed, and written so once nothing refuses
     let renamed = renamed_ui(&text);
     let declared = fields(renamed.as_deref().unwrap_or(&text))?;
+    if declared.parts {
+        return Err(crate::create::NOT_MADE_FOR_PARTS.to_string());
+    }
     if let (Some(named), Some(declared)) = (stack, &declared.stack)
         && named != declared
     {

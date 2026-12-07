@@ -13,7 +13,7 @@ use std::process::ExitCode;
 
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use protocol::inbound::{
-    BaselinePruned, Baselined, Commands, Initialized, LogEntry, Made, Names, NewDocument,
+    BaselinePruned, Baselined, Commands, Initialized, LogEntry, Made, Names, NewDocument, PartLines,
 };
 
 use super::help::{ALARM_QUESTIONS, CHECK_HELP, QUESTIONS, START};
@@ -619,38 +619,22 @@ fn check(commands: &dyn Commands, names: &Names, root: &Path) -> Result<bool, St
     for line in linked_lines(&report.linked) {
         println!("{line}");
     }
-    // The code that is moving is counted on every run, and nothing fails for it
-    if let Some(moving) = &report.moving {
-        for line in moving_lines(moving, names.declaration) {
-            println!("{line}");
-        }
-    }
-    // What the inner layers read of the code no check reads, on every run: the I/O hidden in a helper there is seen by
-    // none, so the import of it is listed
-    for line in outside_lines(&report.outside) {
-        println!("{line}");
-    }
-    // How the references between templates were read, on every run: what the check assumed is not for a reader to guess
-    if let Some(templates) = &report.templates {
-        for line in template_lines(templates) {
-            println!("{line}");
-        }
-    }
-    // How many files were read as tests, on every run: a name that matches nothing is seen as a zero, and not as tests
-    // that were read as code
-    if let Some(tests) = &report.tests {
-        println!("{}", test_line(tests));
-    }
-    // The share of the lines of code each layer holds, on every run: a number is said and no verdict
-    if let Some(found) = &report.sizes {
-        for line in sizes::summary(&found.units) {
-            println!("{line}");
-        }
-    }
-    // The methods the net of method names leaves out, on every run: the project's own method of the same name is not
-    // the standard library's, and what is left out is not left out silently
-    if let Some(line) = &report.io_net {
-        println!("{line}");
+    // What is said of the code on every run: of the project, or, when it declares parts, of each part in turn
+    said_of_code(
+        names,
+        "",
+        &PartLines {
+            part: String::new(),
+            moving: report.moving.clone(),
+            outside: report.outside.clone(),
+            templates: report.templates.clone(),
+            tests: report.tests.clone(),
+            sizes: report.sizes.clone(),
+            io_net: report.io_net.clone(),
+        },
+    );
+    for part in &report.parts {
+        said_of_code(names, &format!("part {}: ", part.part), part);
     }
     // A warning: printed on every run, under the heading of its kind, and failing nothing
     for (heading, details) in warnings(&report.warnings) {
@@ -680,6 +664,47 @@ fn check(commands: &dyn Commands, names: &Names, root: &Path) -> Result<bool, St
         }
     }
     Ok(found.is_empty())
+}
+
+/// Print what `rotproof check` says of the code on every run, as one part (or the project of one stack, with no `lead`)
+/// has it, apart from the findings: each line that starts a block, which `lead` names the part of.
+fn said_of_code(names: &Names, lead: &str, lines: &PartLines) {
+    let say = |line: String| {
+        // A line that continues the one above is indented, and says whose it is by it
+        if line.starts_with(' ') || line.is_empty() {
+            println!("{line}");
+        } else {
+            println!("{lead}{line}");
+        }
+    };
+    // The code that is moving is counted on every run, and nothing fails for it
+    if let Some(moving) = &lines.moving {
+        moving_lines(moving, names.declaration)
+            .into_iter()
+            .for_each(&say);
+    }
+    // What the inner layers read of the code no check reads, on every run: the I/O hidden in a helper there is seen by
+    // none, so the import of it is listed
+    outside_lines(&lines.outside).into_iter().for_each(&say);
+    // How the references between templates were read, on every run: what the check assumed is not for a reader to guess
+    if let Some(templates) = &lines.templates {
+        template_lines(templates).into_iter().for_each(&say);
+    }
+    // How many files were read as tests, on every run: a name that matches nothing is seen as a zero, and not as tests
+    // that were read as code
+    if let Some(tests) = &lines.tests {
+        say(test_line(tests));
+    }
+    // The share of the lines of code each layer holds, on every run: a number is said and no verdict. The units of a
+    // part name it themselves
+    if let Some(found) = &lines.sizes {
+        sizes::summary(&found.units).into_iter().for_each(&say);
+    }
+    // The methods the net of method names leaves out, on every run: the project's own method of the same name is not
+    // the standard library's, and what is left out is not left out silently
+    if let Some(line) = &lines.io_net {
+        say(line.clone());
+    }
 }
 
 /// Print the lines of code each layer holds, unit by unit, as `rotproof sizes`.

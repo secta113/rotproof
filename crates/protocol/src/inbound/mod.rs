@@ -219,6 +219,9 @@ pub struct ImportShare {
 /// The size of the code of one unit of a project.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnitSizes {
+    /// The root of the part the unit is in, as the declaration writes it (`ui`, `.`): empty for a project that declares
+    /// no part
+    pub part: String,
     /// The unit's name: empty for a project that declares no unit
     pub name: String,
     /// The layers (each followed by its levels), then the entry files, `moving` and `unchecked`
@@ -280,6 +283,24 @@ pub struct Report {
     /// `stale_after` has come, with what to do, and a comment that may make the type checker check less
     /// (`# pyright: basic`), as `path:line` and the line under it
     pub warnings: Vec<Warning>,
+    /// What is said on every run of each part of a project that declares parts, in place of the lines above that hold
+    /// one part's (`moving`, `outside`, `templates`, `tests`, `sizes` and `io_net`), which such a project leaves empty.
+    /// Empty for a project that declares none
+    pub parts: Vec<PartLines>,
+}
+
+/// What `rotproof check` says on every run of one part of a project that declares parts, apart from the findings: the
+/// lines [`Report`] has for a project of one stack, each about this part alone.
+#[derive(Debug, Default)]
+pub struct PartLines {
+    /// The root of the part, as the declaration writes it: `ui`, `.`
+    pub part: String,
+    pub moving: Option<Moving>,
+    pub outside: Vec<String>,
+    pub templates: Option<Templates>,
+    pub tests: Option<TestFiles>,
+    pub sizes: Option<Sizes>,
+    pub io_net: Option<String>,
 }
 
 /// What `rotproof index` did.
