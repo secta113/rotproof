@@ -399,13 +399,37 @@ fn write_project(
     }
     let crates = crates_in(tree, declared, &made_crates[0]);
     let (files, not_written) = project_files(declared, name, &crates, &python_tree(tree, ""));
+    let kept = entries_kept_out(tree, declared);
     for (path, text) in files {
-        if tree.found(path).is_none() {
+        if tree.found(path).is_none() && !kept.iter().any(|entry| entry == path) {
             write(out, path, &text, made)?;
         }
     }
     made.not_written = not_written;
     Ok(())
+}
+
+/// The entry files the root files of a layout hold (Rust's `src/main.rs`) that are not written, in each part: such an
+/// entry is the root package's, and goes only with the manifest beside it. A manifest that is there is the project's,
+/// and so is that root: a workspace with no package (the form of a Tauri app) would get an entry with no package,
+/// which the check fails, and a package of a library a binary it never had. The implicit unit's entry is optional, so
+/// the check asks for none.
+fn entries_kept_out(tree: &dyn Tree, declared: &Declared) -> Vec<String> {
+    declared
+        .views()
+        .into_iter()
+        .filter_map(|view| {
+            let layout = view.layout.as_ref()?;
+            let entry = layout.entry.as_ref()?;
+            let units = !view.declaration.units.is_empty();
+            let at_root = layout
+                .root_files(units)
+                .iter()
+                .any(|file| &file.path == entry);
+            let manifest = join(&view.home, &layout.manifest);
+            (at_root && tree.found(&manifest).is_some()).then(|| entry.clone())
+        })
+        .collect()
 }
 
 /// The files of a project that declares parts, each once and where it is not there yet. What the project was told of
@@ -430,7 +454,11 @@ fn write_parted_project(
         .collect();
     let parted = parted_files(declared, name, &trees, install.chosen);
     let mut left: Vec<String> = parted.not_written.into_iter().collect();
+    let kept = entries_kept_out(tree, declared);
     for (path, text) in parted.files {
+        if kept.contains(&path) {
+            continue;
+        }
         if tree.found(&path).is_none() {
             write(out, &path, &text, made)?;
         } else if let Some(named) = install.named.filter(|_| path == WORKFLOW) {
@@ -738,6 +766,42 @@ mod tests {
             create(&tree, &tree, "project", true, None).unwrap();
             assert_eq!(tree.text(path).as_deref(), Some("mine\n"), "{stack}");
         }
+    }
+
+    #[test]
+    fn the_entry_of_the_root_package_is_written_only_with_its_manifest() {
+        let declaration = "stack = \"rust\"\nareas = [\"a\"]\nui_design = \"none\"\n";
+        // Neither is there: the package and its entry are written together
+        let tree = Fake::new(&[(DECLARATION, declaration)]);
+        create(&tree, &tree, "project", true, None).unwrap();
+        assert!(tree.text("Cargo.toml").unwrap().contains("[package]"));
+        assert!(tree.text("src/main.rs").is_some());
+        // A workspace with no package (a Tauri app), or a package of a library: the root is the project's, and gets
+        // no entry, by an upgrade or by `create`
+        for manifest in [
+            "[workspace]\nmembers = [\"crates/*\"]\n",
+            "[package]\nname = \"lib\"\n",
+        ] {
+            let tree = Fake::new(&[(DECLARATION, declaration), ("Cargo.toml", manifest)]);
+            refresh(&tree, &tree, "project").unwrap();
+            let made = create(&tree, &tree, "project", true, None).unwrap();
+            assert!(tree.text("src/main.rs").is_none(), "{manifest}");
+            assert!(
+                !made.written.iter().any(|w| w == "src/main.rs"),
+                "{manifest}"
+            );
+        }
+        // The same in each part: the part at the root keeps its workspace and gets no entry, the other gets both
+        let parted = "areas = [\"a\"]\n\n[[part]]\nroot = \".\"\nstack = \"rust\"\nui_design = \"none\"\n\n\
+                      [[part]]\nroot = \"tools\"\nstack = \"rust\"\nui_design = \"none\"\n";
+        let tree = Fake::new(&[
+            (DECLARATION, parted),
+            ("Cargo.toml", "[workspace]\nmembers = [\"crates/*\"]\n"),
+        ]);
+        create(&tree, &tree, "project", true, None).unwrap();
+        assert!(tree.text("src/main.rs").is_none());
+        assert!(tree.text("tools/Cargo.toml").unwrap().contains("[package]"));
+        assert!(tree.text("tools/src/main.rs").is_some());
     }
 
     #[test]
