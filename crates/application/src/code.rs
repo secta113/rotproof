@@ -1,8 +1,9 @@
 //! Where a TypeScript import lands, the tree asked whether a module is under a `baseUrl`, and whether the module is a
 //! test.
 
-use domain::code::{Aliases, Reach, SpecifierLanding, module_files};
+use domain::code::{Aliases, Reach, SpecifierLanding, is_source, module_files};
 use domain::layers::Layout;
+use domain::paths::file_name;
 use protocol::outbound::Tree;
 
 /// The declaration and the TypeScript source an import of a `.js` file stands for, which a project that writes `.js` in
@@ -56,6 +57,17 @@ pub fn module_file(tree: &dyn Tree, path: &str) -> Option<String> {
     module_candidates(path)
         .into_iter()
         .find(|file| tree.found(file) == Some(false))
+}
+
+/// Whether an import that lands at `path`, from the root, names code of the stack: a path with an extension of source,
+/// a module whose file is source (`./vite.config` is `vite.config.ts`), or a module written without an extension where
+/// no file is yet (code a build generates). An asset (`.css`, `.svg?react`, `.json`) is none.
+pub fn names_code(tree: &dyn Tree, path: &str) -> bool {
+    is_source(path)
+        || match module_file(tree, path) {
+            Some(file) => is_source(&file),
+            None => !file_name(path).contains('.'),
+        }
 }
 
 /// Whether the module an import lands at, `path` from the root, is a test of the layout ([`Layout::is_test_file`]): a

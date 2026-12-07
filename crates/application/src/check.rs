@@ -26,7 +26,7 @@ use domain::forbidden::{Forbidden, Rule};
 use domain::guide::GUIDE;
 use domain::markers::{KNOWLEDGE_HEADING, MARKERS, Markers};
 use domain::moving::Candidates;
-use domain::outside::said_in_check;
+use domain::outside::{UNREAD_HEADING, said_in_check, unread_findings};
 use domain::project::MAP_HEADING;
 use domain::running::{PATH as RUNNING_PATH, RUNNING};
 use domain::schema::Time;
@@ -242,6 +242,12 @@ fn code(
         runs.iter_mut()
             .flat_map(|(view, run)| said(view, std::mem::take(&mut run.direction.problems)))
             .chain(of_rule(|rule| *rule == Rule::Direction)),
+    ));
+    // No approval or baseline: the way out is a line of the declaration, which says where the code is kept
+    report.findings.extend(under(
+        UNREAD_HEADING,
+        runs.iter()
+            .flat_map(|(view, run)| said(view, unread_findings(&run.direction.unread))),
     ));
     report.findings.extend(under(
         domain::inner_io::HEADING,

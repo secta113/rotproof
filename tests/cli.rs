@@ -6160,6 +6160,85 @@ fn check_lists_what_a_rust_inner_layer_depends_on_in_a_path_of_unchecked_or_movi
 }
 
 #[test]
+fn a_typescript_import_of_code_outside_src_fails_until_the_declaration_lists_its_directory() {
+    let project = made("typescript", "none");
+    let r = project.path();
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+    plant(
+        r,
+        &[
+            ("libs/helper.ts", "export const h = 1;\n"),
+            ("libs/more/index.ts", "export const m = 1;\n"),
+            ("styles/app.css", "a {}\n"),
+            ("vite.config.ts", "export default {};\n"),
+            (
+                "src/domain/a.ts",
+                "import { h } from '../../libs/helper';\nimport { m } from '../../libs/more';\n\
+                 import '../../styles/app.css';\nimport { api } from '../../generated/api';\n\
+                 export const a = [h, m, api];\n",
+            ),
+        ],
+    );
+    let heading = "the layers import no code that Rotproof does not read and the declaration does not list:\n";
+    let findings = |said: &str| -> Vec<String> {
+        said.split_once(heading)
+            .map(|(_, under)| {
+                under
+                    .lines()
+                    .take_while(|line| line.starts_with("  "))
+                    .map(|line| line.split(';').next().unwrap().to_string())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    // One finding for each directory, the code a build generates by the path the import names; a stylesheet, and a
+    // file nothing imports, are nothing
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert_eq!(
+        findings(&said),
+        [
+            "  generated: src/domain/a.ts:4 imports ../../generated/api",
+            "  libs: src/domain/a.ts:1 imports ../../libs/helper",
+            "  libs/more: src/domain/a.ts:2 imports ../../libs/more",
+        ]
+        .map(String::from),
+        "{said}"
+    );
+    assert!(
+        said.contains("add \"libs\" to moving in .config/rotproof.toml"),
+        "{said}"
+    );
+    // Listed, the code passes as any code of `unchecked` does: an inner layer's import of it is said, and fails nothing
+    let original = fs::read_to_string(r.join(".config/rotproof.toml")).unwrap();
+    assert!(original.contains("\nunchecked = []\n"), "{original}");
+    let list = |paths: &str| {
+        fs::write(
+            r.join(".config/rotproof.toml"),
+            original.replace("\nunchecked = []\n", &format!("\nunchecked = [{paths}]\n")),
+        )
+        .unwrap()
+    };
+    list("\"libs\"");
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert_eq!(
+        findings(&said),
+        ["  generated: src/domain/a.ts:4 imports ../../generated/api".to_string()],
+        "{said}"
+    );
+    plant(r, &[("generated/api.ts", "export const api = 1;\n")]);
+    list("\"libs\", \"generated\"");
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(
+        said.contains("src/domain/a.ts:1 imports ../../libs/helper, in a path of unchecked"),
+        "{said}"
+    );
+}
+
+#[test]
 fn only_the_projects_own_gitignore_hides_code() {
     // A .gitignore above the root belongs to another repository, or to no repository at all
     let outer = tempfile::tempdir().unwrap();
@@ -12625,7 +12704,6 @@ fn a_typescript_import_that_lands_in_another_part_fails_by_path_and_alias_and_is
         &[
             ("apps/admin/src/domain/x.ts", "export const x = 1;\n"),
             ("apps/admin/legacy/z.ts", "export const z = 1;\n"),
-            ("libs/l.ts", "export const l = 1;\n"),
             (
                 "apps/web/tsconfig.json",
                 "{\"compilerOptions\": {\"baseUrl\": \".\", \"paths\": {\"@admin/*\": [\"../admin/src/*\"]}}}\n",
@@ -12633,7 +12711,7 @@ fn a_typescript_import_that_lands_in_another_part_fails_by_path_and_alias_and_is
             (
                 "apps/web/src/domain/a.ts",
                 "import { x } from '../../../admin/src/domain/x';\nimport { z } from '../../../admin/legacy/z';\n\
-                 import { l } from '../../../../libs/l';\nexport const a = [x, z, l];\n",
+                 export const a = [x, z];\n",
             ),
             (
                 "apps/web/src/application/b.ts",

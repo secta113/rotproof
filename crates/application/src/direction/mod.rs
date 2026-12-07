@@ -18,7 +18,7 @@ use domain::file_imports::{Crate, FileImport};
 use domain::forbidden::Forbidden;
 use domain::layers::{Language, Layout, Place, table};
 use domain::moving::Order;
-use domain::outside::Outside;
+use domain::outside::{Outside, Unread};
 use domain::readers::Read;
 use domain::templates::Premise;
 use domain::units::Unit;
@@ -50,6 +50,9 @@ pub struct Direction {
     /// judges, in the order of the file and the line: those from an inner layer are said on every run, failing nothing,
     /// and every one is counted in the share of its layer that reads such code
     pub outside: Vec<Outside>,
+    /// Every import from the code of a layer or an entry file into code no check reads that neither `unchecked` nor
+    /// `moving` lists, which fails, in the order of the file and the line
+    pub unread: Vec<Unread>,
     /// Every file with each place it imports, once, in the order of the file: for Python and TypeScript, in the layers
     /// and the entry files, whatever the rules say of the import. Rust is left out: there a layer is a crate and the
     /// check reads the manifests, which no file's imports are read from
