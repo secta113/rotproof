@@ -257,6 +257,16 @@ pub(crate) fn listed_module(declared: &Declared, module: &[String]) -> Option<Ve
     listed_in(declared, &files).map(|_| files)
 }
 
+/// Whether a part's import whose first name is `name` names a directory or a `.py` file at the root of the repository
+/// that lies in no part and holds none: code of the repository, more likely than a package, which the findings on the
+/// package say. A directory that holds parts (`apps/`, around `apps/web`) is no such code, nor is the part's own root.
+pub(crate) fn at_the_root(tree: &dyn Tree, declared: &Declared, name: &str) -> bool {
+    let file = format!("{name}.py");
+    !declared.home.is_empty()
+        && ((tree.found(name) == Some(true) && declared.in_no_part(name))
+            || (tree.found(&file) == Some(false) && declared.in_no_part(&file)))
+}
+
 /// What an import of the `domain` of `to` takes, and the file of its module, for the rule that lets a
 /// `protocol.inbound` read the vocabularies of its own unit's `domain`. The reader says how the import was written
 /// (`Form`): the module and the name it takes. The file of the module is `m.py` or `m/__init__.py`, inside `domain`.
