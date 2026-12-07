@@ -2,7 +2,7 @@
 
 [English](https://github.com/secta113/rotproof/blob/main/README.md) | 日本語
 
-<!-- Translated from README.md at 1b80db4e. `cargo xtask ci` fails when README.md is another text: bring this file to
+<!-- Translated from README.md at 7236f731. `cargo xtask ci` fails when README.md is another text: bring this file to
 it, then write the hash the failure names here. -->
 
 Rotproof は、LLM と人がコードを変えていくあいだにプロジェクトの構造がずれて腐っていくのを防ぎます。言語のランタイムを
@@ -21,15 +21,18 @@ Rotproof は、LLM と人がコードを変えていくあいだにプロジェ�
   `composition`、`infrastructure`、`application`、`protocol`、`domain` と、画面のための `ui`、`presentation` です。
   Python、TypeScript、Rust を検査します。この層に分けられないコードは責務が混ざっているので、表はエージェントに
   コードを分けさせる手段でもあります。新しい例外は、承認のファイルにある、理由つきのエントリだけで、レビューする人は差分でそれを見ます。
-- **モノレポの各部分が、自分の層を守ります。** モノレポのパッケージやモジュラーモノリスのモジュールをユニットとして
-  宣言すると、そのあいだの import がすべて検査されます。ある部分が別の部分に届くのは、届いてよい層を通るときだけです。
-  誰も必要としないものを集めてしまう共有ユニットは、差分に出る一覧で見つかります（「ユニット」を参照）。
+- **モノレポの各パッケージが、自分の層を守ります。** モノレポのパッケージやモジュラーモノリスのモジュールを unit として
+  宣言すると、そのあいだの import がすべて検査されます。あるパッケージが別のパッケージに届くのは、届いてよい層を通る
+  ときだけです。誰も必要としないものを集めてしまう共有 unit は、差分に出る一覧で見つかります（「unit」を参照）。
+- **複数の言語で書かれたリポジトリも、言語ごとに検査されます。** Tauri のアプリ（Rust と TypeScript のフロントエンド）や、
+  Python のサーバーと TypeScript のフロントエンドを並べたリポジトリは、スタックごとのコードを part として宣言します。
+  各 part は、自分のスタックの層を守ります（「part」を参照）。
 - **内側の層は I/O をしません。** `domain`、`protocol`、`application`、`presentation` は、ファイル、ネットワーク、
   プロセス、端末に触れるものを import せず、時計、乱数、コマンドライン引数も直接は読みません。Python と TypeScript
   では、そのうえで宣言が許したパッケージだけを import します。I/O は `infrastructure` が、ポートの向こうで行います
   （[The inner layers do no I/O](https://github.com/secta113/rotproof/blob/main/SPECIFICATION.md#the-inner-layers-do-no-io)
   を参照）。
-- **マニフェストが、コードの import と食い違いません。** Python のユニットの `pyproject.toml` と TypeScript のユニットの
+- **マニフェストが、コードの import と食い違いません。** Python の unit の `pyproject.toml` と TypeScript の unit の
   `package.json` を、何もインストールせずに import と突き合わせます。import しているのに書いていないパッケージは失敗し、
   どのコードも import しない実行時の依存も失敗します（Rust は、書いていない crate を Cargo が止めるので、crate の
   `[dependencies]` の使われていないものを見ます）。Python と TypeScript では、層のコードが使えるのは実行時の依存だけで、
@@ -370,7 +373,7 @@ Rotproof のアップグレードで何が変わりうるかは「互換性」�
   分けられないコードは責務が混ざっているので、層は LLM や人にコードを分けさせる手段です。どのコードも、役割と
   許される import が書かれた層のどれかに収まらなければなりません。Rotproof はプロジェクトの開始時に層を作り、
   実行のたびに検査するので、依存の向きは意図したとおりに保たれます。層をそれぞれ持つ複数の部分からなるプロジェクトは、
-  それらをユニットとして宣言します（「ユニット」を参照）。画面のある Python のプロジェクトでは、ビューをサーバー側の
+  それらを unit として宣言します（「unit」を参照）。画面のある Python のプロジェクトでは、ビューをサーバー側の
   テンプレート（Jinja、Django のテンプレート）で書くこともできます。テンプレートは `ui` の段に置き、
   `infrastructure.inbound` のルートがそれを描画し、テンプレートどうしの参照（`{% extends %}`、`{% include %}`、
   `{% import %}`、`{% from %}`）は import と同じように判定します。どのテンプレート言語のどの版として読んだかは
@@ -382,13 +385,13 @@ Rotproof のアップグレードで何が変わりうるかは「互換性」�
   Issue に置きます。知識も、見つけたことも、記録の外には残しません。コードのコメントの `TODO` や `NOTE` は検査を
   失敗させます。ただし、`todo_link` を宣言したプロジェクトで、Issue を名指す `TODO` は別です。
 
-## ユニット
+## unit
 
-プロジェクトは、何も言わなければ 1 つのユニットで、層はスタックが置く場所にある 1 組です。モノレポのパッケージや
-モジュラーモノリスのモジュールのように、層をそれぞれ持つ複数の部分からなるプロジェクトは、各部分をユニットとして、
-`.config/rotproof.toml` に `[[unit]]` テーブルを 1 つずつ宣言します。すると Rotproof は、各ユニットの中で層を保ち、
-ユニットのあいだの import も判定します。各ユニットは持たない層を自分の `absent` に書くので、先頭の `absent` は空の
-ままです。`rotproof init` は宣言の末尾に、コメントにした例を書きます。共有ユニット 1 つ、共有でないユニット 2 つ、
+プロジェクトは、何も言わなければ 1 つの unit で、層はスタックが置く場所にある 1 組です。モノレポのパッケージや
+モジュラーモノリスのモジュールのように、層をそれぞれ持つ複数の部分からなるプロジェクトは、各部分を unit として、
+`.config/rotproof.toml` に `[[unit]]` テーブルを 1 つずつ宣言します。すると Rotproof は、各 unit の中で層を保ち、
+unit のあいだの import も判定します。各 unit は持たない層を自分の `absent` に書くので、先頭の `absent` は空の
+ままです。`rotproof init` は宣言の末尾に、コメントにした例を書きます。共有 unit 1 つ、共有でない unit 2 つ、
 アプリ 1 つの Python のモノレポは、次のようになります。
 
 ```toml
@@ -416,36 +419,65 @@ entry = ["apps/cli/__main__.py"]        # an app: its composition wires the othe
 absent = ["application", "protocol", "domain"]   # an app holds only composition and infrastructure
 ```
 
-`rotproof create --yes` は、各ユニットの層と、足りない entry ファイルと、足りない各ユニットのマニフェスト（`root` に置く、
-ユニットの名前で依存の無い `pyproject.toml`）を作ります。同じ検査が各ユニットの中で働き、
-指摘にはユニットの名前が付きます。ユニットのあいだの規則は少数です。
+`rotproof create --yes` は、各 unit の層と、足りない entry ファイルと、足りない各 unit のマニフェスト（`root` に置く、
+unit の名前で依存の無い `pyproject.toml`）を作ります。同じ検査が各 unit の中で働き、
+指摘には unit の名前が付きます。unit のあいだの規則は少数です。
 
-- ユニットは、自分のユニットの層を表のとおりに import し、共有でない限り、ほかのユニットは import しません。
-- 共有ユニットが import するのは共有ユニットだけで、循環はしません。層は、共有ユニットの層のうち、自分の層が表で
-  import してよいものを import します（`infrastructure.inbound` は共有ユニットの `protocol.inbound` を import します）。
-  ただし `application` は、ほかのユニットの `application` を import しません。ユースケースは渡されます。追加は 1 つで、
-  `protocol.inbound` は共有ユニットの `domain` も import します。ユニットをまたいで使う値の型はそこにあるので、入力
+- unit は、自分の unit の層を表のとおりに import し、共有でない限り、ほかの unit は import しません。
+- 共有 unit が import するのは共有 unit だけで、循環はしません。層は、共有 unit の層のうち、自分の層が表で
+  import してよいものを import します（`infrastructure.inbound` は共有 unit の `protocol.inbound` を import します）。
+  ただし `application` は、ほかの unit の `application` を import しません。ユースケースは渡されます。追加は 1 つで、
+  `protocol.inbound` は共有 unit の `domain` も import します。unit をまたいで使う値の型はそこにあるので、入力
   ポートはその形を写さずに、名前で指せます。
-- `composition` は、ほかのユニットをそのユニットの `protocol` を通して import し、共有ユニットなら `domain`（ポートが
-  取る値の型）も import します。共有ユニットも含め、各ユニットは自分の中身を自分の `composition` で組み立てるから
-  です。アプリの `composition` はユニットを組み合わせるので、ユニットの `composition` も import しますが、別の
-  アプリのものは import しません。entry ファイルが import するのは、自分のユニットの `composition` だけです。
-- ほかのユニットの import は、その層のモジュールを名指し、ユニット全体は名指しません。層の外のコードから何を読むかは
+- `composition` は、ほかの unit をその unit の `protocol` を通して import し、共有 unit なら `domain`（ポートが
+  取る値の型）も import します。共有 unit も含め、各 unit は自分の中身を自分の `composition` で組み立てるから
+  です。アプリの `composition` は unit を組み合わせるので、unit の `composition` も import しますが、別の
+  アプリのものは import しません。entry ファイルが import するのは、自分の unit の `composition` だけです。
+- ほかの unit の import は、その層のモジュールを名指し、unit 全体は名指しません。層の外のコードから何を読むかは
   見えないからです。
 
-共有ユニットはどのユニットからも import できるので、誰も必要としないものを集めても止められません。共有ユニットを
-宣言したプロジェクトは `.rotproof/readers.md` を持ちます。各ユニットが各共有ユニットの何を読むかを名前で並べ、
-読むユニットが 1 つだけの名前は別にしてあります。`rotproof index` が import から書き、古くなっている間は
-`rotproof check` が失敗します。一覧に出たことで失敗する規則はありません。1 つのユニットだけが使うライブラリを、
+共有 unit はどの unit からも import できるので、誰も必要としないものを集めても止められません。共有 unit を
+宣言したプロジェクトは `.rotproof/readers.md` を持ちます。各 unit が各共有 unit の何を読むかを名前で並べ、
+読む unit が 1 つだけの名前は別にしてあります。`rotproof index` が import から書き、古くなっている間は
+`rotproof check` が失敗します。一覧に出たことで失敗する規則はありません。1 つの unit だけが使うライブラリを、
 わざと共有にすることもあるからです。一覧は読む人のためにあり、名前が現れたり読み手が変わったりしたことを差分で
 見せます。
 
-コードがなぜこのユニットに分かれているかは、人が言うことです。ユニットを宣言していて、タグにする area があり、
-ユニットを追う文書がまだ無いプロジェクトで `rotproof init` を実行すると、`docs/knowledge/units.md` を一度だけ下書きします。
-ユニットと、コードにあるとおりのユニット間の import を Mermaid の図にし、各ユニットの節には責務を書く欄が残して
-あります。この文書は `.config/rotproof.toml::unit` を追うので、ユニットを足す、消す、変えると、文書を宣言に照らして
-読み直し、固定し直すまで `rotproof check` が失敗します。すべての規則と、スタックごとのユニットの import の
+コードがなぜこの unit に分かれているかは、人が言うことです。unit を宣言していて、タグにする area があり、
+unit を追う文書がまだ無いプロジェクトで `rotproof init` を実行すると、`docs/knowledge/units.md` を一度だけ下書きします。
+unit と、コードにあるとおりの unit 間の import を Mermaid の図にし、各 unit の節には責務を書く欄が残して
+あります。この文書は `.config/rotproof.toml::unit` を追うので、unit を足す、消す、変えると、文書を宣言に照らして
+読み直し、固定し直すまで `rotproof check` が失敗します。すべての規則と、スタックごとの unit の import の
 仕方は、[Units](https://github.com/secta113/rotproof/blob/main/SPECIFICATION.md#units) にあります。
+
+## part
+
+プロジェクトは、何も言わなければ 1 つのスタックで書かれています。根に Rust の workspace、`ui/` に React の
+フロントエンドを置いた Tauri のアプリのように、コードが複数のスタックにまたがるリポジトリは、スタックごとのコードを
+part として、`.config/rotproof.toml` に `[[part]]` テーブルを 1 つずつ宣言します。part は、自分の `root` から始まる
+1 つのスタックのプロジェクトです。層はその根の下の、スタックが置く場所にあり（`ui/src/domain/`）、スタック、UI、
+`absent`、unit、`[dependencies]` は、先頭ではなく各 part のものです。
+
+```toml
+areas = ["app"]
+
+[[part]]
+root = "."
+stack = "rust"
+ui_design = "none"
+
+[[part]]
+root = "ui"
+stack = "typescript"
+ui_design = "atomic"
+```
+
+すると、コードの検査はどれも各 part で走り、指摘はその part を名指します（`part ui: ui/src/domain/a.ts:1: ...`）。
+記録や `.rotproof/AGENTS.md` のように、リポジトリに 1 つしかないものは 1 回だけ検査します。part は、その中にある
+part の中を読みません。同じスタックの別の part に落ちる import は失敗します。コードを共有する 2 つの part は、
+unit を持つ 1 つの part です。`rotproof create` は各 part の層を作ります。part が複数のスタックにまたがるときは、
+`--install <channel>` で Rotproof をどこから入れるかを選びます（`uv`、`poetry`、`pdm`、`pip`、`npm`、`release`）。
+すべての規則は [Parts](https://github.com/secta113/rotproof/blob/main/SPECIFICATION.md#parts) にあります。
 
 ## 原則
 
@@ -461,7 +493,7 @@ absent = ["application", "protocol", "domain"]   # an app holds only composition
   （取り除くのは、Rotproof が書いた stop hook と time hook と deny の規則に厳密に一致するものだけです）、ファイル全体を Rotproof の
   体裁（インデントは空白 2 つ）で書き直します。行末と byte order mark は保ちます。Rust のプロジェクトでは、
   `rotproof create` がルートの `Cargo.toml` の `members` を変え、ほかは変えません。作った crate とパッケージを足し、
-  ユニットより前に Rotproof が書いた glob `crates/*` がユニットのディレクトリに当たるようになったら、それまで当たっていた
+  unit より前に Rotproof が書いた glob `crates/*` が unit のディレクトリに当たるようになったら、それまで当たっていた
   crate の列に置き換えます。これらは人が書いたものを変えますが、
   どれもそのために実行するコマンドの中でのことです。Rotproof は記録を動かしたり書き換えたりしません。1.0 からは
   作業の記録を読まず、古いプロジェクトの記録は、あった場所にそのまま残ります。knowledge の文書をコードに照らして
@@ -485,7 +517,7 @@ absent = ["application", "protocol", "domain"]   # an app holds only composition
 ## 仕様、開発、ライセンス
 
 - **仕様:** [SPECIFICATION.md](https://github.com/secta113/rotproof/blob/main/SPECIFICATION.md)（英語）。コマンド、
-  アップグレード、禁じられた import の承認、層、ユニット、記録、`rotproof check` が検査するすべての規則があります。
+  アップグレード、禁じられた import の承認、層、unit、記録、`rotproof check` が検査するすべての規則があります。
   README に出てこない `rotproof guide`、`rotproof sizes`（層ごとのコード行数）、`approved_max`、`raw_html`、`unchecked`、`moving`、`without_import`、`stale_after`、
   プロジェクトの `AGENTS.md` の地図も、そこにあります。
 - **開発とリリース:** 英語版の

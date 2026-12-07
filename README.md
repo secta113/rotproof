@@ -15,10 +15,13 @@ If LLM agents write the code of a repository, these are the things nobody has to
   Python, TypeScript and Rust. Code that cannot be split into the layers mixes responsibilities, so the table is also
   how an agent is made to split it. A new exception is an entry in an approvals file, with the reason it was given,
   which a reviewer sees in the diff.
-- **Each part of a monorepo keeps its own layers.** The packages of a monorepo, or the modules of a modular monolith,
-  are declared as units: every import between them is checked, so a part reaches another only through the layers that
-  may be reached, and a shared part that collects what no one needs shows in a list that the diff displays (see
-  "Units").
+- **Each package of a monorepo keeps its own layers.** The packages of a monorepo, or the modules of a modular
+  monolith, are declared as units: every import between them is checked, so a package reaches another only through the
+  layers that may be reached, and a shared one that collects what no one needs shows in a list that the diff displays
+  (see "Units").
+- **A repository in several languages is checked in each.** A Tauri app (Rust and a TypeScript front end), or a Python
+  server beside a TypeScript front end, declares each stack's code as a part, which keeps the layers of its own stack
+  (see "Parts").
 - **The inner layers do no I/O.** `domain`, `protocol`, `application` and `presentation` import nothing that touches
   files, the network, processes or the terminal, read no clock, randomness or command-line argument directly, and, in
   Python and TypeScript, import only the packages the declaration allows them: the I/O is done in `infrastructure`,
@@ -363,7 +366,7 @@ It keeps two structures:
   layers mixes responsibilities, so the layers
   are how an LLM, or a person, is made to split it: every piece of code has to land in a layer whose role and allowed
   imports are written down. Rotproof makes them when a project starts and checks them on every run, so the direction
-  of dependencies stays what it was meant to be. A project made of several parts that each hold the layers declares
+  of dependencies stays what it was meant to be. A project made of several pieces that each hold the layers declares
   them as units (see "Units"). In a Python project with screens, a view may be a server-side template (Jinja, Django
   templates): the templates sit in the levels of `ui`, a route in `infrastructure.inbound` renders them, and the
   references between them (`{% extends %}`, `{% include %}`, `{% import %}`, `{% from %}`) are judged like
@@ -379,8 +382,8 @@ It keeps two structures:
 ## Units
 
 A project is one unit unless it says otherwise: one set of layers, where its stack puts them. A project made of several
-parts that each hold the layers, such as the packages of a monorepo or the modules of a modular monolith, declares each
-part as a unit, one `[[unit]]` table in `.config/rotproof.toml`. Rotproof then keeps the layers inside each unit, and
+pieces that each hold the layers, such as the packages of a monorepo or the modules of a modular monolith, declares
+each as a unit, one `[[unit]]` table in `.config/rotproof.toml`. Rotproof then keeps the layers inside each unit, and
 judges the imports between units too. Each unit says in its own `absent` which layers it lacks, so the `absent` at the
 top stays empty. `rotproof init` writes a commented example at the end of the declaration. A Python monorepo with a
 shared unit, two units that are not shared, and an app:
@@ -440,6 +443,35 @@ responsibility is left to write. The
 document follows `.config/rotproof.toml::unit`, so `rotproof check` fails when a unit is added, removed or changed
 until the document is read against the declaration and pinned again. Every rule, and how each stack imports a unit, is
 in [Units](https://github.com/secta113/rotproof/blob/main/SPECIFICATION.md#units).
+
+## Parts
+
+A project is written in one stack unless it says otherwise. A repository whose code is in more than one, such as a
+Tauri app with a Rust workspace at the root and a React front end in `ui/`, declares each stack's code as a part, one
+`[[part]]` table in `.config/rotproof.toml`. A part is a project of one stack that starts at its `root`, so its layers
+sit under that root where its stack puts them (`ui/src/domain/`), and the stack, the UI, `absent`, the units and
+`[dependencies]` are each part's, not the top's:
+
+```toml
+areas = ["app"]
+
+[[part]]
+root = "."
+stack = "rust"
+ui_design = "none"
+
+[[part]]
+root = "ui"
+stack = "typescript"
+ui_design = "atomic"
+```
+
+Every check of the code then runs on each part, and a finding names its part (`part ui: ui/src/domain/a.ts:1: ...`).
+What the repository has once, such as the records and `.rotproof/AGENTS.md`, is checked once. A part reads nothing
+inside a part within it, and an import that lands in another part of the same stack fails: two parts that share code
+are one part, with units. `rotproof create` makes each part's layers; where the parts are of several stacks,
+`--install <channel>` picks where Rotproof is installed from (`uv`, `poetry`, `pdm`, `pip`, `npm` or `release`). Every
+rule is in [Parts](https://github.com/secta113/rotproof/blob/main/SPECIFICATION.md#parts).
 
 ## Principles
 

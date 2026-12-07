@@ -11,7 +11,7 @@ Rotproof makes the layer directories, checks that they are where the project dec
 direction: from the imports in Python and TypeScript, and in Rust from the dependencies each crate declares and, for
 the levels inside a crate, from the paths its code names. From the same reading of the code it checks that only
 `infrastructure` reads the environment variables, that the inner layers do no I/O and import only the packages they are allowed, that the protocol layer writes no raw type, that no comment switches the type checker off, that no code of a TypeScript project writes a string into the page as HTML, and that the manifest
-of each package lists the dependencies its code imports, no more and no fewer (see "What `rotproof check` checks"). A project made of several parts that each hold the layers declares them as units, and all
+of each package lists the dependencies its code imports, no more and no fewer (see "What `rotproof check` checks"). A project made of several pieces that each hold the layers declares them as units, and all
 of this holds in each unit, with the imports between units judged too (see "Units"). A repository with code in more than
 one stack declares a part for each stack, and all of this holds in each part (see "Parts").
 
@@ -577,7 +577,7 @@ false`) has a small text file in its place, which is read as the file it is, so 
 differently there; and whether the `.gitignore` files reach what a link leads to was not measured. A code file is matched in any
 case (`stray.PY`, `cargo.toml`): Windows runs or reads it all the same.
 
-A project made of several parts that each hold the layers declares them as units, with `[[unit]]` tables (see
+A project made of several pieces that each hold the layers declares them as units, with `[[unit]]` tables (see
 "Units"); without them the whole project is one unit, which is what the rest of this file describes. A repository whose
 code is in more than one stack declares a part of each, with `[[part]]` tables (see "Parts"), each read as a project of
 its stack with the `stack` and `ui_design` above in the table.
@@ -1103,7 +1103,7 @@ layout's (`layers/python.toml`). The table above is the same for it.
 ## Units
 
 A project is one unit unless it says otherwise: its layers sit where its stack puts them, and every rule above is
-about them. A project made of several parts that each hold the layers, such as the packages of a monorepo or the
+about them. A project made of several pieces that each hold the layers, such as the packages of a monorepo or the
 modules of a modular monolith, declares them in `.config/rotproof.toml`, one `[[unit]]` table for each. Each unit
 then holds the layers by itself, and the project holds none of its own: the units replace the one implicit unit.
 
