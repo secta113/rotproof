@@ -221,7 +221,7 @@ fn imports(unit: &UnitSizes, rows: &[ImportShare]) -> Vec<String> {
     out
 }
 
-/// The table of one unit: a header, a row for each part and a last one for the whole.
+/// The table of one unit: a header, a row for each layer, level and the rest, and a last one for the whole.
 fn table(unit: &UnitSizes) -> Vec<String> {
     let total = total(unit);
     let mut rows: Vec<(String, &Size)> = Vec::new();

@@ -88,9 +88,10 @@ Upgrade in a commit of its own, so that what the new rules bring is read apart f
 ## Reading the sizes
 
 `rotproof sizes` counts lines of code: a line with something on it that is not blank, not a comment (a Python docstring
-is one) and not a test. Each part is a row with its files, its lines and its share of the total row; a level sits
+is one) and not a test. Each layer is a row with its files, its lines and its share of the total row; a level sits
 under its layer and is counted in it too; `moving` and `unchecked` are rows of their own, counted in the total, so the
-share of `moving` falls as code goes into the layers. With units, each unit has its own table. Under it, the longest
+share of `moving` falls as code goes into the layers. With units, each unit has its own table; with parts, the units
+of each part come under a line `part <root>:`. Under each table, the longest
 files of each layer. Rotproof states these numbers and judges none of them, and sets no line that is too little or
 too much: that is for you to read, from what the project is for.
 

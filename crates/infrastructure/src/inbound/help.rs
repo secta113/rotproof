@@ -16,6 +16,11 @@ Start a project:
                                      file the agent reads first, or a name in declined
   6. rotproof check                  check them; this is the project's CI
 
+A repository whose code is in more than one stack (a Tauri app, a server beside a front end): after step 1, replace
+stack, ui_design and absent at the top of the declaration with one [[part]] table for each stack (its root, stack and
+ui_design), and choose where Rotproof is installed from with `rotproof create --install <channel>` (uv, poetry, pdm,
+pip, npm or release). Each part is then checked as a project of its stack that starts at its root.
+
 Adopt Rotproof in code that already breaks the layers: list it in moving and move it into the layers; once all of it is
 in one, the user may ask for `rotproof baseline`, which freezes the violations left, once.
 
@@ -28,7 +33,9 @@ prints them before. `rotproof <command> --help` says what a command reads, write
 Exit codes: 0 when the rules are kept and the command did its work; 1 when `rotproof check` finds a rule broken; 2 when there is no
 .config/rotproof.toml to work from, a file cannot be read or written, the command line of another command is wrong or
 its --root is not a directory, `rotproof create` would make layers
-without --yes, `rotproof create` or `rotproof init` asks a question the project has not answered (whether its agent
+without --yes, `rotproof create` needs --install (the parts are of several stacks and the workflow or the README is not
+there yet) or refuses the one it is given, `rotproof init` is given --stack or --ui-design for a project that declares
+parts, `rotproof create` or `rotproof init` asks a question the project has not answered (whether its agent
 reads .rotproof/AGENTS.md), `rotproof init` leaves an update of the project's files to a person,
 or `rotproof approve` is given no reason, or an import that is not forbidden, or `rotproof baseline` has nothing to freeze,
 or is refused (a baseline is there already, or `moving` lists a path).";

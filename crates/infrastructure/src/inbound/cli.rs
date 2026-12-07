@@ -58,20 +58,22 @@ enum Command {
     /// those files. In a project that declares units and has no knowledge document that follows them, it drafts
     /// docs/knowledge/units.md once, or says why it cannot (no area to tag it with). In a project that declares parts
     /// it upgrades each part as a project of its stack, says what an update asks of a stack for each part of it, and
-    /// drafts the document of the units of every part, which follows the [[part]] tables; it never changes a stack or
-    /// a UI, and leaves the workflow and the README.md of a project of several stacks to `rotproof create --install`
-    /// when they are not there. When the map under `## Map` in the
+    /// drafts the document of the units of every part, which follows their [[part.unit]] tables; it never changes a
+    /// stack or a UI, and leaves the workflow and the README.md of a project of several stacks to `rotproof create
+    /// --install` when they are not there. When the map under `## Map` in the
     /// project's own AGENTS.md lacks a layer that is there or names one declared absent, it says so in a note and
     /// leaves the file as it is. Exits 2 too for an unknown stack or UI, a stack or UI other than the declared one, or
     /// a file that cannot be read or written.
     Init {
-        /// python, typescript, rust, or none (records only). Needed when there is no declaration yet
+        /// python, typescript, rust, or none (records only). Needed when there is no declaration yet; refused for a
+        /// project that declares parts, whose stacks are each part's
         #[arg(long)]
         stack: Option<String>,
         /// The UI, which picks the layers of the screens: atomic (the view in ui, by atomic design, and the state of
         /// the screens in presentation; in python a view may also be a template file in ui, which a route renders) or
         /// none (no screens). Needed with python and typescript when
-        /// there is no declaration yet; rust offers only none. The field is ui_design; --ui is the same flag
+        /// there is no declaration yet; rust offers only none; refused for a project that declares parts. The field is
+        /// ui_design; --ui is the same flag
         #[arg(long = "ui-design", alias = "ui", value_name = "UI")]
         ui: Option<String>,
     },
@@ -130,7 +132,7 @@ enum Command {
     /// in the paths of moving and of unchecked, each of the last two as a row of its own, without blank lines, comment
     /// lines (a Python docstring is one) and tests: in Python what is in tests/, in TypeScript the files `rotproof
     /// check` reads as tests, in Rust the items under #[cfg(test)] and the files of a #[cfg(test)] mod x;. A line that
-    /// holds code and a comment is a line of code. For each part it prints the files read, the lines and the share of
+    /// holds code and a comment is a line of code. For each unit it prints the files read, the lines and the share of
     /// the unit's lines of code (in whole percent, `<1%` for some that rounds to none), a row for each level under its
     /// layer, the layers with the most lines first; then, for each layer, its three longest files. Says, too, when a
     /// domain defines types and no function (a method is a function). It prints, too, for each layer, how many of its
@@ -141,7 +143,7 @@ enum Command {
     /// the layers on every run, in one line. Writes nothing and fails nothing. Exits 2 when the declaration cannot be
     /// read or a file cannot be read at all, one the direction check reads too included (pyproject.toml and the
     /// templates, tsconfig*.json and package.json, Cargo.toml), and says there is nothing to measure for a repository
-    /// of records only.
+    /// of records only. In a project that declares parts, the units of each part come under a line `part <root>:`.
     Sizes,
     /// Print the rules Rotproof keeps for a stack, the text of .rotproof/AGENTS.md, writing nothing
     ///
