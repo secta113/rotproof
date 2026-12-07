@@ -15,7 +15,7 @@ use domain::forbidden::Forbidden;
 use domain::layers::{Layout, Place};
 use domain::members::workspace_dirs;
 use domain::modules::{Dependency, judged_crate};
-use domain::outside::outside as outside_of;
+use domain::outside::{Unread, outside as outside_of};
 use domain::paths::{join, parent};
 use domain::readers::{Read, read_of};
 use domain::rust::{code, is_source as is_rust, paths, renames};
@@ -112,8 +112,19 @@ pub(super) fn rust<'a>(
                     listed: outside.as_ref().map(|found| found.listed),
                 });
             }
+            let listed = outside.is_some();
             direction.outside.extend(outside);
             let Some(to) = landing else {
+                // A crate outside every unit, which no check reads: it passes only where the declaration lists it. Its
+                // manifest is what it lands in, so the finding names the crate's own directory
+                if !listed {
+                    direction.unread.push(Unread {
+                        file: path.clone(),
+                        line: dependency.line,
+                        import: dependency.name.clone(),
+                        target: join(&target, "Cargo.toml"),
+                    });
+                }
                 continue;
             };
             let name = &dependency.name;

@@ -6160,6 +6160,49 @@ fn check_lists_what_a_rust_inner_layer_depends_on_in_a_path_of_unchecked_or_movi
 }
 
 #[test]
+fn a_rust_crate_of_a_layer_depends_on_a_crate_outside_crates_only_where_the_declaration_lists_it() {
+    let root = declared("stack = \"rust\"\nareas = [\"a\"]\nui_design = \"none\"\n");
+    let r = root.path();
+    let arg = root_arg(r);
+    assert!(
+        create(&["--root", &arg, "create", "--yes"])
+            .status
+            .success()
+    );
+    write_file(
+        r,
+        "libs/helper/Cargo.toml",
+        "[package]\nname = \"helper\"\n",
+    );
+    write_file(r, "libs/helper/src/lib.rs", "");
+    let manifest = fs::read_to_string(r.join("crates/domain/Cargo.toml")).unwrap();
+    fs::write(
+        r.join("crates/domain/Cargo.toml"),
+        format!("{manifest}\n[dependencies]\nhelper = {{ path = \"../../libs/helper\" }}\n"),
+    )
+    .unwrap();
+    // The crate's own directory, by the dependency of the manifest
+    let said = stdout(&run(&["--root", &arg, "check"]));
+    assert!(
+        said.contains(
+            "the layers import no code that Rotproof does not read and the declaration does not list:\n  \
+             libs/helper: crates/domain/Cargo.toml:"
+        ) && said.contains(" imports helper; "),
+        "{said}"
+    );
+    declare(
+        r,
+        "stack = \"rust\"\nareas = [\"a\"]\nui_design = \"none\"\nunchecked = [\"libs/helper\"]\n",
+    );
+    let said = stdout(&run(&["--root", &arg, "check"]));
+    assert!(!said.contains("does not read"), "{said}");
+    assert!(
+        said.contains(" imports helper, in a path of unchecked\n"),
+        "{said}"
+    );
+}
+
+#[test]
 fn a_typescript_import_of_code_outside_src_fails_until_the_declaration_lists_its_directory() {
     let project = made("typescript", "none");
     let r = project.path();
