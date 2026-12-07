@@ -45,6 +45,11 @@ pub trait Tree {
     /// `files` would leave it out if it left out no hidden file. `false` for a path that is not there. The same
     /// `.gitignore` files as `files` reads, so the answer is the same on every machine that has the path.
     fn ignored(&self, path: &str) -> bool;
+    /// Whether the project's own `.gitignore` files leave out `path`, whether it is there or not: for a path that is
+    /// there, what `ignored` says; for one that is not, the `.gitignore` files of the directories above it that are
+    /// there, matched against it as a directory and as a file, the deepest that matches deciding. So code a build
+    /// generates and git ignores is told the same before the build, as on a fresh checkout, and after it.
+    fn ignores(&self, path: &str) -> bool;
     /// Where the path `rel`, named from the directory `dir`, lands as the operating system resolves it: from the root,
     /// or `None` when it lands nowhere or outside the root. On Windows, another case, dots and spaces at the end and
     /// short names land too; links are followed everywhere.

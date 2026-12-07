@@ -238,6 +238,10 @@ impl Tree for Masked<'_> {
         self.tree.ignored(path)
     }
 
+    fn ignores(&self, path: &str) -> bool {
+        self.tree.ignores(path)
+    }
+
     fn landed(&self, dir: &str, rel: &str) -> Option<String> {
         self.tree.landed(dir, rel)
     }
@@ -580,6 +584,11 @@ pub mod fake {
                 .borrow()
                 .iter()
                 .any(|ignored| domain::paths::within(path, ignored))
+        }
+
+        /// The paths the fake ignores leave out whether or not they are there, as `ignored` does
+        fn ignores(&self, path: &str) -> bool {
+            self.ignored(path)
         }
 
         /// By the exact names only: the fake has no operating system to read names otherwise

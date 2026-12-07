@@ -51,6 +51,9 @@ pub struct Seen {
     /// Every manifest (by the layout's [`Layout::is_manifest`]) in the tree, from the root: read only when the project
     /// declares units
     pub manifests: Vec<String>,
+    /// Each path of `unchecked` that is not there and that the project's `.gitignore` files leave out: code a build
+    /// generates, which a fresh checkout has not yet
+    pub ignored: BTreeSet<String>,
 }
 
 impl Seen {
@@ -335,8 +338,10 @@ fn kept_out_paths<'a>(declared: &'a Declared, seen: &Seen) -> (Vec<String>, Vec<
                  {field}"
             ));
         } else if !seen.present(path) {
-            // A path is there or not for the repository, which says so once
-            if declared.lists {
+            // A path is there or not for the repository, which says so once. Code a build generates and git ignores is
+            // listed before it is there, so that an import of it passes the same on a fresh checkout as after a build
+            let generated = field == UNCHECKED && seen.ignored.contains(path);
+            if declared.lists && !generated {
                 found.push(format!(
                     "{field} lists {path}, which does not exist: remove it"
                 ));

@@ -62,7 +62,7 @@ Also tracked, as in most repositories: `.gitattributes`, `.gitignore`, `Cargo.lo
 | `cargo.rs` | Reading a crate's `Cargo.toml` with toml_edit: the dependencies it declares on a path or its workspace, and its workspace; and, for the dependencies check, every dependency of every kind by the name the code uses |
 | `toml_read.rs` | What the readers of `Cargo.toml` and `pyproject.toml` do the same way with toml_edit: the parse error as a line and a message, a value as a table in any form, and the line a key is written on |
 | `readers.rs` | `Parsers` with the readers above, and `Remembering`, which gives a Python or TypeScript file the reading it was given before when the path and the text are the same, so that a run of `rotproof check` reads each file once for all the checks that read code (`Local` hands it out) |
-| `disk.rs` | `Tree` and `Writer` on the file system (`Tree::files` gives the paths in the byte order of the whole path, which a check does not sort again; `Tree::ignored` says whether the project's own `.gitignore` files exclude a path, hidden or not), the project's `.gitignore` files kept, the project's name, and the project a directory sits in |
+| `disk.rs` | `Tree` and `Writer` on the file system (`Tree::files` gives the paths in the byte order of the whole path, which a check does not sort again; `Tree::ignored` says whether the project's own `.gitignore` files exclude a path, hidden or not, and `Tree::ignores` whether they would whether it is there or not, from the `.gitignore` files above it), the project's `.gitignore` files kept, the project's name, and the project a directory sits in |
 | `git.rs` | The name `rotproof approve` signs with, git's `user.name` |
 
 | Module of `crates/infrastructure/src/outbound/python/` | Content |

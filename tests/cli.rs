@@ -6239,6 +6239,56 @@ fn a_typescript_import_of_code_outside_src_fails_until_the_declaration_lists_its
 }
 
 #[test]
+fn unchecked_lists_code_a_build_generates_and_git_ignores_before_it_is_there() {
+    let project = made("typescript", "none");
+    let r = project.path();
+    plant(
+        r,
+        &[(
+            "src/domain/a.ts",
+            "import { api } from '../../generated/api';\nexport const a = api;\n",
+        )],
+    );
+    let original = fs::read_to_string(r.join(".config/rotproof.toml")).unwrap();
+    let list = |field: &str| {
+        fs::write(
+            r.join(".config/rotproof.toml"),
+            original.replace(
+                &format!("\n{field} = []\n"),
+                &format!("\n{field} = [\"generated\"]\n"),
+            ),
+        )
+        .unwrap()
+    };
+    let gone = |field: &str| format!("{field} lists generated, which does not exist: remove it");
+    // Not ignored, a path that is not there is still one to remove
+    list("unchecked");
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(said.contains(&gone("unchecked")), "{said}");
+    // Ignored, it is code a build generates: listed before the build, as on a fresh checkout, and the import passes
+    let gitignore = fs::read_to_string(r.join(".gitignore")).unwrap();
+    fs::write(r.join(".gitignore"), format!("{gitignore}generated/\n")).unwrap();
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(
+        said.contains("src/domain/a.ts:1 imports ../../generated/api, in a path of unchecked"),
+        "{said}"
+    );
+    // After the build, the same
+    plant(r, &[("generated/api.ts", "export const api = 1;\n")]);
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+    fs::remove_dir_all(r.join("generated")).unwrap();
+    // `moving` is for code of the project that is there: it has no such way
+    fs::write(r.join(".config/rotproof.toml"), &original).unwrap();
+    list("moving");
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(said.contains(&gone("moving")), "{said}");
+}
+
+#[test]
 fn only_the_projects_own_gitignore_hides_code() {
     // A .gitignore above the root belongs to another repository, or to no repository at all
     let outer = tempfile::tempdir().unwrap();

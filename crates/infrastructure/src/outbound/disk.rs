@@ -7,6 +7,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use domain::paths::{relative_path, within};
+use ignore::gitignore::GitignoreBuilder;
 use protocol::outbound::{Files, Tree, Writer};
 
 /// A project's files, from its root directory.
@@ -201,6 +202,42 @@ impl Tree for Disk {
         !walk
             .filter_map(Result::ok)
             .any(|entry| relative_path(entry.path(), root) == path)
+    }
+
+    fn ignores(&self, path: &str) -> bool {
+        if self.found(path).is_some() {
+            return self.ignored(path);
+        }
+        // The `.gitignore` of each directory above it that is there, from the root down: a deeper one that matches
+        // decides, as git reads them. The path is matched as a directory and as a file, as nothing says which it is
+        let full = self.root.join(path);
+        let mut ignored = false;
+        let mut dir = String::new();
+        let names: Vec<&str> = path.split('/').collect();
+        for name in std::iter::once("").chain(names[..names.len() - 1].iter().copied()) {
+            dir = domain::paths::join(&dir, name);
+            if self.found(&dir) != Some(true) && !dir.is_empty() {
+                break;
+            }
+            let file = self.root.join(&dir).join(".gitignore");
+            if !file.is_file() {
+                continue;
+            }
+            // A line that is no pattern is left out and the rest kept, as the walk of `files` reads the file
+            let mut builder = GitignoreBuilder::new(self.root.join(&dir));
+            let _partly = builder.add(&file);
+            let Ok(matcher) = builder.build() else {
+                continue;
+            };
+            let matched =
+                [true, false].map(|is_dir| matcher.matched_path_or_any_parents(&full, is_dir));
+            if matched.iter().any(|m| m.is_ignore()) {
+                ignored = true;
+            } else if matched.iter().any(|m| m.is_whitelist()) {
+                ignored = false;
+            }
+        }
+        ignored
     }
 
     fn landed(&self, dir: &str, rel: &str) -> Option<String> {
@@ -560,5 +597,32 @@ mod tests {
         assert!(!disk.ignored(".venv/pyvenv.cfg"));
         disk.write(".venv/.gitignore", "*\n").unwrap();
         assert!(disk.ignored(".venv/pyvenv.cfg"));
+    }
+
+    #[test]
+    fn a_path_that_is_not_there_is_ignored_as_the_gitignore_files_above_it_would_leave_it_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let disk = Disk::new(dir.path());
+        disk.write(".gitignore", "generated/\n*.gen.ts\nsub/kept\n")
+            .unwrap();
+        disk.write("sub/.gitignore", "out/\n!kept\n").unwrap();
+        disk.write("there/a.ts", "x\n").unwrap();
+        for (path, ignored) in [
+            // A pattern for a directory, and one for a file, match a path that is not there either way
+            ("generated", true),
+            ("generated/api.ts", true),
+            ("src/api.gen.ts", true),
+            ("generated2", false),
+            // The `.gitignore` of a directory below the root counts, and the deeper one decides
+            ("sub/out", true),
+            ("sub/out/deep/x.ts", true),
+            ("sub/kept", false),
+            ("sub/other", false),
+            // A path that is there is answered as `ignored` answers it
+            ("there/a.ts", false),
+        ] {
+            assert_eq!(disk.ignores(path), ignored, "{path}");
+        }
+        assert!(!disk.ignored("generated"));
     }
 }
