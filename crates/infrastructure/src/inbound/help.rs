@@ -133,6 +133,7 @@ when it is so; `rotproof sizes` gives the numbers behind it. It fails nothing fo
 In a repository whose code is in more than one stack, which the declaration says with a [[part]] table for each, \
 every check of the code runs on each part, as on a project of its stack that starts at the part's root, and every \
 finding, and every line said on every run, names the part (part ui:); what the repository has once (the records, the \
-approvals and the baseline, the guide, the version of the files) is checked once. \
+approvals and the baseline, the guide, the version of the files) is checked once. A part imports nothing of another \
+part of its stack: an import that lands in one fails, and is approved as any forbidden import is. \
 Writes nothing. Exits 1 when a rule is broken, 2 when there is no .config/rotproof.toml or a file \
 cannot be read.";

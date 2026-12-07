@@ -1410,10 +1410,43 @@ says. The `[[part]]` tables come last in the file, as `[[unit]]` tables do: a ke
   layers read of the code outside the layers (`part ui: inner layers read code outside the layers (not judged) (1):`)
   and how the templates were read (`part ui: templates: ...`). `rotproof sizes` prints a table of each part's units
   under a line `part ui:`.
-- **Not yet:** an import that lands in another part is not judged as an import between parts, and `rotproof create` and
-  `rotproof init` make and upgrade nothing for a project that declares parts: they say so, exit 2 and write nothing, so
-  a part's layers are made by hand (a finding about one that is missing says `make it`). `rotproof guide` asks for
-  `--stack`, as a declaration with parts names none.
+- **A part imports nothing of another part.** Two parts of one stack are no units of one project: code they share makes
+  them one part, with units, and what they share a shared unit of it, so an import by the code of a part that lands in another part of its stack fails, one
+  finding for each import, under the heading of the layer table, with the part it lands in:
+
+  ```text
+  part apps/web: apps/web/src/domain/a.ts:1: imports ../../../admin/src/domain/x (apps/admin/src/domain/x), in part
+  apps/admin: a part imports nothing of another part: make the two one part, with units, and what they share a
+  shared unit of it, or approve the import with a reason
+  ```
+
+  It is a forbidden import of the direction rule, keyed by its file and what it imports as every one is, so
+  `rotproof approve` keeps one for a reason and `rotproof baseline` freezes the ones there are. The part it lands in is
+  the innermost part whose root holds the path, so a part inside another and the part around it are two parts too, in
+  both directions. How the landing is told, by stack:
+  - **TypeScript:** the path the specifier resolves to, as for an import of a place: a relative path, an alias of the
+    part's own `tsconfig` that leads out of it, or the package of a `[[part.unit]]` of another part by its name
+    (`exports` followed). A package of no unit is a package of npm, as it is in a project of one stack.
+  - **Python:** the path the module is looked up at from the part's root (a part inside this one by its path; a unit of
+    this part by the name of its directory); else, when the first name is that of a unit of another part, the path in
+    the directory that holds that unit. A name this part has is its own, whatever another part has. Such a module is no
+    package: the dependencies check and the allowlist of the inner layers do not ask for it, so it is said once, as an
+    import of another part. A module is not looked up from the root of the repository, where a program started there
+    would find it: which directories Python looks in is set where the program starts, which Rotproof does not read, so
+    a module of a part beside this one, named by its path from the root (`import apps.admin.domain.x`), is a package,
+    as it is in a project of one stack.
+  - **Rust:** the path a crate's dependency comes from, directly or through its workspace, which Rotproof finds as
+    Cargo does, the nearest `[workspace]` above the crate with no regard to parts. `rotproof sizes` and the dependencies
+    check read the dependency as they read any other.
+
+  It is judged before the place the import lands in, so a path in `unchecked` or `moving` that lies inside another part
+  is no way out, and the import is no read of code outside the layers. An import that lands in a path no part holds (a
+  directory beside the parts, not a part's root) is not judged, as an import of a path outside the layers of a project of
+  one stack is not, and neither is one that lands in a part of another stack, as code of two stacks does not import
+  each other.
+- **Not yet:** `rotproof create` and `rotproof init` make and upgrade nothing for a project that declares parts: they
+  say so, exit 2 and write nothing, so a part's layers are made by hand (a finding about one that is missing says
+  `make it`). `rotproof guide` asks for `--stack`, as a declaration with parts names none.
 
 A declaration fails, from the declaration and the layouts alone, with:
 

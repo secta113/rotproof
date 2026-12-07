@@ -10,7 +10,7 @@ use crate::tree::{entry_files, read_code, resolved};
 use domain::code::{Aliases, Reach, is_source, without_extension};
 use domain::declaration::Declared;
 use domain::definitions::Shape;
-use domain::direction::{Landing, Way, imports_test, judged_landing, landing_of};
+use domain::direction::{Landing, Way, imports_part, imports_test, judged_landing, landing_of};
 use domain::file_imports::FileImport;
 use domain::layers::{Language, Layout, Place};
 use domain::outside::{lists, outside as outside_of};
@@ -60,6 +60,7 @@ pub(super) fn typescript<'a>(
         str::to_string,
     )?;
     let mut landings = Landings::new(tree, parsers, layout.language);
+    let packages_beside = packages_beside(tree, parsers, declared)?;
     for (path, from) in files {
         // A test is no code of a layer: its imports are no layer's, as the imports of Python's `tests/` are read by no
         // check
@@ -91,7 +92,11 @@ pub(super) fn typescript<'a>(
             let specifier = import.specifier;
             let target = match lands(tree, &aliases, &path, &specifier) {
                 Reach::At(Some(target)) => resolved(tree, &target),
-                Reach::At(None) => continue,
+                // A package no unit of this part has: one of a unit of another part is code of that part
+                Reach::At(None) => match package_beside(&packages_beside, &specifier) {
+                    Some(target) => resolved(tree, &target),
+                    None => continue,
+                },
                 Reach::Unlisted { config } => {
                     direction.problems.push(format!(
                         "{path}:{line}: imports {specifier}, which {config} does not export, so Node and tsc fail it \
@@ -118,6 +123,18 @@ pub(super) fn typescript<'a>(
                     leads
                 }
             };
+            // Before the place it lands in, whatever that is: no part imports another, and `unchecked` and `moving`,
+            // which leave out what a part checks, leave no import of another part out
+            if let Some(other) = declared.elsewhere(&target) {
+                direction.forbidden.push(imports_part(
+                    &path,
+                    line,
+                    &specifier,
+                    &format!("imports {specifier} ({target})"),
+                    &other.said,
+                ));
+                continue;
+            }
             moving.read_by(from, || module_candidates(&target));
             if is_test_module(tree, layout, &target) {
                 let patterns = layout.tests.as_ref().map(|tests| tests.patterns());
@@ -186,6 +203,36 @@ pub(super) fn typescript<'a>(
     }
     read_moving(tree, parsers, &aliases, places, units, moving)?;
     Ok(direction)
+}
+
+/// The packages of the units of the TypeScript parts beside this one, which a specifier that names no package of this
+/// part's units may be of: read only when some part beside has a unit that is declared, as the implicit unit of a part
+/// is no package.
+fn packages_beside(
+    tree: &dyn Tree,
+    parsers: &dyn Parsers,
+    declared: &Declared,
+) -> io::Result<Vec<Aliases>> {
+    declared
+        .beside
+        .iter()
+        .filter(|other| other.language == Language::TypeScript)
+        .filter(|other| other.units.iter().any(|unit| unit.declared))
+        .map(|other| parsers.typescript_aliases(tree, &other.home, &declared_roots(&other.units)))
+        .collect()
+}
+
+/// Where `specifier` lands when it names a package of a unit of another part, from the root: the file the package
+/// exports it as. `None` when no part beside has the package, and for what the package does not export, which the
+/// part's own check says of its own imports.
+fn package_beside(packages: &[Aliases], specifier: &str) -> Option<String> {
+    packages.iter().find_map(|aliases| {
+        let (package, sub) = aliases.package_of(specifier)?;
+        match package.reach(sub) {
+            Reach::At(path) => path,
+            Reach::Unlisted { .. } | Reach::Missing { .. } => None,
+        }
+    })
 }
 
 /// What each of the files that are moving imports, resolved as it is for the files in the layers: a file that is

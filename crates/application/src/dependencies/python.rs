@@ -27,7 +27,7 @@ use super::{
     read_listings, without_import,
 };
 use crate::direction::layer_files;
-use crate::direction::python::{package_files, path_of};
+use crate::direction::python::{beside_module, package_files, path_of};
 use crate::tree::{Resolver, code_files, entry_files, read_code};
 use domain::code::module_parts;
 use domain::declaration::{DECLARATION, Declared};
@@ -43,6 +43,7 @@ use protocol::outbound::{Parsers, Tree};
 /// Where an import is looked up, and what it is.
 struct Imports<'a> {
     tree: &'a dyn Tree,
+    declared: &'a Declared,
     units: &'a [Unit],
     places: &'a [&'a Place],
     /// Each unit that has a directory to name it, by the name Python imports it as, and the directory that holds it
@@ -68,6 +69,10 @@ impl Imports<'_> {
         };
         let (target, _) = path_of(module, &self.imported, &self.home);
         let at = self.resolver.of(&target);
+        // Code of another part is no package: the direction check says it is not imported, once
+        if beside_module(self.declared, &self.imported, module, &at).is_some() {
+            return Needs::Nothing;
+        }
         if let Some(landing) = landing_of(&at, self.places, self.units) {
             let to = match landing {
                 Landing::Place(place) => &place.unit.name,
@@ -148,6 +153,7 @@ pub(super) fn python(
     }
     let imports = Imports {
         tree,
+        declared,
         units,
         places,
         imported: units.iter().filter_map(Unit::python_import).collect(),

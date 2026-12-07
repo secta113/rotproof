@@ -21,10 +21,10 @@ use super::vocabulary::Landings;
 use super::{Direction, layer_files, misread, test_dirs};
 use crate::tree::{Resolver, entry_files, is_dir, is_file, read_code};
 use domain::code::{Form, module_parts};
-use domain::declaration::Declared;
-use domain::direction::{Landing, Way, imports_test, judged_landing, landing_of};
+use domain::declaration::{Beside, Declared};
+use domain::direction::{Landing, Way, imports_part, imports_test, judged_landing, landing_of};
 use domain::file_imports::FileImport;
-use domain::layers::{Layout, Place, Table, table};
+use domain::layers::{Language, Layout, Place, Table, table};
 use domain::outside::{lists, outside as outside_of};
 use domain::paths::{join, within};
 use domain::readers::read_of;
@@ -75,8 +75,20 @@ pub(super) fn python<'a>(
         for (index, (line, module)) in read.imports.into_iter().enumerate() {
             let (target, by_unit) = path_of(&module, &imported, &declared.home);
             let at = resolver.of(&target);
-            moving.read_by(from, || python_files(&at));
             let dotted = module.join(".");
+            // Before the place it lands in, whatever that is: no part imports another, and `unchecked` and `moving`,
+            // which leave out what a part checks, leave no import of another part out
+            if let Some((other, landed)) = beside_module(declared, &imported, &module, &at) {
+                direction.forbidden.push(imports_part(
+                    &path,
+                    line,
+                    &dotted,
+                    &format!("imports {dotted} ({landed})"),
+                    &other.said,
+                ));
+                continue;
+            }
+            moving.read_by(from, || python_files(&at));
             if let Some(dir) = tests.iter().find(|dir| within(&at, dir)) {
                 direction.forbidden.push(imports_test(
                     &path,
@@ -192,6 +204,46 @@ pub(crate) fn path_of(
         None if module.is_empty() => (String::new(), false),
         None => (join(home, &module.join("/")), false),
     }
+}
+
+/// The part beside this one that `module` is in, and the path it is at, when it is code of another part. Python looks a
+/// module up from where the program starts, so a module is another part's when
+///
+/// - the way this part looks it up (`at`) leads into another part: a module of a part inside this one, by its path from
+///   the root, or of the part around it;
+/// - or its first name is that of a unit of another part, which is looked up in the directory that holds the unit.
+///
+/// A module this part has no name for is not looked up from the root of the repository: where a program started
+/// elsewhere finds it cannot be told, so it is read as a package, as it is in a project of one stack.
+///
+/// A name this part has is its own, whatever another part has. Nothing is read of the module itself, so a module that
+/// is not there is another part's too, as one in a place of the layers is the layer's.
+pub(crate) fn beside_module<'a>(
+    declared: &'a Declared,
+    imported: &BTreeMap<&str, &str>,
+    module: &[String],
+    at: &str,
+) -> Option<(&'a Beside, String)> {
+    if declared.beside.is_empty() {
+        return None;
+    }
+    if let Some(other) = declared.elsewhere(at) {
+        return Some((other, at.to_string()));
+    }
+    let first = module.first()?;
+    if imported.contains_key(first.as_str()) {
+        return None;
+    }
+    let from_root = module.join("/");
+    let by_unit = declared
+        .beside
+        .iter()
+        .filter(|other| other.language == Language::Python)
+        .flat_map(|other| &other.units)
+        .filter_map(Unit::python_import)
+        .find(|(name, _)| name == first)
+        .map(|(_, directory)| join(directory, &from_root));
+    by_unit.and_then(|path| Some((declared.elsewhere(&path)?, path)))
 }
 
 /// What an import of the `domain` of `to` takes, and the file of its module, for the rule that lets a

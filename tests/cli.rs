@@ -12512,3 +12512,330 @@ fn a_layer_a_part_lacks_is_said_with_its_part_and_is_made_by_hand() {
     );
     assert!(!said.contains("is missing: ui/src/domain/ (run"), "{said}");
 }
+
+// --- Parts: an import that lands in another part ---
+
+/// What `rotproof check` ends a finding about an import of another part with.
+const NOT_OF_ANOTHER: &str = "a part imports nothing of another part: make the two one part, with units, and what they share a shared unit of it, or approve the import with a reason";
+
+/// `project`, a project of one stack whose layers are the directories `layers`, as a repository of two parts of that
+/// stack, `roots` side by side, each holding a copy of the layers. What a repository has once stays at the root.
+fn side_by_side(
+    project: &Path,
+    layers: &[&str],
+    roots: [&str; 2],
+    stack: &str,
+    ui: &str,
+) -> tempfile::TempDir {
+    let repository = as_part(project, layers, roots[0], stack, ui);
+    let r = repository.path();
+    for layer in layers {
+        copy_all(&r.join(roots[0]).join(layer), &r.join(roots[1]).join(layer));
+    }
+    fs::write(
+        r.join(".config/rotproof.toml"),
+        parts_declaration(&format!(
+            "[[part]]\nroot = \"{}\"\nstack = \"{stack}\"\nui_design = \"{ui}\"\n\n\
+             [[part]]\nroot = \"{}\"\nstack = \"{stack}\"\nui_design = \"{ui}\"\n",
+            roots[0], roots[1]
+        )),
+    )
+    .unwrap();
+    repository
+}
+
+#[test]
+fn a_typescript_import_that_lands_in_another_part_fails_by_path_and_alias_and_is_approved_as_any_import_is()
+ {
+    let project = made("typescript", "none");
+    let repository = side_by_side(
+        project.path(),
+        &["src"],
+        ["apps/web", "apps/admin"],
+        "typescript",
+        "none",
+    );
+    let r = repository.path();
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+    plant(
+        r,
+        &[
+            ("apps/admin/src/domain/x.ts", "export const x = 1;\n"),
+            ("apps/admin/legacy/z.ts", "export const z = 1;\n"),
+            ("libs/l.ts", "export const l = 1;\n"),
+            (
+                "apps/web/tsconfig.json",
+                "{\"compilerOptions\": {\"baseUrl\": \".\", \"paths\": {\"@admin/*\": [\"../admin/src/*\"]}}}\n",
+            ),
+            (
+                "apps/web/src/domain/a.ts",
+                "import { x } from '../../../admin/src/domain/x';\nimport { z } from '../../../admin/legacy/z';\n\
+                 import { l } from '../../../../libs/l';\nexport const a = [x, z, l];\n",
+            ),
+            (
+                "apps/web/src/application/b.ts",
+                "import { x } from '@admin/domain/x';\nexport const b = x;\n",
+            ),
+            (
+                "apps/admin/src/application/c.ts",
+                "import { a } from '../../../web/src/domain/a';\nexport const c = a;\n",
+            ),
+        ],
+    );
+    // What a path of `unchecked` in the other part leaves out is no way out of the rule
+    fs::write(
+        r.join(".config/rotproof.toml"),
+        parts_declaration(
+            "unchecked = [\"apps/admin/legacy\"]\n\n\
+             [[part]]\nroot = \"apps/web\"\nstack = \"typescript\"\nui_design = \"none\"\n\n\
+             [[part]]\nroot = \"apps/admin\"\nstack = \"typescript\"\nui_design = \"none\"\n",
+        ),
+    )
+    .unwrap();
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    let heading = "the layers import only what the layer table in .rotproof/AGENTS.md allows:\n";
+    let under = said.split_once(heading).unwrap().1;
+    let findings: Vec<&str> = under
+        .lines()
+        .take_while(|line| line.starts_with("  "))
+        .collect();
+    let say = |text: &str| format!("  {text}: {NOT_OF_ANOTHER}");
+    assert_eq!(
+        findings,
+        [
+            say(
+                "part apps/web: apps/web/src/application/b.ts:1: imports @admin/domain/x (apps/admin/src/domain/x), in part apps/admin"
+            ),
+            say(
+                "part apps/web: apps/web/src/domain/a.ts:1: imports ../../../admin/src/domain/x (apps/admin/src/domain/x), in part apps/admin"
+            ),
+            say(
+                "part apps/web: apps/web/src/domain/a.ts:2: imports ../../../admin/legacy/z (apps/admin/legacy/z), in part apps/admin"
+            ),
+            say(
+                "part apps/admin: apps/admin/src/application/c.ts:1: imports ../../../web/src/domain/a (apps/web/src/domain/a), in part apps/web"
+            ),
+        ],
+        "{said}"
+    );
+    // An approval keeps one, by its file and what it imports, with a reason, and only that one
+    let out = approve_with_git(
+        r,
+        Some("[user]\n\tname = Someone\n"),
+        &[
+            "apps/admin/src/application/c.ts",
+            "../../../web/src/domain/a",
+            "--reason",
+            "kept until the two are one part",
+        ],
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        !said.contains("apps/admin/src/application/c.ts:1: imports"),
+        "{said}"
+    );
+    assert!(
+        said.contains("approved in .config/rotproof-approved.toml (1):"),
+        "{said}"
+    );
+    assert_eq!(said.matches(NOT_OF_ANOTHER).count(), 3, "{said}");
+    // The baseline freezes the rest as it freezes any forbidden import
+    let out = baseline_in(r, &[]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}{}",
+        stdout(&out),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(!said.contains(NOT_OF_ANOTHER), "{said}");
+}
+
+#[test]
+fn a_part_of_one_stack_inside_another_imports_nothing_of_it_and_the_front_end_of_a_tauri_app_is_free_to_read_a_file()
+ {
+    let typescript = made("typescript", "none");
+    let inner = made("typescript", "atomic");
+    let repository = as_part(typescript.path(), &[], ".", "typescript", "none");
+    let r = repository.path();
+    copy_all(&inner.path().join("src"), &r.join("ui/src"));
+    fs::write(
+        r.join(".config/rotproof.toml"),
+        parts_declaration(
+            "[[part]]\nroot = \".\"\nstack = \"typescript\"\nui_design = \"none\"\n\n\
+             [[part]]\nroot = \"ui\"\nstack = \"typescript\"\nui_design = \"atomic\"\n",
+        ),
+    )
+    .unwrap();
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+    plant(
+        r,
+        &[
+            ("ui/src/domain/u.ts", "export const u = 1;\n"),
+            (
+                "src/domain/o.ts",
+                "import { u } from '../../ui/src/domain/u';\nexport const o = u;\n",
+            ),
+            (
+                "ui/src/application/i.ts",
+                "import { o } from '../../../src/domain/o';\nexport const i = o;\n",
+            ),
+            // Another stack is not another part of this one: a Rust crate beside is not imported by TypeScript
+            (
+                "ui/src/domain/own.ts",
+                "import { u } from './u';\nexport const own = u;\n",
+            ),
+        ],
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    for line in [
+        "part .: src/domain/o.ts:1: imports ../../ui/src/domain/u (ui/src/domain/u), in part ui: ",
+        "part ui: ui/src/application/i.ts:1: imports ../../../src/domain/o (src/domain/o), in part .: ",
+    ] {
+        assert_eq!(said.matches(line).count(), 1, "{line}: {said}");
+    }
+    assert_eq!(said.matches(NOT_OF_ANOTHER).count(), 2, "{said}");
+    // A Tauri app: the outer part is Rust, and what its code names of the front end is no import of a part
+    let repository = server_and_front_end();
+    let r = repository.path();
+    plant(
+        r,
+        &[
+            ("domain/a.py", "from ui.src.domain import a\n"),
+            ("ui/src/domain/a.ts", "export const a = 1;\n"),
+        ],
+    );
+    let (_, said) = checked(r);
+    assert!(!said.contains(NOT_OF_ANOTHER), "{said}");
+}
+
+#[test]
+fn a_python_module_that_lands_in_another_part_fails_once_and_is_no_package() {
+    // A part inside the root part: a module by its path from the part around it
+    let nested = made("python", "none");
+    let repository = as_part(nested.path(), &[], ".", "python", "none");
+    let r = repository.path();
+    copy_all(&nested.path().join("domain"), &r.join("tools/domain"));
+    plant(
+        r,
+        &[
+            (
+                ".config/rotproof.toml",
+                &parts_declaration(
+                    "[[part]]\nroot = \".\"\nstack = \"python\"\nui_design = \"none\"\n\n\
+                     [[part]]\nroot = \"tools\"\nstack = \"python\"\nui_design = \"none\"\n",
+                ),
+            ),
+            ("tools/domain/x.py", "x = 1\n"),
+            (
+                "domain/o.py",
+                "import tools.domain.x\nfrom tools.domain import x\nimport os\n",
+            ),
+        ],
+    );
+    locked(r, &["tools"]);
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains(
+            "part .: domain/o.py:1: imports tools.domain.x (tools/domain/x), in part tools: "
+        ),
+        "{said}"
+    );
+    assert!(
+        said.contains(
+            "part .: domain/o.py:2: imports tools.domain.x (tools/domain/x), in part tools: "
+        ),
+        "{said}"
+    );
+    // The package of that name is told by no other check: it is said once for each import, as one of another part
+    for other in [
+        "the package tools",
+        "tools.domain.x, which",
+        "may not import",
+    ] {
+        assert!(!said.contains(other), "{other}: {said}");
+    }
+    assert_eq!(said.matches(NOT_OF_ANOTHER).count(), 2, "{said}");
+}
+
+#[test]
+fn a_rust_crate_that_depends_on_a_crate_of_another_part_fails_and_the_sizes_still_read() {
+    let rust = made("rust", "none");
+    let repository = as_part(rust.path(), &[], ".", "rust", "none");
+    let r = repository.path();
+    copy_all(&rust.path().join("crates"), &r.join("tools/crates"));
+    copy_all(&rust.path().join("src"), &r.join("tools/src"));
+    fs::copy(rust.path().join("Cargo.toml"), r.join("tools/Cargo.toml")).unwrap();
+    fs::write(
+        r.join(".config/rotproof.toml"),
+        parts_declaration(
+            "[[part]]\nroot = \".\"\nstack = \"rust\"\nui_design = \"none\"\n\n\
+             [[part]]\nroot = \"tools\"\nstack = \"rust\"\nui_design = \"none\"\n",
+        ),
+    )
+    .unwrap();
+    for (dir, name) in [("crates", "domain"), ("tools/crates", "tools_domain")] {
+        fs::write(
+            r.join(dir).join("domain/Cargo.toml"),
+            format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\npublish = false\n"),
+        )
+        .unwrap();
+    }
+    for (dir, name, to) in [
+        ("crates", "application", "../../tools/crates/domain"),
+        (
+            "tools/crates",
+            "tools_application",
+            "../../../crates/domain",
+        ),
+    ] {
+        fs::write(
+            r.join(dir).join("application/Cargo.toml"),
+            format!(
+                "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\npublish = false\n\n\
+                 [dependencies]\nother = {{ package = \"x\", path = \"{to}\" }}\n"
+            ),
+        )
+        .unwrap();
+        fs::write(
+            r.join(dir).join("application/src/lib.rs"),
+            "use other as _;\n",
+        )
+        .unwrap();
+    }
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert_eq!(
+        said.matches("part .: crates/application/Cargo.toml:8: depends on other (tools/crates/domain), in part tools: ")
+            .count(),
+        1,
+        "{said}"
+    );
+    assert_eq!(
+        said.matches(
+            "part tools: tools/crates/application/Cargo.toml:8: depends on other (crates/domain), in part .: "
+        )
+        .count(),
+        1,
+        "{said}"
+    );
+    assert_eq!(said.matches(NOT_OF_ANOTHER).count(), 2, "{said}");
+    // What the dependencies check and `rotproof sizes` read is not said twice, and reads on
+    assert!(!said.contains("lists the dependency other"), "{said}");
+    let out = run(&["--root", &root_arg(r), "sizes"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stdout(&out));
+}

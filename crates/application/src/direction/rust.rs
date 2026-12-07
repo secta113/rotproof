@@ -9,7 +9,7 @@ use crate::tree::{code_files, entry_files, is_file, read_code};
 use domain::code::{Dependency as ManifestDependency, Manifest, Origin};
 use domain::declaration::Declared;
 use domain::dependencies::rust::normalize;
-use domain::direction::{Landing, Way, judged_landing, landing_of};
+use domain::direction::{Landing, Way, imports_part, judged_landing, landing_of};
 use domain::file_imports::{Crate, CrateName, Site, Target};
 use domain::forbidden::Forbidden;
 use domain::layers::{Layout, Place};
@@ -82,6 +82,18 @@ pub(super) fn rust<'a>(
             else {
                 continue;
             };
+            // Before the place it lands in, whatever that is: no part imports another, and `unchecked` and `moving`,
+            // which leave out what a part checks, leave no dependency on a crate of another part out
+            if let Some(other) = declared.elsewhere(&target) {
+                direction.forbidden.push(imports_part(
+                    &path,
+                    dependency.line,
+                    &dependency.name,
+                    &format!("depends on {} ({target}{through})", dependency.name),
+                    &other.said,
+                ));
+                continue;
+            }
             // What a layer reads of a crate that no check reads, which the direction check lets through
             let outside = outside_of(
                 declared,

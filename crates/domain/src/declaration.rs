@@ -13,7 +13,7 @@ use serde::Deserialize;
 use crate::declaration_text::ADDED;
 use crate::inner_io::Allowlist;
 use crate::layers::{
-    Layout, NO_UI, Place, RECORDS_ONLY, STACKS, Table, known_stacks, layout, table, uis,
+    Language, Layout, NO_UI, Place, RECORDS_ONLY, STACKS, Table, known_stacks, layout, table, uis,
 };
 use crate::markers::TodoLink;
 use crate::paths::{inside, miswritten, within};
@@ -549,6 +549,32 @@ fn named_layout(declaration: &Declaration) -> Result<Layout, Vec<String>> {
     Ok(layout)
 }
 
+/// A part of the repository, as another part sees it: where it starts, how a finding names it, and what a module or a
+/// package of its stack is looked up by.
+#[derive(Debug, Clone)]
+pub struct Beside {
+    /// The directory, from the root of the repository, where the part starts: "" for the root
+    pub home: String,
+    /// The `root` of the part as the declaration writes it (`.` for the root), which a finding names it by
+    pub said: String,
+    /// The language of its stack
+    pub language: Language,
+    /// Its units, which Python imports by the name of their directory and TypeScript by the name of their package
+    pub units: Vec<Unit>,
+}
+
+impl Beside {
+    /// The view `part` of a project that declares parts, as another sees it. `None` for the project itself.
+    fn of(part: &Declared) -> Option<Beside> {
+        Some(Beside {
+            home: part.home.clone(),
+            said: part.part.clone()?,
+            language: part.layout.as_ref()?.language,
+            units: part.units.clone(),
+        })
+    }
+}
+
 /// A declaration together with the layout it names. `Err` is every reason the two do not fit, for the check.
 #[derive(Debug)]
 pub struct Declared {
@@ -579,6 +605,9 @@ pub struct Declared {
     /// The `root` of the part this is the view of, as the declaration writes it (`.` for the root), which a finding
     /// names it by: `None` for a project that declares no part
     pub part: Option<String>,
+    /// Every other part of the repository, as this part sees it: where an import that leaves the part lands
+    /// ([`Declared::elsewhere`]). Empty for a project of one stack
+    pub beside: Vec<Beside>,
     /// The view of each part, in the order the declaration lists them, when the project declares parts: the checks of
     /// the code run on each of these, and the declaration of the project has no layout, units or places of its own.
     /// Empty for a project of one stack, which is its own one view ([`Declared::views`])
@@ -633,6 +662,26 @@ impl Declared {
             .iter()
             .filter(|part| inside(path, &part.home))
             .max_by_key(|part| part.home.len())
+    }
+
+    /// The other part of the repository, of this part's stack, that holds the file or directory at `path`: the
+    /// innermost part whose root holds it, when that is not this one. A path inside a part inside this one is that
+    /// part's, and so is one outside this part's root that the part around it holds. `None` for a path of this part's
+    /// own, for one that no part holds, and for one that a part of another stack holds, as code of two stacks does not
+    /// import each other.
+    pub fn elsewhere(&self, path: &str) -> Option<&Beside> {
+        let holder = self
+            .beside
+            .iter()
+            .filter(|other| inside(path, &other.home))
+            .max_by_key(|other| other.home.len())?;
+        // This part holds the path as well, when its root does: the nearer root is the path's part
+        let own = inside(path, &self.home);
+        let same_stack = self
+            .layout
+            .as_ref()
+            .is_some_and(|layout| layout.language == holder.language);
+        ((!own || holder.home.len() > self.home.len()) && same_stack).then_some(holder)
     }
 
     /// A project that starts at `home` and holds the parts at `inner` inside it, read as a project of one stack.
@@ -704,6 +753,7 @@ impl Declared {
             home: home.to_string(),
             inner,
             part: None,
+            beside: Vec::new(),
             parts: Vec::new(),
             lists: true,
         })
@@ -788,6 +838,15 @@ impl Declared {
         if !found.is_empty() {
             return Err(found);
         }
+        // Each part knows the others, so that what it imports of one is told from what it imports of its own
+        let besides: Vec<Beside> = views.iter().filter_map(Beside::of).collect();
+        for view in &mut views {
+            view.beside = besides
+                .iter()
+                .filter(|other| Some(&other.said) != view.part.as_ref())
+                .cloned()
+                .collect();
+        }
         Ok(Declared {
             declaration,
             layout: None,
@@ -799,6 +858,7 @@ impl Declared {
             home: String::new(),
             inner: Vec::new(),
             part: None,
+            beside: Vec::new(),
             parts: views,
             lists: true,
         })
@@ -874,6 +934,7 @@ impl Declared {
             home: String::new(),
             inner: Vec::new(),
             part: None,
+            beside: Vec::new(),
             parts: Vec::new(),
             lists: true,
         })
@@ -1861,6 +1922,62 @@ absent = {both}
         assert!(
             ui.declaration.areas.is_empty() && ui.declaration.files.as_deref() == Some("2.0.0")
         );
+    }
+
+    #[test]
+    fn a_path_is_another_parts_when_the_innermost_part_that_holds_it_is_of_this_stack_and_is_not_this_one()
+     {
+        let two = |roots: &[(&str, &str)]| {
+            let parts: String = roots
+                .iter()
+                .map(|(root, stack)| {
+                    format!(
+                        "[[part]]\nroot = \"{root}\"\nstack = \"{stack}\"\nui_design = \"none\"\n\n"
+                    )
+                })
+                .collect();
+            parted(&parts).unwrap()
+        };
+        let said = |declared: &Declared, part: &str, path: &str| {
+            declared.views()[declared
+                .views()
+                .iter()
+                .position(|view| view.part.as_deref() == Some(part))
+                .unwrap()]
+            .elsewhere(path)
+            .map(|other| other.said.clone())
+        };
+        // Side by side: each part's own is its own, the other's is the other's, and what no part holds is nobody's
+        let sides = two(&[("apps/web", "typescript"), ("apps/admin", "typescript")]);
+        assert_eq!(said(&sides, "apps/web", "apps/web/src/a.ts"), None);
+        assert_eq!(
+            said(&sides, "apps/web", "apps/admin/src/a.ts").as_deref(),
+            Some("apps/admin")
+        );
+        assert_eq!(said(&sides, "apps/web", "libs/x.ts"), None);
+        // Whole names: `apps/web-admin` is in neither
+        assert_eq!(said(&sides, "apps/web", "apps/web-admin/x.ts"), None);
+        assert_eq!(
+            said(&sides, "apps/admin", "apps/web").as_deref(),
+            Some("apps/web")
+        );
+        // Nested: the outer part holds every path, so one outside the inner part is the outer's own, and a path of the
+        // inner part is the inner's. Seen from the inner part, the rest of the repository is the outer's
+        let nested = two(&[(".", "typescript"), ("ui", "typescript")]);
+        assert_eq!(said(&nested, ".", "src/domain/a.ts"), None);
+        assert_eq!(said(&nested, ".", "ui/src/a.ts").as_deref(), Some("ui"));
+        assert_eq!(said(&nested, "ui", "ui/src/a.ts"), None);
+        assert_eq!(said(&nested, "ui", "src/a.ts").as_deref(), Some("."));
+        // Code of two stacks does not import each other: the part of another stack holds the path, and it is nobody's
+        let tauri = parted(TAURI).unwrap();
+        assert_eq!(said(&tauri, ".", "ui/src/a.ts"), None);
+        assert_eq!(said(&tauri, "ui", "crates/domain/src/lib.rs"), None);
+        // A project of one stack has no other part
+        let one = Declared::new(
+            parse_declaration("stack = \"python\"\nareas = []\nui_design = \"none\"\n").unwrap(),
+        )
+        .unwrap();
+        assert!(one.elsewhere("domain/a.py").is_none() && one.beside.is_empty());
     }
 
     #[test]
