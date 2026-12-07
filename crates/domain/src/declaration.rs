@@ -829,6 +829,32 @@ impl Declared {
                 ));
             }
         }
+        // A path of `unchecked` or `moving` is the part's whose root holds it, the innermost: the part around it reads
+        // nothing of an inner part, so it would find no code there and say the path is empty. A path no part holds,
+        // or one not written as a path, goes to the first part, which says how the paths are written once
+        let first = roots.iter().flatten().next().cloned();
+        let owner = |path: &str| -> Option<String> {
+            let path = path.trim_end_matches('/');
+            miswritten(path)
+                .is_none()
+                .then(|| {
+                    roots
+                        .iter()
+                        .flatten()
+                        .filter(|root| inside(path, root))
+                        .max_by_key(|root| root.len())
+                        .cloned()
+                })
+                .flatten()
+                .or_else(|| first.clone())
+        };
+        let owned = |paths: &[String], root: &str| -> Vec<String> {
+            paths
+                .iter()
+                .filter(|path| owner(path).as_deref() == Some(root))
+                .cloned()
+                .collect()
+        };
         let mut views: Vec<Declared> = Vec::new();
         for (part, root) in declaration.parts.iter().zip(&roots) {
             let Some(root) = root else { continue };
@@ -848,8 +874,8 @@ impl Declared {
                 areas: declaration.areas.clone(),
                 ui: part.ui.clone(),
                 absent: part.absent.clone(),
-                unchecked: declaration.unchecked.clone(),
-                moving: declaration.moving.clone(),
+                unchecked: owned(&declaration.unchecked, root),
+                moving: owned(&declaration.moving, root),
                 // Said once, above, and set on each view below
                 todo_link: None,
                 approved_max: declaration.approved_max,

@@ -1400,8 +1400,10 @@ says. The `[[part]]` tables come last in the file, as `[[unit]]` tables do: a ke
   read until it is written again. A `root` that is not there is no such failure: the layers it lacks are missing.
 - **Parts nest:** a part may lie inside another (`ui` inside `.`), and a part reads nothing inside the `root` of a part
   inside it, as a unit does not: the code files there are no code outside the layers of the outer part, no layer of it
-  holds them, and no check of it reads them. A path inside such a part that `unchecked` or `moving` names is still
-  there. Two parts with one `root` fail, and so does a part whose `stack` is `none`.
+  holds them, and no check of it reads them. A path that `unchecked` or `moving` names is the innermost part's whose
+  `root` holds it: that part leaves it out and says what it holds (`part ui: moving: ...`), and the part around it says
+  nothing of it, as it reads nothing there. A path no part holds is the first part's, which says once how the paths
+  are written and whether they are there. Two parts with one `root` fail, and so does a part whose `stack` is `none`.
 - **A finding about a part names its root:** every finding of a check that ran on a part starts with `part ui: `
   (`part ui: code outside the layers: ui/src/stray.ts (...)`; `part .: ` for the part at the root), also where its path
   shows the part already, so that one rule says it. A finding about a part that the declaration cannot be read for

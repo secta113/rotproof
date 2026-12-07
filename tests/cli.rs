@@ -12513,6 +12513,38 @@ fn what_is_said_on_every_run_of_the_code_comes_from_every_part_and_the_listed_to
 }
 
 #[test]
+fn a_path_of_moving_or_unchecked_is_the_innermost_part_s_and_the_part_around_it_says_nothing_of_it()
+{
+    let repository = server_and_front_end();
+    let r = repository.path();
+    fs::write(
+        r.join(".config/rotproof.toml"),
+        parts_declaration(
+            "unchecked = [\"ui/generated\"]\nmoving = [\"ui/legacy\"]\n\n\
+             [[part]]\nroot = \".\"\nstack = \"python\"\nui_design = \"none\"\n\n\
+             [[part]]\nroot = \"ui\"\nstack = \"typescript\"\nui_design = \"atomic\"\n",
+        ),
+    )
+    .unwrap();
+    plant(
+        r,
+        &[
+            ("ui/legacy/old.ts", "export const old = 1;\n"),
+            ("ui/generated/api.ts", "export const api = 1;\n"),
+        ],
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(
+        said.contains("part ui: moving: 1 file is not in a layer yet"),
+        "{said}"
+    );
+    // The part around `ui` reads nothing of it, so it would find no code in the path and tell to take it out
+    assert!(!said.contains("part .: moving"), "{said}");
+    assert!(!said.contains("no code is left"), "{said}");
+}
+
+#[test]
 fn a_layer_a_part_lacks_is_said_with_its_part_and_is_made_by_create() {
     let repository = tempfile::tempdir().unwrap();
     let r = repository.path();
