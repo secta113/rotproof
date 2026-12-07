@@ -27,7 +27,7 @@ use super::{
     read_listings, without_import,
 };
 use crate::direction::layer_files;
-use crate::direction::python::{beside_module, listed_module, package_files, path_of};
+use crate::direction::python::{at_the_root, beside_module, listed_module, package_files, path_of};
 use crate::tree::{Resolver, code_files, entry_files, read_code};
 use domain::code::module_parts;
 use domain::declaration::{DECLARATION, Declared};
@@ -267,7 +267,7 @@ pub(super) fn python(
         packages,
         ..ManifestsRead::default()
     };
-    let mut venvs = Venvs::new(tree, &declared.home);
+    let mut venvs = Venvs::new(tree, declared);
     for (manifest, listing) in &listings {
         read.add_listing(listing);
         for problem in judge_manifest(
@@ -334,31 +334,26 @@ fn moved(
 /// The environments read for the hint of a message, each once.
 struct Venvs<'a> {
     tree: &'a dyn Tree,
-    /// The directory of the project, whose `.venv` is the other one asked for
+    /// The declaration of the project, whose `home` is the directory whose `.venv` is the other one asked for
+    declared: &'a Declared,
     home: &'a str,
     read: BTreeMap<String, Option<Venv>>,
 }
 
 impl<'a> Venvs<'a> {
-    fn new(tree: &'a dyn Tree, home: &'a str) -> Self {
+    fn new(tree: &'a dyn Tree, declared: &'a Declared) -> Self {
         Venvs {
             tree,
-            home,
+            declared,
+            home: &declared.home,
             read: BTreeMap::new(),
         }
     }
 
     /// What to say of an import of `import` that is taken to be of the distribution `package`, which the manifest in
     /// `directory` does not list: what the environment in the `.venv` of the directory (or of the root) provides it
-    /// as, when there is one, and else how to say which distribution it is of.
-    /// Whether a part's import of `import` names a directory or a `.py` file at the root of the repository, outside the
-    /// part's root: never in a project of one stack, whose root is the repository's.
-    fn at_the_root(&self, import: &str) -> bool {
-        !self.home.is_empty()
-            && (self.tree.found(import) == Some(true)
-                || self.tree.found(&format!("{import}.py")) == Some(false))
-    }
-
+    /// as, when there is one, that it is likely code of the repository when the root holds it outside every part, and
+    /// else how to say which distribution it is of.
     fn hint(&mut self, directory: &str, import: &str, package: &str) -> String {
         let tree = self.tree;
         let found = [join(directory, ".venv"), join(self.home, ".venv")]
@@ -382,7 +377,7 @@ impl<'a> Venvs<'a> {
             ),
             // A directory or a file of that name at the root of the repository, outside the part: code of the
             // repository, more likely than a package
-            _ if self.at_the_root(import) => format!(
+            _ if at_the_root(self.tree, self.declared, import) => format!(
                 "{import} is at the root of the repository, outside this part: if it is code of the repository, add \
                  \"{import}\" to unchecked in {DECLARATION}"
             ),

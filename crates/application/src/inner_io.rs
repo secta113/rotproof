@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
 use crate::code::lands;
+use crate::direction::python::at_the_root;
 use crate::tree::{code_files, judged_files, read_code};
 use domain::code::{Aliases, Defined, Import, Reach, Source};
 use domain::declaration::Declared;
@@ -325,19 +326,19 @@ fn defined_in(
 }
 
 /// The name a part's Python import `shown` is imported by, when a directory or a `.py` file of that name sits at the
-/// root of the repository, outside the part: what the finding on its package says may be code of the repository.
+/// root of the repository, in no part and holding none: what the finding on its package says may be code of the
+/// repository.
 fn at_root(
     tree: &dyn Tree,
     declared: &Declared,
     language: Language,
     shown: &str,
 ) -> Option<String> {
-    if declared.home.is_empty() || language != Language::Python {
+    if language != Language::Python {
         return None;
     }
     let name = shown.split('.').next()?;
-    let there = tree.found(name) == Some(true) || tree.found(&format!("{name}.py")) == Some(false);
-    there.then(|| name.to_string())
+    at_the_root(tree, declared, name).then(|| name.to_string())
 }
 
 #[cfg(test)]

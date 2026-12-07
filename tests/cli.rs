@@ -12406,6 +12406,16 @@ fn a_python_part_imports_code_at_the_root_of_the_repository_only_where_the_repos
     let (code, said) = checked(r);
     assert_eq!(code, Some(1), "{said}");
     assert_eq!(said.matches(hint).count(), 2, "{said}");
+    // The part's own root is no code outside it: an import by the name of the part is no such code, and not said to be
+    plant(r, &[("server/domain/b.py", "import server.nothing\n")]);
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(said.contains("which needs the package server"), "{said}");
+    assert!(
+        !said.contains("server is at the root of the repository"),
+        "{said}"
+    );
+    fs::remove_file(r.join("server/domain/b.py")).unwrap();
     // Listed, it is code of the repository that no check reads: no package, and the import is said
     let declaration = fs::read_to_string(r.join(".config/rotproof.toml")).unwrap();
     fs::write(

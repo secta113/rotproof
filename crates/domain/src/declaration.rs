@@ -709,6 +709,14 @@ impl Declared {
             .max_by_key(|part| part.home.len())
     }
 
+    /// Whether `path`, from the root of the repository, lies in no part and holds none: code of the repository that no
+    /// part reads, as a directory beside the parts is. Never for a project of one stack, whose root holds every path.
+    pub fn in_no_part(&self, path: &str) -> bool {
+        std::iter::once(self.home.as_str())
+            .chain(self.beside.iter().map(|other| other.home.as_str()))
+            .all(|root| !inside(path, root) && !inside(root, path))
+    }
+
     /// The other part of the repository, of this part's stack, that holds the file or directory at `path`: the
     /// innermost part whose root holds it, when that is not this one. A path inside a part inside this one is that
     /// part's, and so is one outside this part's root that the part around it holds. `None` for a path of this part's
@@ -2037,6 +2045,32 @@ absent = {both}
         assert!(
             ui.declaration.areas.is_empty() && ui.declaration.files.as_deref() == Some("2.0.0")
         );
+    }
+
+    #[test]
+    fn a_path_is_in_no_part_when_it_lies_in_none_and_holds_none() {
+        let declared = parted(
+            "[[part]]\nroot = \"apps/web\"\nstack = \"python\"\nui_design = \"none\"\n\n\
+             [[part]]\nroot = \"apps/admin\"\nstack = \"python\"\nui_design = \"none\"\n",
+        )
+        .unwrap();
+        let web = &declared.parts[0];
+        // Beside the parts, and named alike without being one
+        for path in ["scripts", "scripts/run.py", "apps2", "apps/webx", "run.py"] {
+            assert!(web.in_no_part(path), "{path}");
+        }
+        // A directory that holds parts, this one's root, and what lies in either part
+        for path in ["apps", "apps/web", "apps/web/domain", "apps/admin/x.py"] {
+            assert!(!web.in_no_part(path), "{path}");
+        }
+        // A part at the root holds every path, and a project of one stack is its own root
+        let tauri = parted(TAURI).unwrap();
+        assert!(!tauri.parts[1].in_no_part("scripts"));
+        let one = Declared::new(
+            parse_declaration("stack = \"python\"\nareas = []\nui_design = \"none\"\n").unwrap(),
+        )
+        .unwrap();
+        assert!(!one.in_no_part("scripts"));
     }
 
     #[test]
