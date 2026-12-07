@@ -205,6 +205,7 @@ mod tests {
             name: name.into(),
             path: path.into(),
             root: path.into(),
+            home: String::new(),
             shared,
             entries: Vec::new(),
             absent: Vec::new(),

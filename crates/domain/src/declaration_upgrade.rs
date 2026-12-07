@@ -53,6 +53,23 @@ pub struct Fields {
     pub declined: Vec<String>,
     /// Whether the declaration has a `[[unit]]` table
     pub units: bool,
+    /// The `[[part]]` tables of the declaration, which hold their own `stack`, `ui_design`, `absent` and units; none in
+    /// a project of one stack
+    pub parts: Vec<PartFields>,
+}
+
+/// What an upgrade reads from a `[[part]]` table: what it needs to say, of the part as of a project of its stack, what
+/// a person moves. A field that is not what it should be reads as if it were not there: the declaration is checked in
+/// full when the project's files are made.
+#[derive(Debug, PartialEq, Eq)]
+pub struct PartFields {
+    /// Where the part starts, as the declaration writes it (`.` for the root of the repository)
+    pub root: String,
+    pub stack: Option<String>,
+    pub ui: Option<String>,
+    pub absent: Vec<String>,
+    /// Whether the part has a `[[part.unit]]` table
+    pub units: bool,
 }
 
 /// The fields of the declaration `text` an upgrade needs, or why they cannot be read.
@@ -90,7 +107,46 @@ pub fn fields(text: &str) -> Result<Fields, String> {
         files: string("files")?,
         declined: names("declined")?,
         units: document.get("unit").is_some(),
+        parts: parts_of(&document),
     })
+}
+
+/// The `[[part]]` tables of the declaration.
+fn parts_of(document: &DocumentMut) -> Vec<PartFields> {
+    let Some(tables) = document
+        .get("part")
+        .and_then(|part| part.as_array_of_tables())
+    else {
+        return Vec::new();
+    };
+    tables
+        .iter()
+        .map(|table| {
+            let string = |name: &str| {
+                table
+                    .get(name)
+                    .and_then(|item| item.as_str())
+                    .map(str::to_string)
+            };
+            PartFields {
+                root: string("root").unwrap_or_else(|| ".".to_string()),
+                stack: string("stack"),
+                ui: string("ui_design"),
+                absent: table
+                    .get("absent")
+                    .and_then(|item| item.as_array())
+                    .map(|array| {
+                        array
+                            .iter()
+                            .filter_map(|v| v.as_str())
+                            .map(str::to_string)
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+                units: table.get("unit").is_some(),
+            }
+        })
+        .collect()
 }
 
 /// The declaration `text` with `files` set to `running`, and `declined` added when it lacks one, each under its

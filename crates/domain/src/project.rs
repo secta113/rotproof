@@ -6,6 +6,11 @@
 //! its toolchain (the workspace's `Cargo.toml` for `rust`). `rotproof create` writes each once, when it does not exist,
 //! and never again: from then on it is the project's. Rotproof's guide, which it rewrites, is `guide.rs`.
 //!
+//! A project that declares parts has its files written by [`parted_files`]: the repository's own once (the README, the
+//! `.gitignore` of the lines of every stack, the workflow), and each part's at its root, as for a project of its stack.
+//! Where Rotproof is installed from is the channel of the stack when the parts are all of one, and else the one the
+//! project chooses ([`parted_install`]); the pin goes in the manifest of one part, and the workflow runs in it.
+//!
 //! It writes no `AGENTS.md` or `CLAUDE.md`, nor anything else an agent reads by itself: what an agent is told is the
 //! project's to decide, and the project points its agent at the guide with a line of its own. When the project keeps
 //! a map of its layers in its `AGENTS.md`, [`stale_map`] says what that map has gone behind on.
@@ -14,7 +19,9 @@
 //! and with `.in` added, so no agent working in Rotproof reads a text meant for a project as its own.
 
 use crate::declaration::{DECLARATION, Declared};
+use crate::layers::Language;
 use crate::locked::{LOCK_NAMES, Locked, Tool};
+use crate::paths::{file_name, join};
 use crate::version::VERSION;
 
 const README_TEXT: &str = include_str!("../../../project/README.md.in");
@@ -82,18 +89,11 @@ const RELEASE_DEVELOPMENT: &str = include_str!("../../../project/release/develop
 const NPM_WORKFLOW: &str = include_str!("../../../project/npm/ci.yml.in");
 const NPM_DEVELOPMENT: &str = include_str!("../../../project/npm/development.md.in");
 
-/// The workflow of the project that `rotproof create` writes, and the key of its `env` that pins Rotproof's version in
-/// a stack that installs it from the GitHub Release.
+/// The workflow of the project that `rotproof create` writes, and the key of its `env` that pins Rotproof's version
+/// where it installs it from the GitHub Release. `rotproof check` reads the key in the workflow of every project, as
+/// the workflow is the project's and may install it from there whatever the stack.
 pub const WORKFLOW: &str = ".github/workflows/ci.yml";
 pub const RELEASE_PIN: &str = "ROTPROOF_VERSION";
-
-/// Whether a project of `stack` installs Rotproof from the GitHub Release, so that [`RELEASE_PIN`] in its workflow is
-/// where it pins the version: `rust` and `none`.
-pub fn installs_from_release(stack: &str) -> bool {
-    CHANNEL
-        .iter()
-        .any(|(s, channel)| *s == stack && *channel == Channel::Release)
-}
 
 fn channel(stack: &str) -> Channel {
     CHANNEL
@@ -115,10 +115,13 @@ pub fn project_files<'a>(
 ) -> (Vec<(&'a str, String)>, Option<String>) {
     let stack = declared.declaration.stack.as_str();
     let fill = |text: &str| {
-        text.replace("{name}", name)
-            .replace("{stack}", stack)
-            .replace("{version}", VERSION)
-            .replace("{lock}", &python.locked.file)
+        Vars {
+            name,
+            stack,
+            lock: &python.locked.file,
+            at: &At::root(),
+        }
+        .fill(text)
     };
     let channel = channel(stack);
     let (workflow, python_development) = PYPI
@@ -166,22 +169,417 @@ pub fn project_files<'a>(
                 fill(&PYPI_PYPROJECT.replace("{package}", &distribution(name))),
             ));
             files.push((WORKFLOW, fill(workflow)));
-            return (files, python.not_written());
+            return (files, python.not_written(&At::root()));
         }
         Channel::Release => files.push((WORKFLOW, fill(RELEASE_WORKFLOW))),
         Channel::Npm => {
-            files.push((WORKFLOW, NPM_WORKFLOW.to_string()));
-            return (
-                files,
-                Some(format!(
-                    "the pin in package.json, which is the project's: until it pins Rotproof \
-                     (`npm install -D -E rotproof@{}`), the CI workflow fails",
-                    VERSION
-                )),
-            );
+            files.push((WORKFLOW, fill(NPM_WORKFLOW)));
+            return (files, Some(npm_pin_left(&At::root())));
         }
     }
     (files, None)
+}
+
+/// What `rotproof create` leaves to a project that installs Rotproof from npm: the pin in the `package.json` at `at`,
+/// which is the project's own file.
+fn npm_pin_left(at: &At) -> String {
+    format!(
+        "the pin in {}package.json, which is the project's: until it pins Rotproof (`npm install -D -E \
+         rotproof@{}`{}), the CI workflow fails",
+        at.prefix(),
+        VERSION,
+        at.said_in()
+    )
+}
+
+/// Where the pin of Rotproof is, which the workflow and the instructions of the project say: in the manifest at the
+/// root, or in the manifest at the root of the part that holds it, from where CI installs it and runs
+/// `rotproof check` with `--root` the way back to the root of the repository.
+struct At {
+    /// The root of the part, from the root of the repository: "" for the root itself
+    dir: String,
+}
+
+impl At {
+    fn root() -> At {
+        At { dir: String::new() }
+    }
+
+    /// The directory with a `/` after it, or nothing at the root: what goes before the name of a file in it.
+    fn prefix(&self) -> String {
+        if self.dir.is_empty() {
+            String::new()
+        } else {
+            format!("{}/", self.dir)
+        }
+    }
+
+    /// ` in <dir>` where the commands that pin and install are run, nothing at the root.
+    fn said_in(&self) -> String {
+        if self.dir.is_empty() {
+            String::new()
+        } else {
+            format!(", run in {}", self.dir)
+        }
+    }
+
+    /// `--root` with the way back from the directory to the root of the repository, which tells Rotproof where its
+    /// project is when it is run from the part: ` --root ../..`, or nothing at the root.
+    fn root_flag(&self) -> String {
+        if self.dir.is_empty() {
+            return String::new();
+        }
+        let back: Vec<&str> = self.dir.split('/').map(|_| "..").collect();
+        format!(" --root {}", back.join("/"))
+    }
+
+    /// The line of the instructions that says to run them in the part, before the commands.
+    fn in_dir(&self) -> String {
+        if self.dir.is_empty() {
+            return String::new();
+        }
+        format!(
+            "Run the commands in `{}`, the part that holds the pin; `--root` tells Rotproof where the root of the \
+             repository is.\n\n",
+            self.dir
+        )
+    }
+
+    /// The step of the workflow that makes every `run` start in the part.
+    fn defaults(&self) -> String {
+        if self.dir.is_empty() {
+            return String::new();
+        }
+        format!(
+            "    defaults:\n      run:\n        working-directory: {}\n",
+            self.dir
+        )
+    }
+}
+
+/// What a text of `project/` that varies with where the pin is, and with the project, holds in braces.
+struct Vars<'a> {
+    name: &'a str,
+    stack: &'a str,
+    lock: &'a str,
+    at: &'a At,
+}
+
+impl Vars<'_> {
+    fn fill(&self, text: &str) -> String {
+        text.replace("{name}", self.name)
+            .replace("{stack}", self.stack)
+            .replace("{version}", VERSION)
+            .replace("{lock}", self.lock)
+            .replace("{defaults}", &self.at.defaults())
+            .replace("{dir}", &self.at.prefix())
+            .replace("{in_dir}", &self.at.in_dir())
+            .replace("{root}", &self.at.root_flag())
+    }
+}
+
+/// The names `rotproof create --install` takes: the tool of a Python part's lock file, `npm`, or the GitHub Release.
+pub const INSTALLS: [&str; 6] = ["uv", "poetry", "pdm", "pip", "npm", "release"];
+
+/// Where a project that declares parts installs Rotproof from, which decides the workflow and the instructions
+/// `rotproof create` writes and where it pins the version: the channel, and for PyPI the tool, which a lock file of the
+/// part that holds the pin names when the project does not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Install {
+    channel: Channel,
+    tool: Option<Tool>,
+}
+
+impl Install {
+    fn named(name: &str) -> Option<Install> {
+        let (channel, tool) = match name {
+            "uv" => (Channel::Pypi, Some(Tool::Uv)),
+            "poetry" => (Channel::Pypi, Some(Tool::Poetry)),
+            "pdm" => (Channel::Pypi, Some(Tool::Pdm)),
+            "pip" => (Channel::Pypi, Some(Tool::Pip)),
+            "npm" => (Channel::Npm, None),
+            "release" => (Channel::Release, None),
+            _ => return None,
+        };
+        Some(Install { channel, tool })
+    }
+
+    /// The stack whose part holds the pin of this channel, in its manifest: none for the GitHub Release, which pins in
+    /// the workflow.
+    fn stack(&self) -> Option<&'static str> {
+        match self.channel {
+            Channel::Pypi => Some("python"),
+            Channel::Npm => Some("typescript"),
+            Channel::Release => None,
+        }
+    }
+
+    /// The tool of a Python part's lock: the one named, else the one of the lock files the part has.
+    fn tool(&self, python: &PythonTree) -> Tool {
+        self.tool.unwrap_or(python.locked.tool)
+    }
+}
+
+/// What `rotproof create` says when a project of parts of more than one stack has no workflow or no `README.md` yet
+/// and was not told where Rotproof is installed from.
+pub fn install_needed() -> String {
+    format!(
+        "the project's parts are of more than one stack, and the CI workflow and the README.md that say where Rotproof \
+         is installed from are not there yet: choose with `rotproof create --install <{}>`, any channel of the stacks \
+         its parts are of, or the GitHub Release.",
+        INSTALLS.join("|")
+    )
+}
+
+/// Where the project `declared`, which declares parts, installs Rotproof from, as `rotproof create` is told by
+/// `chosen` (`--install`): the channel of the stack when the parts are all of one, the one `chosen` names when they are
+/// of several, and `None` when they are of several and none is chosen. `Err` is a name `--install` does not take, a
+/// choice in a project that has none to make (a project of one stack installs from the channel of its stack), and a
+/// channel that pins in the manifest of a stack no part is of.
+pub fn parted_install(
+    declared: &Declared,
+    chosen: Option<&str>,
+) -> Result<Option<Install>, String> {
+    let stacks = declared.stacks();
+    let Some(name) = chosen else {
+        return Ok(match stacks.as_slice() {
+            [stack] => Some(Install {
+                channel: channel(stack),
+                tool: None,
+            }),
+            _ => None,
+        });
+    };
+    let Some(install) = Install::named(name) else {
+        return Err(format!(
+            "--install {name:?} is no channel (known: {})",
+            INSTALLS.join(", ")
+        ));
+    };
+    if let [stack] = stacks.as_slice() {
+        return Err(format!(
+            "--install chooses where a project of several stacks installs Rotproof from, and this one is of one, {stack}, \
+             which installs it from {}: leave --install out",
+            match channel(stack) {
+                Channel::Pypi => "PyPI, the tool of its lock file",
+                Channel::Npm => "npm",
+                Channel::Release => "the GitHub Release",
+            }
+        ));
+    }
+    if let Some(stack) = install.stack()
+        && !stacks.contains(&stack)
+    {
+        return Err(format!(
+            "--install {name} pins Rotproof in the manifest of a part of the {stack} stack, and no part is of it (the \
+             stacks of the parts: {}): choose another channel, or release",
+            stacks.join(", ")
+        ));
+    }
+    Ok(Some(install))
+}
+
+/// What the tree of a part holds that decides what is written for it.
+#[derive(Debug, Clone, Default)]
+pub struct PartTree {
+    /// The crates a Rust part has or makes, as the members of its workspace list them: from the part's root
+    pub crates: Vec<String>,
+    /// What the root of a Python part holds
+    pub python: PythonTree,
+}
+
+/// The files of a project that declares parts, as `rotproof create` writes them.
+#[derive(Debug, Default)]
+pub struct Parted {
+    /// Path from the root of the repository -> text, each written once when it does not exist
+    pub files: Vec<(String, String)>,
+    /// What was left to the project, and why: the pin in a manifest of its own, a lock file
+    pub not_written: Option<String>,
+}
+
+/// The files `rotproof create` writes once for the project `declared`, which declares parts, named `name` (its
+/// directory's), installing Rotproof from `install` (`None`: the README and the workflow are left out, which say where
+/// it is installed from). `trees` is what the tree holds of each part, in the order of the parts.
+///
+/// What the repository has once: `README.md`, `.gitignore` (the lines of the files of the stacks the parts are of, each
+/// once, in the order of the parts) and `.gitattributes`, and the workflow. What each part has is what a project of its
+/// stack has at its root: the files its layout lists (a Rust part's workspace and its entry file), named for the part,
+/// which is the project's name for the part at the root and its directory's for any other, and a Python part's
+/// manifest.
+/// The pin goes in the manifest of one part of the stack the channel pins in: the part at the root, or else the first.
+pub fn parted_files(
+    declared: &Declared,
+    name: &str,
+    trees: &[PartTree],
+    install: Option<Install>,
+) -> Parted {
+    let views = declared.views();
+    let pinned = install.and_then(|install| {
+        let stack = install.stack()?;
+        let of_stack = || {
+            views
+                .iter()
+                .enumerate()
+                .filter(|(_, v)| v.declaration.stack == stack)
+        };
+        of_stack()
+            .find(|(_, view)| view.home.is_empty())
+            .or_else(|| of_stack().next())
+            .map(|(at, _)| at)
+    });
+    let at = At {
+        dir: pinned.map_or_else(String::new, |at| views[at].home.clone()),
+    };
+    let stacks = declared.stacks();
+    let mut files: Vec<(String, String)> = Vec::new();
+    let mut left: Vec<String> = Vec::new();
+    // The tool of the lock of the part that holds a Python pin, whose lock file `{lock}` names
+    let tool = install.map(|install| {
+        let python = pinned
+            .filter(|_| install.channel == Channel::Pypi)
+            .map(|at| &trees[at].python);
+        (install, python)
+    });
+    let lock = match tool {
+        Some((install, Some(python))) => {
+            let tool = install.tool(python);
+            if python.locked.tool == tool {
+                python.locked.file.clone()
+            } else {
+                tool.lock().to_string()
+            }
+        }
+        _ => String::new(),
+    };
+    let stack_names = stacks.join(", ");
+    let vars = Vars {
+        name,
+        stack: &stack_names,
+        lock: &lock,
+        at: &at,
+    };
+    if let Some(install) = install {
+        let development = match install.channel {
+            Channel::Pypi => {
+                let python = pinned.map(|at| &trees[at].python);
+                let tool = install.tool(python.unwrap_or(&PythonTree::default()));
+                python_development(tool)
+            }
+            Channel::Release => RELEASE_DEVELOPMENT,
+            Channel::Npm => NPM_DEVELOPMENT,
+        };
+        files.push((
+            "README.md".to_string(),
+            vars.fill(&README_TEXT.replace("{development}", development)),
+        ));
+    }
+    files.push((".gitignore".to_string(), gitignore(&stacks)));
+    files.push((".gitattributes".to_string(), GITATTRIBUTES_TEXT.to_string()));
+    for (view, tree) in views.iter().zip(trees) {
+        let Some(layout) = &view.layout else { continue };
+        let part = part_name(view, name);
+        let members = members(&tree.crates);
+        let units = !view.declaration.units.is_empty();
+        files.extend(layout.root_files(units).iter().map(|file| {
+            (
+                file.path.clone(),
+                file.text
+                    .trim_start()
+                    .replace("{package}", &package(&part))
+                    .replace("{members}", &members),
+            )
+        }));
+    }
+    for (i, (view, tree)) in views.iter().zip(trees).enumerate() {
+        let Some(layout) = &view.layout else { continue };
+        if layout.language != Language::Python {
+            continue;
+        }
+        let here = At {
+            dir: view.home.clone(),
+        };
+        let path = join(&view.home, &layout.manifest);
+        let part = distribution(&part_name(view, name));
+        let holds_pin = pinned == Some(i) && install.is_some_and(|i| i.channel == Channel::Pypi);
+        let text = match (&layout.unit_manifest, holds_pin) {
+            (_, true) => vars.fill(&PYPI_PYPROJECT.replace("{package}", &part)),
+            (Some(text), false) => text.trim_start().replace("{package}", &part),
+            (None, false) => continue,
+        };
+        files.push((path, text));
+        let python = PythonTree {
+            unpinned: tree.python.unpinned && holds_pin,
+            ..tree.python.clone()
+        };
+        left.extend(python.not_written(&here));
+    }
+    if let Some(install) = install {
+        let workflow = match install.channel {
+            Channel::Pypi => {
+                let python = pinned.map(|at| &trees[at].python);
+                let tool = install.tool(python.unwrap_or(&PythonTree::default()));
+                PYPI.iter()
+                    .find(|(of, _, _)| *of == tool)
+                    .map(|(_, workflow, _)| *workflow)
+                    .expect("every tool has a workflow: a test reads every tool")
+            }
+            Channel::Release => RELEASE_WORKFLOW,
+            Channel::Npm => NPM_WORKFLOW,
+        };
+        files.push((WORKFLOW.to_string(), vars.fill(workflow)));
+        if install.channel == Channel::Npm {
+            left.push(npm_pin_left(&at));
+        }
+    }
+    Parted {
+        files,
+        not_written: (!left.is_empty()).then(|| left.join("; and ")),
+    }
+}
+
+/// The part of the README on development for a project that locks with `tool`.
+fn python_development(tool: Tool) -> &'static str {
+    PYPI.iter()
+        .find(|(of, _, _)| *of == tool)
+        .map(|(_, _, development)| *development)
+        .expect("every tool has a workflow: a test reads every tool")
+}
+
+/// The name a part has as a project: the project's own for the part at the root, and for any other the name of its
+/// directory.
+fn part_name(view: &Declared, project: &str) -> String {
+    if view.home.is_empty() {
+        project.to_string()
+    } else {
+        file_name(&view.home).to_string()
+    }
+}
+
+/// The `.gitignore` of a project that is in the stacks `stacks`: the file of the stack when it is one, and else the
+/// lines of the files of each, each once, in the order of the stacks.
+fn gitignore(stacks: &[&str]) -> String {
+    let texts: Vec<&str> = stacks
+        .iter()
+        .filter_map(|stack| {
+            GITIGNORE
+                .iter()
+                .find(|(s, _)| s == stack)
+                .map(|(_, text)| *text)
+        })
+        .collect();
+    if let [text] = texts.as_slice() {
+        return text.to_string();
+    }
+    let mut seen: Vec<&str> = Vec::new();
+    let mut joined = String::new();
+    for line in texts.iter().flat_map(|text| text.lines()) {
+        if !line.trim().is_empty() && !seen.contains(&line) {
+            seen.push(line);
+            joined.push_str(line);
+            joined.push('\n');
+        }
+    }
+    joined
 }
 
 /// What the tree of a Python project holds that decides what `rotproof create` writes: which lock file it has, and
@@ -211,19 +609,26 @@ impl Default for PythonTree {
 impl PythonTree {
     /// What `rotproof create` leaves to the project: the pin in a `pyproject.toml` that was there before it, and the
     /// lock file, which only a tool can make.
-    fn not_written(&self) -> Option<String> {
+    fn not_written(&self, at: &At) -> Option<String> {
         let mut left = Vec::new();
         if self.unpinned {
             left.push(format!(
-                "the pin in pyproject.toml, which is the project's: until `dev` of its [dependency-groups] pins \
+                "the pin in {}pyproject.toml, which is the project's: until `dev` of its [dependency-groups] pins \
                  Rotproof (rotproof=={}), the CI workflow fails",
+                at.prefix(),
                 VERSION
             ));
         }
         if !self.has_lock {
+            let of = if at.dir.is_empty() {
+                String::new()
+            } else {
+                format!(" of {}", at.dir)
+            };
             left.push(format!(
-                "the lock file ({LOCK_NAMES}), which a tool makes from pyproject.toml (`uv lock`): until one is \
-                 committed, `rotproof check` fails"
+                "the lock file ({LOCK_NAMES}){of}, which a tool makes from {}pyproject.toml (`uv lock`): until one \
+                 is committed, `rotproof check` fails",
+                at.prefix()
             ));
         }
         (!left.is_empty()).then(|| left.join("; and "))
@@ -412,6 +817,7 @@ mod tests {
                 declined: Vec::new(),
                 dependencies: Default::default(),
                 units: Vec::new(),
+                parts: Vec::new(),
             })
             .unwrap();
             let (files, not_written) = project_files(&declared, "x", &[], &PythonTree::default());
@@ -668,6 +1074,174 @@ ui_design = \"none\"
         let (_, both) = python_files("x", &[], true);
         assert!(both.unwrap().contains("; and the lock file"));
         assert_eq!(python_files("x", &["pdm.lock"], false).1, None);
+    }
+
+    /// The declaration of a project of the parts `parts` (each `root stack ui_design`).
+    fn parted(parts: &[(&str, &str, &str)]) -> Declared {
+        let tables: String = parts
+            .iter()
+            .map(|(root, stack, ui)| {
+                format!("[[part]]\nroot = \"{root}\"\nstack = \"{stack}\"\nui_design = \"{ui}\"\n")
+            })
+            .collect();
+        Declared::new(
+            crate::declaration::parse_declaration(&format!("areas = []\n{tables}")).unwrap(),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_channel_is_chosen_only_by_a_project_of_several_stacks_and_only_among_those_it_can_pin_in()
+    {
+        let tauri = parted(&[(".", "rust", "none"), ("ui", "typescript", "atomic")]);
+        // Several stacks, none named: nothing is chosen; each channel of a stack of a part, and the Release, may be
+        for name in ["npm", "release"] {
+            assert!(
+                parted_install(&tauri, Some(name)).unwrap().is_some(),
+                "{name}"
+            );
+        }
+        assert_eq!(parted_install(&tauri, None), Ok(None));
+        for name in ["uv", "poetry", "pdm", "pip"] {
+            let why = parted_install(&tauri, Some(name)).unwrap_err();
+            assert!(why.contains("no part is of it"), "{name}: {why}");
+        }
+        assert!(
+            parted_install(&tauri, Some("apt"))
+                .unwrap_err()
+                .contains("is no channel (known: uv, poetry, pdm, pip, npm, release)")
+        );
+        // One stack, in one part or two: the channel of the stack, and no choice to make
+        for parts in [
+            vec![("api", "python", "none")],
+            vec![("a", "python", "none"), ("b", "python", "none")],
+        ] {
+            let declared = parted(&parts);
+            assert_eq!(
+                parted_install(&declared, None).unwrap().unwrap().channel,
+                Channel::Pypi
+            );
+            let why = parted_install(&declared, Some("uv")).unwrap_err();
+            assert!(why.contains("leave --install out"), "{why}");
+        }
+        // A project that declares no part is one stack, whatever it is asked
+        let one = Declared::new(
+            crate::declaration::parse_declaration(
+                "stack = \"rust\"\nareas = []\nui_design = \"none\"\n",
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert!(parted_install(&one, Some("release")).is_err());
+        assert_eq!(
+            parted_install(&one, None).unwrap().unwrap().channel,
+            Channel::Release
+        );
+    }
+
+    #[test]
+    fn the_pin_goes_to_the_part_at_the_root_of_the_stack_or_else_the_first_and_the_workflow_runs_there()
+     {
+        let files = |parts: &[(&str, &str, &str)], install: &str| {
+            let declared = parted(parts);
+            let trees = vec![PartTree::default(); parts.len()];
+            let install = parted_install(&declared, Some(install)).unwrap();
+            parted_files(&declared, "my-app", &trees, install)
+        };
+        let text = |parted: &Parted, path: &str| {
+            parted
+                .files
+                .iter()
+                .find(|(file, _)| file == path)
+                .map(|(_, text)| text.clone())
+        };
+        let ts = |root: &'static str| (root, "typescript", "none");
+        // The first part of the stack, and the way back from its directory
+        let parted_ts = files(
+            &[("api", "python", "none"), ts("apps/web"), ts("apps/admin")],
+            "npm",
+        );
+        let workflow = text(&parted_ts, WORKFLOW).unwrap();
+        assert!(
+            workflow.contains("working-directory: apps/web\n"),
+            "{workflow}"
+        );
+        assert!(
+            workflow.contains("rotproof --root ../.. check"),
+            "{workflow}"
+        );
+        assert!(!workflow.contains('{'), "{workflow}");
+        assert!(
+            parted_ts
+                .not_written
+                .as_deref()
+                .unwrap()
+                .contains("the pin in apps/web/package.json"),
+            "{:?}",
+            parted_ts.not_written
+        );
+        // The part at the root, wherever it is in the order: no directory, no way back
+        let at_root = files(
+            &[
+                ts("apps/web"),
+                (".", "typescript", "none"),
+                ("api", "python", "none"),
+            ],
+            "npm",
+        );
+        let workflow = text(&at_root, WORKFLOW).unwrap();
+        assert!(
+            !workflow.contains("working-directory") && !workflow.contains("--root"),
+            "{workflow}"
+        );
+        // The Release pins in the workflow and runs at the root, wherever the parts are
+        let release = files(&[("api", "python", "none"), ts("ui")], "release");
+        let workflow = text(&release, WORKFLOW).unwrap();
+        assert!(workflow.contains("ROTPROOF_VERSION"), "{workflow}");
+        assert!(!workflow.contains("working-directory"), "{workflow}");
+        // The manifest of a Python part pins Rotproof only in the part that holds the pin
+        let pinned = files(&[("api", "python", "none"), ts("ui")], "pdm");
+        assert!(
+            text(&pinned, "api/pyproject.toml")
+                .unwrap()
+                .contains("rotproof==")
+        );
+        assert!(text(&pinned, "pdm.lock").is_none());
+        assert!(
+            text(&pinned, WORKFLOW)
+                .unwrap()
+                .contains("pdm install --check")
+        );
+        let unpinned = files(&[("api", "python", "none"), ts("ui")], "npm");
+        assert!(
+            !text(&unpinned, "api/pyproject.toml")
+                .unwrap()
+                .contains("rotproof")
+        );
+    }
+
+    #[test]
+    fn the_gitignore_of_parts_is_the_file_of_the_stack_or_the_lines_of_each_stack_once() {
+        let of = |stacks: &[&str]| gitignore(stacks);
+        for stack in ["python", "typescript", "rust"] {
+            let file = GITIGNORE.iter().find(|(s, _)| *s == stack).unwrap().1;
+            assert_eq!(of(&[stack]), file, "{stack}");
+        }
+        assert_eq!(
+            of(&["rust", "typescript"]),
+            "target/\n.env\nnode_modules/\ndist/\n"
+        );
+        assert_eq!(
+            of(&["typescript", "rust"]),
+            "node_modules/\ndist/\n.env\ntarget/\n"
+        );
+        assert_eq!(
+            of(&["python", "rust", "typescript"])
+                .lines()
+                .filter(|line| *line == ".env")
+                .count(),
+            1
+        );
     }
 
     #[test]

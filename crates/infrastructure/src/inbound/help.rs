@@ -73,7 +73,7 @@ above it: uv.lock, poetry.lock, pdm.lock or pylock.toml, committed; and no virtu
 file that the .gitignore excludes: a directory that holds a pyvenv.cfg is found even where the .gitignore hides it), \
 that the project pins the Rotproof that runs (a dependency named rotproof in the pyproject.toml of a Python project or \
 the package.json of a TypeScript one, at the root and at the root of each unit, in any table of dependencies, and \
-ROTPROOF_VERSION in .github/workflows/ci.yml of a rust or none project: each one exact version, the one that runs, \
+ROTPROOF_VERSION in .github/workflows/ci.yml, in every project that has it: each one exact version, the one that runs, \
 compared as a version, not a range, a tag, a URL or a path; no pin passes; a lock file is not read; neither approved \
 nor frozen), that only \
 infrastructure reads or writes the environment variables (os.environ and os.getenv in Python, process.env and \
@@ -130,5 +130,10 @@ TypeScript it prints on every run how many files it read as tests (tests:). Prin
 lines of code without blank lines, comments and tests; the entry files, moving and unchecked count in the whole), \
 one line for each unit, and says apart which layer holds no code, and a domain that defines types and no function, \
 when it is so; `rotproof sizes` gives the numbers behind it. It fails nothing for them. \
+In a repository whose code is in more than one stack, which the declaration says with a [[part]] table for each, \
+every check of the code runs on each part, as on a project of its stack that starts at the part's root, and every \
+finding, and every line said on every run, names the part (part ui:); what the repository has once (the records, the \
+approvals and the baseline, the guide, the version of the files) is checked once. A part imports nothing of another \
+part of its stack: an import that lands in one fails, and is approved as any forbidden import is. \
 Writes nothing. Exits 1 when a rule is broken, 2 when there is no .config/rotproof.toml or a file \
 cannot be read.";

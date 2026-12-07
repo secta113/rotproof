@@ -67,8 +67,10 @@ pub trait Writer {
 
 /// The readers of code: the port the checks read code through.
 pub trait Parsers {
-    /// A Python file, whose path from the root names the package its relative imports start from: every module it
-    /// imports, as parts, and in `forms` how each was written (the module and the name it takes).
+    /// A Python file, whose path from the root of its project (a part's root, for a part: `Declared::in_project`) names
+    /// the package its relative imports start from: every module it imports, as parts, and in `forms` how each was
+    /// written (the module and the name it takes). The path is also what a reader that remembers keys the file by, so
+    /// every check passes the same one.
     fn python(&self, source: &str, path: &str) -> Source<Vec<String>>;
     /// The outline of a file of `language`, whose path from the root is `path`: every definition in it, each with its
     /// names from the outermost and the range of its source, from its first decorator or attribute to its end.
@@ -84,10 +86,15 @@ pub trait Parsers {
     /// A TypeScript or JavaScript file, whose path from the root says how to read it: every specifier it imports, with
     /// the names it takes from each.
     fn typescript(&self, source: &str, path: &str) -> Source<Import>;
-    /// The aliases of the TypeScript project in `tree`, from its `tsconfig*.json` files, and the packages of its units,
-    /// from the `package.json` in each of `roots` (directories from the root). An error is a file that cannot be read
-    /// at all.
-    fn typescript_aliases(&self, tree: &dyn Tree, roots: &[String]) -> io::Result<Aliases>;
+    /// The aliases of the TypeScript project in `tree` that starts at the directory `home` ("" for the root of the
+    /// repository, a part's root otherwise), from its `tsconfig*.json` files, and the packages of its units, from the
+    /// `package.json` in each of `roots` (directories from the root). An error is a file that cannot be read at all.
+    fn typescript_aliases(
+        &self,
+        tree: &dyn Tree,
+        home: &str,
+        roots: &[String],
+    ) -> io::Result<Aliases>;
     /// A crate's `Cargo.toml`, or `Err` with the line of the first error and what the parser says.
     fn manifest(&self, source: &str) -> Result<Manifest, (usize, String)>;
     /// What the manifest of a package of `language` lists as dependencies, and its package's name: a `pyproject.toml`,

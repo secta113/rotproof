@@ -250,6 +250,22 @@ pub fn imports_test(file: &str, line: usize, import: &str, what: &str, test: &st
     }
 }
 
+/// The import of `import` by `file`, on `line`, of code in another part, which no part imports: a part is a project of
+/// one stack, and two of them are no units of one project, so what they share belongs to one of them as a shared unit.
+/// `what` says what was imported, as "imports x (path)", and `part` is the part it lands in, as its `root` is written.
+/// It is judged before the place the import lands in, whatever that is: `unchecked` and `moving` are no way out.
+pub fn imports_part(file: &str, line: usize, import: &str, what: &str, part: &str) -> Forbidden {
+    Forbidden {
+        file: file.to_string(),
+        import: import.to_string(),
+        detail: format!(
+            "{file}:{line}: {what}, in part {part}: a part imports nothing of another part: make the two one part, \
+             with units, and what they share a shared unit of it, or approve the import with a reason"
+        ),
+        rule: Rule::Direction,
+    }
+}
+
 /// [`judged`] for an import that lands in a place or in a unit's code outside its layers. `way` says how the stack
 /// writes an import of a layer, for the finding of the second; for a Python import that names a place by its own name
 /// alone (`domain.song`), which Python looks up from where the program starts, not from the unit, a finding for another
@@ -408,13 +424,14 @@ pub fn verdict(from: &Place, to: Landing, way: &Way) -> Verdict {
 }
 
 /// The place or the unit a path from the root lands in: the longest place it is in, or else the unit whose directory
-/// it is in, when it is in none of its places. No path is in a unit whose directory is the root (`within` takes ""
-/// for no directory), so a unit there is landed in by its places alone.
+/// it is in, when it is in none of its places. No path is in a unit whose directory is the root of its project (the
+/// root of the repository, or of the part: a bare module name or a package is looked up there, and is not that unit's
+/// code), so a unit there is landed in by its places alone.
 pub fn landing_of<'a>(path: &str, places: &[&'a Place], units: &'a [Unit]) -> Option<Landing<'a>> {
     let place = place_of(path, places);
     let unit = units
         .iter()
-        .filter(|unit| within(path, &unit.path))
+        .filter(|unit| !unit.at_home() && within(path, &unit.path))
         .max_by_key(|unit| unit.path.len());
     match (place, unit) {
         (Some(place), Some(unit)) if place.path.len() < unit.path.len() => {
@@ -584,6 +601,32 @@ mod tests {
 
     fn python_places() -> Vec<Place> {
         layout("python", "atomic").unwrap().places(&table())
+    }
+
+    #[test]
+    fn an_import_of_another_part_is_a_forbidden_import_of_the_direction_rule_keyed_by_its_file_and_import()
+     {
+        let found = imports_part(
+            "apps/web/src/domain/a.ts",
+            3,
+            "../../admin/src/x",
+            "imports ../../admin/src/x (apps/admin/src/x)",
+            "apps/admin",
+        );
+        assert_eq!(
+            (found.file.as_str(), found.import.as_str(), found.rule),
+            (
+                "apps/web/src/domain/a.ts",
+                "../../admin/src/x",
+                Rule::Direction
+            )
+        );
+        assert_eq!(
+            found.detail,
+            "apps/web/src/domain/a.ts:3: imports ../../admin/src/x (apps/admin/src/x), in part apps/admin: a part \
+             imports nothing of another part: make the two one part, with units, and what they share a \
+             shared unit of it, or approve the import with a reason"
+        );
     }
 
     #[test]
@@ -846,6 +889,7 @@ mod tests {
             name: name.into(),
             path: path.into(),
             root: path.into(),
+            home: String::new(),
             shared,
             entries: entry.map(str::to_string).into_iter().collect(),
             absent: Vec::new(),

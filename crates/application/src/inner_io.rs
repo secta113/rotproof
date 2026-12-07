@@ -74,7 +74,7 @@ fn aliases_of(
 ) -> io::Result<Option<Aliases>> {
     match layout.language {
         Language::TypeScript => parsers
-            .typescript_aliases(tree, &declared_roots(&declared.units))
+            .typescript_aliases(tree, &declared.home, &declared_roots(&declared.units))
             .map(Some),
         Language::Python | Language::Rust => Ok(None),
     }
@@ -119,7 +119,7 @@ pub fn problems(tree: &dyn Tree, parsers: &dyn Parsers, declared: &Declared) -> 
         judged_files(tree, layout, layers, &[], "I/O", &mut judged.problems)?
     {
         let parsed = match layout.language {
-            Language::Python => Parsed::Python(parsers.python(&source, &path)),
+            Language::Python => Parsed::Python(parsers.python(&source, declared.in_project(&path))),
             Language::TypeScript => Parsed::TypeScript(parsers.typescript(&source, &path)),
             Language::Rust => Parsed::Rust,
         };
@@ -260,7 +260,7 @@ pub(crate) fn of_files(
         };
         let does = match layout.language {
             Language::Python => {
-                let read = parsers.python(&source, path);
+                let read = parsers.python(&source, declared.in_project(path));
                 let mut seen = in_python(&read.imports, &read.uses, &read.methods, &excluded);
                 seen.extend(unread(&read.unread));
                 !seen.is_empty()
@@ -314,7 +314,7 @@ fn defined_in(
             if let Some(source) = read_code(tree, &path, "I/O", &mut Vec::new())? {
                 defined.extend(match layout.language {
                     Language::Rust => rust_defined(&source),
-                    Language::Python => parsers.python(&source, &path).defined,
+                    Language::Python => parsers.python(&source, declared.in_project(&path)).defined,
                     Language::TypeScript => Vec::new(),
                 });
             }

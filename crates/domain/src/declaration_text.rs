@@ -108,7 +108,9 @@ pub const ADDED: [Added; 2] = [
 /// its own error stands.
 pub fn lacking(text: &str) -> Option<Vec<&'static str>> {
     let document = text.parse::<DocumentMut>().ok()?;
-    let records_only = document.get("stack").and_then(Item::as_str) == Some(RECORDS_ONLY);
+    // A declaration with parts has each part's `ui_design` in the part, and none at the top
+    let records_only = document.get("stack").and_then(Item::as_str) == Some(RECORDS_ONLY)
+        || document.contains_key("part");
     Some(
         ADDED
             .iter()

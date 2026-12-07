@@ -46,7 +46,10 @@ pub fn problems(
     let extra = &declared.declaration.raw_types;
     for (path, source, _) in judged_files(tree, layout, layers, &[], WHAT, &mut found.problems)? {
         let raw = match layout.language {
-            Language::Python => in_python(&parsers.python(&source, &path).typing, extra),
+            Language::Python => in_python(
+                &parsers.python(&source, declared.in_project(&path)).typing,
+                extra,
+            ),
             Language::TypeScript => {
                 in_typescript(&parsers.typescript(&source, &path).typing, extra)
             }

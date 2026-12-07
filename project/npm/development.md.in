@@ -1,10 +1,10 @@
 [Rotproof](https://github.com/secta113/rotproof) keeps the layers and the records in `docs/`. It is pinned in
-`package.json`, and CI (`.github/workflows/ci.yml`) installs it with `npm ci` and runs `rotproof check`. Pin it once,
+`{dir}package.json`, and CI (`.github/workflows/ci.yml`) installs it with `npm ci` and runs `rotproof check`. Pin it once,
 with the version that made this project:
 
-```sh
+{in_dir}```sh
 npm install -D -E rotproof@{version}
-npx --no -- rotproof check
+npx --no -- rotproof{root} check
 ```
 
 npm installs the binary for your platform with it (Windows x64, Linux x64 or macOS arm64).

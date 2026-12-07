@@ -4,8 +4,8 @@
 use std::collections::BTreeSet;
 use std::io;
 
-use crate::declaration::read;
-use crate::tree::{code_files, exactly};
+use crate::declaration::{file_roots, read};
+use crate::tree::{Masked, code_files, exactly, files_in};
 use domain::code::is_source;
 use domain::declaration::{DECLARATION, Declared};
 use domain::paths::file_name;
@@ -26,8 +26,11 @@ pub struct Structure {
     /// is read once
     pub areas: Option<Vec<String>>,
     /// How many source files were read as tests, and by which patterns: `None` for a stack that tells no test by its
-    /// name
+    /// name. Of a project that declares parts, `None`: each part's is in `part_tests`
     pub tests: Option<TestFiles>,
+    /// The same for each part of a project that declares some, by its root, for the parts whose stack tells a test by
+    /// its name
+    pub part_tests: Vec<(String, TestFiles)>,
 }
 
 /// Every way `tree` differs from its declaration. An error is a file or directory that could not be read.
@@ -53,7 +56,17 @@ pub fn problems(tree: &dyn Tree) -> io::Result<Structure> {
             });
         }
     };
-    let Some(layout) = &declared.layout else {
+    // A part cannot start at a file: nothing under it can be read, so the code of no part is, as when the declaration
+    // cannot be
+    let files = file_roots(tree, &declared);
+    if !files.is_empty() {
+        return Ok(Structure {
+            found: files,
+            areas,
+            ..Structure::default()
+        });
+    }
+    if !declared.has_layers() {
         return Ok(Structure {
             found: Vec::new(),
             skipped: Some(format!(
@@ -62,17 +75,51 @@ pub fn problems(tree: &dyn Tree) -> io::Result<Structure> {
             declared: Some(declared),
             areas,
             tests: None,
+            part_tests: Vec::new(),
         });
-    };
+    }
+    let mut found = Vec::new();
+    let mut tests = None;
+    let mut part_tests = Vec::new();
+    for view in declared.views() {
+        let masked = Masked::of(tree, view);
+        let (lines, counted) = judge(&masked, view)?;
+        found.extend(
+            lines
+                .into_iter()
+                .map(|line| format!("{}{line}", view.said_of())),
+        );
+        match &view.part {
+            Some(root) => part_tests.extend(counted.map(|counted| (root.clone(), counted))),
+            None => tests = counted,
+        }
+    }
+    Ok(Structure {
+        found,
+        skipped: None,
+        declared: Some(declared),
+        areas,
+        tests,
+        part_tests,
+    })
+}
+
+/// Every way `tree` differs from the declaration of the project `declared` is the view of, and how many source files
+/// were read as tests.
+fn judge(tree: &dyn Tree, declared: &Declared) -> io::Result<(Vec<String>, Option<TestFiles>)> {
+    let layout = declared
+        .layout
+        .as_ref()
+        .expect("a view of a project with layers has its layout");
     let mut seen = Seen::default();
-    for path in named(&declared) {
+    for path in named(declared) {
         let exact = exactly(tree, &path).map(|_| ());
         seen.named.insert(path, exact);
     }
     // A test is no code of a layer, as the files of Python's `tests/` are none: the rules on code outside the layers
     // and on views never see it. The source files among them are counted, once each, for what `check` says of them
     let mut tests = BTreeSet::new();
-    for dir in listed(&declared, layout, &seen) {
+    for dir in listed(declared, layout, &seen) {
         let mut code = code_files(tree, &dir, |name| layout.is_code_in(&dir, name))?;
         code.retain(|path| {
             if !layout.is_test_file(path) {
@@ -91,20 +138,13 @@ pub fn problems(tree: &dyn Tree) -> io::Result<Structure> {
     });
     // Every manifest of the tree, which only a project that declares units is judged by: it is where a package that no
     // unit says it is shows
-    if declares_units(&declared) {
-        seen.manifests = tree
-            .files("")?
+    if declares_units(declared) {
+        seen.manifests = files_in(tree, &declared.home)?
             .into_iter()
             .filter(|path| layout.is_manifest(file_name(path)))
             .collect();
     }
-    Ok(Structure {
-        found: judged(&declared, layout, &seen),
-        skipped: None,
-        declared: Some(declared),
-        areas,
-        tests,
-    })
+    Ok((judged(declared, layout, &seen), tests))
 }
 
 #[cfg(test)]

@@ -52,11 +52,11 @@ use domain::code::{Aliases, Import, Source};
 use domain::text::line_of;
 use protocol::outbound::Tree;
 
-/// The aliases an import resolves through in the project in `tree`: those of its `tsconfig*.json` files, and the
-/// packages of the units whose roots are `roots` (from the root of the project). An error is a file that cannot be
-/// read at all.
-pub fn aliases(tree: &dyn Tree, roots: &[String]) -> io::Result<Aliases> {
-    let mut aliases = aliases::aliases(tree)?;
+/// The aliases an import resolves through in the project in `tree` that starts at the directory `home` ("" for the
+/// root): those of the `tsconfig*.json` files there, and the packages of the units whose roots are `roots` (from the
+/// root of the tree). An error is a file that cannot be read at all.
+pub fn aliases(tree: &dyn Tree, home: &str, roots: &[String]) -> io::Result<Aliases> {
+    let mut aliases = aliases::aliases_in(tree, home)?;
     let (packages, problems) = packages::packages(tree, roots)?;
     aliases.packages = packages;
     aliases.problems.extend(problems);

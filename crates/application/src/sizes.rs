@@ -97,7 +97,7 @@ pub fn measure(
             }
             let counts: Vec<Counted> = files
                 .iter()
-                .map(|(path, source)| count(parsers, layout, path, source))
+                .map(|(path, source)| count(parsers, declared, layout, path, source))
                 .collect();
             counted_layers.push(Layer {
                 name: layer.name.clone(),
@@ -132,7 +132,7 @@ pub fn measure(
             .filter(|(_, entry)| entry.unit.name == unit.name)
         {
             if let Some(source) = read_code(tree, &path, WHAT, &mut unread)? {
-                counted_entries.push(count(parsers, layout, &path, &source));
+                counted_entries.push(count(parsers, declared, layout, &path, &source));
             }
         }
         if !counted_entries.is_empty() {
@@ -170,6 +170,7 @@ pub fn measure(
                 .collect()
         });
         units.push(UnitSizes {
+            part: declared.part.clone().unwrap_or_default(),
             name: unit.name.clone(),
             parts,
             domain_defines,
@@ -181,6 +182,7 @@ pub fn measure(
     let parts = outside_parts(declared, &mut moving, &mut unchecked, loose);
     if parts.iter().any(|part| part.files > 0) {
         units.push(UnitSizes {
+            part: declared.part.clone().unwrap_or_default(),
             name: OUTSIDE_THE_UNITS.to_string(),
             parts,
             domain_defines: None,
@@ -273,10 +275,16 @@ fn size(name: &str, part: Part, files: &[&Counted]) -> Size {
 
 /// The lines of code of one file: the reader of its language gives what is not code (comments, and docstrings in
 /// Python), and a Rust file loses its tests.
-fn count(parsers: &dyn Parsers, layout: &Layout, path: &str, source: &str) -> Counted {
+fn count(
+    parsers: &dyn Parsers,
+    declared: &Declared,
+    layout: &Layout,
+    path: &str,
+    source: &str,
+) -> Counted {
     let skipped = match layout.language {
         Language::Python => {
-            let read = parsers.python(source, path);
+            let read = parsers.python(source, declared.in_project(path));
             let mut skipped = spans(&read.comments);
             skipped.extend(read.docstrings);
             skipped
@@ -362,7 +370,7 @@ fn outside(
             {
                 continue;
             }
-            found.push(count(parsers, layout, &file, &source));
+            found.push(count(parsers, declared, layout, &file, &source));
         }
     }
     Ok(found)

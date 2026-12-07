@@ -338,6 +338,7 @@ mod tests {
             name: "core".to_string(),
             path: "core".to_string(),
             root: "core".to_string(),
+            home: String::new(),
             shared: true,
             entries: Vec::new(),
             absent: Vec::new(),

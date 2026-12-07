@@ -17,6 +17,7 @@ use domain::crossing::{
 };
 use domain::declaration_upgrade::Fields;
 use domain::layers::{NO_UI, layout};
+use domain::paths::join;
 use protocol::inbound::Upgraded;
 use protocol::outbound::{Parsers, Tree};
 
@@ -44,21 +45,78 @@ pub fn pinned(
     Ok(())
 }
 
+/// A project of one stack as an upgrade reads it: the project itself, or, when it declares parts, each part, which an
+/// upgrade treats as a project of its stack that starts at the part's root.
+struct Project<'a> {
+    /// Where it starts, from the root of the repository: "" for the root itself
+    home: String,
+    stack: Option<&'a str>,
+    ui: Option<&'a str>,
+    absent: &'a [String],
+    /// Whether it declares units
+    units: bool,
+}
+
+/// The projects the upgrade of a declaration reads, in the order the declaration writes them.
+fn projects(declared: &Fields) -> Vec<Project<'_>> {
+    if declared.parts.is_empty() {
+        return vec![Project {
+            home: String::new(),
+            stack: declared.stack.as_deref(),
+            ui: declared.ui.as_deref(),
+            absent: &declared.absent,
+            units: declared.units,
+        }];
+    }
+    declared
+        .parts
+        .iter()
+        .map(|part| Project {
+            home: if part.root == "." {
+                String::new()
+            } else {
+                part.root.clone()
+            },
+            stack: part.stack.as_deref(),
+            ui: part.ui.as_deref(),
+            absent: &part.absent,
+            units: part.units,
+        })
+        .collect()
+}
+
+/// `said` added to `moves`, each line once: two parts of one stack say what the stack asks alike.
+fn add(moves: &mut Vec<String>, said: impl IntoIterator<Item = String>) {
+    for line in said {
+        if !moves.contains(&line) {
+            moves.push(line);
+        }
+    }
+}
+
 /// What a person is told to move for the tables an upgrade from `from` to `running` crosses, in the order the tables
-/// came. Nothing when it crosses none.
+/// came. Nothing when it crosses none. A project that declares parts is told what each part is told as a project of
+/// its stack, with the paths under the part's root, and what holds for the whole repository once.
 pub(super) fn moves(tree: &dyn Tree, declared: &Fields, from: &str, running: &str) -> Vec<String> {
+    let projects = projects(declared);
     let mut moves = Vec::new();
     if crosses(ONION, from, running) {
-        moves = onion_moves(tree, declared.stack.as_deref());
+        for project in &projects {
+            add(&mut moves, onion_moves(tree, project));
+        }
     }
     if crosses(WORK_STOPPED, from, running) && tree.found("docs/work") == Some(true) {
         moves.push(format!("docs/work/: {WORK_LEFT}"));
     }
     if crosses(PRESENTATION, from, running) {
-        moves.extend(presentation_moves(tree, declared));
+        for project in &projects {
+            add(&mut moves, presentation_moves(tree, project));
+        }
     }
     if crosses(LOCKED, from, running) {
-        moves.extend(locked_moves(tree, declared.stack.as_deref()));
+        for project in &projects {
+            add(&mut moves, locked_moves(tree, project));
+        }
     }
     // Said to a project that keeps knowledge documents, of any stack: none is read here, as `rotproof check` names
     // each document that fails and what it holds
@@ -70,18 +128,20 @@ pub(super) fn moves(tree: &dyn Tree, declared: &Fields, from: &str, running: &st
     // Said to a Python project that declares units, whether or not a unit has such a file: none is looked for, as
     // `rotproof check` names each one that fails
     if crosses(STRICTER, from, running)
-        && declared.stack.as_deref() == Some("python")
-        && declared.units
+        && projects
+            .iter()
+            .any(|project| project.stack == Some("python") && project.units)
     {
         moves.push(format!("units: {PACKAGE_FILE_JUDGED}"));
     }
     // Said to a project with code, whether or not its protocol layer holds a raw type: none is looked for, as `rotproof
     // check` names each one it finds. A repository of records only has no layer to judge
     if crosses(STRICTER, from, running)
-        && declared
-            .stack
-            .as_deref()
-            .is_some_and(|stack| layout(stack, NO_UI).is_some())
+        && projects.iter().any(|project| {
+            project
+                .stack
+                .is_some_and(|stack| layout(stack, NO_UI).is_some())
+        })
     {
         moves.push(format!("protocol: {RAW_TYPES_FAIL}"));
     }
@@ -97,23 +157,40 @@ pub(super) fn moves(tree: &dyn Tree, declared: &Fields, from: &str, running: &st
 const KNOWLEDGE_DIR: &str = "docs/knowledge";
 
 /// What a Python project is told on becoming locked: to list its dependencies, lock them and keep one `.venv`, and,
-/// when `requirements-dev.txt` is there, to move the pin of Rotproof out of it. Nothing for another stack.
-fn locked_moves(tree: &dyn Tree, stack: Option<&str>) -> Vec<String> {
-    if stack != Some("python") {
+/// when `requirements-dev.txt` is there, to move the pin of Rotproof out of it. Nothing for another stack. The file is
+/// looked for at the root of the project, which is the part's root for a part.
+fn locked_moves(tree: &dyn Tree, project: &Project) -> Vec<String> {
+    if project.stack != Some("python") {
         return Vec::new();
     }
     let mut moves = vec![LOCKED_MOVES.to_string()];
-    if tree.found("requirements-dev.txt") == Some(false) {
-        moves.push(format!("requirements-dev.txt: {LOCKED_REQUIREMENTS}"));
+    if tree.found(&join(&project.home, "requirements-dev.txt")) == Some(false) {
+        moves.push(format!(
+            "{}requirements-dev.txt: {LOCKED_REQUIREMENTS}",
+            prefix(&project.home)
+        ));
     }
     moves
 }
 
-/// How to move the code of a project of `stack` onto the onion table: each retired layer that is there, with where its
+/// The directory of a project with a `/` after it, for the path of a file in it: nothing for the root.
+fn prefix(home: &str) -> String {
+    if home.is_empty() {
+        String::new()
+    } else {
+        format!("{home}/")
+    }
+}
+
+/// How to move the code of a project of a stack onto the onion table: each retired layer that is there, with where its
 /// code goes, and what moved inside the layers that stay. Nothing for a repository of records only.
-fn onion_moves(tree: &dyn Tree, stack: Option<&str>) -> Vec<String> {
+fn onion_moves(tree: &dyn Tree, project: &Project) -> Vec<String> {
     // Only where the layers live is read, which no UI changes
-    let Some(layout) = stack.and_then(|stack| layout(stack, NO_UI)) else {
+    let Some(layout) = project
+        .stack
+        .and_then(|stack| layout(stack, NO_UI))
+        .map(|layout| layout.rooted(&project.home))
+    else {
         return Vec::new();
     };
     let found: Vec<_> = retired(&layout)
@@ -140,23 +217,24 @@ fn onion_moves(tree: &dyn Tree, stack: Option<&str>) -> Vec<String> {
 /// What a project does on the table that splits the UI, by the UI it declares, or the one the refresh is about to add
 /// from the tree: with `ui_design = "atomic"`, make the new layer `presentation` and move what a page holds and decides
 /// out of `ui`; with `ui_design = "none"`, take `ui` out of absent, where it says nothing any more. Nothing for a
-/// repository of records only.
-fn presentation_moves(tree: &dyn Tree, declared: &Fields) -> Vec<String> {
-    let Some(stack) = declared.stack.as_deref() else {
+/// repository of records only. A part declares its `ui_design` itself, so none is made up for it.
+fn presentation_moves(tree: &dyn Tree, project: &Project) -> Vec<String> {
+    let Some(stack) = project.stack else {
         return Vec::new();
     };
-    let ui = declared
-        .ui
-        .clone()
-        .unwrap_or_else(|| ui_in_tree(tree, stack));
-    let Some(layout) = layout(stack, &ui) else {
+    let ui = match (project.ui, project.home.is_empty()) {
+        (Some(ui), _) => ui.to_string(),
+        (None, true) => ui_in_tree(tree, stack),
+        (None, false) => return Vec::new(),
+    };
+    let Some(layout) = layout(stack, &ui).map(|layout| layout.rooted(&project.home)) else {
         return Vec::new();
     };
     let path = |name: &str| layout.layer_path(name);
     let has = |name: &str| !layout.leaves_out(name);
     let mut moves = Vec::new();
     if has("presentation")
-        && !declared.absent.iter().any(|a| a == "presentation")
+        && !project.absent.iter().any(|a| a == "presentation")
         && tree.found(&path("presentation")).is_none()
     {
         moves.push(PRESENTATION_ADDED.to_string());
@@ -164,7 +242,7 @@ fn presentation_moves(tree: &dyn Tree, declared: &Fields) -> Vec<String> {
     if has("ui") && tree.found(&path("ui")) == Some(true) {
         moves.push(format!("{}/: {UI_SPLIT}", path("ui")));
     }
-    if !has("ui") && declared.absent.iter().any(|a| a == "ui") {
+    if !has("ui") && project.absent.iter().any(|a| a == "ui") {
         moves.push(UI_NONE.to_string());
     }
     moves
@@ -563,19 +641,21 @@ mod tests {
             .0,
             said
         );
-        // The workflow of a stack that installs from the release: the key is read, and nothing else
+        // The workflow of any stack: the key is read, and nothing else
         let workflow = "env:\n  ROTPROOF_VERSION: \"2.0.0-rc.2\"\n";
-        let (moves, tree) = pin_said(
-            "stack = \"none\"\nareas = []\n",
-            &[(".github/workflows/ci.yml", workflow)],
-            "2.0.0-rc.2",
-            STRICTER,
-        );
-        assert_eq!(moves, said);
-        assert_eq!(
-            tree.text(".github/workflows/ci.yml").as_deref(),
-            Some(workflow)
-        );
+        for stack in ["stack = \"none\"\nareas = []\n", PYTHON, typescript] {
+            let (moves, tree) = pin_said(
+                stack,
+                &[(".github/workflows/ci.yml", workflow)],
+                "2.0.0-rc.2",
+                STRICTER,
+            );
+            assert_eq!(moves, said, "{stack}");
+            assert_eq!(
+                tree.text(".github/workflows/ci.yml").as_deref(),
+                Some(workflow)
+            );
+        }
         // A manifest that cannot be read may hold the pin, and `rotproof check` says why it cannot be read
         assert_eq!(
             pin_said(

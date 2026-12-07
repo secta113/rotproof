@@ -27,7 +27,7 @@ use super::{
     read_listings, without_import,
 };
 use crate::direction::layer_files;
-use crate::direction::python::{package_files, path_of};
+use crate::direction::python::{beside_module, package_files, path_of};
 use crate::tree::{Resolver, code_files, entry_files, read_code};
 use domain::code::module_parts;
 use domain::declaration::{DECLARATION, Declared};
@@ -43,6 +43,7 @@ use protocol::outbound::{Parsers, Tree};
 /// Where an import is looked up, and what it is.
 struct Imports<'a> {
     tree: &'a dyn Tree,
+    declared: &'a Declared,
     units: &'a [Unit],
     places: &'a [&'a Place],
     /// Each unit that has a directory to name it, by the name Python imports it as, and the directory that holds it
@@ -50,6 +51,8 @@ struct Imports<'a> {
     mapped: &'a BTreeMap<String, String>,
     /// The distribution of each unit, by its name
     distributions: BTreeMap<String, String>,
+    /// The directory the project starts at, which no directory above it is looked in
+    home: String,
     /// The directories modules of the project are found in, besides those above the importing file
     bases: Vec<String>,
     /// What the directories asked about hold, each read once
@@ -64,8 +67,14 @@ impl Imports<'_> {
         let Some(first) = module.first() else {
             return Needs::Nothing;
         };
-        let (target, _) = path_of(module, &self.imported);
+        let (target, _) = path_of(module, &self.imported, &self.home);
         let at = self.resolver.of(&target);
+        // Code of another part is no package, so none is needed for it: the direction check says it is not imported,
+        // once. A manifest that lists the distribution named for it (a path dependency on the part) is not left
+        // unused by an import that is approved
+        if beside_module(self.declared, &self.imported, module, &at).is_some() {
+            return Needs::Beside(distribution_of(module, self.mapped).0);
+        }
         if let Some(landing) = landing_of(&at, self.places, self.units) {
             let to = match landing {
                 Landing::Place(place) => &place.unit.name,
@@ -90,7 +99,7 @@ impl Imports<'_> {
     fn is_module_of_project(&self, file: &str, name: &str) -> bool {
         let mut at = parent(file);
         let mut directories = vec![at.to_string()];
-        while !at.is_empty() {
+        while at != self.home && !at.is_empty() {
             at = parent(at);
             directories.push(at.to_string());
         }
@@ -136,7 +145,7 @@ pub(super) fn python(
     let units = &declared.units;
     let entries = declared.entries(&table());
     let listings = read_listings(tree, parsers, layout, units, found)?;
-    let mut bases = vec![String::new()];
+    let mut bases = vec![declared.home.clone()];
     for unit in units.iter().filter(|unit| unit.declared) {
         for base in [&unit.root, &unit.path, &parent(&unit.path).to_string()] {
             if !bases.contains(base) {
@@ -146,6 +155,7 @@ pub(super) fn python(
     }
     let imports = Imports {
         tree,
+        declared,
         units,
         places,
         imported: units.iter().filter_map(Unit::python_import).collect(),
@@ -162,6 +172,7 @@ pub(super) fn python(
                 )
             })
             .collect(),
+        home: declared.home.clone(),
         bases,
         directories: RefCell::new(BTreeMap::new()),
         resolver: Resolver::new(tree),
@@ -176,7 +187,7 @@ pub(super) fn python(
         }
         Ask::Whole(moving) => moving,
     };
-    let moved_by = by_manifest(moved(tree, parsers, layout, units, &imports, moving)?);
+    let mut moved_by = by_manifest(moved(tree, parsers, layout, units, &imports, moving)?);
     let mut files: Vec<File> = Vec::new();
     let package_files = package_files(tree, layout, &table(), units)?;
     let others = entry_files(tree, &entries).into_iter().chain(
@@ -221,13 +232,19 @@ pub(super) fn python(
         let Some(source) = read_code(tree, &file.path, "imports", &mut Vec::new())? else {
             continue;
         };
-        for (line, module) in parsers.python(&source, &file.path).imports {
-            let Some((used, guess)) = imports.needs(&file.path, unit, &module).used(
-                &file.path,
-                line,
-                module.join("."),
-                file.test,
-            ) else {
+        for (line, module) in parsers
+            .python(&source, declared.in_project(&file.path))
+            .imports
+        {
+            let needed = imports.needs(&file.path, unit, &module);
+            // Counted with what the code that is moving imports: a use of a dependency the manifest lists, and no
+            // package the manifest must list
+            if let Some(credit) = needed.credit(&file.path, line, module.join("."), file.test) {
+                moved_by.entry(manifest.clone()).or_default().push(credit);
+                continue;
+            }
+            let Some((used, guess)) = needed.used(&file.path, line, module.join("."), file.test)
+            else {
                 continue;
             };
             if let Some(guess) = guess {
@@ -246,7 +263,7 @@ pub(super) fn python(
         packages,
         ..ManifestsRead::default()
     };
-    let mut venvs = Venvs::new(tree);
+    let mut venvs = Venvs::new(tree, &declared.home);
     for (manifest, listing) in &listings {
         read.add_listing(listing);
         for problem in judge_manifest(
@@ -294,7 +311,10 @@ fn moved(
         let Some(source) = read_code(tree, path, "imports", &mut Vec::new())? else {
             continue;
         };
-        for (line, module) in parsers.python(&source, path).imports {
+        for (line, module) in parsers
+            .python(&source, imports.declared.in_project(path))
+            .imports
+        {
             if let Some((used, _)) =
                 imports
                     .needs(path, unit, &module)
@@ -310,13 +330,16 @@ fn moved(
 /// The environments read for the hint of a message, each once.
 struct Venvs<'a> {
     tree: &'a dyn Tree,
+    /// The directory of the project, whose `.venv` is the other one asked for
+    home: &'a str,
     read: BTreeMap<String, Option<Venv>>,
 }
 
 impl<'a> Venvs<'a> {
-    fn new(tree: &'a dyn Tree) -> Self {
+    fn new(tree: &'a dyn Tree, home: &'a str) -> Self {
         Venvs {
             tree,
+            home,
             read: BTreeMap::new(),
         }
     }
@@ -326,7 +349,7 @@ impl<'a> Venvs<'a> {
     /// as, when there is one, and else how to say which distribution it is of.
     fn hint(&mut self, directory: &str, import: &str, package: &str) -> String {
         let tree = self.tree;
-        let found = [join(directory, ".venv"), ".venv".to_string()]
+        let found = [join(directory, ".venv"), join(self.home, ".venv")]
             .into_iter()
             .find(|dir| {
                 self.read

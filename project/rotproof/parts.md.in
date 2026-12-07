@@ -1,0 +1,18 @@
+
+## The parts
+
+- **This project declares parts: each `[[part]]` in `.config/rotproof.toml` is a project of one stack that starts at
+  its `root`.** The sections below are the layers and the rules of the code of each stack the parts use, written as for
+  a project of that stack: every path in them is from the root of the part, so a part at `ui` has its `src/domain/` at
+  `ui/src/domain/`. Each rule is kept in every part of the stack it is written for, and a finding names the part it is
+  about (`part ui: ...`).
+- **`stack`, `ui_design`, `absent`, `raw_html`, `raw_types`, the units and `[dependencies]` are a part's, and the top
+  of the declaration holds none of them.** The units of a part are `[[part.unit]]` inside it, with the fields of a
+  unit below, and their `path`, `root` and `entry` are written from the root of the repository. The top keeps
+  `areas`, `files`, `declined`, `unchecked`, `moving`, `todo_link` and `approved_max`. A part has no `entry` of its own:
+  the units declare theirs.
+- **A part imports nothing of another part.** Code of two stacks does not import each other, so this is about two parts
+  of one stack: an import that lands in another part fails, and what the two share goes in one part, as a shared unit
+  of it. Approve the import with a reason only when the user asked for it, as for any forbidden import.
+- **`rotproof create` makes the layers of each part, and `rotproof init` upgrades the files of the project.** What
+  there is once for the repository (the records, this guide, the approvals and the baseline) is not a part's.

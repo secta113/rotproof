@@ -7,9 +7,9 @@
 //!   - A dependency named `rotproof` in the manifest at the root and at the root of each unit: the `pyproject.toml` of
 //!     a Python project and the `package.json` of a TypeScript one, in any table of dependencies (a runtime, optional
 //!     or development one; the tables of uv, PDM and Poetry too).
-//!   - `ROTPROOF_VERSION` in the workflow `.github/workflows/ci.yml`, in a project whose stack installs Rotproof from
-//!     the GitHub Release (`rust` and `none`), found by its line: no YAML is read, and a workflow the project wrote
-//!     again without the key is not followed.
+//!   - `ROTPROOF_VERSION` in the workflow `.github/workflows/ci.yml`, in every project that has the file, whatever its
+//!     stack: the workflow is the project's, and it may install Rotproof from the GitHub Release. Found by its line: no
+//!     YAML is read, and a workflow the project wrote again without the key is not followed.
 //!
 //!   A lock file is read by none of them: the tools refuse a lock that does not agree with the manifest themselves.
 //!   A project with no pin at all passes: a binary installed by hand is a way to run Rotproof, and Rotproof's own

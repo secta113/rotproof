@@ -6,7 +6,7 @@
 use crate::declaration::parsed;
 use crate::tree::{exactly, read_exact, read_text};
 use domain::declaration::{DECLARATION, Declared, unreadable};
-use domain::guide::guide_named;
+use domain::guide::{guide_named, guide_of};
 use domain::layers::known_stacks;
 use domain::pointer;
 use domain::project::stale_map;
@@ -14,15 +14,25 @@ use protocol::outbound::Tree;
 
 /// The guide `rotproof guide` prints: for `stack` when it is named, with the layers of `ui` when that is named too,
 /// otherwise for the stack and the UI the project in `tree` declares, which is the text `rotproof create` writes for
-/// it (a declaration with no `ui`, written before there was one, has the fullest the stack offers). `Err` when the
-/// stack is unknown, the UI is one `rotproof init` would refuse for it, or no stack is named and the declaration
-/// cannot be read.
+/// it (a declaration with no `ui`, written before there was one, has the fullest the stack offers; one with parts, the
+/// guide written for all of them). `Err` when the stack is unknown, the UI is one `rotproof init` would refuse for it,
+/// or no stack is named and the declaration cannot be read.
 pub fn guide_for(tree: &dyn Tree, stack: Option<&str>, ui: Option<&str>) -> Result<String, String> {
     let (stack, ui) = match stack {
         Some(stack) => (stack.to_string(), ui.map(str::to_string)),
         None => {
             let stacks = known_stacks().join(", ");
             match parsed(tree).map_err(|e| e.to_string())? {
+                // A project that declares parts has the guide `rotproof create` writes for all of them
+                Some(Ok(declaration)) if !declaration.parts.is_empty() => {
+                    return match Declared::new(declaration) {
+                        Ok(declared) => Ok(guide_of(&declared)),
+                        Err(found) => Err(format!(
+                            "{}; or name a stack with --stack ({stacks})",
+                            found.join("\n")
+                        )),
+                    };
+                }
                 Some(Ok(declaration)) => (declaration.stack, declaration.ui),
                 None => {
                     return Err(format!(

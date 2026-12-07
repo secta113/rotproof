@@ -6,7 +6,7 @@ mod moving;
 pub(crate) mod python;
 pub(crate) mod rust;
 mod templates;
-mod typescript;
+pub(crate) mod typescript;
 mod vocabulary;
 
 use std::io;
@@ -239,6 +239,7 @@ mod tests {
                 name: name.to_string(),
                 path: name.to_string(),
                 root: name.to_string(),
+                home: String::new(),
                 shared: shared.contains(name),
                 entries: Vec::new(),
                 absent: Vec::new(),
@@ -1391,5 +1392,313 @@ import os
                 ),
             ]
         );
+    }
+
+    /// What the direction check finds in each part of a project that declares `parts` (written after the top fields
+    /// `top`): the part and the detail of each forbidden import, in the order the parts are listed, and the problems.
+    fn in_parts(
+        top: &str,
+        parts: &str,
+        files: &[(&str, &str)],
+    ) -> (Vec<(String, String)>, Vec<String>) {
+        let declared = Declared::new(
+            parse_declaration(&format!("areas = []\nfiles = \"2.0.0\"\n{top}\n{parts}")).unwrap(),
+        )
+        .unwrap_or_else(|e| panic!("{e:#?}"));
+        let tree = Fake::new(files);
+        let mut forbidden = Vec::new();
+        let mut problems = Vec::new();
+        for (view, found) in
+            crate::tree::per_view(&tree, &declared, |tree, view| read(tree, &Readers, view))
+                .unwrap()
+        {
+            problems.extend(found.problems);
+            for f in found.forbidden {
+                forbidden.push((view.part.clone().unwrap(), f.detail));
+            }
+        }
+        (forbidden, problems)
+    }
+
+    /// The finding for an import of another part, as it ends.
+    const NOT_OF_ANOTHER: &str = "a part imports nothing of another part: make the two one part, with units, and what they share a shared unit of it, or approve the import with a reason";
+
+    #[test]
+    fn a_typescript_import_that_lands_in_another_part_is_forbidden_by_path_alias_and_package() {
+        let (forbidden, problems) = in_parts(
+            "unchecked = [\"apps/admin/legacy\"]\n",
+            "[[part]]\nroot = \"apps/web\"\nstack = \"typescript\"\nui_design = \"none\"\n\n\
+             [[part]]\nroot = \"apps/admin\"\nstack = \"typescript\"\nui_design = \"none\"\n\n\
+             [[part.unit]]\nname = \"admin\"\npath = \"apps/admin/src\"\nroot = \"apps/admin\"\n",
+            &[
+                (
+                    "apps/web/tsconfig.json",
+                    "{\"compilerOptions\": {\"baseUrl\": \".\", \"paths\": {\"@admin/*\": [\"../admin/src/*\"]}}}",
+                ),
+                (
+                    "apps/admin/package.json",
+                    "{ \"name\": \"@acme/admin\", \"exports\": { \"./domain/*\": \"./src/domain/*.ts\" } }",
+                ),
+                ("apps/admin/src/domain/x.ts", ""),
+                ("apps/admin/legacy/z.ts", ""),
+                ("libs/l.ts", ""),
+                ("apps/web/src/domain/y.ts", ""),
+                // The relative path, what is in a path of `unchecked` of the other part, what no part holds, what is of
+                // its own part, and the package of the other part's unit by its name
+                (
+                    "apps/web/src/domain/a.ts",
+                    "import { x } from \"../../../admin/src/domain/x\";\n\
+                     import { z } from \"../../../admin/legacy/z\";\n\
+                     import { l } from \"../../../../libs/l\";\n\
+                     import { y } from \"./y\";\n\
+                     import { p } from \"@acme/admin/domain/x\";\n\
+                     import { r } from \"react\";\n",
+                ),
+                (
+                    "apps/web/src/application/b.ts",
+                    "import { x } from \"@admin/domain/x\";\n",
+                ),
+                (
+                    "apps/admin/src/application/c.ts",
+                    "import { y } from \"../../../web/src/domain/y\";\nimport { x } from \"../domain/x\";\n",
+                ),
+            ],
+        );
+        assert!(problems.is_empty(), "{problems:?}");
+        let said = |part: &str, text: &str| (part.to_string(), format!("{text}: {NOT_OF_ANOTHER}"));
+        assert_eq!(
+            forbidden,
+            [
+                said(
+                    "apps/web",
+                    "apps/web/src/application/b.ts:1: imports @admin/domain/x (apps/admin/src/domain/x), in part \
+                     apps/admin"
+                ),
+                said(
+                    "apps/web",
+                    "apps/web/src/domain/a.ts:1: imports ../../../admin/src/domain/x (apps/admin/src/domain/x), in \
+                     part apps/admin"
+                ),
+                said(
+                    "apps/web",
+                    "apps/web/src/domain/a.ts:2: imports ../../../admin/legacy/z (apps/admin/legacy/z), in part \
+                     apps/admin"
+                ),
+                said(
+                    "apps/web",
+                    "apps/web/src/domain/a.ts:5: imports @acme/admin/domain/x (apps/admin/src/domain/x.ts), in part \
+                     apps/admin"
+                ),
+                said(
+                    "apps/admin",
+                    "apps/admin/src/application/c.ts:1: imports ../../../web/src/domain/y (apps/web/src/domain/y), \
+                     in part apps/web"
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_part_inside_another_of_one_stack_imports_nothing_of_it_nor_it_of_the_part() {
+        let (forbidden, problems) = in_parts(
+            "",
+            "[[part]]\nroot = \".\"\nstack = \"typescript\"\nui_design = \"none\"\n\n\
+             [[part]]\nroot = \"ui\"\nstack = \"typescript\"\nui_design = \"none\"\n",
+            &[
+                (
+                    "src/domain/o.ts",
+                    "import { u } from \"../../ui/src/domain/u\";\nimport { v } from \"./v\";\n",
+                ),
+                ("src/domain/v.ts", ""),
+                ("ui/src/domain/u.ts", ""),
+                (
+                    "ui/src/application/i.ts",
+                    "import { o } from \"../../../src/domain/o\";\nimport { u } from \"../domain/u\";\n",
+                ),
+            ],
+        );
+        assert!(problems.is_empty(), "{problems:?}");
+        let said = |part: &str, text: &str| (part.to_string(), format!("{text}: {NOT_OF_ANOTHER}"));
+        assert_eq!(
+            forbidden,
+            [
+                said(
+                    ".",
+                    "src/domain/o.ts:1: imports ../../ui/src/domain/u (ui/src/domain/u), in part ui"
+                ),
+                said(
+                    "ui",
+                    "ui/src/application/i.ts:1: imports ../../../src/domain/o (src/domain/o), in part ."
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn code_of_two_stacks_imports_nothing_of_each_other_so_a_part_of_another_stack_is_not_another_part()
+     {
+        let (forbidden, problems) = in_parts(
+            "",
+            "[[part]]\nroot = \".\"\nstack = \"typescript\"\nui_design = \"none\"\n\n\
+             [[part]]\nroot = \"server\"\nstack = \"python\"\nui_design = \"none\"\n",
+            &[
+                (
+                    "src/domain/o.ts",
+                    "import { u } from \"../../server/domain/u\";\n",
+                ),
+                ("server/domain/u.py", ""),
+                ("server/application/i.py", "import src.domain.o\n"),
+            ],
+        );
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(forbidden, Vec::<(String, String)>::new());
+    }
+
+    #[test]
+    fn a_python_module_that_lands_in_another_part_is_forbidden_wherever_python_looks_it_up() {
+        let said = |part: &str, text: &str| (part.to_string(), format!("{text}: {NOT_OF_ANOTHER}"));
+        // A part inside the root part, by its path from the root; a name the part has is its own whatever the root has
+        let (forbidden, problems) = in_parts(
+            "",
+            "[[part]]\nroot = \".\"\nstack = \"python\"\nui_design = \"none\"\n\n\
+             [[part]]\nroot = \"tools\"\nstack = \"python\"\nui_design = \"none\"\n",
+            &[
+                (
+                    "domain/o.py",
+                    "import tools.domain.x\nfrom tools.domain import x\nimport os\nimport requests\n",
+                ),
+                ("tools/domain/x.py", ""),
+                // Looked up from the part's root alone: its own `domain`, not the root part's
+                ("tools/application/i.py", "import domain.x\nimport os\n"),
+            ],
+        );
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(
+            forbidden,
+            [
+                said(
+                    ".",
+                    "domain/o.py:1: imports tools.domain.x (tools/domain/x), in part tools"
+                ),
+                said(
+                    ".",
+                    "domain/o.py:2: imports tools.domain.x (tools/domain/x), in part tools"
+                ),
+            ]
+        );
+        // Side by side: a module by the name of the other part's directory is not looked up from the root of the
+        // repository, where a program started there would find it: it is read as a package, as in a project of one
+        // stack
+        let (forbidden, problems) = in_parts(
+            "",
+            "[[part]]\nroot = \"svc_a\"\nstack = \"python\"\nui_design = \"none\"\n\n\
+             [[part]]\nroot = \"svc_b\"\nstack = \"python\"\nui_design = \"none\"\n",
+            &[
+                (
+                    "svc_a/domain/a.py",
+                    "import svc_b.domain.x\nimport domain.y\nimport os\nimport numpy\n",
+                ),
+                ("svc_a/domain/y.py", ""),
+                ("svc_b/domain/x.py", ""),
+            ],
+        );
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(forbidden, Vec::<(String, String)>::new());
+        // By the name of a unit of the other part, looked up in the directory that holds it
+        let (forbidden, problems) = in_parts(
+            "",
+            "[[part]]\nroot = \"apps/api\"\nstack = \"python\"\nui_design = \"none\"\n\n\
+             [[part]]\nroot = \"libs/core\"\nstack = \"python\"\nui_design = \"none\"\n\n\
+             [[part.unit]]\nname = \"core\"\npath = \"libs/core/src/core\"\nroot = \"libs/core\"\nshared = true\n",
+            &[
+                (
+                    "apps/api/domain/a.py",
+                    "from core.domain import money\nfrom domain import b\n",
+                ),
+                ("apps/api/domain/b.py", ""),
+                ("libs/core/src/core/domain/money.py", ""),
+            ],
+        );
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(
+            forbidden,
+            [said(
+                "apps/api",
+                "apps/api/domain/a.py:1: imports core.domain.money (libs/core/src/core/domain/money), in part \
+                 libs/core"
+            )]
+        );
+    }
+
+    #[test]
+    fn a_rust_crate_that_depends_on_a_crate_of_another_part_is_forbidden_and_one_in_a_path_no_part_holds_is_not()
+     {
+        let manifest = |name: &str, path: &str| {
+            format!(
+                "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\n\n[dependencies]\nx = {{ path = \"{path}\" }}\n"
+            )
+        };
+        let (forbidden, problems) = in_parts(
+            "",
+            "[[part]]\nroot = \".\"\nstack = \"rust\"\nui_design = \"none\"\n\n\
+             [[part]]\nroot = \"tools\"\nstack = \"rust\"\nui_design = \"none\"\n",
+            &[
+                (
+                    "crates/application/Cargo.toml",
+                    &manifest("application", "../../tools/crates/domain"),
+                ),
+                (
+                    "crates/protocol/Cargo.toml",
+                    &manifest("protocol", "../domain"),
+                ),
+                ("crates/domain/Cargo.toml", "[package]\nname = \"domain\"\n"),
+                (
+                    "tools/crates/application/Cargo.toml",
+                    &manifest("tools_application", "../../../crates/domain"),
+                ),
+                (
+                    "tools/crates/protocol/Cargo.toml",
+                    &manifest("tools_protocol", "../domain"),
+                ),
+                (
+                    "tools/crates/domain/Cargo.toml",
+                    "[package]\nname = \"tools_domain\"\n",
+                ),
+            ],
+        );
+        assert!(problems.is_empty(), "{problems:?}");
+        let said = |part: &str, text: &str| (part.to_string(), format!("{text}: {NOT_OF_ANOTHER}"));
+        assert_eq!(
+            forbidden,
+            [
+                said(
+                    ".",
+                    "crates/application/Cargo.toml:6: depends on x (tools/crates/domain), in part tools"
+                ),
+                said(
+                    "tools",
+                    "tools/crates/application/Cargo.toml:6: depends on x (crates/domain), in part ."
+                ),
+            ]
+        );
+        // Beside the parts, in no part's root: nothing is said
+        let (forbidden, problems) = in_parts(
+            "",
+            "[[part]]\nroot = \"a\"\nstack = \"rust\"\nui_design = \"none\"\n\n\
+             [[part]]\nroot = \"b\"\nstack = \"rust\"\nui_design = \"none\"\n",
+            &[
+                (
+                    "a/crates/application/Cargo.toml",
+                    &manifest("application", "../../../libs/shared"),
+                ),
+                ("libs/shared/Cargo.toml", "[package]\nname = \"shared\"\n"),
+                (
+                    "b/crates/domain/Cargo.toml",
+                    "[package]\nname = \"domain\"\n",
+                ),
+            ],
+        );
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(forbidden, Vec::<(String, String)>::new());
     }
 }

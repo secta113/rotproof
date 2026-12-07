@@ -4,9 +4,10 @@
 
 use crate::declaration::declared;
 use crate::direction;
-use crate::tree::{exactly, read_text};
+use crate::tree::{exactly, per_view, read_text};
 use domain::declaration::Declared;
 use domain::readers::{FILE, Read, changes, render};
+use domain::units::Unit;
 use protocol::outbound::{Parsers, Tree, Writer};
 
 /// What the list needed done.
@@ -22,13 +23,24 @@ pub enum Change {
 /// run, and under it what changed in the names when there is a list to compare with. It is the list that is out of
 /// date when it is missing, or there with no unit shared.
 pub fn problems(tree: &dyn Tree, declared: &Declared, reads: &[Read]) -> Vec<String> {
-    out_of_date(tree, declared, reads, &render(&declared.units, reads))
+    let units = units_of(declared);
+    out_of_date(tree, &units, reads, &render(&units, reads))
+}
+
+/// The units of the project, those of every part for a project that declares parts: the list is the repository's, and
+/// a unit's name is one of the repository.
+fn units_of(declared: &Declared) -> Vec<Unit> {
+    declared
+        .views()
+        .into_iter()
+        .flat_map(|view| view.units.iter().cloned())
+        .collect()
 }
 
 /// [`problems`] for the list Rotproof writes, `expected`, which the caller has made already.
 fn out_of_date(
     tree: &dyn Tree,
-    declared: &Declared,
+    units: &[Unit],
     reads: &[Read],
     expected: &Option<String>,
 ) -> Vec<String> {
@@ -42,7 +54,7 @@ fn out_of_date(
             let mut said = format!("out of date, run `rotproof index`: {FILE}");
             // What changed in the names, under the finding, when there is a list to compare with and a list to write
             if let (Some(_), Some(Some(written))) = (expected, &found) {
-                for change in changes(&declared.units, reads, written) {
+                for change in changes(units, reads, written) {
                     said.push('\n');
                     said.push_str(&change);
                 }
@@ -63,12 +75,20 @@ pub fn refresh(
     let Ok(declared) = declared(tree).map_err(|e| e.to_string())? else {
         return Ok(None);
     };
-    if declared.layout.is_none() {
+    if !declared.has_layers() {
         return Ok(None);
     }
-    let direction = direction::read(tree, parsers, &declared).map_err(|e| e.to_string())?;
-    let expected = render(&declared.units, &direction.reads);
-    if out_of_date(tree, &declared, &direction.reads, &expected).is_empty() {
+    let mut reads = Vec::new();
+    for (_, direction) in per_view(tree, &declared, |tree, view| {
+        direction::read(tree, parsers, view)
+    })
+    .map_err(|e| e.to_string())?
+    {
+        reads.extend(direction.reads);
+    }
+    let units = units_of(&declared);
+    let expected = render(&units, &reads);
+    if out_of_date(tree, &units, &reads, &expected).is_empty() {
         return Ok(None);
     }
     match expected {

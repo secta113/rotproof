@@ -190,7 +190,7 @@ fn presence(declared: &Declared, layout: &Layout, seen: &Seen) -> Vec<String> {
         })
         .collect();
     for unit in &declared.units {
-        let missing = unit.declared && !unit.path.is_empty() && !seen.present(&unit.path);
+        let missing = unit.declared && !unit.at_home() && !seen.present(&unit.path);
         if missing {
             found.push(match seen.named(&unit.path) {
                 // A directory in another case, as for a layer
@@ -305,10 +305,12 @@ fn kept_out_paths<'a>(declared: &'a Declared, seen: &Seen) -> (Vec<String>, Vec<
     for (field, path) in listed {
         if let Some(why) = miswritten(path) {
             // `./scripts` would never equal the paths Rotproof compares it with, and would switch nothing off silently
-            found.push(format!(
-                "{field} lists {path:?}: {}",
-                why.advice("scripts or src/generated")
-            ));
+            if declared.lists {
+                found.push(format!(
+                    "{field} lists {path:?}: {}",
+                    why.advice("scripts or src/generated")
+                ));
+            }
         } else if let Some(unit) = declared
             .units
             .iter()
@@ -333,9 +335,12 @@ fn kept_out_paths<'a>(declared: &'a Declared, seen: &Seen) -> (Vec<String>, Vec<
                  {field}"
             ));
         } else if !seen.present(path) {
-            found.push(format!(
-                "{field} lists {path}, which does not exist: remove it"
-            ));
+            // A path is there or not for the repository, which says so once
+            if declared.lists {
+                found.push(format!(
+                    "{field} lists {path}, which does not exist: remove it"
+                ));
+            }
         } else {
             kept.push(path);
         }
@@ -385,7 +390,7 @@ fn outside_layers(
         if !unit.declared {
             scopes.extend(layout.also_code.iter().map(|also| also.scope.as_str()));
         }
-        let own = unit.declared && !unit.path.is_empty();
+        let own = unit.declared && !unit.at_home();
         for scope in scopes {
             let code: Vec<String> = seen
                 .code(scope)
@@ -429,7 +434,7 @@ fn outside_units(
     seen: &Seen,
     unchecked: &[&str],
 ) -> Vec<String> {
-    if !declares_units(declared) || declared.units.iter().any(|unit| unit.path.is_empty()) {
+    if !declares_units(declared) || declared.units.iter().any(Unit::at_home) {
         return Vec::new();
     }
     let paths: Vec<&str> = declared
@@ -528,7 +533,7 @@ fn manifests(declared: &Declared, seen: &Seen) -> Vec<String> {
         .iter()
         .filter(|path| {
             let dir = parent(path);
-            !(dir.is_empty()
+            !(dir == declared.home
                 || declared
                     .units
                     .iter()

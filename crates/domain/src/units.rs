@@ -20,6 +20,10 @@ pub struct Unit {
     pub path: String,
     /// The directory, from the root, where its manifest is
     pub root: String,
+    /// The directory, from the root of the repository, where the project it belongs to starts: "" for a project of one
+    /// stack, and the `root` of the part for a unit of a part. What a unit at the root of its project is, and where the
+    /// manifest of the implicit unit is, are said by it
+    pub home: String,
     /// Whether any unit may import it
     pub shared: bool,
     /// Its entry files, from the root: the unit has them when it is an app
@@ -38,6 +42,7 @@ impl Unit {
             name: String::new(),
             path: layout.scope.clone(),
             root: layout.scope.clone(),
+            home: String::new(),
             shared: false,
             entries: layout.entry.iter().cloned().collect(),
             absent: absent.to_vec(),
@@ -45,10 +50,27 @@ impl Unit {
         }
     }
 
+    /// This unit in the project that starts at `home` (a part's `root`): the layout of a part is rooted there too
+    /// ([`Layout::rooted`]).
+    pub fn at(mut self, home: &str) -> Unit {
+        self.home = home.to_string();
+        self
+    }
+
     /// The directory, from the root, where the manifest of the unit's package is: its `root` when the project declares
-    /// it, and the project's root, "", for the implicit unit.
+    /// it, and the project's root (the part's, "" for a project of one stack) for the implicit unit.
     pub fn manifest_dir(&self) -> &str {
-        if self.declared { &self.root } else { "" }
+        if self.declared {
+            &self.root
+        } else {
+            &self.home
+        }
+    }
+
+    /// Whether the unit's layers sit at the root of its project: where a bare module name is looked up, and no
+    /// directory of its own names the unit.
+    pub fn at_home(&self) -> bool {
+        self.path == self.home
     }
 
     /// What a place says of the unit it sits in.
@@ -67,11 +89,10 @@ impl Unit {
     }
 
     /// The name Python imports this unit by and the directory it is looked up in: the last name of its `path` and the
-    /// directory that holds it. `None` for a unit that is not declared or sits at the root of the project, which has no
-    /// directory to name it (what its imports start with is the layer, from the root).
+    /// directory that holds it. `None` for a unit that is not declared or sits at the root of its project, which has no
+    /// directory to name it (what its imports start with is the layer, from the project's root).
     pub fn python_import(&self) -> Option<(&str, &str)> {
-        (self.declared && !self.path.is_empty())
-            .then(|| (file_name(&self.path), parent(&self.path)))
+        (self.declared && !self.at_home()).then(|| (file_name(&self.path), parent(&self.path)))
     }
 
     /// The file `path` that sits directly in this unit's directory and belongs to its package (a Python unit's
@@ -118,16 +139,22 @@ pub fn declared_roots(units: &[Unit]) -> Vec<String> {
         .collect()
 }
 
-/// The units `declarations` name, and every reason they cannot be read with `layout` of the stack `stack`: each a line
-/// for the declaration, those of each unit in the order the project declares them, then those of the units together.
-/// The units are made all the same, so that one failure does not hide the others; a project that fails is not read.
+/// The units `declarations` name, and every reason they cannot be read with `layout` of the stack `stack`, in the
+/// project that starts at `home` ("" for a project of one stack, the `root` of a part for a unit of a part): each a
+/// line for the declaration, those of each unit in the order the project declares them, then those of the units
+/// together. The units are made all the same, so that one failure does not hide the others; a project that fails is
+/// not read.
 pub fn declared(
     stack: &str,
     layout: &Layout,
     table: &Table,
+    home: &str,
     declarations: &[UnitDeclaration],
 ) -> (Vec<Unit>, Vec<String>) {
-    let mut units: Vec<Unit> = declarations.iter().map(read).collect();
+    let mut units: Vec<Unit> = declarations
+        .iter()
+        .map(|declaration| read(declaration).at(home))
+        .collect();
     let mut found = Vec::new();
     // Whether the path of a unit is written well, which what compares it with the others needs
     let fit: Vec<bool> = declarations
@@ -179,6 +206,7 @@ fn read(declaration: &UnitDeclaration) -> Unit {
         name: declaration.name.clone(),
         root: declaration.root.as_deref().map_or(path.clone(), written),
         path,
+        home: String::new(),
         shared: declaration.shared,
         entries: declaration.entry.to_vec(),
         absent: declaration.absent.clone(),
@@ -187,7 +215,7 @@ fn read(declaration: &UnitDeclaration) -> Unit {
 }
 
 /// A path of a unit as it is compared: `.` is the root, and a `/` at its end counts for nothing, as in `unchecked`.
-fn written(path: &str) -> String {
+pub fn written(path: &str) -> String {
     if path == "." {
         String::new()
     } else {
@@ -196,7 +224,7 @@ fn written(path: &str) -> String {
 }
 
 /// What a message shows of a path that may be the root.
-fn shown(path: &str) -> &str {
+pub fn shown(path: &str) -> &str {
     if path.is_empty() { "." } else { path }
 }
 
@@ -262,7 +290,7 @@ fn own(
             why.advice(example)
         )));
     }
-    if fit && !unit.path.is_empty() {
+    if fit && !unit.at_home() {
         let directory = file_name(&unit.path);
         let path = &unit.path;
         if layout.language == Language::Python && directory != name {
@@ -292,6 +320,24 @@ fn own(
             shown(&unit.path)
         )));
     }
+    // A unit of a part lies inside the part's root, as the part lies in the repository
+    for (field, raw, path, ok) in [
+        ("path", &declaration.path, &unit.path, fit),
+        (
+            "root",
+            declaration.root.as_ref().unwrap_or(&declaration.path),
+            &unit.root,
+            root_fit,
+        ),
+    ] {
+        if ok && !inside(path, &unit.home) {
+            found.push(unreadable(&format!(
+                "unit {name:?} has {field} {raw:?}, outside the root of its part ({}): a unit of a part lies inside \
+                 the part's root",
+                unit.home
+            )));
+        }
+    }
     let example = layout.entry.as_deref().map_or("main", file_name);
     if let Entries::One(entry) = &declaration.entry {
         found.push(unreadable(&format!(
@@ -304,6 +350,12 @@ fn own(
             found.push(unreadable(&format!(
                 "unit {name:?} has entry {entry:?}: {}",
                 Miswritten::NotFromRoot.advice(&format!("apps/cli/{example}"))
+            )));
+        } else if !inside(entry, &unit.home) {
+            found.push(unreadable(&format!(
+                "unit {name:?} has entry {entry:?}, outside the root of its part ({}): a unit of a part lies inside \
+                 the part's root",
+                unit.home
             )));
         } else if !layout.has_comments(file_name(entry)) {
             found.push(unreadable(&format!(
