@@ -85,7 +85,8 @@ enum Command {
     /// a CI workflow that installs the pinned Rotproof (from the lock file of the project, with the tool that made it,
     /// uv's when there is none, for python, whose pyproject.toml pins Rotproof in dev of [dependency-groups]; from npm
     /// with the pin package.json holds for typescript, which the project adds, and from the GitHub Release for rust and
-    /// none), and for rust the workspace's Cargo.toml and the entry file src/main.rs), each when it does not exist.
+    /// none), and for rust the workspace's Cargo.toml and, only with it, the entry file src/main.rs), each when it
+    /// does not exist.
     /// A Python project's lock file is the one thing it does not write: a tool makes it, and `rotproof check` fails
     /// until one is committed.
     /// Makes, too, each entry file that a [[unit]] declares and the tree lacks, and in python and typescript the

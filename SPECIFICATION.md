@@ -109,7 +109,7 @@ The project's files are written once, as a starting point, and are the project's
 | `pyproject.toml` | `python`: the project's name (its directory's, as a distribution is named), version `0.1.0`, `requires-python = ">=3.10"`, no dependency, and Rotproof pinned with `==` in `dev` of `[dependency-groups]` |
 | `.github/workflows/ci.yml` | `python`: installs what the lock file at the root holds with the tool that made it (below) and runs `rotproof check`, with a time limit. `typescript`: installs what `package.json` and its lockfile pin (`npm ci`) and runs `npx --no -- rotproof check`, which never downloads another Rotproof, with a time limit. `rust` and `none`: pins Rotproof's version in `ROTPROOF_VERSION`, takes the Linux archive of that GitHub Release, checks it against the release's `SHA256SUMS`, and runs `rotproof check`, with a time limit |
 | `Cargo.toml` | `rust`: the workspace, whose members are the crates of the layers present, each named on a line of its own (no glob: see "Units"), so `cargo build` builds every layer present, and its root package, which holds the entry file and lists no dependency until the entry file names one (`composition`, which it calls). A project that declares units has the workspace alone |
-| `src/main.rs` | `rust`: the entry file, which calls `composition` and starts the program. A project that declares units has none: an entry file is a unit's own |
+| `src/main.rs` | `rust`: the entry file, which calls `composition` and starts the program, written only with the `Cargo.toml` that holds its package: where a `Cargo.toml` is there, the root is the project's, and a workspace with no package (the form of a Tauri app) or a package of a library gets no entry file, which the check does not ask for. A project that declares units has none: an entry file is a unit's own |
 
 A project that declares parts ("Parts") gets these files too: `README.md`, `.gitignore`, `.gitattributes` and the
 workflow once for the repository, and the files of the layout of each part's stack at the part's root, with Rotproof
@@ -1481,7 +1481,8 @@ says. The `[[part]]` tables come last in the file, as `[[unit]]` tables do: a ke
   that are neither present nor declared absent in it (`rotproof create --yes`, and without `--yes` the layers of every
   part are listed together), the entry file and the manifest each of its units declares, and what the stack's layout
   writes once at the root of a project, under the part's root: a Rust part's workspace `Cargo.toml` (its members are the
-  crates of that part, from its root) and `src/main.rs`, which a part that declares units has no entry file at; a Python
+  crates of that part, from its root) and `src/main.rs`, which a part that declares units has no entry file at, and which
+  is written only with the part's `Cargo.toml`, as in a project of one stack; a Python
   part's `pyproject.toml`. A TypeScript part gets no manifest of its own, which is the project's (`package.json` is
   written by the tool that starts it). The package a part's workspace names as its root package, and the distribution
   of its `pyproject.toml`, are named for the part: the project's name for the part at the root of the repository, and
