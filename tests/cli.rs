@@ -6286,6 +6286,25 @@ fn unchecked_lists_code_a_build_generates_and_git_ignores_before_it_is_there() {
     let (code, said) = checked(r);
     assert_eq!(code, Some(1), "{said}");
     assert!(said.contains(&gone("moving")), "{said}");
+    // A path not from the root is said to be one, and nothing outside the project is asked whether git ignores it
+    for path in ["/tmp/generated", "C:/Users/generated", "../generated"] {
+        fs::write(
+            r.join(".config/rotproof.toml"),
+            original.replace(
+                "\nunchecked = []\n",
+                &format!("\nunchecked = [\"{path}\"]\n"),
+            ),
+        )
+        .unwrap();
+        let (code, said) = checked(r);
+        assert_eq!(code, Some(1), "{path}: {said}");
+        assert!(
+            said.contains(&format!(
+                "unchecked lists \"{path}\": write a path from the root"
+            )),
+            "{path}: {said}"
+        );
+    }
 }
 
 #[test]

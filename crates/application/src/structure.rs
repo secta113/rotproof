@@ -8,7 +8,7 @@ use crate::declaration::{file_roots, read};
 use crate::tree::{Masked, code_files, exactly, files_in};
 use domain::code::is_source;
 use domain::declaration::{DECLARATION, Declared};
-use domain::paths::file_name;
+use domain::paths::{file_name, miswritten};
 use domain::structure::{Seen, declares_units, listed, named, problems as judged};
 use protocol::inbound::TestFiles;
 use protocol::outbound::Tree;
@@ -116,8 +116,10 @@ fn judge(tree: &dyn Tree, declared: &Declared) -> io::Result<(Vec<String>, Optio
         let exact = exactly(tree, &path).map(|_| ());
         seen.named.insert(path, exact);
     }
+    // A path written otherwise than from the root has a finding of its own, and is asked nothing of the tree
     seen.ignored = declared
         .unchecked()
+        .filter(|path| miswritten(path).is_none())
         .filter(|path| seen.named.get(*path).is_some_and(Result::is_err) && tree.ignores(path))
         .map(str::to_string)
         .collect();

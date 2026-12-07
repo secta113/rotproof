@@ -6,7 +6,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use domain::paths::{relative_path, within};
+use domain::paths::{miswritten, relative_path, within};
 use ignore::gitignore::GitignoreBuilder;
 use protocol::outbound::{Files, Tree, Writer};
 
@@ -205,6 +205,11 @@ impl Tree for Disk {
     }
 
     fn ignores(&self, path: &str) -> bool {
+        // Only a path from the root is asked of: joined to the root, an absolute one (`/tmp/x`, `C:/x`) or one that
+        // climbs above it names a place outside the project, which the matcher of a `.gitignore` refuses with a panic
+        if miswritten(path).is_some() {
+            return false;
+        }
         if self.found(path).is_some() {
             return self.ignored(path);
         }
@@ -620,6 +625,11 @@ mod tests {
             ("sub/other", false),
             // A path that is there is answered as `ignored` answers it
             ("there/a.ts", false),
+            // A path not from the root names nothing of the project, and is no panic of the matcher
+            ("/tmp/generated", false),
+            ("C:/Users/generated", false),
+            ("../generated", false),
+            ("./generated", false),
         ] {
             assert_eq!(disk.ignores(path), ignored, "{path}");
         }
