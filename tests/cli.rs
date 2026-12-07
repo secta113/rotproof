@@ -13446,6 +13446,47 @@ fn made_in(root: &Path, args: &[&str]) -> (Option<i32>, String, String) {
 }
 
 #[test]
+fn the_front_end_of_a_tauri_app_imports_code_of_no_part_only_where_the_repository_lists_it() {
+    let (_parent, root) = parted(TAURI);
+    let (code, said, _) = made_in(&root, &["--yes", "--install", "release"]);
+    assert_eq!(code, Some(0), "{said}");
+    // `libs/` is in the Rust part's root, and holds code of no Rust part: TypeScript code that no check reads
+    plant(
+        &root,
+        &[
+            ("libs/helper.ts", "export const h = 1;\n"),
+            (
+                "ui/src/domain/d.ts",
+                "import { h } from '../../../libs/helper';\nexport const d = h;\n",
+            ),
+        ],
+    );
+    let (code, said) = checked(&root);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains(
+            "the layers import no code that Rotproof does not read and the declaration does not list:\n  \
+             part ui: libs: ui/src/domain/d.ts:1 imports ../../../libs/helper; "
+        ),
+        "{said}"
+    );
+    // Listed, the path is the Rust part's, which holds it, and the import of the front end passes all the same
+    let declaration = fs::read_to_string(root.join(".config/rotproof.toml")).unwrap();
+    let listed = if declaration.contains("\nunchecked = []\n") {
+        declaration.replace("\nunchecked = []\n", "\nunchecked = [\"libs\"]\n")
+    } else {
+        format!("unchecked = [\"libs\"]\n{declaration}")
+    };
+    fs::write(root.join(".config/rotproof.toml"), listed).unwrap();
+    let (code, said) = checked(&root);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(
+        said.contains("ui/src/domain/d.ts:1 imports ../../../libs/helper, in a path of unchecked"),
+        "{said}"
+    );
+}
+
+#[test]
 fn create_makes_the_layers_of_each_part_and_check_passes_on_what_it_made() {
     for install in ["npm", "release"] {
         let (_parent, root) = parted(TAURI);

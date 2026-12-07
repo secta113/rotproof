@@ -122,17 +122,23 @@ pub fn said_in_check(all: &[Outside]) -> Vec<String> {
         .collect()
 }
 
-/// Whether the declaration lists a path in `unchecked` or `moving` at all: if it does not, no import lands in one.
+/// Whether the declaration lists a path in `unchecked` or `moving` at all, in any part: if it does not, no import
+/// lands in one.
 pub fn lists(declared: &Declared) -> bool {
-    !(declared.declaration.unchecked.is_empty() && declared.declaration.moving.is_empty())
+    !(declared.everywhere.unchecked.is_empty() && declared.everywhere.moving.is_empty())
 }
 
 /// The field of the declaration that lists the path an import lands in, `unchecked` before `moving` when it lands in
-/// both: `lands` is every path the import may be of, and it lands in the field that lists any of them.
+/// both: `lands` is every path the import may be of, and it lands in the field that lists any of them. In a project
+/// of parts, the field of the whole repository: a path no part holds is given to the first part, and one in a part of
+/// another stack to that part, and the import of a part leaves for it all the same.
 pub fn listed_in(declared: &Declared, lands: &[String]) -> Option<&'static str> {
-    if lands.iter().any(|path| declared.is_unchecked(path)) {
+    if lands
+        .iter()
+        .any(|path| declared.is_unchecked_anywhere(path))
+    {
         Some(UNCHECKED)
-    } else if lands.iter().any(|path| declared.is_moving(path)) {
+    } else if lands.iter().any(|path| declared.is_moving_anywhere(path)) {
         Some(MOVING)
     } else {
         None
