@@ -123,6 +123,11 @@ fn judge(tree: &dyn Tree, declared: &Declared) -> io::Result<(Vec<String>, Optio
         .filter(|path| seen.named.get(*path).is_some_and(Result::is_err) && tree.ignores(path))
         .map(str::to_string)
         .collect();
+    seen.ignored_moving = declared
+        .moving()
+        .filter(|path| miswritten(path).is_none() && tree.ignores(path))
+        .map(str::to_string)
+        .collect();
     // A test is no code of a layer, as the files of Python's `tests/` are none: the rules on code outside the layers
     // and on views never see it. The source files among them are counted, once each, for what `check` says of them
     let mut tests = BTreeSet::new();

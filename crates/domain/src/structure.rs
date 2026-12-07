@@ -54,6 +54,9 @@ pub struct Seen {
     /// Each path of `unchecked` that is not there and that the project's `.gitignore` files leave out: code a build
     /// generates, which a fresh checkout has not yet
     pub ignored: BTreeSet<String>,
+    /// Each path of `moving` that the project's `.gitignore` files leave out, whether or not it is there: code a build
+    /// generates, which is never moved into a layer
+    pub ignored_moving: BTreeSet<String>,
 }
 
 impl Seen {
@@ -336,6 +339,13 @@ fn kept_out_paths<'a>(declared: &'a Declared, seen: &Seen) -> (Vec<String>, Vec<
             found.push(format!(
                 "{field} lists {path}, which the layout reads as tests: tests stay where they are, so take it out of \
                  {field}"
+            ));
+        } else if field == MOVING && seen.ignored_moving.contains(path) {
+            // What git ignores is made by a build, and is moved nowhere: `moving` would print an order to move it on
+            // every run, and keep `rotproof baseline` from running, for code that is no one's to move
+            found.push(format!(
+                "{field} lists {path}, which git ignores: code a build generates is moved into no layer, so take it \
+                 out of {field} and list it in {UNCHECKED}"
             ));
         } else if !seen.present(path) {
             // A path is there or not for the repository, which says so once. Code a build generates and git ignores is
