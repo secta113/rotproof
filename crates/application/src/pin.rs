@@ -1,7 +1,7 @@
 //! The pin of Rotproof, read from the tree and judged by `domain::pin`: the dependency named `rotproof` in the manifest
 //! at the root of the project (of each part, for a project that declares parts) and at the root of each unit (Python
-//! and TypeScript), and `ROTPROOF_VERSION` in the workflow of a project whose stack installs Rotproof from the GitHub
-//! Release (of a project with parts, when the stack of any part does: the workflow is the repository's, read once).
+//! and TypeScript), and `ROTPROOF_VERSION` in the workflow, whatever the stack or stacks of the project are: the
+//! project chooses where it installs Rotproof from, and the workflow is the repository's, read once.
 //!
 //! A manifest of a unit is the one the dependencies check read, taken from what it read (`known`), so a run reads each
 //! once; the manifest at the root of a project that declares units, which is no unit's, is read here. A lock file is
@@ -17,7 +17,7 @@ use domain::dependencies::Listing;
 use domain::layers::Language;
 use domain::paths::join;
 use domain::pin::{Pin, in_listing, in_workflow, problems as judged};
-use domain::project::{WORKFLOW, installs_from_release};
+use domain::project::WORKFLOW;
 use domain::version::VERSION;
 use protocol::outbound::{Parsers, Tree};
 
@@ -47,19 +47,16 @@ pub fn pins(
         found.unread.append(&mut own.unread);
     }
     let mut workflow = Found::default();
-    read_workflow(tree, declared, &mut workflow)?;
+    read_workflow(tree, &mut workflow)?;
     found.pins.append(&mut workflow.pins);
     found.unread.append(&mut workflow.unread);
     Ok(found)
 }
 
-/// The pin in the workflow, when the stack of the project, or of a part of it, installs Rotproof from the Release.
-fn read_workflow(tree: &dyn Tree, declared: &Declared, found: &mut Found) -> io::Result<()> {
-    if declared
-        .views()
-        .iter()
-        .any(|view| installs_from_release(&view.declaration.stack))
-        && is_file(tree, WORKFLOW)
+/// The pin in the workflow, whenever the workflow is there: it is the project's, and whatever the stack, a project may
+/// install Rotproof from the GitHub Release and pin it there. A workflow with no such line pins nothing.
+fn read_workflow(tree: &dyn Tree, found: &mut Found) -> io::Result<()> {
+    if is_file(tree, WORKFLOW)
         && let Some(text) = read_code(tree, WORKFLOW, "pin of Rotproof", &mut found.unread)?
     {
         found.pins.extend(in_workflow(&text));
@@ -169,7 +166,7 @@ pub fn problems(
         judge(&mut said, &found.pins, &of);
     }
     let mut workflow = Found::default();
-    read_workflow(tree, declared, &mut workflow)?;
+    read_workflow(tree, &mut workflow)?;
     unread.extend(workflow.unread);
     judge(&mut said, &workflow.pins, "");
     unread.extend(said);
@@ -458,7 +455,7 @@ rotproof = { git = \"https://example.com/rotproof.git\" }
     }
 
     #[test]
-    fn the_workflow_is_read_only_in_a_stack_that_installs_from_the_release_and_only_by_its_key() {
+    fn the_workflow_is_read_in_every_stack_and_only_by_its_key() {
         let workflow = |version: &str| {
             format!(
                 "jobs:\n  rotproof:\n    env:\n      ROTPROOF_VERSION: \"{version}\"\n    steps: []\n"
@@ -467,6 +464,8 @@ rotproof = { git = \"https://example.com/rotproof.git\" }
         for stack in [
             "stack = \"none\"\nareas = []\n",
             "stack = \"rust\"\nareas = []\nui_design = \"none\"\n",
+            PYTHON,
+            TYPESCRIPT,
         ] {
             let found = said(stack, &[(".github/workflows/ci.yml", &workflow("0.0.1"))]);
             assert_eq!(found.len(), 1, "{stack}: {found:?}");
@@ -502,15 +501,6 @@ rotproof = { git = \"https://example.com/rotproof.git\" }
                 .is_empty()
             );
         }
-        // The stacks that install from PyPI and npm read their manifest, not the workflow
-        assert!(said(PYTHON, &[(".github/workflows/ci.yml", &workflow("0.0.1"))]).is_empty());
-        assert!(
-            said(
-                TYPESCRIPT,
-                &[(".github/workflows/ci.yml", &workflow("0.0.1"))]
-            )
-            .is_empty()
-        );
     }
 
     #[test]

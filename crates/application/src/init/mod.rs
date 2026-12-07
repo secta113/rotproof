@@ -11,7 +11,9 @@
 //!   empty, when the declaration lacks it, names every field it adds, and never changes the declaration's other values.
 //!   It never moves or rewrites a record: from 1.0, Rotproof reads no records of work, wherever they are.
 //! - **With units,** an upgrade also drafts, once, the knowledge document of the units (`draft`), which needs the
-//!   parsers to read the imports between them.
+//!   parsers to read the imports between them; in a project that declares parts, the units are those of every part.
+//! - **With parts,** the project's files are made and brought up to date as `rotproof create` does for them, and what
+//!   an update or a notice asks of a stack is told of each part as of a project of its stack that starts at its root.
 //! - **The parts:** `updates` applies one update to its file, `crossing` says what a person moves when an upgrade
 //!   crosses a table that changed what the layers are (and, with the readers of the manifests, what a project that pins
 //!   Rotproof raises), and `draft` writes the document of the units.
@@ -83,8 +85,21 @@ fn upgrade(
     // A declaration written before the field was renamed is read as renamed, and written so once nothing refuses
     let renamed = renamed_ui(&text);
     let declared = fields(renamed.as_deref().unwrap_or(&text))?;
-    if declared.parts {
-        return Err(crate::create::NOT_MADE_FOR_PARTS.to_string());
+    // A project that declares parts has a stack and a UI in each part, which an upgrade never changes either
+    if !declared.parts.is_empty() {
+        if stack.is_some() {
+            return Err(format!(
+                "{DECLARATION} declares parts, each with a stack of its own, and rotproof init never changes a stack: \
+                 run it without --stack to upgrade the project's files"
+            ));
+        }
+        if ui.is_some() {
+            return Err(format!(
+                "{DECLARATION} declares parts, each with a ui_design of its own, and rotproof init never changes it: \
+                 edit the declaration to change the UI of a part, and run it without --ui-design to upgrade the \
+                 project's files"
+            ));
+        }
     }
     if let (Some(named), Some(declared)) = (stack, &declared.stack)
         && named != declared

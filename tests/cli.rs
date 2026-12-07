@@ -11921,6 +11921,41 @@ fn a_pin_of_another_version_than_the_one_that_runs_fails_in_every_form_it_is_wri
 }
 
 #[test]
+fn the_pin_in_the_workflow_is_read_in_a_project_of_any_stack_that_has_the_line() {
+    let version = env!("CARGO_PKG_VERSION");
+    let line = |version: &str| format!("env:\n  ROTPROOF_VERSION: \"{version}\"\n");
+    for (stack, ui) in [("python", "none"), ("typescript", "none")] {
+        let root = made(stack, ui);
+        let r = root.path();
+        let workflow = fs::read_to_string(r.join(".github/workflows/ci.yml")).unwrap();
+        assert!(
+            !workflow.contains("ROTPROOF_VERSION"),
+            "{stack}: {workflow}"
+        );
+        let (code, said) = checked(r);
+        assert_eq!(code, Some(0), "{stack}: {said}");
+        // A workflow of the project that installs from the Release, pinned to another version
+        put(r, ".github/workflows/ci.yml", &line("0.0.1"));
+        let (code, said) = checked(r);
+        assert_eq!(code, Some(1), "{stack}: {said}");
+        assert!(said.contains(PIN_HEADING), "{stack}: {said}");
+        assert!(
+            said.contains(&format!(
+                ".github/workflows/ci.yml:2: pins rotproof 0.0.1, and this Rotproof is {version}"
+            )),
+            "{stack}: {said}"
+        );
+        // The version that runs, and a workflow with no line at all
+        put(r, ".github/workflows/ci.yml", &line(version));
+        let (code, said) = checked(r);
+        assert_eq!(code, Some(0), "{stack}: {said}");
+        put(r, ".github/workflows/ci.yml", &workflow);
+        let (code, said) = checked(r);
+        assert_eq!(code, Some(0), "{stack}: {said}");
+    }
+}
+
+#[test]
 fn files_newer_than_the_running_rotproof_say_that_an_older_rotproof_runs() {
     let root = declared("stack = \"none\"\nareas = [\"a\"]\nfiles = \"99.0.0\"\n");
     let r = root.path();
@@ -12027,6 +12062,14 @@ fn parts_declaration(parts: &str) -> String {
     )
 }
 
+/// The guide of the project at `root` as `rotproof create` writes it for the parts it declares, for a fixture that
+/// is made without running `rotproof create`.
+fn write_the_guide(root: &Path) {
+    let out = run(&["--root", &root_arg(root), "guide"]);
+    assert!(out.status.success(), "{}", stdout(&out));
+    fs::write(root.join(".rotproof/AGENTS.md"), stdout(&out)).unwrap();
+}
+
 /// `project`, a project of one stack, moved into the part `root` of a repository that declares it as a part: its
 /// layers and its manifest are under `root`, and what a repository has once (`docs/`, `.rotproof/`, the guide pointer)
 /// stays at the root.
@@ -12051,6 +12094,8 @@ fn as_part(
         )),
     )
     .unwrap();
+    // The guide of a project that declares parts says them, which the one it was copied with does not
+    write_the_guide(repository.path());
     repository
 }
 
@@ -12212,6 +12257,7 @@ fn server_and_front_end() -> tempfile::TempDir {
         ),
     )
     .unwrap();
+    write_the_guide(repository.path());
     repository
 }
 
@@ -12287,6 +12333,7 @@ fn a_rust_workspace_and_the_front_end_of_a_tauri_app_each_report_their_own_findi
         ),
     )
     .unwrap();
+    write_the_guide(r);
     let (code, said) = checked(r);
     assert_eq!(code, Some(0), "{said}");
     // The lines said on every run are said once for each part that has them, each naming it
@@ -12361,29 +12408,6 @@ fn a_declaration_of_parts_that_cannot_be_read_says_every_reason_before_the_tree_
         said.contains(".config/rotproof.toml: missing field `stack`"),
         "{said}"
     );
-}
-
-#[test]
-fn rotproof_create_and_init_make_nothing_for_a_project_with_parts_and_say_so() {
-    let repository = server_and_front_end();
-    let r = root_arg(repository.path());
-    let before = fs::read_to_string(repository.path().join(".config/rotproof.toml")).unwrap();
-    for args in [["create", "--yes"].as_slice(), ["init"].as_slice()] {
-        let mut all = vec!["--root", r.as_str()];
-        all.extend_from_slice(args);
-        let out = run(&all);
-        assert_eq!(out.status.code(), Some(2), "{args:?}");
-        let said = String::from_utf8_lossy(&out.stderr);
-        assert!(
-            said.contains("do not make or upgrade the files of a project with parts yet"),
-            "{said}"
-        );
-    }
-    assert_eq!(
-        fs::read_to_string(repository.path().join(".config/rotproof.toml")).unwrap(),
-        before
-    );
-    assert!(!repository.path().join("ui/src/main.tsx").exists());
 }
 
 #[test]
@@ -12489,7 +12513,7 @@ fn what_is_said_on_every_run_of_the_code_comes_from_every_part_and_the_listed_to
 }
 
 #[test]
-fn a_layer_a_part_lacks_is_said_with_its_part_and_is_made_by_hand() {
+fn a_layer_a_part_lacks_is_said_with_its_part_and_is_made_by_create() {
     let repository = tempfile::tempdir().unwrap();
     let r = repository.path();
     plant(
@@ -12504,13 +12528,19 @@ fn a_layer_a_part_lacks_is_said_with_its_part_and_is_made_by_hand() {
     point_at_the_guide(r);
     let (code, said) = checked(r);
     assert_eq!(code, Some(1), "{said}");
+    // The hint is the one a project of one stack gets, and it is right: `create` makes the layers of a part
     assert!(
         said.contains(
-            "  part ui: domain is missing: ui/src/domain/ (make it, or declare it in absent in .config/rotproof.toml)"
+            "  part ui: domain is missing: ui/src/domain/ (run `rotproof create`, or declare it in absent in .config/rotproof.toml)"
         ),
         "{said}"
     );
-    assert!(!said.contains("is missing: ui/src/domain/ (run"), "{said}");
+    assert!(!said.contains("(make it,"), "{said}");
+    let made = run(&["--root", &root_arg(r), "create", "--yes"]);
+    assert_eq!(made.status.code(), Some(0), "{}", stdout(&made));
+    assert!(r.join("ui/src/domain/index.ts").is_file());
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
 }
 
 // --- Parts: an import that lands in another part ---
@@ -13162,6 +13192,10 @@ fn python_unit_at(home: &str) -> tempfile::TempDir {
         )
     };
     fs::write(r.join(".config/rotproof.toml"), declaration).unwrap();
+    if !home.is_empty() {
+        // The guide of a project that declares parts says them
+        write_the_guide(r);
+    }
     repository
 }
 
@@ -13213,4 +13247,858 @@ fn a_python_file_of_a_part_is_a_module_from_the_root_of_the_part_as_in_a_project
         "{part_sizes}"
     );
     assert!(one_sizes.contains("imports"), "{one_sizes}");
+}
+
+// --- Parts: `rotproof create` and `rotproof init` ---
+
+/// A Rust workspace with the front end of a Tauri app in `ui/`.
+const TAURI: &str = "[[part]]\nroot = \".\"\nstack = \"rust\"\nui_design = \"none\"\n\n\
+                     [[part]]\nroot = \"ui\"\nstack = \"typescript\"\nui_design = \"atomic\"\n";
+
+/// A Python server in `api/` and a TypeScript front end in `ui/`.
+const SERVER: &str = "[[part]]\nroot = \"api\"\nstack = \"python\"\nui_design = \"none\"\n\n\
+                      [[part]]\nroot = \"ui\"\nstack = \"typescript\"\nui_design = \"atomic\"\n";
+
+/// A repository with only the declaration of the parts `parts` and the answer to the guide's question, in a directory
+/// named `my-app`, whose name the files `rotproof create` writes carry.
+fn parted(parts: &str) -> (tempfile::TempDir, std::path::PathBuf) {
+    let parent = tempfile::tempdir().unwrap();
+    let root = parent.path().join("my-app");
+    plant(
+        &root,
+        &[(".config/rotproof.toml", &parts_declaration(parts))],
+    );
+    point_at_the_guide(&root);
+    (parent, root)
+}
+
+/// `rotproof create --yes` in `root` with `args` after it: its exit code, what it printed and what it said on stderr.
+fn made_in(root: &Path, args: &[&str]) -> (Option<i32>, String, String) {
+    let arg = root_arg(root);
+    let mut all = vec!["--root", arg.as_str(), "create"];
+    all.extend_from_slice(args);
+    let out = run(&all);
+    (
+        out.status.code(),
+        stdout(&out),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+#[test]
+fn create_makes_the_layers_of_each_part_and_check_passes_on_what_it_made() {
+    for install in ["npm", "release"] {
+        let (_parent, root) = parted(TAURI);
+        let (code, said, _) = made_in(&root, &["--yes", "--install", install]);
+        assert_eq!(code, Some(0), "{install}: {said}");
+        // The layers of the Rust part at the root and of the TypeScript part under `ui`, and what the layout of each
+        // stack writes once at the root of its project
+        for path in [
+            "crates/domain/Cargo.toml",
+            "crates/composition/src/lib.rs",
+            "Cargo.toml",
+            "src/main.rs",
+            "ui/src/domain/index.ts",
+            "ui/src/ui/atoms/index.ts",
+            "ui/src/presentation/models/index.ts",
+            "README.md",
+            ".gitignore",
+            ".gitattributes",
+            ".github/workflows/ci.yml",
+            ".rotproof/AGENTS.md",
+            "docs/log.md",
+        ] {
+            assert!(root.join(path).is_file(), "{install}: {path}: {said}");
+        }
+        // Nothing of the Rust part under `ui`, nor of the TypeScript part at the root
+        assert!(!root.join("src/domain").exists() && !root.join("ui/crates").exists());
+        let workspace = fs::read_to_string(root.join("Cargo.toml")).unwrap();
+        assert!(workspace.contains("\"crates/domain\","), "{workspace}");
+        let workflow = fs::read_to_string(root.join(".github/workflows/ci.yml")).unwrap();
+        let readme = fs::read_to_string(root.join("README.md")).unwrap();
+        if install == "npm" {
+            // The pin is in the manifest of the TypeScript part, which is the project's own, and CI runs in it
+            assert!(
+                workflow.contains("    defaults:\n      run:\n        working-directory: ui\n"),
+                "{workflow}"
+            );
+            assert!(
+                workflow.contains("- run: npx --no -- rotproof --root .. check"),
+                "{workflow}"
+            );
+            assert!(readme.contains("`ui/package.json`"), "{readme}");
+            assert!(readme.contains("Run the commands in `ui`"), "{readme}");
+            assert!(
+                said.contains("not written: the pin in ui/package.json, which is the project's"),
+                "{said}"
+            );
+        } else {
+            assert!(
+                workflow.contains(&format!(
+                    "ROTPROOF_VERSION: \"{}\"",
+                    env!("CARGO_PKG_VERSION")
+                )),
+                "{workflow}"
+            );
+            assert!(!workflow.contains("working-directory"), "{workflow}");
+            assert!(!said.contains("not written"), "{said}");
+        }
+        let (code, checked) = checked(&root);
+        assert_eq!(code, Some(0), "{install}: {checked}");
+        // A second run makes nothing and changes nothing, with or without the flag
+        let before = tree(&root);
+        for args in [&["--yes"][..], &["--yes", "--install", install][..]] {
+            let (code, said, _) = made_in(&root, args);
+            assert_eq!(code, Some(0), "{install} {args:?}: {said}");
+            assert_eq!(tree(&root), before, "{install} {args:?}");
+        }
+    }
+}
+
+#[test]
+fn create_without_a_channel_in_a_project_of_several_stacks_says_so_and_writes_nothing() {
+    let (_parent, root) = parted(TAURI);
+    let before = tree(&root);
+    for args in [&["--yes"][..], &[][..]] {
+        let (code, said, why) = made_in(&root, args);
+        assert_eq!(code, Some(2), "{args:?}: {said}{why}");
+        assert!(
+            why.contains(
+                "choose with `rotproof create --install <uv|poetry|pdm|pip|npm|release>`, any channel of the stacks its \
+                 parts are of, or the GitHub Release."
+            ),
+            "{why}"
+        );
+        assert!(why.ends_with("Nothing was written.\n"), "{why}");
+        assert_eq!(tree(&root), before, "{args:?}");
+    }
+    // Without `--yes` the layers it would make are listed too, so that one run says all there is to decide
+    let (_, _, why) = made_in(&root, &[]);
+    assert!(why.contains("would make these layers"), "{why}");
+    assert!(why.contains("  ui/src/domain/ (domain)"), "{why}");
+    assert!(
+        why.contains("\nAlso: the project's parts are of more than one stack"),
+        "{why}"
+    );
+    // Once the workflow and the README are there, the flag is not asked for again
+    plant(
+        &root,
+        &[
+            (".github/workflows/ci.yml", "mine\n"),
+            ("README.md", "mine\n"),
+        ],
+    );
+    let (code, said, why) = made_in(&root, &["--yes"]);
+    assert_eq!(code, Some(0), "{said}{why}");
+    assert_eq!(
+        fs::read_to_string(root.join(".github/workflows/ci.yml")).unwrap(),
+        "mine\n"
+    );
+    assert_eq!(
+        fs::read_to_string(root.join("README.md")).unwrap(),
+        "mine\n"
+    );
+}
+
+#[test]
+fn the_pin_goes_in_the_manifest_of_the_part_of_the_channels_stack_and_ci_runs_in_it() {
+    let (_parent, root) = parted(SERVER);
+    let (code, said, why) = made_in(&root, &["--yes", "--install", "uv"]);
+    assert_eq!(code, Some(0), "{said}{why}");
+    // The manifest of the Python part, named for its directory, with Rotproof pinned in it; the lock file is a tool's
+    let manifest = fs::read_to_string(root.join("api/pyproject.toml")).unwrap();
+    assert!(manifest.contains("name = \"api\""), "{manifest}");
+    assert!(
+        manifest.contains(&format!(
+            "dev = [\"rotproof=={}\"]",
+            env!("CARGO_PKG_VERSION")
+        )),
+        "{manifest}"
+    );
+    assert!(!root.join("pyproject.toml").exists() && !root.join("ui/package.json").exists());
+    assert!(
+        said.contains("the lock file (uv.lock, poetry.lock, pdm.lock or pylock.toml) of api"),
+        "{said}"
+    );
+    let workflow = fs::read_to_string(root.join(".github/workflows/ci.yml")).unwrap();
+    assert!(workflow.contains("working-directory: api\n"), "{workflow}");
+    assert!(workflow.contains("- run: uv sync --locked"), "{workflow}");
+    assert!(
+        workflow.contains("- run: uv run --no-sync rotproof --root .. check"),
+        "{workflow}"
+    );
+    // The lock is made by a tool; with it, the project passes, and its pin is the version that runs
+    plant(&root, &[("api/uv.lock", "")]);
+    let (code, said) = checked(&root);
+    assert_eq!(code, Some(0), "{said}");
+    // A pin of another version in the part's manifest fails, named by its part
+    plant(
+        &root,
+        &[(
+            "api/pyproject.toml",
+            &manifest.replace(env!("CARGO_PKG_VERSION"), "0.0.1"),
+        )],
+    );
+    let (code, said) = checked(&root);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains("part api: api/pyproject.toml:")
+            && said.contains("pins rotproof 0.0.1, and this Rotproof is"),
+        "{said}"
+    );
+    // The same project installed from npm pins in the TypeScript part, and the Python part has a manifest of its own
+    // that pins nothing
+    let (_parent, root) = parted(SERVER);
+    let (code, said, why) = made_in(&root, &["--yes", "--install", "npm"]);
+    assert_eq!(code, Some(0), "{said}{why}");
+    let manifest = fs::read_to_string(root.join("api/pyproject.toml")).unwrap();
+    assert!(
+        manifest.contains("name = \"api\"") && !manifest.contains("rotproof"),
+        "{manifest}"
+    );
+    assert!(said.contains("the pin in ui/package.json"), "{said}");
+    let workflow = fs::read_to_string(root.join(".github/workflows/ci.yml")).unwrap();
+    assert!(workflow.contains("working-directory: ui\n"), "{workflow}");
+    // The same, in the part at the root of the repository: no directory to run in, and no way back to give
+    let (_parent, root) = parted(
+        "[[part]]\nroot = \".\"\nstack = \"python\"\nui_design = \"none\"\n\n\
+         [[part]]\nroot = \"ui\"\nstack = \"typescript\"\nui_design = \"atomic\"\n",
+    );
+    let (code, said, why) = made_in(&root, &["--yes", "--install", "uv"]);
+    assert_eq!(code, Some(0), "{said}{why}");
+    let workflow = fs::read_to_string(root.join(".github/workflows/ci.yml")).unwrap();
+    assert!(
+        !workflow.contains("working-directory") && !workflow.contains("--root"),
+        "{workflow}"
+    );
+    assert!(root.join("pyproject.toml").is_file());
+    // Where two parts are of the stack, the pin is in the one at the root, and else in the first
+    let (_parent, root) = parted(
+        "[[part]]\nroot = \"apps/web\"\nstack = \"typescript\"\nui_design = \"none\"\n\n\
+         [[part]]\nroot = \"apps/admin\"\nstack = \"typescript\"\nui_design = \"none\"\n\n\
+         [[part]]\nroot = \"api\"\nstack = \"python\"\nui_design = \"none\"\n",
+    );
+    let (code, said, why) = made_in(&root, &["--yes", "--install", "npm"]);
+    assert_eq!(code, Some(0), "{said}{why}");
+    assert!(said.contains("the pin in apps/web/package.json"), "{said}");
+    let workflow = fs::read_to_string(root.join(".github/workflows/ci.yml")).unwrap();
+    assert!(
+        workflow.contains("working-directory: apps/web\n"),
+        "{workflow}"
+    );
+    assert!(
+        workflow.contains("rotproof --root ../.. check"),
+        "{workflow}"
+    );
+}
+
+#[test]
+fn the_pin_in_a_workflow_that_pins_the_version_is_read_whatever_the_stacks_of_the_parts() {
+    // Python and TypeScript parts install from the Release if the project chooses, and its workflow pins the version
+    let (_parent, root) = parted(SERVER);
+    let (code, said, why) = made_in(&root, &["--yes", "--install", "release"]);
+    assert_eq!(code, Some(0), "{said}{why}");
+    plant(&root, &[("api/uv.lock", "")]);
+    let (code, said) = checked(&root);
+    assert_eq!(code, Some(0), "{said}");
+    let workflow = fs::read_to_string(root.join(".github/workflows/ci.yml")).unwrap();
+    plant(
+        &root,
+        &[(
+            ".github/workflows/ci.yml",
+            &workflow.replace(
+                &format!("ROTPROOF_VERSION: \"{}\"", env!("CARGO_PKG_VERSION")),
+                "ROTPROOF_VERSION: \"0.0.1\"",
+            ),
+        )],
+    );
+    let (code, said) = checked(&root);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains(".github/workflows/ci.yml:") && said.contains("pins rotproof 0.0.1"),
+        "{said}"
+    );
+}
+
+#[test]
+fn parts_of_one_stack_need_no_channel_and_a_part_at_the_root_makes_what_a_project_of_its_stack_makes()
+ {
+    // (stack, the line of the declaration that gives it its UI, files that may differ: none)
+    for (stack, ui) in [
+        ("python", "none"),
+        ("typescript", "atomic"),
+        ("rust", "none"),
+    ] {
+        let one = tempfile::tempdir().unwrap();
+        let part = tempfile::tempdir().unwrap();
+        let (one, part) = (one.path().join("my-app"), part.path().join("my-app"));
+        plant(
+            &one,
+            &[(
+                ".config/rotproof.toml",
+                &up_to_date(&format!(
+                    "stack = \"{stack}\"\nareas = []\nui_design = \"{ui}\"\n"
+                )),
+            )],
+        );
+        plant(
+            &part,
+            &[(
+                ".config/rotproof.toml",
+                &parts_declaration(&format!(
+                    "[[part]]\nroot = \".\"\nstack = \"{stack}\"\nui_design = \"{ui}\"\n"
+                )),
+            )],
+        );
+        for root in [&one, &part] {
+            point_at_the_guide(root);
+            let (code, said, why) = made_in(root, &["--yes"]);
+            assert_eq!(code, Some(0), "{stack}: {said}{why}");
+        }
+        // Everything it made is what it makes for a project of the stack, the workflow included, but for the guide,
+        // which says what the parts are too
+        let without = |root: &Path| -> Vec<(String, String)> {
+            tree(root)
+                .into_iter()
+                .filter(|(path, _)| {
+                    path != ".config/rotproof.toml" && path != ".rotproof/AGENTS.md"
+                })
+                .collect()
+        };
+        assert_eq!(without(&part), without(&one), "{stack}");
+        assert!(root_has(&part, ".rotproof/AGENTS.md"), "{stack}");
+        let guide = |root: &Path| fs::read_to_string(root.join(".rotproof/AGENTS.md")).unwrap();
+        assert!(guide(&part).contains("## The parts"), "{stack}");
+        assert!(!guide(&one).contains("## The parts"), "{stack}");
+    }
+}
+
+/// Whether `root` holds the file `path`.
+fn root_has(root: &Path, path: &str) -> bool {
+    root.join(path).is_file()
+}
+
+#[test]
+fn the_guide_of_parts_of_one_stack_says_the_parts_once_and_has_one_section_of_the_stack() {
+    // A part away from the root has its layers under it, and the guide says the parts once, with the layers of the
+    // stack in one section
+    for (stack, ui) in [
+        ("python", "none"),
+        ("typescript", "atomic"),
+        ("rust", "none"),
+    ] {
+        let (_parent, root) = parted(&format!(
+            "[[part]]\nroot = \"apps/a\"\nstack = \"{stack}\"\nui_design = \"{ui}\"\n\n\
+             [[part]]\nroot = \"apps/b\"\nstack = \"{stack}\"\nui_design = \"{ui}\"\n"
+        ));
+        let (code, said, why) = made_in(&root, &["--yes"]);
+        assert_eq!(code, Some(0), "{stack}: {said}{why}");
+        let guide = fs::read_to_string(root.join(".rotproof/AGENTS.md")).unwrap();
+        let of_stack = stdout(&run(&["guide", "--stack", stack, "--ui-design", ui]));
+        assert!(
+            guide.starts_with(&format!(
+                "<!-- Generated by `rotproof create` (Rotproof {}, stack \"{stack}\")",
+                env!("CARGO_PKG_VERSION")
+            )),
+            "{stack}: {guide}"
+        );
+        assert_eq!(guide.matches("## The parts").count(), 1, "{stack}");
+        let section = format!("## The layers of the {stack} parts");
+        assert_eq!(guide.matches(&section).count(), 1, "{stack}");
+        // The one section is the layers of the guide of the stack, under its own heading
+        let layers = &of_stack
+            [of_stack.find("## The layers").unwrap()..of_stack.find("## The records").unwrap()];
+        assert!(
+            guide.contains(&layers.replacen("## The layers", &section, 1)),
+            "{stack}"
+        );
+        // A project that declares no part has the guide of its stack, which says no parts
+        assert!(!of_stack.contains("## The parts"), "{stack}");
+        // `rotproof guide` prints it for the project too
+        let printed = stdout(&run(&["--root", &root_arg(&root), "guide"]));
+        assert_eq!(printed, guide, "{stack}");
+        // Each part has its layers, and its own workspace in Rust
+        assert!(
+            root.join("apps/a").is_dir() && root.join("apps/b").is_dir(),
+            "{stack}"
+        );
+        if stack == "rust" {
+            assert!(root.join("apps/a/Cargo.toml").is_file(), "{stack}");
+            assert!(root.join("apps/b/Cargo.toml").is_file(), "{stack}");
+            assert!(!root.join("Cargo.toml").exists(), "{stack}");
+        }
+    }
+}
+
+#[test]
+fn the_guide_of_parts_of_several_stacks_has_one_section_for_each_in_the_order_of_the_parts() {
+    let (_parent, root) = parted(TAURI);
+    let (code, said, why) = made_in(&root, &["--yes", "--install", "release"]);
+    assert_eq!(code, Some(0), "{said}{why}");
+    let guide = fs::read_to_string(root.join(".rotproof/AGENTS.md")).unwrap();
+    assert!(
+        guide.starts_with(&format!(
+            "<!-- Generated by `rotproof create` (Rotproof {}, stacks \"rust\" and \"typescript\")",
+            env!("CARGO_PKG_VERSION")
+        )),
+        "{guide}"
+    );
+    let at = |text: &str| guide.find(text).unwrap_or_else(|| panic!("{text}"));
+    // What is said once, then the layers and the rules of the code of each stack, then the records
+    assert!(at("## Running Rotproof") < at("## The parts"));
+    assert!(at("## The parts") < at("## The layers of the rust parts"));
+    assert!(at("## The layers of the rust parts") < at("## The layers of the typescript parts"));
+    assert!(at("## The layers of the typescript parts") < at("## The records"));
+    for once in ["## The parts", "## The records", "## Running Rotproof"] {
+        assert_eq!(guide.matches(once).count(), 1, "{once}");
+    }
+    assert!(
+        guide.contains("`crates/domain/`") && guide.contains("`src/domain/`"),
+        "{guide}"
+    );
+    assert!(
+        guide.contains("`std::env::var`") && guide.contains("`process.env`"),
+        "{guide}"
+    );
+    // `rotproof guide` prints what `create` wrote, and `check` compares it
+    assert_eq!(stdout(&run(&["--root", &root_arg(&root), "guide"])), guide);
+    let (code, said) = checked(&root);
+    assert_eq!(code, Some(0), "{said}");
+    plant(
+        &root,
+        &[(
+            ".rotproof/AGENTS.md",
+            &guide.replace("## The parts", "## Parts"),
+        )],
+    );
+    let (code, said) = checked(&root);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains("out of date, run `rotproof create`: .rotproof/AGENTS.md"),
+        "{said}"
+    );
+    // The order of the parts is the order of the sections
+    let (_parent, root) = parted(
+        "[[part]]\nroot = \"ui\"\nstack = \"typescript\"\nui_design = \"atomic\"\n\n\
+         [[part]]\nroot = \".\"\nstack = \"rust\"\nui_design = \"none\"\n",
+    );
+    let (code, said, why) = made_in(&root, &["--yes", "--install", "release"]);
+    assert_eq!(code, Some(0), "{said}{why}");
+    let guide = fs::read_to_string(root.join(".rotproof/AGENTS.md")).unwrap();
+    assert!(
+        guide.contains("stacks \"typescript\" and \"rust\""),
+        "{guide}"
+    );
+    assert!(
+        guide.find("## The layers of the typescript parts").unwrap()
+            < guide.find("## The layers of the rust parts").unwrap()
+    );
+}
+
+#[test]
+fn the_gitignore_of_parts_of_several_stacks_holds_the_lines_of_each_stack_once() {
+    let (_parent, root) = parted(TAURI);
+    let (code, said, why) = made_in(&root, &["--yes", "--install", "release"]);
+    assert_eq!(code, Some(0), "{said}{why}");
+    assert_eq!(
+        fs::read_to_string(root.join(".gitignore")).unwrap(),
+        "target/\n.env\nnode_modules/\ndist/\n"
+    );
+    let (_parent, root) = parted(SERVER);
+    let (code, said, why) = made_in(&root, &["--yes", "--install", "uv"]);
+    assert_eq!(code, Some(0), "{said}{why}");
+    assert_eq!(
+        fs::read_to_string(root.join(".gitignore")).unwrap(),
+        ".venv/\n__pycache__/\n.env\nnode_modules/\ndist/\n"
+    );
+    // Written once: a `.gitignore` of the project's own stays as it is
+    plant(&root, &[(".gitignore", "mine\n")]);
+    let (code, _, why) = made_in(&root, &["--yes"]);
+    assert_eq!(code, Some(0), "{why}");
+    assert_eq!(
+        fs::read_to_string(root.join(".gitignore")).unwrap(),
+        "mine\n"
+    );
+}
+
+#[test]
+fn a_channel_that_no_part_can_pin_in_and_one_that_does_not_fit_the_project_are_refused_before_anything_is_written()
+ {
+    let (_parent, root) = parted(TAURI);
+    let before = tree(&root);
+    for (install, said) in [
+        (
+            "uv",
+            "--install uv pins Rotproof in the manifest of a part of the python stack, and no part is of it (the stacks \
+             of the parts: rust, typescript)",
+        ),
+        ("pip", "no part is of it"),
+        (
+            "apt",
+            "--install \"apt\" is no channel (known: uv, poetry, pdm, pip, npm, release)",
+        ),
+    ] {
+        let (code, out, why) = made_in(&root, &["--yes", "--install", install]);
+        assert_eq!(code, Some(2), "{install}: {out}{why}");
+        assert!(why.contains(said), "{install}: {why}");
+        assert_eq!(tree(&root), before, "{install}");
+    }
+    // A project whose parts are all of one stack installs from the channel of its stack: there is none to choose
+    let (_parent, root) =
+        parted("[[part]]\nroot = \"ui\"\nstack = \"typescript\"\nui_design = \"none\"\n");
+    let before = tree(&root);
+    let (code, out, why) = made_in(&root, &["--yes", "--install", "npm"]);
+    assert_eq!(code, Some(2), "{out}{why}");
+    assert!(
+        why.contains(
+            "this one is of one, typescript, which installs it from npm: leave --install out"
+        ),
+        "{why}"
+    );
+    assert_eq!(tree(&root), before);
+    // And so does a project that declares no part
+    let project = declared("stack = \"rust\"\nareas = []\nui_design = \"none\"\n");
+    let before = tree(project.path());
+    let (code, out, why) = made_in(project.path(), &["--yes", "--install", "release"]);
+    assert_eq!(code, Some(2), "{out}{why}");
+    assert!(why.contains("leave --install out"), "{why}");
+    assert_eq!(tree(project.path()), before);
+}
+
+#[test]
+fn a_workflow_that_is_there_is_the_projects_and_install_changes_nothing_but_says_so() {
+    let (_parent, root) = parted(TAURI);
+    let (code, said, why) = made_in(&root, &["--yes", "--install", "npm"]);
+    assert_eq!(code, Some(0), "{said}{why}");
+    let workflow = fs::read_to_string(root.join(".github/workflows/ci.yml")).unwrap();
+    let before = tree(&root);
+    let (code, said, why) = made_in(&root, &["--yes", "--install", "release"]);
+    assert_eq!(code, Some(0), "{said}{why}");
+    assert!(
+        said.contains(
+            "not written: .github/workflows/ci.yml is there already, so --install release changed nothing: the workflow \
+             is the project's"
+        ),
+        "{said}"
+    );
+    assert_eq!(tree(&root), before);
+    assert_eq!(
+        fs::read_to_string(root.join(".github/workflows/ci.yml")).unwrap(),
+        workflow
+    );
+}
+
+#[test]
+fn a_part_that_is_not_made_yet_is_made_with_its_own_units_manifests_and_entry_files() {
+    let (_parent, root) = parted(
+        "[[part]]\nroot = \"api\"\nstack = \"python\"\nui_design = \"none\"\n\n\
+         [[part.unit]]\nname = \"core\"\npath = \"api/core\"\nshared = true\nabsent = [\"composition\", \"infrastructure\", \"application\", \"protocol\"]\n\n\
+         [[part.unit]]\nname = \"app\"\npath = \"api/app\"\nentry = [\"api/app/main.py\"]\nabsent = [\"domain\", \"application\", \"protocol\"]\n\n\
+         [[part]]\nroot = \"ui\"\nstack = \"typescript\"\nui_design = \"none\"\n",
+    );
+    let (code, said, why) = made_in(&root, &["--yes", "--install", "release"]);
+    assert_eq!(code, Some(0), "{said}{why}");
+    for path in [
+        "api/core/domain/__init__.py",
+        "api/app/composition/__init__.py",
+        "api/app/main.py",
+        "api/core/pyproject.toml",
+        "api/app/pyproject.toml",
+        "ui/src/domain/index.ts",
+    ] {
+        assert!(root.join(path).is_file(), "{path}: {said}");
+    }
+    assert!(
+        fs::read_to_string(root.join("api/core/pyproject.toml"))
+            .unwrap()
+            .contains("name = \"core\"")
+    );
+    // The part's own manifest is at its root as well
+    assert!(root.join("api/pyproject.toml").is_file());
+}
+
+#[test]
+fn init_upgrades_a_project_with_parts_as_it_upgrades_a_project_of_one_stack_part_by_part() {
+    let (_parent, root) = parted(SERVER);
+    // Written by the version before the one that locks a Python project, and before the one that splits the UI
+    plant(
+        &root,
+        &[
+            (
+                ".config/rotproof.toml",
+                &parts_declaration(SERVER).replace(
+                    &format!("files = \"{}\"", env!("CARGO_PKG_VERSION")),
+                    "files = \"1.0.0-rc.2\"",
+                ),
+            ),
+            ("api/requirements-dev.txt", "rotproof==1.0.0\n"),
+            ("ui/src/ui/atoms/index.ts", "export {};\n"),
+        ],
+    );
+    let out = run(&["--root", &root_arg(&root), "init"]);
+    let said = stdout(&out);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{said}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    // What a notice says of a stack is said of the part of that stack, with its paths under the part's root
+    assert!(
+        said.contains("move by hand: api/requirements-dev.txt: Rotproof is pinned in dev of [dependency-groups]"),
+        "{said}"
+    );
+    assert!(
+        said.contains("move by hand: a Python project lists its dependencies in pyproject.toml"),
+        "{said}"
+    );
+    assert!(
+        said.contains(
+            "move by hand: ui/src/ui/: ui imports neither application nor domain any more"
+        ),
+        "{said}"
+    );
+    assert_eq!(
+        said.matches("move by hand: a Python project lists").count(),
+        1,
+        "{said}"
+    );
+    // What a project of one stack gets, a project of parts gets: `files`, the guide and the page on running Rotproof,
+    // and not the workflow, whose channel the project chooses
+    assert!(
+        said.contains(&format!("files = \"{}\"", env!("CARGO_PKG_VERSION"))),
+        "{said}"
+    );
+    assert!(
+        root.join(".rotproof/AGENTS.md").is_file() && root.join(".rotproof/running.md").is_file()
+    );
+    assert!(!root.join(".github/workflows/ci.yml").exists(), "{said}");
+    assert!(
+        said.contains("the CI workflow and the README.md, which say where Rotproof is installed from, are not there"),
+        "{said}"
+    );
+    assert!(!root.join("api/domain").exists(), "init makes no layer");
+    // A second run changes nothing
+    let before = tree(&root);
+    let out = run(&["--root", &root_arg(&root), "init"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stdout(&out));
+    assert!(stdout(&out).contains("already"), "{}", stdout(&out));
+    assert_eq!(tree(&root), before);
+    // Neither the stack nor the UI is the upgrade's to change, for a project that has one of each in every part
+    for args in [["--stack", "python"], ["--ui-design", "none"]] {
+        let arg = root_arg(&root);
+        let mut all = vec!["--root", arg.as_str(), "init"];
+        all.extend_from_slice(&args);
+        let out = run(&all);
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        let why = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            why.contains("declares parts, each with a"),
+            "{args:?}: {why}"
+        );
+    }
+    // `rotproof init` on a directory with no declaration writes one stack, and no part
+    let fresh = tempfile::tempdir().unwrap();
+    let out = run(&["--root", &root_arg(fresh.path()), "init", "--stack", "rust"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stdout(&out));
+    let declaration = fs::read_to_string(fresh.path().join(".config/rotproof.toml")).unwrap();
+    assert!(
+        declaration.contains("\nstack = \"rust\"\n") && !declaration.contains("\n[[part]]"),
+        "{declaration}"
+    );
+}
+
+#[test]
+fn init_drafts_the_document_of_the_units_of_a_project_with_parts_once_and_it_follows_the_parts() {
+    let (_parent, root) = parted(
+        "[[part]]\nroot = \"api\"\nstack = \"python\"\nui_design = \"none\"\n\n\
+         [[part.unit]]\nname = \"core\"\npath = \"api/core\"\nshared = true\nabsent = [\"composition\", \"infrastructure\", \"application\", \"protocol\"]\n\n\
+         [[part.unit]]\nname = \"app\"\npath = \"api/app\"\nentry = [\"api/app/main.py\"]\nabsent = [\"domain\", \"protocol\"]\n\n\
+         [[part]]\nroot = \"ui\"\nstack = \"typescript\"\nui_design = \"none\"\n",
+    );
+    let declaration = fs::read_to_string(root.join(".config/rotproof.toml")).unwrap();
+    plant(
+        &root,
+        &[(
+            ".config/rotproof.toml",
+            &declaration.replace("areas = []", "areas = [\"design\"]"),
+        )],
+    );
+    let (code, said, why) = made_in(&root, &["--yes", "--install", "release"]);
+    assert_eq!(code, Some(0), "{said}{why}");
+    plant(
+        &root,
+        &[
+            ("api/uv.lock", ""),
+            (
+                "api/app/application/play.py",
+                "from core.domain import score\n",
+            ),
+            ("api/core/domain/score.py", ""),
+            // The unit that imports the other lists it, as a manifest does
+            (
+                "api/app/pyproject.toml",
+                "[project]\nname = \"app\"\nversion = \"0.1.0\"\ndependencies = [\"core\"]\n",
+            ),
+        ],
+    );
+    let out = run(&["--root", &root_arg(&root), "init"]);
+    let said = stdout(&out);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{said}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(said.contains("drafted docs/knowledge/units.md"), "{said}");
+    let units = fs::read_to_string(root.join("docs/knowledge/units.md")).unwrap();
+    // It follows the tables of the units of the parts and nothing else of them, and the edge is the import found
+    assert!(
+        units.contains("  .config/rotproof.toml::part.unit: \""),
+        "{units}"
+    );
+    assert!(
+        units.contains(
+            "`.config/rotproof.toml::part.unit`, every `[[part.unit]]` table of the declaration"
+        ),
+        "{units}"
+    );
+    assert!(units.contains("\n    app --> core\n"), "{units}");
+    let (code, said) = checked(&root);
+    assert_eq!(code, Some(0), "{said}");
+    // A change to a unit of a part fails the document until it is read again
+    let declared = fs::read_to_string(root.join(".config/rotproof.toml")).unwrap();
+    plant(
+        &root,
+        &[(
+            ".config/rotproof.toml",
+            &declared.replace(
+                "name = \"core\"\n",
+                "name = \"core\"\n# the unit that everything reads\n",
+            ),
+        )],
+    );
+    let (code, said) = checked(&root);
+    assert_eq!(code, Some(0), "a comment is no change: {said}");
+    plant(
+        &root,
+        &[(
+            ".config/rotproof.toml",
+            &declared.replace("name = \"app\"\n", "name = \"app\"\nroot = \"api/app\"\n"),
+        )],
+    );
+    let (code, said) = checked(&root);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains("knowledge/units.md follows .config/rotproof.toml::part.unit, which changed since the document was last reviewed"),
+        "{said}"
+    );
+    // A change to a part that is no unit of it, its UI, is no change of the units: the document is not asked again
+    let other_ui = declared.replacen(
+        "root = \"ui\"\nstack = \"typescript\"\nui_design = \"none\"",
+        "root = \"ui\"\nstack = \"typescript\"\nui_design = \"atomic\"",
+        1,
+    );
+    assert_ne!(other_ui, declared);
+    plant(&root, &[(".config/rotproof.toml", &other_ui)]);
+    let (_, said) = checked(&root);
+    assert!(
+        !said.contains("knowledge/units.md follows"),
+        "a part's ui_design is no unit: {said}"
+    );
+    // A project that is up to date drafts nothing again
+    plant(&root, &[(".config/rotproof.toml", &declared)]);
+    let before = tree(&root);
+    let out = run(&["--root", &root_arg(&root), "init"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stdout(&out));
+    assert_eq!(tree(&root), before);
+}
+
+#[test]
+fn a_rust_part_inside_a_rust_part_has_a_workspace_of_its_own_that_cargo_reads() {
+    let (_parent, root) = parted(
+        "[[part]]\nroot = \".\"\nstack = \"rust\"\nui_design = \"none\"\n\n\
+         [[part]]\nroot = \"apps/inner\"\nstack = \"rust\"\nui_design = \"none\"\n",
+    );
+    let (code, said, why) = made_in(&root, &["--yes"]);
+    assert_eq!(code, Some(0), "{said}{why}");
+    // Each part's workspace is at its root and lists its own crates, from there, and no crate of the other
+    for (manifest, name) in [("Cargo.toml", "my-app"), ("apps/inner/Cargo.toml", "inner")] {
+        let text = fs::read_to_string(root.join(manifest)).unwrap();
+        assert!(
+            text.contains(&format!("name = \"{name}\"")),
+            "{manifest}: {text}"
+        );
+        assert!(
+            text.contains("members = [\n    \"crates/composition\",") && !text.contains("apps"),
+            "{manifest}: {text}"
+        );
+    }
+    assert!(root.join("apps/inner/src/main.rs").is_file());
+    let (code, said) = checked(&root);
+    assert_eq!(code, Some(0), "{said}");
+    // Cargo takes the nearest `[workspace]` above a crate, so every crate is in the workspace of its own part and in
+    // no other, and reads each of them with no network
+    for (dir, package, other) in [
+        ("", "my-app", "inner"),
+        ("crates/domain", "my-app", "inner"),
+        ("apps/inner", "inner", "my-app"),
+        ("apps/inner/crates/domain", "inner", "my-app"),
+    ] {
+        let out = Command::new(env!("CARGO"))
+            .args([
+                "metadata",
+                "--offline",
+                "--no-deps",
+                "--format-version",
+                "1",
+            ])
+            .current_dir(root.join(dir))
+            .output()
+            .expect("cargo runs");
+        assert!(
+            out.status.success(),
+            "{dir}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let metadata = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            metadata.contains(&format!("\"name\":\"{package}\"")),
+            "{dir}: {metadata}"
+        );
+        assert!(
+            !metadata.contains(&format!("\"name\":\"{other}\"")),
+            "{dir}: {metadata}"
+        );
+    }
+}
+
+#[test]
+fn an_entry_file_of_a_unit_at_the_root_of_a_rust_part_is_refused_as_one_at_the_root_of_a_project_is()
+ {
+    let declaration = "[[part]]\nroot = \"apps/x\"\nstack = \"rust\"\nui_design = \"none\"\n\n\
+                       [[part.unit]]\nname = \"app\"\npath = \"apps/x/crates\"\nroot = \"apps/x\"\n\
+                       entry = [\"apps/x/src/main.rs\"]\nabsent = [\"application\", \"protocol\", \"domain\"]\n";
+    let (_parent, root) = parted(declaration);
+    let before = tree(&root);
+    let (code, said, why) = made_in(&root, &["--yes"]);
+    assert_eq!(code, Some(2), "{said}{why}");
+    assert!(
+        why.contains(
+            "declares entry \"apps/x/src/main.rs\", at the root of its part, where the workspace is"
+        ),
+        "{why}"
+    );
+    assert_eq!(tree(&root), before);
+    // In a package of its own it is made, with the workspace of the part naming it
+    let (_parent, root) =
+        parted(&declaration.replace("apps/x/src/main.rs", "apps/x/cli/src/main.rs"));
+    let (code, said, why) = made_in(&root, &["--yes"]);
+    assert_eq!(code, Some(0), "{said}{why}");
+    assert!(root.join("apps/x/cli/Cargo.toml").is_file());
+    let workspace = fs::read_to_string(root.join("apps/x/Cargo.toml")).unwrap();
+    assert!(
+        workspace.contains("\"cli\",") && workspace.contains("\"crates/composition\","),
+        "{workspace}"
+    );
 }

@@ -417,8 +417,9 @@ pub trait Commands {
         stack: Option<&str>,
         ui: Option<&str>,
     ) -> Result<Initialized, String>;
-    /// Make what the declaration names and the tree lacks; layers only when `yes`.
-    fn create(&self, root: &Path, yes: bool) -> Result<Made, String>;
+    /// Make what the declaration names and the tree lacks; layers only when `yes`. `install` names where a project that
+    /// declares parts of more than one stack installs Rotproof from.
+    fn create(&self, root: &Path, yes: bool, install: Option<&str>) -> Result<Made, String>;
     /// Every broken rule.
     fn check(&self, root: &Path) -> Result<Report, String>;
     /// How many lines of code each layer, level and unit holds, and the files with the most. Empty for a repository of

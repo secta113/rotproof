@@ -34,6 +34,7 @@ rotproof --root <repository> init --stack python --ui-design atomic  # write .co
 rotproof --root <repository> init    # after upgrading Rotproof: update the project's files (see "Upgrading Rotproof")
 rotproof --root <repository> create  # list the layers it would make, writing nothing (makes docs/ when it makes no layer)
 rotproof --root <repository> create --yes  # make the layers .config/rotproof.toml declares, the records and the guide
+rotproof --root <repository> create --yes --install npm  # parts of several stacks: where Rotproof is installed from (see "Parts")
 rotproof --root <repository> check   # check the layers and the records; exits 1 when a rule is broken
 rotproof --root <repository> sizes   # print how many lines of code each layer holds, the longest files, and how many files of a layer import another (see "The size of the code")
 rotproof --root <repository> index   # write the generated files that are out of date (docs/'s index files and the knowledge rules, and who reads the shared units)
@@ -46,7 +47,7 @@ rotproof --root <repository> new <slug> [--area <area>] [--alarm [--match <strin
                                      # start a knowledge document: its frontmatter, the description left empty
 rotproof --root <repository> log --title <task> [--issue <owner/repo#n>] --problem <text>... --lesson <text>...
                                      # add an entry to the log, under today's heading
-rotproof guide                       # print the guide `rotproof create` writes for the stack and the UI the declaration has
+rotproof guide                       # print the guide `rotproof create` writes for the stack and the UI the declaration has (for its parts, if it declares some)
 rotproof guide --stack python        # print the rules Rotproof keeps for a stack, with or without a project
 rotproof guide --stack typescript --ui-design none  # the same for the layers of that UI (the values of init's --ui-design), with no project
 ```
@@ -110,6 +111,11 @@ The project's files are written once, as a starting point, and are the project's
 | `Cargo.toml` | `rust`: the workspace, whose members are the crates of the layers present, each named on a line of its own (no glob: see "Units"), so `cargo build` builds every layer present, and its root package, which holds the entry file and lists no dependency until the entry file names one (`composition`, which it calls). A project that declares units has the workspace alone |
 | `src/main.rs` | `rust`: the entry file, which calls `composition` and starts the program. A project that declares units has none: an entry file is a unit's own |
 
+A project that declares parts ("Parts") gets these files too: `README.md`, `.gitignore`, `.gitattributes` and the
+workflow once for the repository, and the files of the layout of each part's stack at the part's root, with Rotproof
+installed from the channel of the stack when the parts are all of one, and from the one `rotproof create --install`
+names when they are of several.
+
 A `python` project pins Rotproof in the `dev` group of its `pyproject.toml` (PEP 735), which its lock file locks, so
 that Rotproof is installed into the virtual environment of the project and nowhere else. `rotproof create` writes the
 `pyproject.toml` when there is none, and, as `package.json` below, never edits one that is there: it says that the pin
@@ -155,7 +161,8 @@ that has a declaration:
   `.rotproof/AGENTS.md`, `.rotproof/running.md`, `.rotproof/readers.md` when a unit is shared, the
   generated files in `docs/`, and
   `docs/knowledge/`, the log and the project's files where they are missing), and sets `files` to the running version, adding `declined = []` when the declaration lacks it; it
-  names every field it adds to the declaration, as `rotproof create` does. Crossing 0.4.0, which builds the layer table
+  names every field it adds to the declaration, as `rotproof create` does. A project that declares parts is upgraded
+  the same way, each part as a project of its stack that starts at the part's root (see "Parts"). Crossing 0.4.0, which builds the layer table
   on the onion architecture, it says where the code of each layer that is gone goes (`handler`, `utils`) and that the
   ports move from `domain` to `protocol.outbound`, as "move by hand" lines, and, when a directory of a layer that is
   gone is there, one line more that names the directories it found and says to search the files Rotproof does not read
@@ -219,7 +226,7 @@ the rule the last one takes out. A declaration that still names one of them in `
 check` as naming no update: take the name out. `rotproof create` writes no `.claude/settings.json` any more.
 
 Among the files Rotproof generates is `.rotproof/AGENTS.md`: the rules Rotproof keeps, written for the project's
-stack. It lists the layers with where each lives and what it may import (from `layers/table.toml`), gives the rules of
+stack (for a project that declares parts of several stacks, a section of the layers for each: see "Parts"). It lists the layers with where each lives and what it may import (from `layers/table.toml`), gives the rules of
 units, and gives the rules of the records, starting with reading the knowledge index before work, and where open work
 is kept (an issue); the rules every session needs are in it. For how to run Rotproof it says one thing, to read
 `.rotproof/running.md`. It names
@@ -1335,6 +1342,12 @@ The edges are what the code has, as a start to write over, and the draft says so
 defect to fix. With no `areas` there is no tag to give it, so `rotproof init` writes nothing and says why, on every run,
 until there is an area; the same when the units are written in a form the key cannot follow (`unit = [{ ... }]`).
 
+A project that declares parts (see "Parts") has its units in the `[[part.unit]]` tables, which the key `::unit` does not
+reach, so its document follows `.config/rotproof.toml::part.unit`, every `[[part.unit]]` table of every part and nothing
+else of the parts (`rotproof follows knowledge/units.md .config/rotproof.toml::part.unit`). `rotproof init` drafts it
+under the same conditions, from the units of every part: one node for each, and an arrow for each import found between
+units of one part, since parts import nothing of each other.
+
 ## Parts
 
 A project is written in one stack unless it says otherwise: `stack` at the top names it, and every rule above reads the
@@ -1403,10 +1416,10 @@ says. The `[[part]]` tables come last in the file, as `[[unit]]` tables do: a ke
     against what every part found together; a finding it makes is about the file, and `approved_max` counts its
     entries;
   - `.rotproof/AGENTS.md` (the guide), `.rotproof/running.md` and the question whether the agent reads the guide. The
-    guide is the one of the stack of the first part;
+    guide is the one text for the stacks of the parts, below;
   - the list of who reads the shared units, `.rotproof/readers.md`, from the units of every part;
-  - the pin of Rotproof in `.github/workflows/ci.yml`, read when the stack of any part installs Rotproof from the GitHub
-    Release; the pin in a part's manifest is the part's.
+  - the pin of Rotproof in `.github/workflows/ci.yml`, read whenever the workflow is there, as in every project; the
+    pin in a part's manifest is the part's.
 
   The code is the parts': the direction, the environment, the I/O of the inner layers, the raw types, the markers and the
   comments that switch the type checker off, the dependencies, the locked Python project, the structure and the
@@ -1457,9 +1470,75 @@ says. The `[[part]]` tables come last in the file, as `[[unit]]` tables do: a ke
   directory beside the parts, not a part's root) is not judged, as an import of a path outside the layers of a project of
   one stack is not, and neither is one that lands in a part of another stack, as code of two stacks does not import
   each other.
-- **Not yet:** `rotproof create` and `rotproof init` make and upgrade nothing for a project that declares parts: they
-  say so, exit 2 and write nothing, so a part's layers are made by hand (a finding about one that is missing says
-  `make it`). `rotproof guide` asks for `--stack`, as a declaration with parts names none.
+- **`rotproof init` writes one stack, and a person writes the parts,** as a person writes the units: on a directory with
+  no declaration it writes the one stack it is given, at the top, and no `[[part]]`; the person moves the fields that name
+  a layer into the parts and adds one `[[part]]` for each stack. Run on a project that has parts, it is the upgrade of
+  its files ("Upgrading Rotproof"), which never changes a stack or a UI: `--stack` and `--ui-design` are refused with
+  exit 2, as a part has its own.
+- **`rotproof create` makes each part as it makes a project of its stack that starts at the part's root:** the layers
+  that are neither present nor declared absent in it (`rotproof create --yes`, and without `--yes` the layers of every
+  part are listed together), the entry file and the manifest each of its units declares, and what the stack's layout
+  writes once at the root of a project, under the part's root: a Rust part's workspace `Cargo.toml` (its members are the
+  crates of that part, from its root) and `src/main.rs`, which a part that declares units has no entry file at; a Python
+  part's `pyproject.toml`. A TypeScript part gets no manifest of its own, which is the project's (`package.json` is
+  written by the tool that starts it). The package a part's workspace names as its root package, and the distribution
+  of its `pyproject.toml`, are named for the part: the project's name for the part at the root of the repository, and
+  the name of the part's directory for any other. In a Rust part a unit's entry file is in a package of its own, as in a
+  project of one stack, and one at the root of the part, where the workspace is, is refused as it is at the root of a
+  project.
+  A Rust part may lie inside another Rust part (`apps/inner` in `.`): each writes a workspace at its root and lists its
+  own crates alone in `members`, and Cargo takes the nearest `[workspace]` above a crate, so a crate of the inner part
+  belongs to the inner workspace and none to the outer one. Cargo reads that layout (`cargo metadata` at either root and
+  in a crate of either, with no network). It reads it as long as no `members` of the outer workspace names or matches
+  a crate of the inner part, which the files Rotproof writes never do: they name each crate and use no glob.
+- **`.rotproof/AGENTS.md` is one text for the project:** for a project that declares parts, whether they are of one
+  stack or of several, it says once what a project of parts is told (the parts, that the paths of the layers are from
+  the root of the part, what moves into a part, that a part imports nothing of another part), then one section of the
+  layers and the rules of the code for each stack the parts use, in the order of the parts, each stack once and with
+  the layers of the first part of that stack (the UI that part declares), then the records, which are said once. The
+  header names the stacks (`stack "python"`, or `stacks "rust" and "typescript"`), the sections are
+  `## The layers of the rust parts` and the like (parts of one stack have the one section), and `rotproof check`
+  compares the file with that text. `rotproof guide` without `--stack` prints it for a project that declares parts. A
+  project that declares no part has the guide of its stack, which says nothing of parts.
+- **`.gitignore` is the lines of the file of each stack the parts use,** each line once, in the order of the parts and of
+  the lines (`target/`, `.env`, `node_modules/` and `dist/` for a Rust part and a TypeScript part); for parts of one
+  stack it is the file of the stack. Written once, as the project's files are.
+- **Rotproof is installed as the project chooses.** The channels are PyPI (a Python part's `pyproject.toml` pins it in
+  `dev` of `[dependency-groups]`, and the tool of its lock file installs it), npm (a TypeScript part's `package.json`
+  pins it) and the GitHub Release (pinned by `ROTPROOF_VERSION` in the workflow). Where the parts are all of one stack,
+  `rotproof create` writes the workflow and the README's instructions of that stack's channel, as for a project of one
+  stack, and takes no choice. Where they are of several, the project chooses with
+  `rotproof create --install <uv|poetry|pdm|pip|npm|release>`, any channel of its parts' stacks or the Release, when the
+  workflow (`.github/workflows/ci.yml`) or the `README.md` is not there yet; without it `rotproof create` says so, writes
+  nothing and exits 2 (when it would also make layers and was not told to, the one message says both). `uv`, `poetry`,
+  `pdm` and `pip` name the tool that installs the lock of a Python part, which a project of one stack takes from the
+  lock file it has. No field of the declaration holds the choice: it is used once, when the workflow is written, and the
+  workflow is the project's from then on. A flag is refused, exit 2 and nothing written, when it names no channel, when
+  the channel pins in the manifest of a stack no part is of (`--install npm` with no TypeScript part), and when the
+  project declares no part or parts of one stack, which have no channel to choose. When the workflow is there already
+  the flag is read as any other and changes nothing, and `not written: .github/workflows/ci.yml is there already, so
+  --install <channel> changed nothing` says so: a project that wants another channel edits its workflow, as it edits
+  any file Rotproof wrote once. `rotproof init`, which makes no choice for the project, leaves the workflow and the
+  README of a project of several stacks that are not there to `rotproof create --install`, and says so under
+  `not written`.
+- **The pin goes in the manifest of one part, and the workflow runs in it.** Of the parts of the stack the channel pins
+  in, the one at the root of the repository (`root = "."`) holds the pin, and else the first one in the declaration.
+  Rotproof writes the `pyproject.toml` of a Python part that holds the pin with Rotproof pinned in it, and the
+  `package.json` of a TypeScript part is the project's, so `rotproof create` says that the pin is to be added there
+  (`the pin in ui/package.json`) and writes none, as in a project of one stack. When that part is not at the root, the
+  workflow starts every step in its directory (`defaults.run.working-directory`) and runs `rotproof --root <the way
+  back> check`, since the project of Rotproof is the repository, and the README's instructions say the same; the Release
+  channel, which pins in the workflow, runs at the root. A Python part that does not hold the pin gets the manifest of a
+  unit, with no dependency and no pin, when it has none (the check of a locked project fails a part without one), and its
+  lock file, like the pinned part's, is a tool's to make: `rotproof create` says so for each part. `rotproof check` reads
+  each pin where it is written (the manifest of every part, and the workflow whenever it is there), so a pin that is not
+  the version that runs fails whichever channel the project chose.
+- **`rotproof init` upgrades each part as a project of its stack** that starts at the part's root: what an update or a
+  notice asks of a stack (the retired layers, the split of the UI, the lock of a Python project, `requirements-dev.txt`,
+  the units of a Python project) is said of each part of that stack with its paths under the part's root, and what it
+  says of the whole project (the knowledge documents, links, the protocol layer's raw types, the pins) once. The
+  document of the units is drafted once for the units of every part, which follows the `[[part.unit]]` tables ("The document
+  of the units").
 
 A declaration fails, from the declaration and the layouts alone, with:
 
@@ -2095,10 +2174,12 @@ entry can be told, is one.
     of Poetry's, as poetry-core reads a constraint, a bare version (`"2.0.0rc3"`), `"=2.0.0rc3"` and `"==2.0.0rc3"`,
     the `version` of an inline table too; in `package.json` `"2.0.0-rc.3"` and `"=2.0.0-rc.3"`, with a `v` before the
     version and build metadata (`+...`) that npm's `semver` leaves out of a comparison;
-  - **`ROTPROOF_VERSION`** in `.github/workflows/ci.yml`, in a project whose stack installs Rotproof from the GitHub
-    Release (`rust` and `none`), where `rotproof create` writes it: the line that starts with the key, past its
-    indentation, whose value is the version as SemVer writes it, quoted or not, followed by a comment or not. The file
-    is read by its lines, as text, and no YAML: a workflow the project wrote again without that key is not followed.
+  - **`ROTPROOF_VERSION`** in `.github/workflows/ci.yml`, in every project that has the file, whatever its stack (the
+    workflow is the project's, and a project of any stack may install Rotproof from the GitHub Release; `rotproof
+    create` writes the key for `rust` and `none`, and for parts that choose the Release): the line that starts with the
+    key, past its indentation, whose value is the version as SemVer writes it, quoted or not, followed by a comment or
+    not. The file is read by its lines, as text, and no YAML: a workflow the project wrote again without that key is
+    not followed, and a project with no such line pins nothing there.
 
   A range (`>=2`, `~=2.0`, `^2.0.0`, `~2.0.0`, `*`, `==2.*`, `x`), a tag (`latest`), a URL, a path, a source (`git`) and
   a list of requirements are no one exact version, and fail, with the exact way to write the version that runs. A

@@ -56,7 +56,11 @@ enum Command {
     /// 2.0.0-rc.2 does, has it renamed ui_design, its value and comments kept. Crossing 2.0.0-rc.2, from which a
     /// Python project is locked, it says what to list in pyproject.toml, to lock and to change in CI, and edits none of
     /// those files. In a project that declares units and has no knowledge document that follows them, it drafts
-    /// docs/knowledge/units.md once, or says why it cannot (no area to tag it with). When the map under `## Map` in the
+    /// docs/knowledge/units.md once, or says why it cannot (no area to tag it with). In a project that declares parts
+    /// it upgrades each part as a project of its stack, says what an update asks of a stack for each part of it, and
+    /// drafts the document of the units of every part, which follows the [[part]] tables; it never changes a stack or
+    /// a UI, and leaves the workflow and the README.md of a project of several stacks to `rotproof create --install`
+    /// when they are not there. When the map under `## Map` in the
     /// project's own AGENTS.md lacks a layer that is there or names one declared absent, it says so in a note and
     /// leaves the file as it is. Exits 2 too for an unknown stack or UI, a stack or UI other than the declared one, or
     /// a file that cannot be read or written.
@@ -97,10 +101,25 @@ enum Command {
     /// Makes layers only with --yes: without it, a run that would make one lists them, writes nothing and exits 2, so
     /// the layers the project does not have are declared absent first. Exits 2 too when the declaration cannot be read
     /// or a file cannot be written.
+    /// In a project that declares parts ([[part]], one for each stack of a repository whose code is in more than one),
+    /// it makes each part's layers, entry files, manifests and the files its stack's layout writes at its root under
+    /// the part's root, as for a project of that stack, writes one .rotproof/AGENTS.md with a section of the layers
+    /// for each stack, and gives .gitignore the lines of each stack once. Rotproof is installed as the project chooses:
+    /// where the parts are all of one stack, from the channel of that stack; where they are of several, --install
+    /// names it when .github/workflows/ci.yml or README.md is not there yet, and without it the run says so, writes
+    /// nothing and exits 2. The pin goes in the manifest of the part at the root of the stack the channel pins in, or
+    /// the first part of it.
     Create {
         /// Make the layers that are neither present nor declared absent
         #[arg(long)]
         yes: bool,
+        /// Where a project that declares parts of more than one stack installs Rotproof from: uv, poetry, pdm or pip (a
+        /// Python part's pyproject.toml pins it, and that tool installs from its lock file), npm (a TypeScript part's
+        /// package.json pins it) or release (the GitHub Release, pinned in the workflow). Refused for a channel no
+        /// part can pin in, and for a project that declares no part or parts of one stack; a workflow that is there
+        /// is the project's, and is left as it is
+        #[arg(long, value_name = "CHANNEL")]
+        install: Option<String>,
     },
     /// Check the layers and the records, and exit non-zero when one breaks the rules
     // Its long help is CHECK_HELP, which `command` puts in
@@ -126,10 +145,10 @@ enum Command {
     Sizes,
     /// Print the rules Rotproof keeps for a stack, the text of .rotproof/AGENTS.md, writing nothing
     ///
-    /// Prints the guide of the stack and the UI the project declares, or of the stack named with --stack, which needs
-    /// no project: the layers of the stack with where each lives and what it may import, the rules of the records and
-    /// where the page on running Rotproof is. The same text `rotproof create` writes to .rotproof/AGENTS.md. With
-    /// --stack, --ui-design picks the UI, as for `rotproof init` (with python and
+    /// Prints the guide of the stack and the UI the project declares (of all its parts, when it declares some), or of
+    /// the stack named with --stack, which needs no project: the layers of the stack with where each lives and what it
+    /// may import, the rules of the records and where the page on running Rotproof is. The same text `rotproof create`
+    /// writes to .rotproof/AGENTS.md. With --stack, --ui-design picks the UI, as for `rotproof init` (with python and
     /// typescript, atomic or none; the layers of the fullest UI the stack offers without it). Exits 2 for an unknown
     /// stack or UI, or when no stack is named and the declaration cannot be read.
     Guide {
@@ -337,7 +356,7 @@ pub fn run(commands: &dyn Commands) -> ExitCode {
         Command::Init { stack, ui } => {
             init(commands, &names, root, stack.as_deref(), ui.as_deref())
         }
-        Command::Create { yes } => create(commands, &names, root, yes),
+        Command::Create { yes, install } => create(commands, &names, root, yes, install.as_deref()),
         Command::Check => check(commands, &names, root).map(|all| kept = all),
         Command::Sizes => measured(commands, &names, root),
         Command::Guide { stack, ui } => commands
@@ -573,8 +592,14 @@ fn report_left_out(left_out: &[(String, String)]) {
 }
 
 /// Make what is missing, and say what was written. A second run with nothing changed writes nothing.
-fn create(commands: &dyn Commands, names: &Names, root: &Path, yes: bool) -> Result<(), String> {
-    let made = commands.create(root, yes)?;
+fn create(
+    commands: &dyn Commands,
+    names: &Names,
+    root: &Path,
+    yes: bool,
+    install: Option<&str>,
+) -> Result<(), String> {
+    let made = commands.create(root, yes, install)?;
     report_made(names, &made);
     // A changed file is written too, and told of above
     let wrote = !made.written.is_empty() || !made.removed.is_empty() || !made.changed.is_empty();

@@ -73,7 +73,7 @@ above it: uv.lock, poetry.lock, pdm.lock or pylock.toml, committed; and no virtu
 file that the .gitignore excludes: a directory that holds a pyvenv.cfg is found even where the .gitignore hides it), \
 that the project pins the Rotproof that runs (a dependency named rotproof in the pyproject.toml of a Python project or \
 the package.json of a TypeScript one, at the root and at the root of each unit, in any table of dependencies, and \
-ROTPROOF_VERSION in .github/workflows/ci.yml of a rust or none project: each one exact version, the one that runs, \
+ROTPROOF_VERSION in .github/workflows/ci.yml, in every project that has it: each one exact version, the one that runs, \
 compared as a version, not a range, a tag, a URL or a path; no pin passes; a lock file is not read; neither approved \
 nor frozen), that only \
 infrastructure reads or writes the environment variables (os.environ and os.getenv in Python, process.env and \

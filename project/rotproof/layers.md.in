@@ -1,5 +1,5 @@
 
-## The layers
+## The layers{which}
 
 - **The structure is declared in `.config/rotproof.toml`, and `rotproof check` fails when the tree differs from it,
   either way.** Delete an unused layer and list it in `absent`; to bring one back, remove it from `absent` and run

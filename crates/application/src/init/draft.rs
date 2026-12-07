@@ -5,8 +5,9 @@ use crate::bundle::Bundle;
 use crate::declaration::declared;
 use crate::direction;
 use crate::follows::hash_now;
+use crate::tree::per_view;
 use domain::declaration::DECLARATION;
-use domain::units_doc::{self, DOCUMENT, FILE, KEY};
+use domain::units_doc::{self, DOCUMENT, FILE, KEY, PART_KEY};
 use protocol::inbound::Upgraded;
 use protocol::outbound::{Parsers, Tree, Writer};
 
@@ -29,14 +30,17 @@ pub fn draft(
     };
     let areas = declared.declaration.areas.clone();
     let units: Vec<_> = declared
-        .units
-        .iter()
+        .views()
+        .into_iter()
+        .flat_map(|view| &view.units)
         .filter(|unit| unit.declared)
         .cloned()
         .collect();
-    if units.is_empty() || declared.layout.is_none() || tree.found(FILE).is_some() {
+    if units.is_empty() || !declared.has_layers() || tree.found(FILE).is_some() {
         return Ok(());
     }
+    // The units of a project that declares parts are `[[part.unit]]` tables, which the table of a part holds
+    let key = if declared.is_parted() { PART_KEY } else { KEY };
     let folder = Bundle::new(tree, areas.clone())
         .read_knowledge()
         .map_err(|e| e.to_string())?;
@@ -44,7 +48,7 @@ pub fn draft(
     let followed = folder
         .documents
         .values()
-        .any(|(doc, _)| doc.follows.iter().any(|(key, _)| key == KEY));
+        .any(|(doc, _)| doc.follows.iter().any(|(follows, _)| follows == key));
     if followed
         || folder.documents.keys().any(named)
         || folder.guides.keys().any(named)
@@ -59,15 +63,27 @@ pub fn draft(
         ));
         return Ok(());
     };
-    let Some(hash) = hash_now(tree, parsers, KEY)? else {
+    let Some(hash) = hash_now(tree, parsers, key)? else {
+        let table = if declared.is_parted() {
+            "[[part.unit]]"
+        } else {
+            "[[unit]]"
+        };
         upgraded.not_drafted = Some(format!(
-            "{FILE} is not drafted: {DECLARATION} has no `[[unit]]` table for a document to follow: write the units as \
+            "{FILE} is not drafted: {DECLARATION} has no `{table}` table for a document to follow: write the units as \
              tables"
         ));
         return Ok(());
     };
-    let found = direction::read(tree, parsers, &declared).map_err(|e| e.to_string())?;
-    out.write(FILE, &units_doc::draft(&units, &found.links, area, &hash))
+    let mut links = Vec::new();
+    for (_, found) in per_view(tree, &declared, |tree, view| {
+        direction::read(tree, parsers, view)
+    })
+    .map_err(|e| e.to_string())?
+    {
+        links.extend(found.links);
+    }
+    out.write(FILE, &units_doc::draft(&units, &links, area, &hash, key))
         .map_err(|e| format!("{FILE}: {e}"))?;
     // The document is in the index now
     upgraded

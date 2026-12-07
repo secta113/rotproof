@@ -79,9 +79,9 @@ impl Commands for Rotproof<'_> {
         Ok(initialized)
     }
 
-    fn create(&self, root: &Path, yes: bool) -> Result<Made, String> {
+    fn create(&self, root: &Path, yes: bool, install: Option<&str>) -> Result<Made, String> {
         let files = self.machine.files(root);
-        let mut made = crate::create::create(&*files, &*files, &files.name()?, yes)?;
+        let mut made = crate::create::create(&*files, &*files, &files.name()?, yes, install)?;
         self.list_readers(&*files, &mut made.written, &mut made.removed)?;
         Ok(made)
     }

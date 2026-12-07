@@ -55,11 +55,19 @@ pub fn entry_package(
     let Some(template) = &layout.entry_package else {
         return Ok(None);
     };
-    let Some(dir) = entry.strip_suffix("/src/main.rs") else {
-        return Err(if entry == "src/main.rs" {
+    // The entry file of the layout is the root package's, where the workspace is: at the root of the project, which is
+    // the root of a part for a part
+    let at_root = layout.entry.as_deref() == Some(entry);
+    let Some(dir) = entry.strip_suffix("/src/main.rs").filter(|_| !at_root) else {
+        return Err(if at_root {
             format!(
-                "unit {unit:?} declares entry {entry:?}, at the root, where the workspace is: a unit's entry file sits in a \
-                 package of its own, such as apps/{unit}/src/main.rs"
+                "unit {unit:?} declares entry {entry:?}, at the root{}, where the workspace is: a unit's entry file sits \
+                 in a package of its own, such as apps/{unit}/src/main.rs",
+                if entry == "src/main.rs" {
+                    ""
+                } else {
+                    " of its part"
+                }
             )
         } else {
             format!(

@@ -196,14 +196,8 @@ fn presence(declared: &Declared, layout: &Layout, seen: &Seen) -> Vec<String> {
                 // A directory in another case, as for a layer
                 Err(why) if why.contains(" is there") => format!("unit {} is {why}", unit.name),
                 _ => format!(
-                    "unit {} is missing: {}/ ({} or take the unit out of {DECLARATION})",
-                    unit.name,
-                    unit.path,
-                    if declared.part.is_some() {
-                        "make it,"
-                    } else {
-                        "make it with rotproof create,"
-                    }
+                    "unit {} is missing: {}/ (make it with rotproof create, or take the unit out of {DECLARATION})",
+                    unit.name, unit.path
                 ),
             });
         }
@@ -237,12 +231,6 @@ fn missing_entries(unit: &Unit, seen: &Seen) -> Vec<String> {
 /// Whether each place of `unit` is there or declared absent, and its floor: some layer is present.
 fn places_of(declared: &Declared, unit: &Unit, seen: &Seen) -> Vec<String> {
     let of = of_unit(&unit.name);
-    // `rotproof create` makes no layer of a part yet, so a part's are made by hand
-    let make = if declared.part.is_some() {
-        "make it"
-    } else {
-        "run `rotproof create`"
-    };
     let places: Vec<&Place> = declared
         .places
         .iter()
@@ -271,12 +259,13 @@ fn places_of(declared: &Declared, unit: &Unit, seen: &Seen) -> Vec<String> {
                 // A directory in another case: `rotproof create` would write into it on Windows, and fix nothing
                 Err(why) if why.contains(" is there") => format!("{}{of} is {why}", place.name),
                 _ if unit.declared => format!(
-                    "{}{of} is missing: {}/ ({}, or name it in the absent of the unit in {DECLARATION})",
-                    place.name, place.path, make
+                    "{}{of} is missing: {}/ (run `rotproof create`, or name it in the absent of the unit in \
+                     {DECLARATION})",
+                    place.name, place.path
                 ),
                 _ => format!(
-                    "{} is missing: {}/ ({}, or declare it in absent in {DECLARATION})",
-                    place.name, place.path, make
+                    "{} is missing: {}/ (run `rotproof create`, or declare it in absent in {DECLARATION})",
+                    place.name, place.path
                 ),
             }),
             (false, true) => any = true,

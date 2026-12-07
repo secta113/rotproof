@@ -24,7 +24,6 @@ use domain::declaration::Declared;
 use domain::dependencies::Listing;
 use domain::forbidden::{Forbidden, Rule};
 use domain::guide::GUIDE;
-use domain::layers::NO_UI;
 use domain::markers::{KNOWLEDGE_HEADING, MARKERS, Markers};
 use domain::moving::Candidates;
 use domain::outside::said_in_check;
@@ -394,8 +393,7 @@ fn rotproof_files(tree: &dyn Tree, declared: &Declared) -> Vec<Finding> {
     )
     .collect();
     let files = declared.declaration.files.as_deref();
-    let (stack, layout) = guided(declared);
-    let guide = domain::guide::guide(&stack, layout.as_ref());
+    let guide = domain::guide::guide_of(declared);
     found.extend(under(
         "Rotproof's guide is up to date",
         generated(tree, GUIDE, &guide, files),
@@ -410,20 +408,6 @@ fn rotproof_files(tree: &dyn Tree, declared: &Declared) -> Vec<Finding> {
         crate::project::unanswered(tree, declared).map(|_| domain::pointer::unanswered()),
     ));
     found
-}
-
-/// The stack and the layout the guide is written for: the project's own, and for a project that declares parts those of
-/// its first, as the layout of a project of one stack places the layers (not under the part's root).
-fn guided(declared: &Declared) -> (String, Option<domain::layers::Layout>) {
-    match declared.parts.first() {
-        None => (declared.declaration.stack.clone(), declared.layout.clone()),
-        Some(first) => {
-            let stack = first.declaration.stack.clone();
-            let ui = first.declaration.ui.as_deref().unwrap_or(NO_UI);
-            let layout = domain::layers::layout(&stack, ui);
-            (stack, layout)
-        }
-    }
 }
 
 /// What is wrong with the file Rotproof generates at `path`, whose text is to be `text`, with the command that writes

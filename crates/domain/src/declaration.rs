@@ -489,6 +489,18 @@ fn stack_problem(part: &PartDeclaration, said: &str) -> Option<String> {
     }
 }
 
+/// What a declaration says of a part that names no `ui_design`: the part says it itself, as the top does in a project
+/// of one stack, but no command adds it, so it names the values the stack offers.
+fn part_without_ui(part: &PartDeclaration) -> String {
+    let offered = uis(&part.stack).unwrap_or_default();
+    unreadable(&format!(
+        "missing field `ui_design`: a part names its UI itself, and neither `rotproof create` nor `rotproof init` adds it \
+         (known for the {} stack: {})",
+        part.stack,
+        offered.join(", ")
+    ))
+}
+
 /// `line`, a reason a part cannot be read, as the declaration says it of the part whose root is shown as `said`.
 fn in_part(said: &str, line: &str) -> String {
     let lead = format!("{DECLARATION}: ");
@@ -641,6 +653,19 @@ impl Declared {
     /// Whether the project declares parts.
     pub fn is_parted(&self) -> bool {
         !self.parts.is_empty()
+    }
+
+    /// The stacks the code of the project is in, each once: the project's own, or those of its parts in the order the
+    /// declaration lists them.
+    pub fn stacks(&self) -> Vec<&str> {
+        let mut stacks: Vec<&str> = Vec::new();
+        for view in self.views() {
+            let stack = view.declaration.stack.as_str();
+            if !stacks.contains(&stack) {
+                stacks.push(stack);
+            }
+        }
+        stacks
     }
 
     /// Whether some layer of some part is checked: not a repository of records only.
@@ -844,7 +869,15 @@ impl Declared {
                     view.declaration.todo_link = declaration.todo_link.clone();
                     views.push(view);
                 }
-                Err(lines) => found.extend(lines.iter().map(|line| in_part(&said, line))),
+                Err(lines) => found.extend(lines.iter().map(|line| {
+                    // `rotproof create` and `rotproof init` add the UI of a project of one stack from its tree, and
+                    // none to a part, whose UI is the person's to name
+                    if *line == unreadable(&missing_field("missing field `ui_design`")) {
+                        in_part(&said, &part_without_ui(part))
+                    } else {
+                        in_part(&said, line)
+                    }
+                })),
             }
         }
         found.extend(units_named_alike(&views));
@@ -2229,7 +2262,11 @@ absent = {both}
         let text = "areas = []\n[[part]]\nroot = \".\"\nstack = \"rust\"\nui_design = \"none\"\n";
         assert_eq!(lacking(text), Some(vec![]));
         assert_eq!(fields(text).unwrap().stack, None);
-        assert!(fields(text).unwrap().parts);
-        assert!(!fields("stack = \"rust\"\n").unwrap().parts);
+        let read = fields(text).unwrap();
+        assert_eq!(read.parts.len(), 1);
+        assert_eq!(read.parts[0].root, ".");
+        assert_eq!(read.parts[0].stack.as_deref(), Some("rust"));
+        assert_eq!(read.parts[0].ui.as_deref(), Some("none"));
+        assert!(fields("stack = \"rust\"\n").unwrap().parts.is_empty());
     }
 }

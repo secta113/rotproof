@@ -6,6 +6,11 @@
 //! otherwise get every layer of the stack (`ui` and its five levels in a command-line tool), and `rotproof create`
 //! never deletes them again. A run that makes no layer, as after an upgrade, needs no `--yes`.
 //!
+//! A project that declares parts is made part by part, each as a project of its stack that starts at the part's root
+//! (the views of `Declared::views`, which are the project itself when it declares none), and the files the repository
+//! has once are written for all of them. A project of parts of several stacks chooses where Rotproof is installed from
+//! with `--install`, and a run that needs the choice and has none writes nothing.
+//!
 //! It never runs by itself, so a layer removed by mistake fails the check instead of coming back.
 
 use crate::bundle::Bundle;
@@ -15,11 +20,15 @@ use domain::bundle::{KNOWLEDGE, LOG, in_docs, log_path, record_tags as tags_in};
 use domain::declaration::{DECLARATION, Declared, MISSING, parse_declaration, unreadable};
 use domain::declaration_text::{First, completed, lacking};
 use domain::declaration_upgrade::fields;
-use domain::guide::{GUIDE, guide};
+use domain::guide::{GUIDE, guide_of};
 use domain::layers::{Language, NO_UI, Place, layout, table, uis};
 use domain::locked::{Locked, is_lock};
 use domain::members::{Package, entry_package, extended};
-use domain::project::{PythonTree, project_files};
+use domain::paths::{inside, join};
+use domain::project::{
+    INSTALLS, Install, PartTree, PythonTree, WORKFLOW, install_needed, parted_files,
+    parted_install, project_files,
+};
 use domain::running::{PATH as RUNNING_PATH, RUNNING};
 use domain::tree::{Written, with_lf};
 use protocol::inbound::Made;
@@ -40,42 +49,56 @@ enum Layers {
 type Completed = (String, Vec<String>);
 
 /// Make what is missing in `tree`, writing through `out`, for the project named `name` (its root directory's). Layers
-/// are made only when `yes` says so. `Err` is a declaration that cannot be read, a file that cannot be written, or
-/// layers to make without `yes`: then nothing is written.
-pub fn create(tree: &dyn Tree, out: &dyn Writer, name: &str, yes: bool) -> Result<Made, String> {
+/// are made only when `yes` says so. `install` is the channel `--install` named, which only a project that declares
+/// parts of more than one stack takes. `Err` is a declaration that cannot be read, a file that cannot be written,
+/// layers to make without `yes`, or a project of several stacks that was not told where Rotproof is installed from:
+/// then nothing is written.
+pub fn create(
+    tree: &dyn Tree,
+    out: &dyn Writer,
+    name: &str,
+    yes: bool,
+    install: Option<&str>,
+) -> Result<Made, String> {
     make(
         tree,
         out,
         name,
         if yes { Layers::Make } else { Layers::Stop },
+        install,
     )
 }
 
-/// What `rotproof create` and `rotproof init` say of a project that declares parts, whose layers and files they do not
-/// make or bring up to date yet: `rotproof check` reads it as it reads any other.
-pub const NOT_MADE_FOR_PARTS: &str = "the declaration has [[part]] tables, and rotproof create and rotproof init do not make or upgrade the files of a project with parts yet: make the layers of each part by hand, where its stack puts them under the part's root (rotproof guide --stack <stack> lists them), and rotproof check says what is missing";
-
 /// What `rotproof create` does after an upgrade, never making a layer: the fields the declaration lacks, the files
 /// Rotproof generates, and the records skeleton and the project's files where they are missing. A layer that is
-/// missing stays missing, for `rotproof check` to name.
+/// missing stays missing, for `rotproof check` to name. The workflow and the `README.md` of a project of several
+/// stacks, which say where Rotproof is installed from, are left to `rotproof create --install` when they are not there.
 pub fn refresh(tree: &dyn Tree, out: &dyn Writer, name: &str) -> Result<Made, String> {
-    make(tree, out, name, Layers::Leave)
+    make(tree, out, name, Layers::Leave, None)
 }
 
 /// Make what is missing, in the order a project is built: the declaration completed and the layers it declares, the
 /// records skeleton, the guide and the page on running Rotproof, the project's files written once, and the index
 /// files. Nothing is written before the declaration reads and fits its stack, and before the layers to make are known
-/// to be wanted.
-fn make(tree: &dyn Tree, out: &dyn Writer, name: &str, mode: Layers) -> Result<Made, String> {
+/// to be wanted. A project that declares parts has each part's layers and files made as for a project of its stack
+/// that starts at the part's root.
+fn make(
+    tree: &dyn Tree,
+    out: &dyn Writer,
+    name: &str,
+    mode: Layers,
+    install: Option<&str>,
+) -> Result<Made, String> {
     let mut made = Made::default();
     let (declared, completed) = read_declared(tree)?;
-    if declared.is_parted() {
-        return Err(NOT_MADE_FOR_PARTS.to_string());
+    let (chosen, needs_install) = installation(tree, &declared, install)?;
+    let layers = to_make(tree, &declared, mode, needs_install)?;
+    if needs_install && mode != Layers::Leave {
+        return Err(format!("{} Nothing was written.", install_needed()));
     }
-    let layers = to_make(tree, &declared, mode)?;
     // Known before anything is written: an entry file with no place for its package stops the run
     let packages = if mode == Layers::Leave {
-        Vec::new()
+        vec![Vec::new(); layers.len()]
     } else {
         entry_packages(tree, &declared)?
     };
@@ -92,15 +115,14 @@ fn make(tree: &dyn Tree, out: &dyn Writer, name: &str, mode: Layers) -> Result<M
     write_records(tree, out, &mut made)?;
     write_guide(tree, out, &declared, &mut made)?;
     write_running(tree, out, &mut made)?;
-    let crates = Crates {
-        layers: &layers,
-        packages: &packages,
+    let crates = crates_of(&layers, &packages);
+    let install = Installed {
+        chosen,
+        named: install,
+        needed: needs_install,
     };
-    write_project(tree, out, &declared, &crates, name, &mut made)?;
-    let crates = Crates {
-        layers: &layers,
-        packages: &new_packages,
-    };
+    write_project(tree, out, &declared, &crates, name, &install, &mut made)?;
+    let crates = crates_of(&layers, &new_packages);
     write_members(tree, out, &declared, &crates, &mut made)?;
     write_indexes(tree, out, &declared, &mut made)?;
     // Asked by the command that wrote the guide, as it is there now for the agent to be pointed at
@@ -109,6 +131,41 @@ fn make(tree: &dyn Tree, out: &dyn Writer, name: &str, mode: Layers) -> Result<M
     }
     Ok(made)
 }
+
+/// Where the project installs Rotproof from, and whether it was told: what `rotproof create` writes of the workflow
+/// and the README depends on it.
+struct Installed<'a> {
+    /// The channel, when the project's stack or the project chose one
+    chosen: Option<Install>,
+    /// What `--install` named
+    named: Option<&'a str>,
+    /// Whether a project of several stacks has no channel yet and needs one: the workflow or the README is not there
+    needed: bool,
+}
+
+/// Where the project installs Rotproof from, and whether a channel is needed that nobody chose: a project that declares
+/// parts of more than one stack, and has no workflow or no `README.md` yet, was not told by `--install`. A project that
+/// declares no part takes no `--install`, and installs from the channel of its stack. `Err` is a choice that does not
+/// fit the project.
+fn installation(
+    tree: &dyn Tree,
+    declared: &Declared,
+    named: Option<&str>,
+) -> Result<(Option<Install>, bool), String> {
+    if !declared.is_parted() {
+        if named.is_some() {
+            parted_install(declared, named)?;
+        }
+        return Ok((None, false));
+    }
+    let chosen = parted_install(declared, named)?;
+    let needed =
+        chosen.is_none() && (tree.found(WORKFLOW).is_none() || tree.found(README).is_none());
+    Ok((chosen, needed))
+}
+
+/// The README `rotproof create` writes once.
+const README: &str = "README.md";
 
 /// The declaration as `rotproof create` goes on from it, and the completed text with the fields added when it lacked
 /// any (`complete`): not written yet. The file is read once; what it holds is parsed as it is, and completed as
@@ -135,31 +192,45 @@ fn read_declared(tree: &dyn Tree) -> Result<(Declared, Option<Completed>), Strin
     }
 }
 
-/// The layers this run makes: those neither present nor declared absent, or none in a run that leaves them. `Err` when
-/// there are some and the run was not told to make them.
+/// The layers this run makes in each part of the project, in the order of the parts (in the project itself when it
+/// declares none): those neither present nor declared absent, or none in a run that leaves them. `Err` when there are
+/// some and the run was not told to make them, which says too that a channel to install Rotproof from is needed
+/// (`needs_install`).
 fn to_make<'a>(
     tree: &dyn Tree,
     declared: &'a Declared,
     mode: Layers,
-) -> Result<Vec<&'a Place>, String> {
+    needs_install: bool,
+) -> Result<Vec<Vec<&'a Place>>, String> {
     // A level whose layer is declared absent is absent too. A level of a layer about to be made is not there either
-    let mut layers: Vec<&Place> = declared
-        .places
-        .iter()
-        .filter(|place| !declared.is_absent(place) && tree.found(&place.path).is_none())
+    let mut layers: Vec<Vec<&Place>> = declared
+        .views()
+        .into_iter()
+        .map(|view| {
+            view.places
+                .iter()
+                .filter(|place| !view.is_absent(place) && tree.found(&place.path).is_none())
+                .collect()
+        })
         .collect();
     // Before anything is written: a project that never listed in absent what it lacks would get every layer
     match mode {
-        Layers::Stop if !layers.is_empty() => return Err(unconfirmed(&layers)),
-        Layers::Leave => layers.clear(),
+        Layers::Stop if layers.iter().any(|layers| !layers.is_empty()) => {
+            return Err(unconfirmed(
+                &layers.concat(),
+                declared.is_parted(),
+                needs_install,
+            ));
+        }
+        Layers::Leave => layers.iter_mut().for_each(Vec::clear),
         _ => {}
     }
     Ok(layers)
 }
 
 /// The files of each layer in `layers`, as the layout writes them.
-fn write_layers(out: &dyn Writer, layers: &[&Place], made: &mut Made) -> Result<(), String> {
-    for place in layers {
+fn write_layers(out: &dyn Writer, layers: &[Vec<&Place>], made: &mut Made) -> Result<(), String> {
+    for place in layers.iter().flatten() {
         for (path, text) in &place.files {
             write(out, path, text, made)?;
         }
@@ -176,20 +247,18 @@ fn write_entries(
     declared: &Declared,
     made: &mut Made,
 ) -> Result<(), String> {
-    let Some(text) = declared
-        .layout
-        .as_ref()
-        .and_then(|layout| layout.entry_file())
-    else {
-        return Ok(());
-    };
-    let entries = declared
-        .units
-        .iter()
-        .filter(|unit| unit.declared)
-        .flat_map(|unit| &unit.entries);
-    for entry in entries.filter(|entry| tree.found(entry).is_none()) {
-        write(out, entry, text, made)?;
+    for view in declared.views() {
+        let Some(text) = view.layout.as_ref().and_then(|layout| layout.entry_file()) else {
+            continue;
+        };
+        let entries = view
+            .units
+            .iter()
+            .filter(|unit| unit.declared)
+            .flat_map(|unit| &unit.entries);
+        for entry in entries.filter(|entry| tree.found(entry).is_none()) {
+            write(out, entry, text, made)?;
+        }
     }
     Ok(())
 }
@@ -203,51 +272,60 @@ fn write_unit_manifests(
     declared: &Declared,
     made: &mut Made,
 ) -> Result<(), String> {
-    let Some(layout) = &declared.layout else {
-        return Ok(());
-    };
     let mut written: Vec<String> = Vec::new();
-    for (path, text) in declared
-        .units
-        .iter()
-        .filter_map(|unit| unit.manifest(layout))
-    {
-        if written.contains(&path) || tree.found(&path).is_some() {
-            continue;
+    for view in declared.views() {
+        let Some(layout) = &view.layout else { continue };
+        for (path, text) in view.units.iter().filter_map(|unit| unit.manifest(layout)) {
+            if written.contains(&path) || tree.found(&path).is_some() {
+                continue;
+            }
+            write(out, &path, &text, made)?;
+            written.push(path);
         }
-        write(out, &path, &text, made)?;
-        written.push(path);
     }
     Ok(())
 }
 
-/// The crates a run makes or has: the layers it makes, and the packages that hold the entry files of the units.
+/// The crates a run makes or has in one part: the layers it makes, and the packages that hold the entry files of its
+/// units.
 struct Crates<'a> {
     layers: &'a [&'a Place],
     packages: &'a [Package],
 }
 
-/// The package of each entry file the declared units name, in a stack whose entry file needs one: where its manifest
-/// sits is read from the entry's path. An entry file that is not there and has no place for its package fails, before
-/// anything is written; one that is there, whatever its path, is the project's.
-fn entry_packages(tree: &dyn Tree, declared: &Declared) -> Result<Vec<Package>, String> {
-    let Some(layout) = &declared.layout else {
-        return Ok(Vec::new());
-    };
-    let mut packages = Vec::new();
-    for unit in declared.units.iter().filter(|unit| unit.declared) {
-        for (nth, entry) in unit.entries.iter().enumerate() {
-            match entry_package(layout, &unit.name, nth, entry) {
-                Ok(Some(package)) => packages.push(package),
-                Ok(None) => {}
-                Err(why) if tree.found(entry).is_none() => {
-                    return Err(format!("{DECLARATION}: {why}"));
+/// The crates of each part, from the layers and the packages of each.
+fn crates_of<'a>(layers: &'a [Vec<&'a Place>], packages: &'a [Vec<Package>]) -> Vec<Crates<'a>> {
+    layers
+        .iter()
+        .zip(packages)
+        .map(|(layers, packages)| Crates { layers, packages })
+        .collect()
+}
+
+/// The package of each entry file the declared units name, in each part, in a stack whose entry file needs one: where
+/// its manifest sits is read from the entry's path. An entry file that is not there and has no place for its package
+/// fails, before anything is written; one that is there, whatever its path, is the project's.
+fn entry_packages(tree: &dyn Tree, declared: &Declared) -> Result<Vec<Vec<Package>>, String> {
+    let mut all = Vec::new();
+    for view in declared.views() {
+        let mut packages = Vec::new();
+        if let Some(layout) = &view.layout {
+            for unit in view.units.iter().filter(|unit| unit.declared) {
+                for (nth, entry) in unit.entries.iter().enumerate() {
+                    match entry_package(layout, &unit.name, nth, entry) {
+                        Ok(Some(package)) => packages.push(package),
+                        Ok(None) => {}
+                        Err(why) if tree.found(entry).is_none() => {
+                            return Err(format!("{DECLARATION}: {why}"));
+                        }
+                        Err(_) => {}
+                    }
                 }
-                Err(_) => {}
             }
         }
+        all.push(packages);
     }
-    Ok(packages)
+    Ok(all)
 }
 
 /// The manifest of each package in `packages` that is not there, which the entry file needs to be a crate: never
@@ -255,18 +333,19 @@ fn entry_packages(tree: &dyn Tree, declared: &Declared) -> Result<Vec<Package>, 
 fn write_packages(
     tree: &dyn Tree,
     out: &dyn Writer,
-    packages: &[Package],
+    packages: &[Vec<Package>],
     made: &mut Made,
-) -> Result<Vec<Package>, String> {
-    let mut written = Vec::new();
-    for package in packages
-        .iter()
-        .filter(|p| tree.found(&p.manifest).is_none())
-    {
-        write(out, &package.manifest, &package.text, made)?;
-        written.push(package.clone());
+) -> Result<Vec<Vec<Package>>, String> {
+    let mut all = Vec::new();
+    for view in packages {
+        let mut written = Vec::new();
+        for package in view.iter().filter(|p| tree.found(&p.manifest).is_none()) {
+            write(out, &package.manifest, &package.text, made)?;
+            written.push(package.clone());
+        }
+        all.push(written);
     }
-    Ok(written)
+    Ok(all)
 }
 
 /// The records skeleton: the directory of the knowledge documents, and the log when there is none.
@@ -280,14 +359,14 @@ fn write_records(tree: &dyn Tree, out: &dyn Writer, made: &mut Made) -> Result<(
     Ok(())
 }
 
-/// The guide, when it is not what Rotproof writes for the stack.
+/// The guide, when it is not what Rotproof writes for the project: for the stack, or for the stacks of its parts.
 fn write_guide(
     tree: &dyn Tree,
     out: &dyn Writer,
     declared: &Declared,
     made: &mut Made,
 ) -> Result<(), String> {
-    let guide = guide(&declared.declaration.stack, declared.layout.as_ref());
+    let guide = guide_of(declared);
     if read_text(tree, GUIDE).ok().as_ref() != Some(&guide) {
         write(out, GUIDE, &guide, made)?;
     }
@@ -304,30 +383,22 @@ fn write_running(tree: &dyn Tree, out: &dyn Writer, made: &mut Made) -> Result<(
 
 /// The project's files written once, outside `docs/`, each where it is not there yet; and what the stack does not have
 /// Rotproof write yet. The crates a workspace lists are the layers that are there and those this run makes, and the
-/// packages of the entry files.
+/// packages of the entry files. A project that declares parts has the files of each part written for it as for a
+/// project of its stack, and the files that are the repository's once, for all of them.
 fn write_project(
     tree: &dyn Tree,
     out: &dyn Writer,
     declared: &Declared,
-    made_crates: &Crates,
+    made_crates: &[Crates],
     name: &str,
+    install: &Installed,
     made: &mut Made,
 ) -> Result<(), String> {
-    let mut crates: Vec<String> = declared
-        .places
-        .iter()
-        .filter(|place| place.is_layer() && !declared.is_absent(place))
-        .filter(|place| {
-            tree.found(&place.path).is_some()
-                || made_crates
-                    .layers
-                    .iter()
-                    .any(|made| made.path == place.path)
-        })
-        .map(|place| place.path.clone())
-        .collect();
-    crates.extend(made_crates.packages.iter().map(|p| p.dir.clone()));
-    let (files, not_written) = project_files(declared, name, &crates, &python_tree(tree));
+    if declared.is_parted() {
+        return write_parted_project(tree, out, declared, made_crates, name, install, made);
+    }
+    let crates = crates_in(tree, declared, &made_crates[0]);
+    let (files, not_written) = project_files(declared, name, &crates, &python_tree(tree, ""));
     for (path, text) in files {
         if tree.found(path).is_none() {
             write(out, path, &text, made)?;
@@ -337,12 +408,79 @@ fn write_project(
     Ok(())
 }
 
-/// What the root of a Python project holds that decides the files written for it: the lock file it has (the tool of its
-/// CI is the tool that made it), and whether its `pyproject.toml` is there without Rotproof pinned in it. Read for
-/// every stack, which the other stacks ignore.
-fn python_tree(tree: &dyn Tree) -> PythonTree {
+/// The files of a project that declares parts, each once and where it is not there yet. What the project was told of
+/// the channel, and what Rotproof leaves to it, is `not_written`.
+fn write_parted_project(
+    tree: &dyn Tree,
+    out: &dyn Writer,
+    declared: &Declared,
+    made_crates: &[Crates],
+    name: &str,
+    install: &Installed,
+    made: &mut Made,
+) -> Result<(), String> {
+    let trees: Vec<PartTree> = declared
+        .views()
+        .into_iter()
+        .zip(made_crates)
+        .map(|(view, made_crates)| PartTree {
+            crates: crates_in(tree, view, made_crates),
+            python: python_tree(tree, &view.home),
+        })
+        .collect();
+    let parted = parted_files(declared, name, &trees, install.chosen);
+    let mut left: Vec<String> = parted.not_written.into_iter().collect();
+    for (path, text) in parted.files {
+        if tree.found(&path).is_none() {
+            write(out, &path, &text, made)?;
+        } else if let Some(named) = install.named.filter(|_| path == WORKFLOW) {
+            left.push(format!(
+                "{WORKFLOW} is there already, so --install {named} changed nothing: the workflow is the project's"
+            ));
+        }
+    }
+    if install.needed {
+        left.push(format!(
+            "the CI workflow and the README.md, which say where Rotproof is installed from, are not there: the \
+             parts are of more than one stack, so run `rotproof create --install <{}>` to choose",
+            INSTALLS.join("|")
+        ));
+    }
+    made.not_written = (!left.is_empty()).then(|| left.join("; and "));
+    Ok(())
+}
+
+/// The directories of the crates a workspace at the root of the project `view` lists, from that root: the layers that
+/// are there or this run makes, and the packages of the entry files.
+fn crates_in(tree: &dyn Tree, view: &Declared, made_crates: &Crates) -> Vec<String> {
+    let mut crates: Vec<String> = view
+        .places
+        .iter()
+        .filter(|place| place.is_layer() && !view.is_absent(place))
+        .filter(|place| {
+            tree.found(&place.path).is_some()
+                || made_crates
+                    .layers
+                    .iter()
+                    .any(|made| made.path == place.path)
+        })
+        .map(|place| view.in_project(&place.path).to_string())
+        .collect();
+    crates.extend(
+        made_crates
+            .packages
+            .iter()
+            .map(|p| view.in_project(&p.dir).to_string()),
+    );
+    crates
+}
+
+/// What the root of a Python project, at `home` from the root of the repository ("" for the root), holds that decides
+/// the files written for it: the lock file it has (the tool of its CI is the tool that made it), and whether its
+/// `pyproject.toml` is there without Rotproof pinned in it. Read for every stack, which the other stacks ignore.
+fn python_tree(tree: &dyn Tree, home: &str) -> PythonTree {
     let names: Vec<String> = tree
-        .entries("")
+        .entries(home)
         .unwrap_or_default()
         .into_iter()
         .filter(|(_, is_dir)| !is_dir)
@@ -351,7 +489,8 @@ fn python_tree(tree: &dyn Tree) -> PythonTree {
     PythonTree {
         locked: Locked::of_names(&names),
         has_lock: names.iter().any(|name| is_lock(name)),
-        unpinned: read_text(tree, "pyproject.toml").is_ok_and(|text| !text.contains("rotproof")),
+        unpinned: read_text(tree, &join(home, "pyproject.toml"))
+            .is_ok_and(|text| !text.contains("rotproof")),
     }
 }
 
@@ -359,36 +498,56 @@ fn python_tree(tree: &dyn Tree) -> PythonTree {
 /// write it, gets the crates of the layers and the entry packages this run made among its members, and loses a glob
 /// that would match a unit's directory, which has no `Cargo.toml` (`domain::members`). It is said, in `made.changed`.
 /// A workspace whose members already match every crate made, as the glob an older Rotproof wrote does in a project
-/// with no unit, is left as it is.
+/// with no unit, is left as it is. In a project that declares parts, each Rust part's workspace is that at its root,
+/// which lists the crates of the part from there.
 fn write_members(
     tree: &dyn Tree,
     out: &dyn Writer,
     declared: &Declared,
+    made_crates: &[Crates],
+    made: &mut Made,
+) -> Result<(), String> {
+    for (view, made_crates) in declared.views().into_iter().zip(made_crates) {
+        write_members_of(tree, out, view, made_crates, made)?;
+    }
+    Ok(())
+}
+
+/// [`write_members`] for the project `view`, a project of one stack or a part.
+fn write_members_of(
+    tree: &dyn Tree,
+    out: &dyn Writer,
+    view: &Declared,
     made_crates: &Crates,
     made: &mut Made,
 ) -> Result<(), String> {
-    let Some(layout) = &declared.layout else {
+    let Some(layout) = &view.layout else {
         return Ok(());
     };
     // The manifest at the root, which the layout names as what its code is
-    let manifest = layout.code.as_str();
+    let manifest = join(&view.home, &layout.code);
     if layout.language != Language::Rust
         || (made_crates.layers.is_empty() && made_crates.packages.is_empty())
-        || made.written.iter().any(|path| path == manifest)
-        || tree.found(manifest) != Some(false)
+        || made.written.contains(&manifest)
+        || tree.found(&manifest) != Some(false)
     {
         return Ok(());
     }
     // A manifest that is not text is the project's, and no crate of a layer is the less made for it
-    let Ok((text, written)) = read_written(tree, manifest) else {
+    let Ok((text, written)) = read_written(tree, &manifest) else {
         return Ok(());
     };
     let crates: Vec<String> = made_crates
         .layers
         .iter()
         .filter(|place| place.is_layer())
-        .map(|place| place.path.clone())
-        .chain(made_crates.packages.iter().map(|p| p.dir.clone()))
+        .map(|place| view.in_project(&place.path).to_string())
+        .chain(
+            made_crates
+                .packages
+                .iter()
+                .map(|p| view.in_project(&p.dir).to_string()),
+        )
         .collect();
     let mut files = tree.files("").map_err(|e| e.to_string())?;
     files.extend(
@@ -398,15 +557,17 @@ fn write_members(
             .flat_map(|place| place.files.iter().map(|(path, _)| path.clone())),
     );
     files.extend(made_crates.packages.iter().map(|p| p.manifest.clone()));
+    // Cargo reads a workspace's members from its manifest's directory
+    let files: Vec<String> = files
+        .iter()
+        .filter(|path| inside(path, &view.home))
+        .map(|path| view.in_project(path).to_string())
+        .collect();
     if let Some(edited) = extended(&text, &crates, &files) {
-        out.write(manifest, &written.restore(&edited.text))
+        out.write(&manifest, &written.restore(&edited.text))
             .map_err(|e| format!("{manifest}: {e}"))?;
-        made.changed.extend(
-            edited
-                .said
-                .into_iter()
-                .map(|said| (manifest.to_string(), said)),
-        );
+        made.changed
+            .extend(edited.said.into_iter().map(|said| (manifest.clone(), said)));
     }
     Ok(())
 }
@@ -497,16 +658,28 @@ fn record_tags(tree: &dyn Tree) -> Result<Vec<String>, String> {
 }
 
 /// What `rotproof create` says when it would make `layers` and was not told to: each with its path, and how to go on.
-fn unconfirmed(layers: &[&Place]) -> String {
+/// In a project that declares parts, `absent` is each part's, and the line that says where Rotproof is installed from
+/// is added when `needs_install`, so that one run says all there is to decide.
+fn unconfirmed(layers: &[&Place], parted: bool, needs_install: bool) -> String {
     let listed: Vec<String> = layers
         .iter()
         .map(|place| format!("  {}/ ({})", place.path, place.name))
         .collect();
-    format!(
-        "rotproof create would make these layers, and makes them only with --yes:\n{}\nDeclare in absent in \
-         {DECLARATION} the ones this project does not have, then run `rotproof create --yes`. Nothing was written.",
+    let whose = if parted {
+        "the absent of its part"
+    } else {
+        "absent"
+    };
+    let mut said = format!(
+        "rotproof create would make these layers, and makes them only with --yes:\n{}\nDeclare in {whose} in \
+         {DECLARATION} the ones this project does not have, then run `rotproof create --yes`.",
         listed.join("\n")
-    )
+    );
+    if needs_install {
+        said.push_str(&format!("\nAlso: {}", install_needed()));
+    }
+    said.push_str(" Nothing was written.");
+    said
 }
 
 fn write(out: &dyn Writer, path: &str, text: &str, made: &mut Made) -> Result<(), String> {
@@ -528,7 +701,7 @@ mod tests {
             ("stack = \"python\"\n", 2),
         ] {
             let tree = Fake::new(&[(DECLARATION, declaration)]);
-            let made = create(&tree, &tree, "project", true).unwrap();
+            let made = create(&tree, &tree, "project", true, None).unwrap();
             assert_eq!(made.added.len(), added, "{declaration}");
             assert_eq!(tree.reads_of(DECLARATION), 1, "{declaration}");
         }
@@ -558,11 +731,11 @@ mod tests {
             let tree = Fake::new(&[(DECLARATION, &declaration)]);
             refresh(&tree, &tree, "project").unwrap();
             assert!(tree.text(path).is_none(), "{stack}");
-            let made = create(&tree, &tree, "project", true).unwrap();
+            let made = create(&tree, &tree, "project", true, None).unwrap();
             assert_eq!(tree.text(path).as_deref(), Some(text.as_str()), "{stack}");
             assert!(made.written.iter().any(|w| w == path), "{stack}");
             let tree = Fake::new(&[(DECLARATION, &declaration), (path, "mine\n")]);
-            create(&tree, &tree, "project", true).unwrap();
+            create(&tree, &tree, "project", true, None).unwrap();
             assert_eq!(tree.text(path).as_deref(), Some("mine\n"), "{stack}");
         }
     }
@@ -586,7 +759,7 @@ mod tests {
             let tree = Fake::new(&[(DECLARATION, &declaration)]);
             refresh(&tree, &tree, "project").unwrap();
             assert!(tree.text(&core).is_none(), "{stack}");
-            let made = create(&tree, &tree, "project", true).unwrap();
+            let made = create(&tree, &tree, "project", true, None).unwrap();
             assert!(tree.text(&core).unwrap().contains(name), "{stack}");
             assert!(tree.text(&billing).unwrap().contains("billing"), "{stack}");
             assert_eq!(
@@ -595,12 +768,12 @@ mod tests {
                 "{stack}"
             );
             let tree = Fake::new(&[(DECLARATION, &declaration), (&core, "mine\n")]);
-            create(&tree, &tree, "project", true).unwrap();
+            create(&tree, &tree, "project", true, None).unwrap();
             assert_eq!(tree.text(&core).as_deref(), Some("mine\n"), "{stack}");
         }
         // A Rust unit's layers are crates, and the unit has no manifest of its own
         let tree = Fake::new(&[(DECLARATION, UNITS)]);
-        let made = create(&tree, &tree, "project", true).unwrap();
+        let made = create(&tree, &tree, "project", true, None).unwrap();
         assert!(
             !made
                 .written
@@ -617,7 +790,7 @@ mod tests {
     #[test]
     fn the_workspace_of_a_project_that_declares_units_lists_the_crates_it_has() {
         let tree = Fake::new(&[(DECLARATION, UNITS)]);
-        let made = create(&tree, &tree, "project", true).unwrap();
+        let made = create(&tree, &tree, "project", true, None).unwrap();
         assert!(made.changed.is_empty());
         // A workspace and no package: the entry files are the units'
         assert_eq!(
@@ -648,14 +821,14 @@ mod tests {
             |declaration: &str| Fake::new(&[(DECLARATION, declaration), ("Cargo.toml", older)]);
         // No unit: the glob matches what is made
         let tree = with("stack = \"rust\"\nareas = [\"a\"]\nui_design = \"none\"\n");
-        let made = create(&tree, &tree, "project", true).unwrap();
+        let made = create(&tree, &tree, "project", true, None).unwrap();
         assert!(made.changed.is_empty() && tree.text("Cargo.toml").as_deref() == Some(older));
         // No unit, and the workspace Rotproof writes now, which names its crates: a layer made later is added to it
         let tree = Fake::new(&[(
             DECLARATION,
             "stack = \"rust\"\nareas = [\"a\"]\nui_design = \"none\"\nabsent = [\"application\"]\n",
         )]);
-        create(&tree, &tree, "project", true).unwrap();
+        create(&tree, &tree, "project", true, None).unwrap();
         assert!(
             !tree
                 .text("Cargo.toml")
@@ -664,7 +837,7 @@ mod tests {
         );
         let declaration = "stack = \"rust\"\nareas = [\"a\"]\nui_design = \"none\"\n";
         tree.write(DECLARATION, declaration).unwrap();
-        let made = create(&tree, &tree, "project", true).unwrap();
+        let made = create(&tree, &tree, "project", true, None).unwrap();
         assert_eq!(
             made.changed,
             [(
@@ -682,7 +855,7 @@ mod tests {
         let made = refresh(&tree, &tree, "project").unwrap();
         assert!(made.changed.is_empty() && tree.text("Cargo.toml").as_deref() == Some(older));
         // Units, and crates made: the glob would match `crates/billing`
-        let made = create(&tree, &tree, "project", true).unwrap();
+        let made = create(&tree, &tree, "project", true, None).unwrap();
         assert_eq!(made.changed.len(), 2, "{:?}", made.changed);
         assert!(made.changed.iter().all(|(path, _)| path == "Cargo.toml"));
         assert!(!made.written.iter().any(|path| path == "Cargo.toml"));
@@ -692,7 +865,7 @@ mod tests {
             "{text}"
         );
         // The crates are listed now: the next run changes nothing
-        let again = create(&tree, &tree, "project", true).unwrap();
+        let again = create(&tree, &tree, "project", true, None).unwrap();
         assert!(
             again.changed.is_empty() && tree.text("Cargo.toml").as_deref() == Some(text.as_str())
         );
@@ -711,7 +884,7 @@ mod tests {
     fn the_entry_file_of_a_rust_unit_is_made_with_the_package_that_holds_it_and_the_workspace_names_it()
      {
         let tree = Fake::new(&[(DECLARATION, &with_app("apps/cli/src/main.rs"))]);
-        let made = create(&tree, &tree, "project", true).unwrap();
+        let made = create(&tree, &tree, "project", true, None).unwrap();
         assert!(made.written.iter().any(|w| w == "apps/cli/src/main.rs"));
         assert_eq!(
             tree.text("apps/cli/Cargo.toml").as_deref(),
@@ -732,7 +905,7 @@ mod tests {
             ("apps/cli/src/main.rs", "fn main() {}\n"),
             ("apps/cli/Cargo.toml", "[package]\nname = \"mine\"\n"),
         ]);
-        create(&tree, &tree, "project", true).unwrap();
+        create(&tree, &tree, "project", true, None).unwrap();
         assert_eq!(
             tree.text("apps/cli/Cargo.toml").as_deref(),
             Some("[package]\nname = \"mine\"\n")
@@ -747,7 +920,7 @@ mod tests {
     fn an_entry_file_with_no_place_for_its_package_stops_a_run_before_it_writes_anything() {
         let declaration = with_app("apps/cli/main.rs");
         let tree = Fake::new(&[(DECLARATION, &declaration)]);
-        let why = create(&tree, &tree, "project", true).unwrap_err();
+        let why = create(&tree, &tree, "project", true, None).unwrap_err();
         assert!(
             why.starts_with(&format!(
                 "{DECLARATION}: unit \"cli\" declares entry \"apps/cli/main.rs\": a Rust entry file is <dir>/src/main.rs"
@@ -760,7 +933,7 @@ mod tests {
             (DECLARATION, &declaration),
             ("apps/cli/main.rs", "fn main() {}\n"),
         ]);
-        create(&tree, &tree, "project", true).unwrap();
+        create(&tree, &tree, "project", true, None).unwrap();
         assert!(tree.text("apps/cli/Cargo.toml").is_none());
     }
 }
