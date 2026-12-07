@@ -74,6 +74,10 @@ impl Tree for WithDeclaration {
         self.disk.ignored(path)
     }
 
+    fn ignores(&self, path: &str) -> bool {
+        self.disk.ignores(path)
+    }
+
     fn landed(&self, dir: &str, rel: &str) -> Option<String> {
         self.disk.landed(dir, rel)
     }

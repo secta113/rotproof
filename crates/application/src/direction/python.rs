@@ -25,7 +25,7 @@ use domain::declaration::{Beside, Declared};
 use domain::direction::{Landing, Way, imports_part, imports_test, judged_landing, landing_of};
 use domain::file_imports::FileImport;
 use domain::layers::{Language, Layout, Place, Table, table};
-use domain::outside::{lists, outside as outside_of};
+use domain::outside::{listed_in, lists, outside as outside_of};
 use domain::paths::{join, within};
 use domain::readers::read_of;
 use domain::units::Unit;
@@ -102,14 +102,12 @@ pub(super) fn python<'a>(
             // What an inner layer reads of the code that no check reads, which the direction check lets through, and
             // what a file of any layer does, for the share of its layer that reads it
             if lists(declared) {
+                let mut lands = python_files(&at);
+                if landing_of(&at, places, units).is_none() {
+                    lands.extend(listed_module(declared, &module).unwrap_or_default());
+                }
                 direction.outside.extend(outside_of(
-                    declared,
-                    from,
-                    places,
-                    &path,
-                    line,
-                    &dotted,
-                    &python_files(&at),
+                    declared, from, places, &path, line, &dotted, &lands,
                 ));
             }
             let Some(to) = landing_of(&at, places, units) else {
@@ -244,6 +242,19 @@ pub(crate) fn beside_module<'a>(
         .find(|(name, _)| name == first)
         .map(|(_, directory)| join(directory, &from_root));
     by_unit.and_then(|path| Some((declared.elsewhere(&path)?, path)))
+}
+
+/// The files `module` may be, by its path from the root of the repository, when a part imports it and the whole
+/// repository lists that path in `unchecked` or `moving`: code of the repository outside the part's root, such as a
+/// `scripts/` at the root, which the part has no name for. Only what the declaration lists is read so: where a program
+/// started elsewhere finds a module cannot be told, so a module that is not listed is read as a package still, as in a
+/// project of one stack. `None` for a project of one stack, which looks every module up from the root already.
+pub(crate) fn listed_module(declared: &Declared, module: &[String]) -> Option<Vec<String>> {
+    if declared.home.is_empty() || module.is_empty() {
+        return None;
+    }
+    let files = python_files(&module.join("/"));
+    listed_in(declared, &files).map(|_| files)
 }
 
 /// What an import of the `domain` of `to` takes, and the file of its module, for the rule that lets a

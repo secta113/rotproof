@@ -126,7 +126,10 @@ check of the I/O of the inner layers would too: a file that does I/O it fails, o
 there, is not offered domain, protocol, application or presentation), and fails nothing for it. With paths in \
 unchecked or moving, prints on every run, too, each import from the code of an inner layer into them, which no check \
 reads, so that the I/O hidden in a helper there is seen (inner layers read code outside the layers (not judged)), and \
-fails nothing for it. In Python \
+fails nothing for it. An import by a layer or an entry file of code that no check reads and neither field lists (outside \
+every unit: a TypeScript libs/ beside src/, a Rust crate outside crates/, a directory beside the parts) fails, one \
+finding for each directory it lands in, until moving or unchecked lists it; unchecked may list a path that the \
+project's .gitignore files leave out before it is there (code a build generates). In Python \
 with screens, judges the references between templates ({% extends %}, {% include %}, {% import %} and {% from %} \
 with a literal name, a path from the directory ui of the unit) by the level each file is in, as imports are, and prints \
 on every run that reads a template the template languages and versions it reads them as (templates:); where a unit's pyproject.toml asks for \

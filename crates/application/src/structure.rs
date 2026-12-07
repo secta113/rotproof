@@ -8,7 +8,7 @@ use crate::declaration::{file_roots, read};
 use crate::tree::{Masked, code_files, exactly, files_in};
 use domain::code::is_source;
 use domain::declaration::{DECLARATION, Declared};
-use domain::paths::file_name;
+use domain::paths::{file_name, miswritten};
 use domain::structure::{Seen, declares_units, listed, named, problems as judged};
 use protocol::inbound::TestFiles;
 use protocol::outbound::Tree;
@@ -116,6 +116,18 @@ fn judge(tree: &dyn Tree, declared: &Declared) -> io::Result<(Vec<String>, Optio
         let exact = exactly(tree, &path).map(|_| ());
         seen.named.insert(path, exact);
     }
+    // A path written otherwise than from the root has a finding of its own, and is asked nothing of the tree
+    seen.ignored = declared
+        .unchecked()
+        .filter(|path| miswritten(path).is_none())
+        .filter(|path| seen.named.get(*path).is_some_and(Result::is_err) && tree.ignores(path))
+        .map(str::to_string)
+        .collect();
+    seen.ignored_moving = declared
+        .moving()
+        .filter(|path| miswritten(path).is_none() && tree.ignores(path))
+        .map(str::to_string)
+        .collect();
     // A test is no code of a layer, as the files of Python's `tests/` are none: the rules on code outside the layers
     // and on views never see it. The source files among them are counted, once each, for what `check` says of them
     let mut tests = BTreeSet::new();
@@ -180,7 +192,7 @@ mod tests {
             found,
             [
                 "tools/pyproject.toml is a manifest outside every unit's root: declare the unit whose root is \
-                 tools (root = \"tools\"), or list tools in unchecked in .config/rotproof.toml"
+                 tools (root = \"tools\"), or ask the person whether to list tools in unchecked in .config/rotproof.toml"
             ]
         );
         // The same stray manifest in a project of one unit is no finding
@@ -280,10 +292,8 @@ mod tests {
             [
                 "infrastructure is missing: infrastructure (Infrastructure is there: names are compared exactly, as \
                  Linux and GitHub compare them)",
-                "code outside the layers: Infrastructure (move it into a layer, or list it in unchecked in \
-                 .config/rotproof.toml)",
-                "code outside the layers: scripts (move it into a layer, or list it in unchecked in \
-                 .config/rotproof.toml)",
+                "code outside the layers: Infrastructure (move it into a layer, or list it in moving in .config/rotproof.toml while it goes there, or ask the person whether to list it in unchecked)",
+                "code outside the layers: scripts (move it into a layer, or list it in moving in .config/rotproof.toml while it goes there, or ask the person whether to list it in unchecked)",
             ]
         );
     }

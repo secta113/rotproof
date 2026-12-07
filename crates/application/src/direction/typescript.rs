@@ -5,7 +5,7 @@ use std::io;
 use super::moving::Moving;
 use super::vocabulary::Landings;
 use super::{Direction, layer_files, misread};
-use crate::code::{is_test_module, lands, module_candidates, module_file};
+use crate::code::{is_test_module, lands, module_candidates, module_file, names_code};
 use crate::tree::{entry_files, read_code, resolved};
 use domain::code::{Aliases, Reach, is_source, without_extension};
 use domain::declaration::Declared;
@@ -13,7 +13,7 @@ use domain::definitions::Shape;
 use domain::direction::{Landing, Way, imports_part, imports_test, judged_landing, landing_of};
 use domain::file_imports::FileImport;
 use domain::layers::{Language, Layout, Place};
-use domain::outside::{lists, outside as outside_of};
+use domain::outside::{Unread, lists, outside as outside_of};
 use domain::paths::{join, parent, relative};
 use domain::readers::read_of;
 use domain::text::line_of;
@@ -149,18 +149,33 @@ pub(super) fn typescript<'a>(
             }
             // What an inner layer reads of the code that no check reads, which the direction check lets through, and
             // what a file of any layer does, for the share of its layer that reads it
-            if lists(declared) {
-                direction.outside.extend(outside_of(
-                    declared,
-                    from,
-                    places,
-                    &path,
-                    line,
-                    &specifier,
-                    &module_candidates(&target),
-                ));
-            }
+            let listed = lists(declared)
+                .then(|| {
+                    outside_of(
+                        declared,
+                        from,
+                        places,
+                        &path,
+                        line,
+                        &specifier,
+                        &module_candidates(&target),
+                    )
+                })
+                .flatten();
+            let is_listed = listed.is_some();
+            direction.outside.extend(listed);
             let Some(to) = landing_of(&target, places, units) else {
+                // Code outside every unit, which no check reads: it passes only where the declaration lists it. The
+                // path the import names is judged where no file is, so that code a build generates is told the same
+                // before the build and after it
+                if !is_listed && names_code(tree, &target) {
+                    direction.unread.push(Unread {
+                        file: path.clone(),
+                        line,
+                        import: specifier.clone(),
+                        target: module_file(tree, &target).unwrap_or(target),
+                    });
+                }
                 continue;
             };
             direction

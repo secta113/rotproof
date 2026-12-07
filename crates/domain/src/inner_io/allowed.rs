@@ -208,6 +208,10 @@ pub struct Imported {
     pub shown: String,
     /// The package it needs, as the language compares names
     pub package: String,
+    /// The name it is imported by, when a directory or a file of that name sits at the root of the repository,
+    /// outside the part that imports it: code of the repository, more likely than a package. `None` in a project of
+    /// one stack
+    pub at_root: Option<String>,
 }
 
 /// A package imported by a file of the layer or level `place` of the unit `unit` ("" for the implicit one), for what
@@ -401,6 +405,7 @@ impl Allowlist {
         imported: &[Imported],
     ) -> Vec<Forbidden> {
         let mut packages: BTreeMap<&str, (BTreeSet<usize>, BTreeSet<&str>)> = BTreeMap::new();
+        let mut at_root: BTreeMap<&str, &str> = BTreeMap::new();
         for one in imported
             .iter()
             .filter(|one| !self.allows(unit, place, &one.package))
@@ -408,6 +413,9 @@ impl Allowlist {
             let slot = packages.entry(one.package.as_str()).or_default();
             slot.0.insert(one.line);
             slot.1.insert(&one.shown);
+            if let Some(name) = &one.at_root {
+                at_root.entry(one.package.as_str()).or_insert(name);
+            }
         }
         let whose = of_unit(place, unit);
         let mut packages: Vec<_> = packages.into_iter().collect();
@@ -418,6 +426,12 @@ impl Allowlist {
                 let lines: Vec<usize> = lines.into_iter().collect();
                 let line = lines[0];
                 let shown: Vec<&str> = shown.into_iter().collect();
+                let root = at_root.get(package).map_or(String::new(), |name| {
+                    format!(
+                        " ({name} is at the root of the repository, outside this part: if it is code of the \
+                         repository, add \"{name}\" to unchecked in {DECLARATION}, and no package is imported)"
+                    )
+                });
                 Forbidden {
                     file: path.to_string(),
                     import: package.to_string(),
@@ -425,7 +439,7 @@ impl Allowlist {
                         "{path}:{line}: move the code that needs the package to infrastructure, behind a port the use \
                          case is given, or, when the package does no I/O, ask the person whether to allow it for \
                          {place} (allowed under [dependencies] in {DECLARATION}; an agent never adds it to pass the \
-                         check): imports {}, of the package {package}, which {whose} may not import{}\n{}",
+                         check): imports {}, of the package {package}, which {whose} may not import{}{root}\n{}",
                         shown.join(", "),
                         super::on_lines(&lines),
                         line_text(source, line)

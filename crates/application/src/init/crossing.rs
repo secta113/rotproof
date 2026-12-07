@@ -12,8 +12,8 @@ use crate::declaration::declared;
 use domain::crossing::{
     DAYS_WRITTEN, INDEX_SPELLED, LINKS_FOLLOWED, LOCKED, LOCKED_MOVES, LOCKED_REQUIREMENTS, ONION,
     PACKAGE_FILE_JUDGED, PIN_MATCHES, PORTS_MOVED, PRESENTATION, PRESENTATION_ADDED,
-    RAW_TYPES_FAIL, STRICTER, TEXTS_ON_ONE_LINE, UI_NONE, UI_SPLIT, WORK_LEFT, WORK_STOPPED,
-    crosses, old_paths, retired,
+    RAW_TYPES_FAIL, STRICTER, TEXTS_ON_ONE_LINE, UI_NONE, UI_SPLIT, UNREAD_FAILS, WORK_LEFT,
+    WORK_STOPPED, crosses, old_paths, retired,
 };
 use domain::declaration_upgrade::Fields;
 use domain::layers::{NO_UI, layout};
@@ -144,6 +144,7 @@ pub(super) fn moves(tree: &dyn Tree, declared: &Fields, from: &str, running: &st
         })
     {
         moves.push(format!("protocol: {RAW_TYPES_FAIL}"));
+        moves.push(format!("layers: {UNREAD_FAILS}"));
     }
     // Said to a project whose tree holds a link, as the walk of the files meets it. A tree that cannot be walked is
     // told too: the line is short, and the check says what is wrong with the walk
@@ -543,7 +544,11 @@ mod tests {
 
     #[test]
     fn crossing_the_version_that_judges_raw_types_says_so_to_a_project_with_code_and_to_no_other() {
-        let said = [format!("protocol: {RAW_TYPES_FAIL}")];
+        // And that an import of code no check reads fails, said to the same projects
+        let said = [
+            format!("protocol: {RAW_TYPES_FAIL}"),
+            format!("layers: {UNREAD_FAILS}"),
+        ];
         for stack in ["python", "typescript", "rust"] {
             let declared = fields(&format!("stack = \"{stack}\"\nareas = []\n")).unwrap();
             assert_eq!(

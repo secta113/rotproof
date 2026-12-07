@@ -137,6 +137,17 @@ pub const RAW_TYPES_FAIL: &str = "the protocol layer and its levels write no raw
                                   names a library's own raw type (serde_json::Value, pydantic.JsonValue, \
                                   type-fest.JsonValue)";
 
+/// What crossing [`STRICTER`] asks of a project with code: an import by a layer of code no check reads that neither
+/// `unchecked` nor `moving` lists fails.
+pub const UNREAD_FAILS: &str = "an import by a layer or an entry file of code that no check reads and neither \
+                                unchecked nor moving lists fails now (a TypeScript file outside src/, a Rust crate \
+                                outside crates/, a directory beside the parts), where it passed with no trace: \
+                                `rotproof check` names each directory it lands in, so move what the layers need into \
+                                a layer, or list the directory in moving for code of the project on its way \
+                                there; code that stays out of the layers goes in unchecked, which the person \
+                                decides unless git ignores it (code a build generates, which may be listed before \
+                                the build makes it)";
+
 /// What crossing [`STRICTER`] asks of a project that pins Rotproof, by any of the forms `rotproof check` reads. Said
 /// by the version of the pin and the running one apart, as `rotproof check` names each pin that differs, and edits no
 /// file, as for the lock: a manifest is the project's.

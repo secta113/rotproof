@@ -628,6 +628,26 @@ pub struct Declared {
     /// `unchecked` and `moving` are written and whether the paths they list are there. True for a project of one
     /// stack, and for the first part of a project that declares parts
     pub lists: bool,
+    /// The paths of `unchecked` and of `moving` of the whole repository, whichever part each is given to: the paths
+    /// an import that leaves this part may land in, and pass, as code there is no part's to read. The declaration's own
+    /// for a project of one stack
+    pub everywhere: Everywhere,
+}
+
+/// The paths `unchecked` and `moving` list in the whole repository, as the declaration writes them.
+#[derive(Debug, Clone, Default)]
+pub struct Everywhere {
+    pub unchecked: Vec<String>,
+    pub moving: Vec<String>,
+}
+
+impl Everywhere {
+    fn of(declaration: &Declaration) -> Self {
+        Everywhere {
+            unchecked: declaration.unchecked.clone(),
+            moving: declaration.moving.clone(),
+        }
+    }
 }
 
 impl Declared {
@@ -781,6 +801,7 @@ impl Declared {
             return Err(found);
         }
         Ok(Declared {
+            everywhere: Everywhere::of(&declaration),
             declaration,
             layout: Some(layout),
             units,
@@ -912,7 +933,9 @@ impl Declared {
         }
         // Each part knows the others, so that what it imports of one is told from what it imports of its own
         let besides: Vec<Beside> = views.iter().filter_map(Beside::of).collect();
+        let everywhere = Everywhere::of(&declaration);
         for view in &mut views {
+            view.everywhere = everywhere.clone();
             view.beside = besides
                 .iter()
                 .filter(|other| Some(&other.said) != view.part.as_ref())
@@ -920,6 +943,7 @@ impl Declared {
                 .collect();
         }
         Ok(Declared {
+            everywhere,
             declaration,
             layout: None,
             units: Vec::new(),
@@ -996,6 +1020,7 @@ impl Declared {
             return Err(found);
         }
         Ok(Declared {
+            everywhere: Everywhere::default(),
             declaration,
             layout: None,
             units: Vec::new(),
@@ -1083,6 +1108,18 @@ impl Declared {
     /// [`Declared::is_unchecked`]: a path that holds or sits in a layer switches nothing off.
     pub fn is_moving(&self, path: &str) -> bool {
         self.is_in(self.moving(), path)
+    }
+
+    /// Whether the file at `path` sits in a path the repository lists in `unchecked`, whichever part the path is given
+    /// to, with the same limit as [`Declared::is_unchecked`]: where an import that leaves this part passes.
+    pub fn is_unchecked_anywhere(&self, path: &str) -> bool {
+        self.is_in(compared(&self.everywhere.unchecked), path)
+    }
+
+    /// Whether the file at `path` sits in a path the repository lists in `moving`, whichever part the path is given to,
+    /// as [`Declared::is_unchecked_anywhere`] says of `unchecked`.
+    pub fn is_moving_anywhere(&self, path: &str) -> bool {
+        self.is_in(compared(&self.everywhere.moving), path)
     }
 
     /// Whether the file at `path` sits in one of `listed`, the paths of `unchecked` or of `moving`, leaving out those
@@ -2000,6 +2037,36 @@ absent = {both}
         assert!(
             ui.declaration.areas.is_empty() && ui.declaration.files.as_deref() == Some("2.0.0")
         );
+    }
+
+    #[test]
+    fn a_listed_path_is_one_parts_to_judge_and_every_parts_to_import() {
+        // `libs` is held by no part, so it goes to the first, the Python server; `ui/generated` to the front end
+        let declared = parted(
+            "unchecked = [\"libs\", \"ui/generated\"]\nmoving = [\"old\"]\n\n\
+             [[part]]\nroot = \"api\"\nstack = \"python\"\nui_design = \"none\"\n\n\
+             [[part]]\nroot = \"ui\"\nstack = \"typescript\"\nui_design = \"atomic\"\n",
+        )
+        .unwrap();
+        let [api, ui] = [&declared.parts[0], &declared.parts[1]];
+        assert!(api.is_unchecked("libs/x.ts") && !ui.is_unchecked("libs/x.ts"));
+        assert!(!api.is_unchecked("ui/generated/x.ts") && ui.is_unchecked("ui/generated/x.ts"));
+        // Each part's import passes into either, wherever it is given
+        for part in [api, ui] {
+            assert!(part.is_unchecked_anywhere("libs/x.ts"));
+            assert!(part.is_unchecked_anywhere("ui/generated/x.ts"));
+            assert!(part.is_moving_anywhere("old/x.ts"));
+            assert!(!part.is_unchecked_anywhere("other/x.ts"));
+        }
+        // A project of one stack has its own
+        let one = Declared::new(
+            parse_declaration(
+                "stack = \"python\"\nareas = []\nui_design = \"none\"\nunchecked = [\"libs\"]\n",
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert!(one.is_unchecked_anywhere("libs/x.py") && one.is_unchecked("libs/x.py"));
     }
 
     #[test]

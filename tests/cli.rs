@@ -5268,7 +5268,7 @@ fn the_root_package_of_a_rust_project_holds_its_entry_file_and_no_other_code() {
         let line = format!(
             "code outside the layers: {outside} (move it into a layer: a rule of the program goes in crates/domain, a \
              use case in crates/application, what wires them in crates/composition; src/main.rs is the one file of \
-             the root package's src/ that is no layer; or list it in unchecked in .config/rotproof.toml)"
+             the root package's src/ that is no layer; or list it in moving in .config/rotproof.toml while it goes there, or ask the person whether to list it in unchecked)"
         );
         assert!(said.contains(&line), "{line}:\n{said}");
     }
@@ -5513,7 +5513,8 @@ fn vites_starter_keeps_its_entry_point_and_says_where_the_rest_goes() {
             said.contains(&format!(
                 "code outside the layers: {outside} (move it into a layer: a screen (Vite's App.tsx) goes in \
                  src/ui/pages; a style (index.css, App.css) or an image the UI shows (assets/) in src/ui/atoms; or \
-                 list it in unchecked"
+                 list it in moving in .config/rotproof.toml while it goes there, or ask the person whether to list it \
+                 in unchecked)"
             )),
             "{outside}:\n{said}"
         );
@@ -6157,6 +6158,210 @@ fn check_lists_what_a_rust_inner_layer_depends_on_in_a_path_of_unchecked_or_movi
         ) && said.contains(" imports legacy, in a path of moving\n"),
         "{said}"
     );
+}
+
+#[test]
+fn a_rust_crate_of_a_layer_depends_on_a_crate_outside_crates_only_where_the_declaration_lists_it() {
+    let root = declared("stack = \"rust\"\nareas = [\"a\"]\nui_design = \"none\"\n");
+    let r = root.path();
+    let arg = root_arg(r);
+    assert!(
+        create(&["--root", &arg, "create", "--yes"])
+            .status
+            .success()
+    );
+    write_file(
+        r,
+        "libs/helper/Cargo.toml",
+        "[package]\nname = \"helper\"\n",
+    );
+    write_file(r, "libs/helper/src/lib.rs", "");
+    let manifest = fs::read_to_string(r.join("crates/domain/Cargo.toml")).unwrap();
+    fs::write(
+        r.join("crates/domain/Cargo.toml"),
+        format!("{manifest}\n[dependencies]\nhelper = {{ path = \"../../libs/helper\" }}\n"),
+    )
+    .unwrap();
+    // The crate's own directory, by the dependency of the manifest
+    let said = stdout(&run(&["--root", &arg, "check"]));
+    assert!(
+        said.contains(
+            "the layers import no code that Rotproof does not read and the declaration does not list:\n  \
+             libs/helper: crates/domain/Cargo.toml:"
+        ) && said.contains(" imports helper; "),
+        "{said}"
+    );
+    declare(
+        r,
+        "stack = \"rust\"\nareas = [\"a\"]\nui_design = \"none\"\nunchecked = [\"libs/helper\"]\n",
+    );
+    let said = stdout(&run(&["--root", &arg, "check"]));
+    assert!(!said.contains("does not read"), "{said}");
+    assert!(
+        said.contains(" imports helper, in a path of unchecked\n"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_typescript_import_of_code_outside_src_fails_until_the_declaration_lists_its_directory() {
+    let project = made("typescript", "none");
+    let r = project.path();
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+    plant(
+        r,
+        &[
+            ("libs/helper.ts", "export const h = 1;\n"),
+            ("libs/more/index.ts", "export const m = 1;\n"),
+            ("styles/app.css", "a {}\n"),
+            ("vite.config.ts", "export default {};\n"),
+            (
+                "src/domain/a.ts",
+                "import { h } from '../../libs/helper';\nimport { m } from '../../libs/more';\n\
+                 import '../../styles/app.css';\nimport { api } from '../../generated/api';\n\
+                 export const a = [h, m, api];\n",
+            ),
+        ],
+    );
+    let heading = "the layers import no code that Rotproof does not read and the declaration does not list:\n";
+    let findings = |said: &str| -> Vec<String> {
+        said.split_once(heading)
+            .map(|(_, under)| {
+                under
+                    .lines()
+                    .take_while(|line| line.starts_with("  "))
+                    .map(|line| line.split(';').next().unwrap().to_string())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    // One finding for each directory, the code a build generates by the path the import names; a stylesheet, and a
+    // file nothing imports, are nothing
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert_eq!(
+        findings(&said),
+        [
+            "  generated: src/domain/a.ts:4 imports ../../generated/api",
+            "  libs: src/domain/a.ts:1 imports ../../libs/helper",
+            "  libs/more: src/domain/a.ts:2 imports ../../libs/more",
+        ]
+        .map(String::from),
+        "{said}"
+    );
+    assert!(
+        said.contains("add \"libs\" to moving in .config/rotproof.toml"),
+        "{said}"
+    );
+    // Listed, the code passes as any code of `unchecked` does: an inner layer's import of it is said, and fails nothing
+    let original = fs::read_to_string(r.join(".config/rotproof.toml")).unwrap();
+    assert!(original.contains("\nunchecked = []\n"), "{original}");
+    let list = |paths: &str| {
+        fs::write(
+            r.join(".config/rotproof.toml"),
+            original.replace("\nunchecked = []\n", &format!("\nunchecked = [{paths}]\n")),
+        )
+        .unwrap()
+    };
+    list("\"libs\"");
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert_eq!(
+        findings(&said),
+        ["  generated: src/domain/a.ts:4 imports ../../generated/api".to_string()],
+        "{said}"
+    );
+    plant(r, &[("generated/api.ts", "export const api = 1;\n")]);
+    list("\"libs\", \"generated\"");
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(
+        said.contains("src/domain/a.ts:1 imports ../../libs/helper, in a path of unchecked"),
+        "{said}"
+    );
+}
+
+#[test]
+fn unchecked_lists_code_a_build_generates_and_git_ignores_before_it_is_there() {
+    let project = made("typescript", "none");
+    let r = project.path();
+    plant(
+        r,
+        &[(
+            "src/domain/a.ts",
+            "import { api } from '../../generated/api';\nexport const a = api;\n",
+        )],
+    );
+    let original = fs::read_to_string(r.join(".config/rotproof.toml")).unwrap();
+    let list = |field: &str| {
+        fs::write(
+            r.join(".config/rotproof.toml"),
+            original.replace(
+                &format!("\n{field} = []\n"),
+                &format!("\n{field} = [\"generated\"]\n"),
+            ),
+        )
+        .unwrap()
+    };
+    let gone = |field: &str| format!("{field} lists generated, which does not exist: remove it");
+    // Not ignored, a path that is not there is still one to remove
+    list("unchecked");
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(said.contains(&gone("unchecked")), "{said}");
+    // Ignored, it is code a build generates: listed before the build, as on a fresh checkout, and the import passes
+    let gitignore = fs::read_to_string(r.join(".gitignore")).unwrap();
+    fs::write(r.join(".gitignore"), format!("{gitignore}generated/\n")).unwrap();
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(
+        said.contains("src/domain/a.ts:1 imports ../../generated/api, in a path of unchecked"),
+        "{said}"
+    );
+    // After the build, the same
+    plant(r, &[("generated/api.ts", "export const api = 1;\n")]);
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+    fs::remove_dir_all(r.join("generated")).unwrap();
+    // `moving` is for code of the project that is to go into the layers: what git ignores is not, there or not
+    fs::write(r.join(".config/rotproof.toml"), &original).unwrap();
+    list("moving");
+    let ignored = "moving lists generated, which git ignores: code a build generates is moved into no layer, so take \
+                   it out of moving and list it in unchecked";
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(said.contains(ignored), "{said}");
+    plant(r, &[("generated/api.ts", "export const api = 1;\n")]);
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(said.contains(ignored), "{said}");
+    fs::remove_dir_all(r.join("generated")).unwrap();
+    // Not ignored, a path of `moving` that is not there is one to remove, as before
+    fs::write(r.join(".gitignore"), &gitignore).unwrap();
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(said.contains(&gone("moving")), "{said}");
+    assert!(!said.contains("which git ignores"), "{said}");
+    // A path not from the root is said to be one, and nothing outside the project is asked whether git ignores it
+    for path in ["/tmp/generated", "C:/Users/generated", "../generated"] {
+        fs::write(
+            r.join(".config/rotproof.toml"),
+            original.replace(
+                "\nunchecked = []\n",
+                &format!("\nunchecked = [\"{path}\"]\n"),
+            ),
+        )
+        .unwrap();
+        let (code, said) = checked(r);
+        assert_eq!(code, Some(1), "{path}: {said}");
+        assert!(
+            said.contains(&format!(
+                "unchecked lists \"{path}\": write a path from the root"
+            )),
+            "{path}: {said}"
+        );
+    }
 }
 
 #[test]
@@ -8906,8 +9111,7 @@ fn a_modular_monolith_of_three_units_passes_and_each_new_finding_names_its_unit(
     let (_, found) = structure_findings(r);
     let said = |what: &str| {
         format!(
-            "  code outside the layers: {what} (it is in no unit: move it into a layer of one, or list it in unchecked \
-             in .config/rotproof.toml)"
+            "  code outside the layers: {what} (it is in no unit: move it into a layer of one, or list it in moving in .config/rotproof.toml while it goes there, or ask the person whether to list it in unchecked)"
         )
     };
     assert_eq!(found, format!("{}\n{}", said("helper.py"), said("scripts")));
@@ -8925,8 +9129,7 @@ fn a_modular_monolith_of_three_units_passes_and_each_new_finding_names_its_unit(
     let (_, found) = structure_findings(r);
     assert_eq!(
         found,
-        "  code outside the layers of unit billing: modules/billing/helpers.py (move it into a layer, or list it in \
-         unchecked in .config/rotproof.toml)"
+        "  code outside the layers of unit billing: modules/billing/helpers.py (move it into a layer, or list it in moving in .config/rotproof.toml while it goes there, or ask the person whether to list it in unchecked)"
     );
     let declaration = fs::read_to_string(r.join(".config/rotproof.toml")).unwrap();
     let with_unchecked = |path: &str| {
@@ -8963,7 +9166,7 @@ fn a_modular_monolith_of_three_units_passes_and_each_new_finding_names_its_unit(
     assert_eq!(
         found,
         "  tools/pyproject.toml is a manifest outside every unit's root: declare the unit whose root is tools (root \
-         = \"tools\"), or list tools in unchecked in .config/rotproof.toml"
+         = \"tools\"), or ask the person whether to list tools in unchecked in .config/rotproof.toml"
     );
     write(&with_unchecked("tools"));
     let out = run(&["--root", &root_arg(r), "check"]);
@@ -12167,6 +12370,57 @@ fn a_typescript_project_under_the_root_of_a_part_has_the_same_findings_naming_th
     assert!(!one.contains("part "), "{one}");
 }
 
+#[test]
+fn a_python_part_imports_code_at_the_root_of_the_repository_only_where_the_repository_lists_it() {
+    let project = made("python", "none");
+    let repository = as_part(
+        project.path(),
+        &[
+            "application",
+            "composition",
+            "domain",
+            "infrastructure",
+            "protocol",
+        ],
+        "server",
+        "python",
+        "none",
+    );
+    let r = repository.path();
+    fs::rename(r.join("pyproject.toml"), r.join("server/pyproject.toml")).unwrap();
+    fs::remove_file(r.join("uv.lock")).unwrap();
+    locked(r, &["server"]);
+    fs::rename(r.join("uv.lock"), r.join("server/uv.lock")).unwrap();
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+    plant(
+        r,
+        &[
+            ("scripts/run.py", "x = 1\n"),
+            ("server/domain/a.py", "import scripts.run\n"),
+        ],
+    );
+    // Not listed, it is read as a package, as before, and both findings say what it more likely is
+    let hint = "scripts is at the root of the repository, outside this part: if it is code of the repository, add \
+                \"scripts\" to unchecked in .config/rotproof.toml";
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert_eq!(said.matches(hint).count(), 2, "{said}");
+    // Listed, it is code of the repository that no check reads: no package, and the import is said
+    let declaration = fs::read_to_string(r.join(".config/rotproof.toml")).unwrap();
+    fs::write(
+        r.join(".config/rotproof.toml"),
+        format!("unchecked = [\"scripts\"]\n{declaration}"),
+    )
+    .unwrap();
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(
+        said.contains("server/domain/a.py:1 imports scripts.run, in a path of unchecked"),
+        "{said}"
+    );
+}
+
 /// A Python manifest that pins another Rotproof than this one and lists nothing the code imports.
 const PYTHON_MANIFEST: &str = "[project]\nname = \"x\"\ndependencies = []\n\n[dependency-groups]\ndev = [\"rotproof==0.0.1\"]\n";
 
@@ -12625,7 +12879,6 @@ fn a_typescript_import_that_lands_in_another_part_fails_by_path_and_alias_and_is
         &[
             ("apps/admin/src/domain/x.ts", "export const x = 1;\n"),
             ("apps/admin/legacy/z.ts", "export const z = 1;\n"),
-            ("libs/l.ts", "export const l = 1;\n"),
             (
                 "apps/web/tsconfig.json",
                 "{\"compilerOptions\": {\"baseUrl\": \".\", \"paths\": {\"@admin/*\": [\"../admin/src/*\"]}}}\n",
@@ -12633,7 +12886,7 @@ fn a_typescript_import_that_lands_in_another_part_fails_by_path_and_alias_and_is
             (
                 "apps/web/src/domain/a.ts",
                 "import { x } from '../../../admin/src/domain/x';\nimport { z } from '../../../admin/legacy/z';\n\
-                 import { l } from '../../../../libs/l';\nexport const a = [x, z, l];\n",
+                 export const a = [x, z];\n",
             ),
             (
                 "apps/web/src/application/b.ts",
@@ -13315,6 +13568,47 @@ fn made_in(root: &Path, args: &[&str]) -> (Option<i32>, String, String) {
         stdout(&out),
         String::from_utf8_lossy(&out.stderr).into_owned(),
     )
+}
+
+#[test]
+fn the_front_end_of_a_tauri_app_imports_code_of_no_part_only_where_the_repository_lists_it() {
+    let (_parent, root) = parted(TAURI);
+    let (code, said, _) = made_in(&root, &["--yes", "--install", "release"]);
+    assert_eq!(code, Some(0), "{said}");
+    // `libs/` is in the Rust part's root, and holds code of no Rust part: TypeScript code that no check reads
+    plant(
+        &root,
+        &[
+            ("libs/helper.ts", "export const h = 1;\n"),
+            (
+                "ui/src/domain/d.ts",
+                "import { h } from '../../../libs/helper';\nexport const d = h;\n",
+            ),
+        ],
+    );
+    let (code, said) = checked(&root);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains(
+            "the layers import no code that Rotproof does not read and the declaration does not list:\n  \
+             part ui: libs: ui/src/domain/d.ts:1 imports ../../../libs/helper; "
+        ),
+        "{said}"
+    );
+    // Listed, the path is the Rust part's, which holds it, and the import of the front end passes all the same
+    let declaration = fs::read_to_string(root.join(".config/rotproof.toml")).unwrap();
+    let listed = if declaration.contains("\nunchecked = []\n") {
+        declaration.replace("\nunchecked = []\n", "\nunchecked = [\"libs\"]\n")
+    } else {
+        format!("unchecked = [\"libs\"]\n{declaration}")
+    };
+    fs::write(root.join(".config/rotproof.toml"), listed).unwrap();
+    let (code, said) = checked(&root);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(
+        said.contains("ui/src/domain/d.ts:1 imports ../../../libs/helper, in a path of unchecked"),
+        "{said}"
+    );
 }
 
 #[test]
