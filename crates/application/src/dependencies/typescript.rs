@@ -25,6 +25,7 @@ use super::{
 };
 use crate::code::lands;
 use crate::direction::layer_files;
+use crate::direction::typescript::packages_beside;
 use crate::tree::{code_files, entry_files, read_code};
 use domain::code::{Aliases, Package, Reach, is_source};
 use domain::declaration::Declared;
@@ -35,17 +36,25 @@ use domain::paths::{join, within};
 use domain::units::{Unit, declared_roots};
 use protocol::outbound::{Parsers, Tree};
 
+/// The packages of units that an import may be of: this part's, whose aliases also say where a path lands, and those of
+/// the parts beside it, which no path of this part leads to.
+struct Known<'a> {
+    aliases: &'a Aliases,
+    beside: &'a [Aliases],
+}
+
 /// What an import needs, from the file at `path` of the unit whose manifest is in `directory`: where it lands says what
 /// it is, as the direction check reads it.
 fn needs(
     tree: &dyn Tree,
-    aliases: &Aliases,
+    known: &Known,
     units: &[Unit],
     listing: &Listing,
     directory: &str,
     path: &str,
     from: &str,
 ) -> Needs {
+    let Known { aliases, beside } = known;
     let of = |package: &Package| {
         if package.root == directory {
             return Needs::Nothing;
@@ -65,11 +74,18 @@ fn needs(
             }
             _ => Needs::Nothing,
         },
-        Reach::At(None) => match specifier(from) {
-            Specifier::Neither => Needs::Nothing,
-            Specifier::Bare(name) if listing.find(&name, &ALL).is_none() => Needs::Nothing,
-            Specifier::Bare(name) | Specifier::Package(name) => Needs::Package(name, None),
-        },
+        Reach::At(None) => {
+            // The package of a unit of another part is code of that part, whatever it exports: none is needed for it,
+            // and a dependency the manifest lists by its name is used by it
+            if let Some((package, _)) = beside.iter().find_map(|other| other.package_of(from)) {
+                return Needs::Beside(package.name.clone());
+            }
+            match specifier(from) {
+                Specifier::Neither => Needs::Nothing,
+                Specifier::Bare(name) if listing.find(&name, &ALL).is_none() => Needs::Nothing,
+                Specifier::Bare(name) | Specifier::Package(name) => Needs::Package(name, None),
+            }
+        }
         // The package is a unit's, and the direction check says what is wrong with the subpath
         Reach::Unlisted { .. } | Reach::Missing { .. } => aliases
             .package_of(from)
@@ -107,6 +123,11 @@ pub(super) fn typescript(
     };
     let roots = declared_roots(units);
     let aliases = parsers.typescript_aliases(tree, &declared.home, &roots)?;
+    let beside = packages_beside(tree, parsers, declared)?;
+    let known = Known {
+        aliases: &aliases,
+        beside: &beside,
+    };
     let nothing = Listing::default();
     // The files that are moving, for the packages they import alone: no manifest is compared with them, as none is with
     // the code outside the layers
@@ -129,7 +150,7 @@ pub(super) fn typescript(
             for (line, import) in parsers.typescript(&source, path).imports {
                 let needed = needs(
                     tree,
-                    &aliases,
+                    &known,
                     units,
                     own,
                     unit.manifest_dir(),
@@ -147,7 +168,7 @@ pub(super) fn typescript(
         Ask::Moving(moving) => return Ok(only_moving(moved(moving)?)),
         Ask::Whole(moving) => moving,
     };
-    let moved_by = by_manifest(moved(moving)?);
+    let mut moved_by = by_manifest(moved(moving)?);
     let mut files: Vec<(String, String)> = layer_files(
         tree,
         layout,
@@ -191,13 +212,24 @@ pub(super) fn typescript(
         for (line, import) in parsers.typescript(&source, path).imports {
             let needed = needs(
                 tree,
-                &aliases,
+                &known,
                 units,
                 own,
                 unit.manifest_dir(),
                 path,
                 &import.specifier,
             );
+            // Counted with what the code that is moving imports: a use of a dependency the manifest lists, and no
+            // package the manifest must list
+            if let Some(credit) = needed.credit(
+                path,
+                line,
+                import.specifier.clone(),
+                layout.is_test_file(path),
+            ) {
+                moved_by.entry(manifest.clone()).or_default().push(credit);
+                continue;
+            }
             let Some((used, _)) =
                 needed.used(path, line, import.specifier, layout.is_test_file(path))
             else {

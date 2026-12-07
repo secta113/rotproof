@@ -42,7 +42,9 @@ pub fn problems(
     )?;
     for (path, source, _) in files {
         let reads = match layout.language {
-            Language::Python => in_python(&parsers.python(&source, &path).uses),
+            Language::Python => {
+                in_python(&parsers.python(&source, declared.in_project(&path)).uses)
+            }
             Language::TypeScript => in_typescript(&parsers.typescript(&source, &path).uses),
             Language::Rust => in_rust(&source),
         };

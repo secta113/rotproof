@@ -684,6 +684,19 @@ impl Declared {
         ((!own || holder.home.len() > self.home.len()) && same_stack).then_some(holder)
     }
 
+    /// `path`, from the root of the repository, as the project this is the view of reads it: from where the project
+    /// starts. A part is a project that starts at its root, so a Python file of it is the module its path from there
+    /// says (`apps/web/domain/m.py` is `domain.m`), and the file is read under that path, whatever the check. The path
+    /// itself for a project of one stack, and for one that is not under `home`.
+    pub fn in_project<'p>(&self, path: &'p str) -> &'p str {
+        if self.home.is_empty() {
+            return path;
+        }
+        path.strip_prefix(self.home.as_str())
+            .and_then(|rest| rest.strip_prefix('/'))
+            .unwrap_or(path)
+    }
+
     /// A project that starts at `home` and holds the parts at `inner` inside it, read as a project of one stack.
     fn of_one(
         declaration: Declaration,
@@ -1918,6 +1931,12 @@ absent = {both}
             (rust.said_of(), ui.said_of()),
             ("part .: ".into(), "part ui: ".into())
         );
+        // A part is a project that starts at its root: a path is read from there, and one it does not hold as it is
+        assert_eq!(ui.in_project("ui/src/domain/a.py"), "src/domain/a.py");
+        assert_eq!(ui.in_project("uix/a.py"), "uix/a.py");
+        assert_eq!(ui.in_project("ui"), "ui");
+        assert_eq!(rust.in_project("ui/src/domain/a.py"), "ui/src/domain/a.py");
+        assert_eq!(declared.in_project("ui/a.py"), "ui/a.py");
         // What the declaration keeps at the top is every part's
         assert!(
             ui.declaration.areas.is_empty() && ui.declaration.files.as_deref() == Some("2.0.0")

@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::io;
 
-use crate::declaration::read;
+use crate::declaration::{file_roots, read};
 use crate::tree::{Masked, code_files, exactly, files_in};
 use domain::code::is_source;
 use domain::declaration::{DECLARATION, Declared};
@@ -56,6 +56,16 @@ pub fn problems(tree: &dyn Tree) -> io::Result<Structure> {
             });
         }
     };
+    // A part cannot start at a file: nothing under it can be read, so the code of no part is, as when the declaration
+    // cannot be
+    let files = file_roots(tree, &declared);
+    if !files.is_empty() {
+        return Ok(Structure {
+            found: files,
+            areas,
+            ..Structure::default()
+        });
+    }
     if !declared.has_layers() {
         return Ok(Structure {
             found: Vec::new(),

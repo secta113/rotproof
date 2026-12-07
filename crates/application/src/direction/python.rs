@@ -66,7 +66,7 @@ pub(super) fn python<'a>(
         let Some(source) = read_code(tree, &path, "imports", &mut direction.problems)? else {
             continue;
         };
-        let read = parsers.python(&source, &path);
+        let read = parsers.python(&source, declared.in_project(&path));
         if let Some((line, why)) = read.error {
             direction
                 .problems
@@ -175,7 +175,7 @@ fn read_moving<'a>(
         let Some(source) = read_code(tree, &path, "imports", &mut Vec::new())? else {
             continue;
         };
-        for (_, module) in parsers.python(&source, &path).imports {
+        for (_, module) in parsers.python(&source, declared.in_project(&path)).imports {
             let (target, _) = path_of(&module, imported, &declared.home);
             let at = resolver.of(&target);
             moving.imports(

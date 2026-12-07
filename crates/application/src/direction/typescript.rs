@@ -208,7 +208,7 @@ pub(super) fn typescript<'a>(
 /// The packages of the units of the TypeScript parts beside this one, which a specifier that names no package of this
 /// part's units may be of: read only when some part beside has a unit that is declared, as the implicit unit of a part
 /// is no package.
-fn packages_beside(
+pub(crate) fn packages_beside(
     tree: &dyn Tree,
     parsers: &dyn Parsers,
     declared: &Declared,

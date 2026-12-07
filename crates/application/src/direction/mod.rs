@@ -6,7 +6,7 @@ mod moving;
 pub(crate) mod python;
 pub(crate) mod rust;
 mod templates;
-mod typescript;
+pub(crate) mod typescript;
 mod vocabulary;
 
 use std::io;

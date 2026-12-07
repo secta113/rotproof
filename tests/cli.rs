@@ -12772,6 +12772,225 @@ fn a_python_module_that_lands_in_another_part_fails_once_and_is_no_package() {
     assert_eq!(said.matches(NOT_OF_ANOTHER).count(), 2, "{said}");
 }
 
+/// What `rotproof approve` is given to keep the import of `file` named `import`, for a reason.
+fn approve_import(r: &Path, file: &str, import: &str) {
+    let out = approve_with_git(
+        r,
+        Some("[user]\n\tname = Someone\n"),
+        &[file, import, "--reason", "kept until the two are one part"],
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn a_python_dependency_on_another_part_is_used_by_an_import_of_it_that_is_approved_and_is_not_required()
+ {
+    // The root part holds a Python project, `tools` is a part inside it, and `import tools.domain.x` lands there
+    let nested = made("python", "none");
+    let repository = as_part(nested.path(), &[], ".", "python", "none");
+    let r = repository.path();
+    for layer in [
+        "application",
+        "composition",
+        "domain",
+        "infrastructure",
+        "protocol",
+    ] {
+        copy_all(&nested.path().join(layer), &r.join("tools").join(layer));
+    }
+    plant(
+        r,
+        &[
+            (
+                ".config/rotproof.toml",
+                &parts_declaration(
+                    "[[part]]\nroot = \".\"\nstack = \"python\"\nui_design = \"none\"\n\n\
+                     [[part]]\nroot = \"tools\"\nstack = \"python\"\nui_design = \"none\"\n",
+                ),
+            ),
+            ("tools/domain/x.py", "x = 1\n"),
+            ("domain/o.py", "import tools.domain.x\n"),
+        ],
+    );
+    locked(r, &["tools"]);
+    fs::copy(r.join("uv.lock"), r.join("tools/uv.lock")).unwrap();
+    let manifest =
+        |dependencies: &str| format!("[project]\nname = \"x\"\ndependencies = [{dependencies}]\n");
+    let unused = "lists the dependency tools, which no code imports";
+    // Not listed: the import is no package, so the manifest is not asked to list it, and it is said once
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert_eq!(said.matches(NOT_OF_ANOTHER).count(), 1, "{said}");
+    assert!(!said.contains("does not list it"), "{said}");
+    // Listed, as a path dependency lists the part: the import is a use of it, approved or not
+    fs::write(r.join("pyproject.toml"), manifest("\"tools\"")).unwrap();
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(!said.contains(unused), "{said}");
+    approve_import(r, "domain/o.py", "tools.domain.x");
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(!said.contains(unused), "{said}");
+    // A distribution that the declaration maps the module to is the one used
+    fs::write(r.join("pyproject.toml"), manifest("\"acme-tools\"")).unwrap();
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains("lists the dependency acme-tools, which no code imports"),
+        "{said}"
+    );
+    let declaration = fs::read_to_string(r.join(".config/rotproof.toml")).unwrap();
+    fs::write(
+        r.join(".config/rotproof.toml"),
+        declaration.replace(
+            "[[part]]\nroot = \".\"\nstack = \"python\"\nui_design = \"none\"\n",
+            "[[part]]\nroot = \".\"\nstack = \"python\"\nui_design = \"none\"\n\n\
+             [part.dependencies.imports]\ntools = \"acme-tools\"\n",
+        ),
+    )
+    .unwrap();
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+    // What no import of any kind uses is still unused, and a package that is needed still is
+    fs::write(r.join("domain/o.py"), "x = 1\n").unwrap();
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains("lists the dependency acme-tools, which no code imports"),
+        "{said}"
+    );
+    fs::write(r.join("domain/o.py"), "import requests\n").unwrap();
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains("imports requests, which needs the package requests"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_typescript_dependency_on_the_package_of_a_unit_of_another_part_is_used_by_an_import_of_it_and_is_not_required()
+ {
+    let project = made("typescript", "none");
+    let repository = side_by_side(
+        project.path(),
+        &["src"],
+        ["apps/web", "apps/admin"],
+        "typescript",
+        "none",
+    );
+    let r = repository.path();
+    fs::write(
+        r.join(".config/rotproof.toml"),
+        parts_declaration(
+            "[[part]]\nroot = \"apps/web\"\nstack = \"typescript\"\nui_design = \"none\"\n\n\
+             [[part.unit]]\nname = \"web\"\npath = \"apps/web/src\"\nroot = \"apps/web\"\n\n\
+             [[part]]\nroot = \"apps/admin\"\nstack = \"typescript\"\nui_design = \"none\"\n\n\
+             [[part.unit]]\nname = \"admin\"\npath = \"apps/admin/src\"\nroot = \"apps/admin\"\n",
+        ),
+    )
+    .unwrap();
+    let manifest = |name: &str, dependencies: &str| {
+        format!(
+            "{{ \"name\": \"{name}\", \"private\": true, \"dependencies\": {{ {dependencies} }} }}\n"
+        )
+    };
+    plant(
+        r,
+        &[
+            ("apps/admin/package.json", &manifest("@acme/admin", "")),
+            ("apps/web/package.json", &manifest("@acme/web", "")),
+            ("apps/admin/src/domain/x.ts", "export const x = 1;\n"),
+            (
+                "apps/web/src/domain/a.ts",
+                "import { x } from '@acme/admin/src/domain/x';\nexport const a = x;\n",
+            ),
+        ],
+    );
+    let unused = "lists the dependency @acme/admin, which no code imports";
+    // Not listed: the package is code of another part, no package of npm, so the manifest is not asked to list it
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert_eq!(said.matches(NOT_OF_ANOTHER).count(), 1, "{said}");
+    assert!(!said.contains("does not list"), "{said}");
+    // Listed: the import is a use of it, approved or not
+    plant(
+        r,
+        &[(
+            "apps/web/package.json",
+            &manifest("@acme/web", "\"@acme/admin\": \"*\""),
+        )],
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(!said.contains(unused), "{said}");
+    approve_import(r, "apps/web/src/domain/a.ts", "@acme/admin/src/domain/x");
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+    // Listed and imported by nothing, it is unused, and a package of npm that is needed is still required
+    plant(
+        r,
+        &[(
+            "apps/web/src/domain/a.ts",
+            "import left from 'left-pad';\nexport const a = left;\n",
+        )],
+    );
+    let (_, said) = checked(r);
+    assert!(said.contains(unused), "{said}");
+    assert!(
+        said.contains("imports left-pad, which needs the package left-pad"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_rust_dependency_on_a_crate_of_another_part_is_no_unused_dependency_once_approved() {
+    let rust = made("rust", "none");
+    let repository = as_part(rust.path(), &[], ".", "rust", "none");
+    let r = repository.path();
+    copy_all(&rust.path().join("crates"), &r.join("tools/crates"));
+    copy_all(&rust.path().join("src"), &r.join("tools/src"));
+    fs::copy(rust.path().join("Cargo.toml"), r.join("tools/Cargo.toml")).unwrap();
+    fs::write(
+        r.join(".config/rotproof.toml"),
+        parts_declaration(
+            "[[part]]\nroot = \".\"\nstack = \"rust\"\nui_design = \"none\"\n\n\
+             [[part]]\nroot = \"tools\"\nstack = \"rust\"\nui_design = \"none\"\n",
+        ),
+    )
+    .unwrap();
+    for (dir, name) in [("crates", "domain"), ("tools/crates", "tools_domain")] {
+        fs::write(
+            r.join(dir).join("domain/Cargo.toml"),
+            format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\npublish = false\n"),
+        )
+        .unwrap();
+    }
+    fs::write(
+        r.join("crates/application/Cargo.toml"),
+        "[package]\nname = \"application\"\nversion = \"0.1.0\"\nedition = \"2024\"\npublish = false\n\n\
+         [dependencies]\ntools_domain = { path = \"../../tools/crates/domain\" }\n",
+    )
+    .unwrap();
+    fs::write(
+        r.join("crates/application/src/lib.rs"),
+        "use tools_domain as _;\n",
+    )
+    .unwrap();
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert_eq!(said.matches(NOT_OF_ANOTHER).count(), 1, "{said}");
+    approve_import(r, "crates/application/Cargo.toml", "tools_domain");
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(!said.contains("lists the dependency"), "{said}");
+}
+
 #[test]
 fn a_rust_crate_that_depends_on_a_crate_of_another_part_fails_and_the_sizes_still_read() {
     let rust = made("rust", "none");
@@ -12838,4 +13057,160 @@ fn a_rust_crate_that_depends_on_a_crate_of_another_part_fails_and_the_sizes_stil
     assert!(!said.contains("lists the dependency other"), "{said}");
     let out = run(&["--root", &root_arg(r), "sizes"]);
     assert_eq!(out.status.code(), Some(0), "{}", stdout(&out));
+}
+
+#[test]
+fn a_part_whose_root_is_a_file_is_named_with_the_reason_and_the_code_of_no_part_is_read() {
+    for (stack, ui) in [("typescript", "none"), ("python", "none"), ("rust", "none")] {
+        let repository = tempfile::tempdir().unwrap();
+        let r = repository.path();
+        plant(
+            r,
+            &[
+                (
+                    ".config/rotproof.toml",
+                    &parts_declaration(&format!(
+                        "[[part]]\nroot = \"web\"\nstack = \"{stack}\"\nui_design = \"{ui}\"\n\n\
+                         [[part]]\nroot = \"tools/inner\"\nstack = \"{stack}\"\nui_design = \"{ui}\"\n"
+                    )),
+                ),
+                ("web", "not a directory\n"),
+                ("tools", "nor is this\n"),
+            ],
+        );
+        point_at_the_guide(r);
+        let (code, said) = checked(r);
+        assert_eq!(code, Some(1), "{stack}: {said}");
+        // The path and the part, in the words of the other reasons a declaration is refused for, one for each part
+        for line in [
+            ".config/rotproof.toml: part web: root \"web\" is a file, not a directory: a part starts at a directory",
+            ".config/rotproof.toml: part tools/inner: root \"tools/inner\" is in tools, which is a file, not a directory: a part starts at a directory",
+        ] {
+            assert!(said.contains(line), "{stack}: {line}: {said}");
+        }
+        assert!(
+            said.contains("the tree matches .config/rotproof.toml:\n"),
+            "{said}"
+        );
+        // Nothing is said of layers, which no part has to read
+        assert!(!said.contains("is missing"), "{said}");
+        // A command that reads the parts says the same and exits 2, as it does for a declaration it cannot read
+        let out = run(&["--root", &root_arg(r), "sizes"]);
+        assert_eq!(out.status.code(), Some(2), "{stack}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(
+                ".config/rotproof.toml: part web: root \"web\" is a file, not a directory"
+            ),
+            "{stack}: {}{}",
+            stdout(&out),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        // A root that is not there is no file: it says what is missing, as before
+        fs::remove_file(r.join("web")).unwrap();
+        fs::remove_file(r.join("tools")).unwrap();
+        let (code, said) = checked(r);
+        assert_eq!(code, Some(1), "{stack}: {said}");
+        assert!(!said.contains("is a file"), "{said}");
+        assert!(said.contains("part web: "), "{stack}: {said}");
+    }
+}
+
+// --- Parts: the module of a Python file ---
+
+/// A repository whose Python project is one unit, `svc`, at `home`/`svc` ("" for the root of the repository): as a
+/// project of one stack when `home` is empty, as the part `home` otherwise. Its layers are made, its manifests are the
+/// unit's and the project's, and its lock file is at `home`.
+fn python_unit_at(home: &str) -> tempfile::TempDir {
+    let project = made("python", "none");
+    let repository = tempfile::tempdir().unwrap();
+    let r = repository.path();
+    copy_all(project.path(), r);
+    let unit = if home.is_empty() {
+        "svc".to_string()
+    } else {
+        format!("{home}/svc")
+    };
+    for layer in [
+        "application",
+        "composition",
+        "domain",
+        "infrastructure",
+        "protocol",
+    ] {
+        let to = r.join(&unit).join(layer);
+        fs::create_dir_all(to.parent().unwrap()).unwrap();
+        fs::rename(r.join(layer), to).unwrap();
+    }
+    fs::remove_file(r.join("pyproject.toml")).unwrap();
+    fs::remove_file(r.join("uv.lock")).unwrap();
+    locked(r, &[home, &unit]);
+    if !home.is_empty() {
+        fs::rename(r.join("uv.lock"), r.join(home).join("uv.lock")).unwrap();
+    }
+    let top = format!(
+        "areas = []\nfiles = \"{}\"\ndeclined = []\n",
+        env!("CARGO_PKG_VERSION")
+    );
+    let declaration = if home.is_empty() {
+        format!(
+            "stack = \"python\"\nui_design = \"none\"\n{top}\n[[unit]]\nname = \"svc\"\npath = \"svc\"\n"
+        )
+    } else {
+        format!(
+            "{top}\n[[part]]\nroot = \"{home}\"\nstack = \"python\"\nui_design = \"none\"\n\n\
+             [[part.unit]]\nname = \"svc\"\npath = \"{unit}\"\n"
+        )
+    };
+    fs::write(r.join(".config/rotproof.toml"), declaration).unwrap();
+    repository
+}
+
+#[test]
+fn a_python_file_of_a_part_is_a_module_from_the_root_of_the_part_as_in_a_project_of_one_stack() {
+    let sources = [
+        // Valid Python inside a unit: a relative import from `domain` to `infrastructure`, which the table forbids
+        // and, above the top package of a project, which Python fails on, one that imports nothing
+        (
+            "svc/domain/m.py",
+            "from ..infrastructure.outbound import z\nfrom ..infrastructure import outbound\nfrom ... import w\n",
+        ),
+        ("svc/infrastructure/outbound/z.py", "x = 1\n"),
+    ];
+    let one = python_unit_at("");
+    plant(one.path(), &sources);
+    let (code, one_said) = checked(one.path());
+    assert_eq!(code, Some(1), "{one_said}");
+    assert!(
+        one_said.contains("  svc/domain/m.py:1: imports svc.infrastructure.outbound.z"),
+        "{one_said}"
+    );
+    assert!(
+        one_said.contains("  svc/domain/m.py:2: imports svc.infrastructure.outbound"),
+        "{one_said}"
+    );
+    assert!(!one_said.contains("m.py:3"), "{one_said}");
+    let part = python_unit_at("apps/web");
+    let moved: Vec<(String, &str)> = sources
+        .iter()
+        .map(|(path, text)| (format!("apps/web/{path}"), *text))
+        .collect();
+    let moved: Vec<(&str, &str)> = moved.iter().map(|(p, t)| (p.as_str(), *t)).collect();
+    plant(part.path(), &moved);
+    let (code, part_said) = checked(part.path());
+    assert_eq!(code, Some(1), "{part_said}");
+    assert_eq!(
+        without_the_part(&part_said, "apps/web", "apps/web/"),
+        one_said
+    );
+    // What `rotproof sizes` reads of the imports is the same, as the part's table
+    let sizes_of = |r: &Path| stdout(&run(&["--root", &root_arg(r), "sizes"]));
+    let (one_sizes, part_sizes) = (sizes_of(one.path()), sizes_of(part.path()));
+    assert_eq!(
+        part_sizes
+            .replace("part apps/web:\n", "")
+            .replace("apps/web/", ""),
+        one_sizes,
+        "{part_sizes}"
+    );
+    assert!(one_sizes.contains("imports"), "{one_sizes}");
 }

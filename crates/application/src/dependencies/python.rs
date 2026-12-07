@@ -69,9 +69,11 @@ impl Imports<'_> {
         };
         let (target, _) = path_of(module, &self.imported, &self.home);
         let at = self.resolver.of(&target);
-        // Code of another part is no package: the direction check says it is not imported, once
+        // Code of another part is no package, so none is needed for it: the direction check says it is not imported,
+        // once. A manifest that lists the distribution named for it (a path dependency on the part) is not left
+        // unused by an import that is approved
         if beside_module(self.declared, &self.imported, module, &at).is_some() {
-            return Needs::Nothing;
+            return Needs::Beside(distribution_of(module, self.mapped).0);
         }
         if let Some(landing) = landing_of(&at, self.places, self.units) {
             let to = match landing {
@@ -185,7 +187,7 @@ pub(super) fn python(
         }
         Ask::Whole(moving) => moving,
     };
-    let moved_by = by_manifest(moved(tree, parsers, layout, units, &imports, moving)?);
+    let mut moved_by = by_manifest(moved(tree, parsers, layout, units, &imports, moving)?);
     let mut files: Vec<File> = Vec::new();
     let package_files = package_files(tree, layout, &table(), units)?;
     let others = entry_files(tree, &entries).into_iter().chain(
@@ -230,13 +232,19 @@ pub(super) fn python(
         let Some(source) = read_code(tree, &file.path, "imports", &mut Vec::new())? else {
             continue;
         };
-        for (line, module) in parsers.python(&source, &file.path).imports {
-            let Some((used, guess)) = imports.needs(&file.path, unit, &module).used(
-                &file.path,
-                line,
-                module.join("."),
-                file.test,
-            ) else {
+        for (line, module) in parsers
+            .python(&source, declared.in_project(&file.path))
+            .imports
+        {
+            let needed = imports.needs(&file.path, unit, &module);
+            // Counted with what the code that is moving imports: a use of a dependency the manifest lists, and no
+            // package the manifest must list
+            if let Some(credit) = needed.credit(&file.path, line, module.join("."), file.test) {
+                moved_by.entry(manifest.clone()).or_default().push(credit);
+                continue;
+            }
+            let Some((used, guess)) = needed.used(&file.path, line, module.join("."), file.test)
+            else {
                 continue;
             };
             if let Some(guess) = guess {
@@ -303,7 +311,10 @@ fn moved(
         let Some(source) = read_code(tree, path, "imports", &mut Vec::new())? else {
             continue;
         };
-        for (line, module) in parsers.python(&source, path).imports {
+        for (line, module) in parsers
+            .python(&source, imports.declared.in_project(path))
+            .imports
+        {
             if let Some((used, _)) =
                 imports
                     .needs(path, unit, &module)

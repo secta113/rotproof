@@ -73,9 +73,29 @@ enum Needs {
     Unit(String, String),
     /// A package, by its name and, when the declaration did not map it (Python), the first part of the import
     Package(String, Option<String>),
+    /// Code of another part, which the direction check says is not to be imported: no package, so the manifest need not
+    /// list it, but when it lists the dependency of this name the import is a use of it, so that an import kept for a
+    /// reason does not leave the dependency unused
+    Beside(String),
 }
 
 impl Needs {
+    /// The use of a dependency the manifest may list that an import of code of another part is, as [`Needs::used`]
+    /// makes one of what the manifest must list: only a dependency that is listed is used by it, and none is missing.
+    fn credit(&self, file: &str, line: usize, shown: String, test: bool) -> Option<Use> {
+        let Needs::Beside(package) = self else {
+            return None;
+        };
+        Some(Use {
+            file: file.to_string(),
+            line,
+            shown,
+            package: package.clone(),
+            test,
+            unit: None,
+        })
+    }
+
     /// The import at `line` of `file`, shown as `shown`, as a use, with the first part of the import when it is only
     /// taken to be of the package; `None` when it needs nothing.
     fn used(
@@ -86,7 +106,7 @@ impl Needs {
         test: bool,
     ) -> Option<(Use, Option<String>)> {
         let (package, unit, guess) = match self {
-            Needs::Nothing => return None,
+            Needs::Nothing | Needs::Beside(_) => return None,
             Needs::Unit(package, name) => (package, Some(name), None),
             Needs::Package(package, guess) => (package, None, guess),
         };

@@ -1377,6 +1377,14 @@ says. The `[[part]]` tables come last in the file, as `[[unit]]` tables do: a ke
   `package.json`) and the `tsconfig*.json` files that give the aliases, the lock file and the virtual environment of
   Python, the `tests/` of Python, the bare module names a Python import starts with, and the `.venv` its message
   looks in. A Rust crate's workspace is found as Cargo finds it, from the crate up to the root of the repository.
+  The module a Python file is, which a relative import starts from, is its path from the part's root, in every check
+  (`apps/web/domain/m.py` of the part `apps/web` is `domain.m`, and, in its unit `svc`, `apps/web/svc/domain/m.py` is
+  `svc.domain.m`): a relative import that climbs above the top package imports nothing there, as in a project of one
+  stack.
+- **A root that is a file:** a part starts at a directory. A `root` that is a file, or that lies in one, fails the
+  declaration as the other reasons do (`.config/rotproof.toml: part web: root "web" is a file, not a directory: ...`,
+  `rotproof check` under the tree and the other commands that read the parts with exit 2), and the code of no part is
+  read until it is written again. A `root` that is not there is no such failure: the layers it lacks are missing.
 - **Parts nest:** a part may lie inside another (`ui` inside `.`), and a part reads nothing inside the `root` of a part
   inside it, as a unit does not: the code files there are no code outside the layers of the outer part, no layer of it
   holds them, and no check of it reads them. A path inside such a part that `unchecked` or `moving` names is still
@@ -1426,18 +1434,23 @@ says. The `[[part]]` tables come last in the file, as `[[unit]]` tables do: a ke
   both directions. How the landing is told, by stack:
   - **TypeScript:** the path the specifier resolves to, as for an import of a place: a relative path, an alias of the
     part's own `tsconfig` that leads out of it, or the package of a `[[part.unit]]` of another part by its name
-    (`exports` followed). A package of no unit is a package of npm, as it is in a project of one stack.
+    (`exports` followed). A package of no unit is a package of npm, as it is in a project of one stack. The package
+    of a unit of another part, named by an import, is no package of npm either: the dependencies check does not ask the
+    manifest to list it, and a dependency the manifest lists by that name is used by the import.
   - **Python:** the path the module is looked up at from the part's root (a part inside this one by its path; a unit of
     this part by the name of its directory); else, when the first name is that of a unit of another part, the path in
     the directory that holds that unit. A name this part has is its own, whatever another part has. Such a module is no
     package: the dependencies check and the allowlist of the inner layers do not ask for it, so it is said once, as an
-    import of another part. A module is not looked up from the root of the repository, where a program started there
+    import of another part. A manifest that lists the part as a dependency (a path dependency, by the distribution
+    named like the first name of the module, or the one `imports` under `[dependencies]` maps it to) does not leave it
+    unused: the import is a use of it, whether the import is approved or not. A module is not looked up from the root of the repository, where a program started there
     would find it: which directories Python looks in is set where the program starts, which Rotproof does not read, so
     a module of a part beside this one, named by its path from the root (`import apps.admin.domain.x`), is a package,
     as it is in a project of one stack.
   - **Rust:** the path a crate's dependency comes from, directly or through its workspace, which Rotproof finds as
     Cargo does, the nearest `[workspace]` above the crate with no regard to parts. `rotproof sizes` and the dependencies
-    check read the dependency as they read any other.
+    check read the dependency as they read any other: the crate is named by the code that uses it, so a dependency whose
+    import is approved is no unused dependency.
 
   It is judged before the place the import lands in, so a path in `unchecked` or `moving` that lies inside another part
   is no way out, and the import is no read of code outside the layers. An import that lands in a path no part holds (a

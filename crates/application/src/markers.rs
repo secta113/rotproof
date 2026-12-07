@@ -48,7 +48,12 @@ pub fn problems(
             continue;
         };
         read += 1;
-        let comments = comments(parsers, layout.language, &source, &path);
+        // A Python file is read under its path from the project's root, as every check reads it, so it is read once
+        let read_as = match layout.language {
+            Language::Python => declared.in_project(&path),
+            Language::TypeScript | Language::Rust => &path,
+        };
+        let comments = comments(parsers, layout.language, &source, read_as);
         for line in in_file(&path, &source, &comments, declared.todo_link) {
             found.markers.add(line);
         }
