@@ -15,7 +15,8 @@
   too, in the places the stack looks for code, as does a path that is no layer only where the stack says (`tests/`).
   `unchecked` and `moving` keep code out of the check, never a unit. A `{manifest}` belongs to the unit whose `root` holds its directory; the one at the root of
   the project, one in a layer and one in a path of `unchecked` or `moving` are not counted, and any other fails: declare the unit
-  whose root it is, or list its directory in `unchecked` (or in `moving`, for code that is to go into a layer).
+  whose root it is, list its directory in `moving` when it is code that is to go into a layer, or ask the person
+  whether to list it in `unchecked`.
 - **A unit imports only the layers of its own unit, by the table, and no other unit unless it is shared.** A shared
   unit may be imported by any unit, imports only shared units, and never in a cycle. Only direct imports are judged.
 - **Into a shared unit, a layer imports what its own layer may import by the table, the same name in the other unit.**

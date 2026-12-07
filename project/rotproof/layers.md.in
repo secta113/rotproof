@@ -4,9 +4,15 @@
 - **The structure is declared in `.config/rotproof.toml`, and `rotproof check` fails when the tree differs from it,
   either way.** Delete an unused layer and list it in `absent`; to bring one back, remove it from `absent` and run
   `rotproof create --yes`, which makes only what is missing (without `--yes`, it lists the layers it would make and
-  writes nothing). Code outside every layer fails too: move it into a layer, or
-  list its path in `unchecked` (helper scripts, generated code). Code of the project that is not in a layer yet is
-  listed in `moving` instead: no check reads it, and while a path is listed `rotproof check` prints how many files are
+  writes nothing). Code outside every layer fails too, and so does an import by a layer of code that is in no layer
+  and in neither list below (a directory beside the code the layout reads): move what the layers need into a layer, or
+  list the path in `moving` when it is code of the project that is to go into the layers. `unchecked` holds code no
+  check ever reads, kept out of the layers for good, so listing a path there is the person's decision: ask, and never
+  list one to pass the check. The one exception is a path git ignores, code a build generates, which you list in
+  `unchecked` yourself (before the build makes it, if need be) and never in `moving`, which fails it. Code that is
+  generated and committed, or taken from outside, is no code to move either: ask the person rather than list it in
+  `moving`. Code of the project that is not in a layer yet is
+  listed in `moving`: no check reads it, and while a path is listed `rotproof check` prints how many files are
   left, which to move next and the layers each could go in (not `domain`, `protocol`, `application` or
   `presentation`, for a file that would do I/O there or import a package no list allows there, in Python and
   TypeScript). Move them into the layers in the order it gives, and choose among the layers that pass by what the code
@@ -42,7 +48,9 @@
   approvals are more than `approved_max` in `.config/rotproof.toml` lets the project hold, if it has one. Raising
   `approved_max` is the user's decision: never add, raise or remove it to pass the check.
 - **A baseline is written once, when the user asks, and only shrinks.** Run `rotproof baseline` only when the user asked
-  you to freeze what still fails (it refuses while `moving` lists a path, and when the file is there): it writes
+  you to freeze what still fails (it refuses while `moving` lists a path, and when the file is there, so when
+  Rotproof comes to a project with code, ask the user whether to freeze a baseline before you list anything in
+  `moving`): it writes
   `.config/rotproof-baseline.toml` with every forbidden import and every use of I/O of the inner layers that no
   approval covers, and the count of them. `rotproof check` passes what is in it, fails on any other violation, prints on
   every run how many entries remain, fails on an entry that matches nothing (after fixing one, run `rotproof baseline

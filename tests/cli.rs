@@ -5268,7 +5268,7 @@ fn the_root_package_of_a_rust_project_holds_its_entry_file_and_no_other_code() {
         let line = format!(
             "code outside the layers: {outside} (move it into a layer: a rule of the program goes in crates/domain, a \
              use case in crates/application, what wires them in crates/composition; src/main.rs is the one file of \
-             the root package's src/ that is no layer; or list it in unchecked in .config/rotproof.toml)"
+             the root package's src/ that is no layer; or list it in moving in .config/rotproof.toml while it goes there, or ask the person whether to list it in unchecked)"
         );
         assert!(said.contains(&line), "{line}:\n{said}");
     }
@@ -5513,7 +5513,8 @@ fn vites_starter_keeps_its_entry_point_and_says_where_the_rest_goes() {
             said.contains(&format!(
                 "code outside the layers: {outside} (move it into a layer: a screen (Vite's App.tsx) goes in \
                  src/ui/pages; a style (index.css, App.css) or an image the UI shows (assets/) in src/ui/atoms; or \
-                 list it in unchecked"
+                 list it in moving in .config/rotproof.toml while it goes there, or ask the person whether to list it \
+                 in unchecked)"
             )),
             "{outside}:\n{said}"
         );
@@ -9110,8 +9111,7 @@ fn a_modular_monolith_of_three_units_passes_and_each_new_finding_names_its_unit(
     let (_, found) = structure_findings(r);
     let said = |what: &str| {
         format!(
-            "  code outside the layers: {what} (it is in no unit: move it into a layer of one, or list it in unchecked \
-             in .config/rotproof.toml)"
+            "  code outside the layers: {what} (it is in no unit: move it into a layer of one, or list it in moving in .config/rotproof.toml while it goes there, or ask the person whether to list it in unchecked)"
         )
     };
     assert_eq!(found, format!("{}\n{}", said("helper.py"), said("scripts")));
@@ -9129,8 +9129,7 @@ fn a_modular_monolith_of_three_units_passes_and_each_new_finding_names_its_unit(
     let (_, found) = structure_findings(r);
     assert_eq!(
         found,
-        "  code outside the layers of unit billing: modules/billing/helpers.py (move it into a layer, or list it in \
-         unchecked in .config/rotproof.toml)"
+        "  code outside the layers of unit billing: modules/billing/helpers.py (move it into a layer, or list it in moving in .config/rotproof.toml while it goes there, or ask the person whether to list it in unchecked)"
     );
     let declaration = fs::read_to_string(r.join(".config/rotproof.toml")).unwrap();
     let with_unchecked = |path: &str| {
@@ -9167,7 +9166,7 @@ fn a_modular_monolith_of_three_units_passes_and_each_new_finding_names_its_unit(
     assert_eq!(
         found,
         "  tools/pyproject.toml is a manifest outside every unit's root: declare the unit whose root is tools (root \
-         = \"tools\"), or list tools in unchecked in .config/rotproof.toml"
+         = \"tools\"), or ask the person whether to list tools in unchecked in .config/rotproof.toml"
     );
     write(&with_unchecked("tools"));
     let out = run(&["--root", &root_arg(r), "check"]);

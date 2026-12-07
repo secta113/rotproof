@@ -428,8 +428,7 @@ fn outside_layers(
                     continue;
                 }
                 found.push(format!(
-                    "code outside the layers{of}: {outside} (move it into a layer{goes} or list it in unchecked in \
-                     {DECLARATION})"
+                    "code outside the layers{of}: {outside} (move it into a layer{goes} or list it in moving in {DECLARATION} while it goes there, or ask the person whether to list it in unchecked)"
                 ));
             }
         }
@@ -468,8 +467,7 @@ fn outside_units(
     for scope in scopes(layout) {
         for outside in outside(seen.code(scope), scope, &paths, &skipped) {
             found.push(format!(
-                "code outside the layers: {outside} (it is in no unit: move it into a layer of one, or list it in \
-                 unchecked in {DECLARATION})"
+                "code outside the layers: {outside} (it is in no unit: move it into a layer of one, or list it in moving in {DECLARATION} while it goes there, or ask the person whether to list it in unchecked)"
             ));
         }
     }
@@ -560,7 +558,7 @@ fn manifests(declared: &Declared, seen: &Seen) -> Vec<String> {
             let dir = parent(path);
             format!(
                 "{path} is a manifest outside every unit's root: declare the unit whose root is {dir} (root = \
-                 \"{dir}\"), or list {dir} in unchecked in {DECLARATION}"
+                 \"{dir}\"), or ask the person whether to list {dir} in unchecked in {DECLARATION}"
             )
         })
         .collect()
@@ -1205,10 +1203,8 @@ mod tests {
         assert_eq!(
             judge(declaration, &files),
             [
-                "code outside the layers of unit outer: lib (move it into a layer, or list it in unchecked in \
-                 .config/rotproof.toml)",
-                "code outside the layers of unit inner: lib/inner/stray.py (move it into a layer, or list it in \
-                 unchecked in .config/rotproof.toml)",
+                "code outside the layers of unit outer: lib (move it into a layer, or list it in moving in .config/rotproof.toml while it goes there, or ask the person whether to list it in unchecked)",
+                "code outside the layers of unit inner: lib/inner/stray.py (move it into a layer, or list it in moving in .config/rotproof.toml while it goes there, or ask the person whether to list it in unchecked)",
             ]
         );
         // `unchecked` keeps what it names, and the inner unit's layers are no stray code of the outer one
@@ -1231,8 +1227,7 @@ mod tests {
         assert_eq!(
             judge(declaration, &files),
             [
-                "code outside the layers of unit a: a/__main__.py (move it into a layer, or list it in unchecked \
-                 in .config/rotproof.toml)"
+                "code outside the layers of unit a: a/__main__.py (move it into a layer, or list it in moving in .config/rotproof.toml while it goes there, or ask the person whether to list it in unchecked)"
             ]
         );
         // A unit at the root has no such file: its `__init__.py` would make the whole project one package
@@ -1269,7 +1264,7 @@ mod tests {
             judge(declaration, &files),
             [
                 "code outside the layers of unit billing: packages/billing/src/index.ts (move it into a layer, or \
-                 list it in unchecked in .config/rotproof.toml)"
+                 list it in moving in .config/rotproof.toml while it goes there, or ask the person whether to list it in unchecked)"
             ]
         );
     }
@@ -1293,8 +1288,7 @@ mod tests {
             [
                 "unchecked lists modules/billing, which holds the unit billing (modules/billing/): a unit cannot \
                  be switched off",
-                "code outside the layers of unit billing: modules/billing/helpers.py (move it into a layer, or list \
-                 it in unchecked in .config/rotproof.toml)",
+                "code outside the layers of unit billing: modules/billing/helpers.py (move it into a layer, or list it in moving in .config/rotproof.toml while it goes there, or ask the person whether to list it in unchecked)",
             ]
         );
         // A path above a unit holds it too
@@ -1323,7 +1317,7 @@ mod tests {
             judge(MONOLITH, &files),
             [
                 "tools/pyproject.toml is a manifest outside every unit's root: declare the unit whose root is \
-                 tools (root = \"tools\"), or list tools in unchecked in .config/rotproof.toml"
+                 tools (root = \"tools\"), or ask the person whether to list tools in unchecked in .config/rotproof.toml"
             ]
         );
         let kept = MONOLITH.replace(
@@ -1349,8 +1343,7 @@ mod tests {
         let files = monolith(&stray, &[]);
         let said = |what: &str| {
             format!(
-                "code outside the layers: {what} (it is in no unit: move it into a layer of one, or list it in \
-                 unchecked in .config/rotproof.toml)"
+                "code outside the layers: {what} (it is in no unit: move it into a layer of one, or list it in moving in .config/rotproof.toml while it goes there, or ask the person whether to list it in unchecked)"
             )
         };
         // The entry file of the app (`bin/run.py`), the paths that are no layer, in the scope and in a unit's root
@@ -1371,8 +1364,7 @@ mod tests {
         assert_eq!(
             judge(at_root, &files),
             [
-                "code outside the layers of unit a: helper.py (move it into a layer, or list it in unchecked in \
-              .config/rotproof.toml)"
+                "code outside the layers of unit a: helper.py (move it into a layer, or list it in moving in .config/rotproof.toml while it goes there, or ask the person whether to list it in unchecked)"
             ]
         );
     }
@@ -1400,8 +1392,7 @@ mod tests {
         assert_eq!(
             judge(declaration, &files),
             [
-                "code outside the layers: src/stray.ts (it is in no unit: move it into a layer of one, or list it in \
-                 unchecked in .config/rotproof.toml)"
+                "code outside the layers: src/stray.ts (it is in no unit: move it into a layer of one, or list it in moving in .config/rotproof.toml while it goes there, or ask the person whether to list it in unchecked)"
             ]
         );
         // Rust: the layers are crates of a unit, and the root package's `src/` holds the entry of an app only
@@ -1433,13 +1424,11 @@ mod tests {
         assert_eq!(
             judge(declaration, &files),
             [
-                "code outside the layers: crates/helper (it is in no unit: move it into a layer of one, or list it in \
-                 unchecked in .config/rotproof.toml)",
-                "code outside the layers: src/pricing.rs (it is in no unit: move it into a layer of one, or list it \
-                 in unchecked in .config/rotproof.toml)",
+                "code outside the layers: crates/helper (it is in no unit: move it into a layer of one, or list it in moving in .config/rotproof.toml while it goes there, or ask the person whether to list it in unchecked)",
+                "code outside the layers: src/pricing.rs (it is in no unit: move it into a layer of one, or list it in moving in .config/rotproof.toml while it goes there, or ask the person whether to list it in unchecked)",
                 // A crate in no unit is a package no unit says it is, too
                 "crates/helper/Cargo.toml is a manifest outside every unit's root: declare the unit whose root is \
-                 crates/helper (root = \"crates/helper\"), or list crates/helper in unchecked in \
+                 crates/helper (root = \"crates/helper\"), or ask the person whether to list crates/helper in unchecked in \
                  .config/rotproof.toml",
             ]
         );

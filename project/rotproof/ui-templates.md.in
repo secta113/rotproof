@@ -1,6 +1,7 @@
 - **A view may be a template the server renders.** A template is a file of {extensions} in a level of `ui`, read
   like a view of code: one anywhere else in the project fails `rotproof check` as code outside the layers. Move it into
-  a level, or, when it is no template (a generated page, a report), list its path in `unchecked`.
+  a level, or, when it is no template (a generated page, a report), ask the person whether to list its path in
+  `unchecked`.
 - **A route function in `infrastructure.inbound` renders a template, and `composition` registers the route.** It names
   the template with a string (`render_template("pages/home.html", ...)`), which is no import, so it imports only the
   input ports of `protocol.inbound`, as every entry point does, and passes their data to the template. A template

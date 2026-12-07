@@ -192,7 +192,7 @@ mod tests {
             found,
             [
                 "tools/pyproject.toml is a manifest outside every unit's root: declare the unit whose root is \
-                 tools (root = \"tools\"), or list tools in unchecked in .config/rotproof.toml"
+                 tools (root = \"tools\"), or ask the person whether to list tools in unchecked in .config/rotproof.toml"
             ]
         );
         // The same stray manifest in a project of one unit is no finding
@@ -292,10 +292,8 @@ mod tests {
             [
                 "infrastructure is missing: infrastructure (Infrastructure is there: names are compared exactly, as \
                  Linux and GitHub compare them)",
-                "code outside the layers: Infrastructure (move it into a layer, or list it in unchecked in \
-                 .config/rotproof.toml)",
-                "code outside the layers: scripts (move it into a layer, or list it in unchecked in \
-                 .config/rotproof.toml)",
+                "code outside the layers: Infrastructure (move it into a layer, or list it in moving in .config/rotproof.toml while it goes there, or ask the person whether to list it in unchecked)",
+                "code outside the layers: scripts (move it into a layer, or list it in moving in .config/rotproof.toml while it goes there, or ask the person whether to list it in unchecked)",
             ]
         );
     }
