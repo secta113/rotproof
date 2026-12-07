@@ -162,6 +162,7 @@ pub fn problems(tree: &dyn Tree, parsers: &dyn Parsers, declared: &Declared) -> 
                 line: used.line,
                 shown: used.shown.clone(),
                 package: used.package.clone(),
+                at_root: at_root(tree, declared, layout.language, &used.shown),
             });
         }
     }
@@ -321,6 +322,22 @@ fn defined_in(
         }
     }
     Ok(defined)
+}
+
+/// The name a part's Python import `shown` is imported by, when a directory or a `.py` file of that name sits at the
+/// root of the repository, outside the part: what the finding on its package says may be code of the repository.
+fn at_root(
+    tree: &dyn Tree,
+    declared: &Declared,
+    language: Language,
+    shown: &str,
+) -> Option<String> {
+    if declared.home.is_empty() || language != Language::Python {
+        return None;
+    }
+    let name = shown.split('.').next()?;
+    let there = tree.found(name) == Some(true) || tree.found(&format!("{name}.py")) == Some(false);
+    there.then(|| name.to_string())
 }
 
 #[cfg(test)]

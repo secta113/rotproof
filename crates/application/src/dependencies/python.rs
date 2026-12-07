@@ -27,7 +27,7 @@ use super::{
     read_listings, without_import,
 };
 use crate::direction::layer_files;
-use crate::direction::python::{beside_module, package_files, path_of};
+use crate::direction::python::{beside_module, listed_module, package_files, path_of};
 use crate::tree::{Resolver, code_files, entry_files, read_code};
 use domain::code::module_parts;
 use domain::declaration::{DECLARATION, Declared};
@@ -87,7 +87,11 @@ impl Imports<'_> {
                 _ => Needs::Nothing,
             };
         }
-        if is_standard_library(first) || self.is_module_of_project(file, first) {
+        // Code of the repository outside the part that the declaration lists is no package either
+        if is_standard_library(first)
+            || self.is_module_of_project(file, first)
+            || listed_module(self.declared, module).is_some()
+        {
             return Needs::Nothing;
         }
         let (package, mapped) = distribution_of(module, self.mapped);
@@ -347,6 +351,14 @@ impl<'a> Venvs<'a> {
     /// What to say of an import of `import` that is taken to be of the distribution `package`, which the manifest in
     /// `directory` does not list: what the environment in the `.venv` of the directory (or of the root) provides it
     /// as, when there is one, and else how to say which distribution it is of.
+    /// Whether a part's import of `import` names a directory or a `.py` file at the root of the repository, outside the
+    /// part's root: never in a project of one stack, whose root is the repository's.
+    fn at_the_root(&self, import: &str) -> bool {
+        !self.home.is_empty()
+            && (self.tree.found(import) == Some(true)
+                || self.tree.found(&format!("{import}.py")) == Some(false))
+    }
+
     fn hint(&mut self, directory: &str, import: &str, package: &str) -> String {
         let tree = self.tree;
         let found = [join(directory, ".venv"), join(self.home, ".venv")]
@@ -367,6 +379,12 @@ impl<'a> Venvs<'a> {
                 "the environment in {} provides {import} with {provider}: list {provider}, and map it with {import} \
                  = \"{provider}\" under imports in [dependencies] of {DECLARATION}",
                 venv.dir
+            ),
+            // A directory or a file of that name at the root of the repository, outside the part: code of the
+            // repository, more likely than a package
+            _ if self.at_the_root(import) => format!(
+                "{import} is at the root of the repository, outside this part: if it is code of the repository, add \
+                 \"{import}\" to unchecked in {DECLARATION}"
             ),
             _ => format!(
                 "if {import} is of a distribution of another name, list that, and map it with {import} = \

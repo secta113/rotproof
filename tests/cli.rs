@@ -12296,6 +12296,57 @@ fn a_typescript_project_under_the_root_of_a_part_has_the_same_findings_naming_th
     assert!(!one.contains("part "), "{one}");
 }
 
+#[test]
+fn a_python_part_imports_code_at_the_root_of_the_repository_only_where_the_repository_lists_it() {
+    let project = made("python", "none");
+    let repository = as_part(
+        project.path(),
+        &[
+            "application",
+            "composition",
+            "domain",
+            "infrastructure",
+            "protocol",
+        ],
+        "server",
+        "python",
+        "none",
+    );
+    let r = repository.path();
+    fs::rename(r.join("pyproject.toml"), r.join("server/pyproject.toml")).unwrap();
+    fs::remove_file(r.join("uv.lock")).unwrap();
+    locked(r, &["server"]);
+    fs::rename(r.join("uv.lock"), r.join("server/uv.lock")).unwrap();
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+    plant(
+        r,
+        &[
+            ("scripts/run.py", "x = 1\n"),
+            ("server/domain/a.py", "import scripts.run\n"),
+        ],
+    );
+    // Not listed, it is read as a package, as before, and both findings say what it more likely is
+    let hint = "scripts is at the root of the repository, outside this part: if it is code of the repository, add \
+                \"scripts\" to unchecked in .config/rotproof.toml";
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert_eq!(said.matches(hint).count(), 2, "{said}");
+    // Listed, it is code of the repository that no check reads: no package, and the import is said
+    let declaration = fs::read_to_string(r.join(".config/rotproof.toml")).unwrap();
+    fs::write(
+        r.join(".config/rotproof.toml"),
+        format!("unchecked = [\"scripts\"]\n{declaration}"),
+    )
+    .unwrap();
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(
+        said.contains("server/domain/a.py:1 imports scripts.run, in a path of unchecked"),
+        "{said}"
+    );
+}
+
 /// A Python manifest that pins another Rotproof than this one and lists nothing the code imports.
 const PYTHON_MANIFEST: &str = "[project]\nname = \"x\"\ndependencies = []\n\n[dependency-groups]\ndev = [\"rotproof==0.0.1\"]\n";
 
