@@ -207,7 +207,8 @@ that has a declaration:
   be read is told too): that `rotproof check` fails a pin of another version than the Rotproof that runs, and one that is
   no one exact version, so each pin is raised to the version that runs, in the forms it names, and installed;
   `rotproof init` edits none of those files, as it edits no lock file, and none of its updates rewrites
-  `ROTPROOF_VERSION`. A declaration that names the field `ui`, as
+  `ROTPROOF_VERSION`; and that no binary is released for macOS from that version, so a Mac that installs the pin
+  finds none. A declaration that names the field `ui`, as
   one written before 2.0.0-rc.2 does, has it renamed `ui_design` first, on its line, with its value and comments kept
   (`renamed in .config/rotproof.toml: ui to ui_design`); until then `rotproof check` fails on the field it does not
   know, and says that `rotproof init` renames it. For a project that declares units and has no
