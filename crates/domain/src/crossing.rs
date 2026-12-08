@@ -163,6 +163,13 @@ pub const OWN_NAME_JUDGED: &str = "an import by the name of the project's own pa
                                    is judged now in the layer it lands in, as an import by the path of the file is; \
                                    in Python one that lands in no layer fails, as its layer cannot be judged";
 
+/// What crossing [`STRICTER`] does to a Rust project: a crate inside the directory of a layer is read as that layer's
+/// code.
+pub const NESTED_CRATES_READ: &str = "a crate of its own inside the directory of a layer (crates/domain/helper with its \
+                                      Cargo.toml, in tests/ or examples/ too) is read now as that layer's code: the \
+                                      environment check, the check of the I/O of the inner layers and of raw types \
+                                      judge the files of its src/ as they judge the layer's own";
+
 /// What crossing [`STRICTER`] asks of a project that pins Rotproof, by any of the forms `rotproof check` reads. Said
 /// by the version of the pin and the running one apart, as `rotproof check` names each pin that differs, and edits no
 /// file, as for the lock: a manifest is the project's.

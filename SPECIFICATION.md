@@ -201,7 +201,8 @@ that has a declaration:
   (give the value a type, `rotproof approve` with a reason the user gave, or `rotproof baseline`, with `raw_types` in
   the declaration for a library's own raw type), whether or not a raw type is there. To a Python or TypeScript project:
   that an import by the name of the project's own package is judged in the layer it lands in, and in Python fails where
-  it lands in none, whether or not one is written. To a project that pins Rotproof,
+  it lands in none, whether or not one is written. To a Rust project: that a crate inside the directory of a layer is
+  read as that layer's code, whether or not one is there. To a project that pins Rotproof,
   in a manifest or in `ROTPROOF_VERSION` of its workflow (read as `rotproof check` reads them, so a manifest that cannot
   be read is told too): that `rotproof check` fails a pin of another version than the Rotproof that runs, and one that is
   no one exact version, so each pin is raised to the version that runs, in the forms it names, and installed;
@@ -633,7 +634,10 @@ layers read a Rust test the same way,** by one judgement the two share: the item
 body, a function, a `use`; a file that starts with `#![cfg(test)]` as a whole), the file of a `#[cfg(test)] mod x;`
 (`x.rs` or `x/mod.rs`, with the files under `x/`) and everything outside a crate's `src/` (`tests/`, `benches/`,
 `examples/`, `build.rs`) are free. `cfg(all(test, ...))` and `cfg(any(test, ...))` are not read as tests, and a
-`#[cfg(test)] mod x;` inside a module with a body is not followed to its file.
+`#[cfg(test)] mod x;` inside a module with a body is not followed to its file. A crate of its own inside a layer's
+directory (`crates/domain/helper`, with its `Cargo.toml`), wherever it sits there, `tests/` and `examples/` included, is
+the layer's code, as a subdirectory of a layer is in Python and TypeScript: the files of its `src/` are read as the
+layer's `src/` is, by these checks and the check of raw types, and what is outside its `src/` is free as above.
 
 A path in `unchecked` or `moving` is not read by any check, tests included (its lines of code are counted in "The size
 of the code", which judges nothing), but for one rule: the imports of the code in `moving` count as uses in the
