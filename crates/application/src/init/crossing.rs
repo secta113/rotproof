@@ -13,8 +13,8 @@ use domain::crossing::{
     ALIASES_READ, DAYS_WRITTEN, INDEX_SPELLED, LINKS_FOLLOWED, LOCKED, LOCKED_MOVES,
     LOCKED_REQUIREMENTS, MACOS_DROPPED, NESTED_CRATES_READ, ONION, OWN_NAME_JUDGED,
     PACKAGE_FILE_JUDGED, PIN_MATCHES, PORTS_MOVED, PRESENTATION, PRESENTATION_ADDED,
-    RAW_TYPES_FAIL, STRICTER, TEXTS_ON_ONE_LINE, UI_NONE, UI_SPLIT, UNREAD_FAILS, WORK_LEFT,
-    WORK_STOPPED, crosses, old_paths, retired,
+    RAW_TYPES_FAIL, STRICTER, TEXTS_ON_ONE_LINE, UI_NONE, UI_SPLIT, UNREAD_FAILS, UNSEEN_FAILS,
+    WORK_LEFT, WORK_STOPPED, crosses, old_paths, retired,
 };
 use domain::declaration_upgrade::Fields;
 use domain::layers::{NO_UI, layout};
@@ -160,8 +160,9 @@ pub(super) fn moves(tree: &dyn Tree, declared: &Fields, from: &str, running: &st
     {
         moves.push(format!("nested crates: {NESTED_CRATES_READ}"));
     }
-    // Said to a project with code, whether or not its protocol layer holds a raw type: none is looked for, as `rotproof
-    // check` names each one it finds. A repository of records only has no layer to judge
+    // Said to a project with code, whether or not its protocol layer holds a raw type or a layer imports a file that no
+    // check reads: none is looked for, as `rotproof check` names each one it finds. A repository of records only has no
+    // layer to judge
     if crosses(STRICTER, from, running)
         && projects.iter().any(|project| {
             project
@@ -171,6 +172,7 @@ pub(super) fn moves(tree: &dyn Tree, declared: &Fields, from: &str, running: &st
     {
         moves.push(format!("protocol: {RAW_TYPES_FAIL}"));
         moves.push(format!("layers: {UNREAD_FAILS}"));
+        moves.push(format!("layers: {UNSEEN_FAILS}"));
     }
     // Said to a project whose tree holds a link, as the walk of the files meets it. A tree that cannot be walked is
     // told too: the line is short, and the check says what is wrong with the walk
@@ -669,10 +671,12 @@ mod tests {
 
     #[test]
     fn crossing_the_version_that_judges_raw_types_says_so_to_a_project_with_code_and_to_no_other() {
-        // And that an import of code no check reads fails, said to the same projects
+        // And that an import of code no check reads fails, and an import of a file of a layer that no check reads,
+        // said to the same projects
         let said = [
             format!("protocol: {RAW_TYPES_FAIL}"),
             format!("layers: {UNREAD_FAILS}"),
+            format!("layers: {UNSEEN_FAILS}"),
         ];
         for stack in ["python", "typescript", "rust"] {
             let declared = fields(&format!("stack = \"{stack}\"\nareas = []\n")).unwrap();
@@ -698,6 +702,9 @@ mod tests {
         assert!(moves(&Fake::default(), &unnamed, "2.0.0-rc.2", STRICTER).is_empty());
         for word in ["approve", "baseline", "raw_types", "any value"] {
             assert!(RAW_TYPES_FAIL.contains(word), "{word}");
+        }
+        for word in ["gitignore", "starts with a dot", "unchecked", "track"] {
+            assert!(UNSEEN_FAILS.contains(word), "{word}");
         }
     }
 

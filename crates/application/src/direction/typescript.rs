@@ -5,15 +5,17 @@ use std::io;
 use super::moving::Moving;
 use super::vocabulary::Landings;
 use super::{Direction, layer_files, misread};
-use crate::code::{is_test_module, lands, module_candidates, module_file, names_code};
-use crate::tree::{entry_files, read_code, resolved};
+use crate::code::{
+    is_test_module, lands, module_candidates, module_file, names_code, unseen_module,
+};
+use crate::tree::{Seen, entry_files, read_code, resolved};
 use domain::code::{Aliases, Reach, is_alias_spelling, is_source, without_extension};
 use domain::declaration::Declared;
 use domain::definitions::Shape;
 use domain::direction::{Landing, Way, imports_part, imports_test, judged_landing, landing_of};
 use domain::file_imports::FileImport;
 use domain::layers::{Language, Layout, Place};
-use domain::outside::{Unread, lists, outside as outside_of};
+use domain::outside::{Unread, Unseen, lists, outside as outside_of};
 use domain::paths::{join, parent, relative};
 use domain::readers::read_of;
 use domain::text::line_of;
@@ -60,6 +62,7 @@ pub(super) fn typescript<'a>(
         str::to_string,
     )?;
     let mut landings = Landings::new(tree, parsers, layout.language);
+    let seen = Seen::new(tree);
     let packages_beside = packages_beside(tree, parsers, declared)?;
     for (path, from) in files {
         // A test is no code of a layer: its imports are no layer's, as the imports of Python's `tests/` are read by no
@@ -191,6 +194,20 @@ pub(super) fn typescript<'a>(
             direction
                 .file_imports
                 .push(FileImport::of(&path, from, places, to));
+            // A file of a layer that the walk leaves out, which no check reads
+            if let Landing::Place(layer) = to
+                && let Some((file, why)) = unseen_module(tree, &seen, &layer.path, &target)?
+            {
+                direction.unseen.push(Unseen {
+                    file: path.clone(),
+                    line,
+                    import: specifier.clone(),
+                    target: file,
+                    layer: layer.name.clone(),
+                    layer_path: layer.path.clone(),
+                    why,
+                });
+            }
             let what = format!("imports {specifier} ({target})");
             // A `protocol.inbound` importing the `domain` of its own unit is judged by what the file it lands in
             // defines, and by the table when that cannot be told: no file is there, or it cannot be parsed
@@ -344,6 +361,16 @@ mod tests {
         \"./protocol/*\": \"./src/protocol/*/index.ts\", \"./internal/*\": null } }";
 
     fn read(files: &[(&str, &str)]) -> super::Direction {
+        read_in(&tree_of(files))
+    }
+
+    fn read_in(tree: &Fake) -> super::Direction {
+        let declared = Declared::new(parse_declaration(DECLARATION).unwrap()).unwrap();
+        crate::direction::read(tree, &Readers, &declared).unwrap()
+    }
+
+    /// The tree of the monorepo with `files` in it.
+    fn tree_of(files: &[(&str, &str)]) -> Fake {
         let mut all = vec![
             (
                 "packages/billing/package.json",
@@ -365,8 +392,7 @@ mod tests {
             ("apps/web/src/main.ts", ""),
         ];
         all.extend_from_slice(files);
-        let declared = Declared::new(parse_declaration(DECLARATION).unwrap()).unwrap();
-        crate::direction::read(&Fake::new(&all), &Readers, &declared).unwrap()
+        Fake::new(&all)
     }
 
     fn details(direction: &super::Direction) -> Vec<&str> {
@@ -375,6 +401,92 @@ mod tests {
             .iter()
             .map(|f| f.detail.as_str())
             .collect()
+    }
+
+    /// What an import of a file no check reads is said as: the file that imports and its line, what it lands on, and
+    /// why.
+    fn unseen(tree: &Fake) -> Vec<String> {
+        read_in(tree)
+            .unseen
+            .iter()
+            .map(|u| format!("{}:{} -> {} ({:?})", u.file, u.line, u.target, u.why))
+            .collect()
+    }
+
+    const BILLING: &str = "packages/billing/src/domain";
+
+    #[test]
+    fn an_import_of_a_file_of_a_layer_that_git_ignores_is_unseen_there_or_not_and_one_nothing_imports_is_none()
+     {
+        let a = "import { g } from './gen';\nexport const a = g;\n";
+        let (importer, gen_ts) = (format!("{BILLING}/a.ts"), format!("{BILLING}/gen.ts"));
+        let said = [format!("{importer}:1 -> {gen_ts} (Ignored)")];
+        // There, tracked: read by the walk
+        let tree = tree_of(&[(&importer, a), (&gen_ts, "export const g = 1;\n")]);
+        assert!(unseen(&tree).is_empty());
+        // There, and ignored
+        tree.ignore(&gen_ts);
+        assert_eq!(unseen(&tree), said);
+        // Not there, as on a fresh checkout of a project whose build makes it: the path the import writes is judged
+        let tree = tree_of(&[(&importer, a)]);
+        tree.ignore(&gen_ts);
+        assert_eq!(unseen(&tree), said);
+        // The directory it is in is ignored, as a module of the directory's index is
+        let tree = tree_of(&[
+            (
+                &importer,
+                "import { g } from './generated';\nexport const a = g;\n",
+            ),
+            (
+                &format!("{BILLING}/generated/index.ts"),
+                "export const g = 1;\n",
+            ),
+        ]);
+        tree.ignore(&format!("{BILLING}/generated"));
+        assert_eq!(
+            unseen(&tree),
+            [format!(
+                "{importer}:1 -> {BILLING}/generated/index.ts (Ignored)"
+            )]
+        );
+        // Nothing imports it
+        let tree = tree_of(&[
+            (&importer, "export const a = 1;\n"),
+            (&gen_ts, "export const g = 1;\n"),
+        ]);
+        tree.ignore(&gen_ts);
+        assert!(unseen(&tree).is_empty());
+        // A stylesheet is no code, and what a pattern of another extension leaves out is not the module
+        let tree = tree_of(&[
+            (
+                &importer,
+                "import './theme.css';\nimport { t } from './tokens';\nexport const a = t;\n",
+            ),
+            (&format!("{BILLING}/theme.css"), ""),
+            (&format!("{BILLING}/tokens.ts"), "export const t = 1;\n"),
+        ]);
+        tree.ignore(&format!("{BILLING}/tokens.js"));
+        tree.ignore(&format!("{BILLING}/theme.css"));
+        assert!(unseen(&tree).is_empty());
+    }
+
+    #[test]
+    fn an_import_of_a_file_whose_path_below_its_layer_holds_a_name_with_a_dot_is_unseen() {
+        let tree = tree_of(&[
+            (
+                &format!("{BILLING}/a.ts"),
+                "import { g } from './.gen';\nimport { h } from './.d/x';\nexport const a = [g, h];\n",
+            ),
+            (&format!("{BILLING}/.gen.ts"), "export const g = 1;\n"),
+            (&format!("{BILLING}/.d/x.ts"), "export const h = 1;\n"),
+        ]);
+        assert_eq!(
+            unseen(&tree),
+            [
+                format!("{BILLING}/a.ts:1 -> {BILLING}/.gen.ts (Hidden)"),
+                format!("{BILLING}/a.ts:2 -> {BILLING}/.d/x.ts (Hidden)"),
+            ]
+        );
     }
 
     #[test]

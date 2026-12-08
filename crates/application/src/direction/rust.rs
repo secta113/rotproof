@@ -5,7 +5,7 @@ use std::io;
 
 use super::vocabulary::domain_crate;
 use super::{Direction, layer_files};
-use crate::tree::{code_files, entry_files, is_file, read_code};
+use crate::tree::{Seen, code_files, entry_files, is_file, program_files, read_code};
 use domain::code::{Dependency as ManifestDependency, Manifest, Origin};
 use domain::declaration::Declared;
 use domain::dependencies::rust::normalize;
@@ -15,10 +15,11 @@ use domain::forbidden::Forbidden;
 use domain::layers::{Layout, Place};
 use domain::members::workspace_dirs;
 use domain::modules::{Dependency, judged_crate};
-use domain::outside::{Unread, outside as outside_of};
-use domain::paths::{join, parent};
+use domain::outside::{Unread, Unseen, Why, outside as outside_of};
+use domain::paths::{file_name, join, normalize as normalized, parent};
 use domain::readers::{Read, read_of};
-use domain::rust::{code, is_source as is_rust, paths, renames};
+use domain::rust::{code, declared_modules, is_source as is_rust, paths, renames, without_tests};
+use domain::text::line_of;
 use domain::vocabulary::applies;
 use protocol::outbound::Parsers;
 use protocol::outbound::Tree;
@@ -37,6 +38,7 @@ pub(super) fn rust<'a>(
     let mut direction = Direction::default();
     let units = &declared.units;
     let mut manifests = Manifests::new(parsers);
+    let seen = Seen::new(tree);
     // Each manifest's dependencies that land in a place, by the name the crate's code uses
     let mut depends: BTreeMap<String, Vec<(String, &Place)>> = BTreeMap::new();
     let crates = crates(
@@ -77,9 +79,29 @@ pub(super) fn rust<'a>(
         // What the code of a crate of a layer may name, for the files of the layer that name it
         let mut names: Vec<CrateName> = Vec::new();
         for dependency in &manifest.dependencies {
-            let Some((target, through)) =
-                manifests.lands(tree, &path, &manifest, dependency, &mut direction.problems)?
-            else {
+            let landed =
+                manifests.lands(tree, &path, &manifest, dependency, &mut direction.problems)?;
+            // A crate inside a layer that no check reads, judged by the path the manifest writes where it is not there
+            let written = match (&landed, &dependency.origin) {
+                (Some((target, _)), _) => Some(target.clone()),
+                (None, Origin::Path(rel)) => normalized(&join(parent(&path), rel)),
+                _ => None,
+            };
+            if let Some(at) = written
+                && let Some(Landing::Place(layer)) = landing_of(&at, places, units)
+                && let Some((file, why)) = unseen_crate(&seen, &layer.path, &at)?
+            {
+                direction.unseen.push(Unseen {
+                    file: path.clone(),
+                    line: dependency.line,
+                    import: dependency.name.clone(),
+                    target: file,
+                    layer: layer.name.clone(),
+                    layer_path: layer.path.clone(),
+                    why,
+                });
+            }
+            let Some((target, through)) = landed else {
                 continue;
             };
             // Before the place it lands in, whatever that is: no part imports another, and `unchecked` and `moving`,
@@ -195,7 +217,83 @@ pub(super) fn rust<'a>(
             &mut direction.problems,
         )?);
     }
+    unseen_modules(tree, layout, &seen, places, &mut direction)?;
     Ok(direction)
+}
+
+/// The crate at `dir`, from the root, that a manifest of a layer depends on by a path inside the directory `layer`,
+/// when no check reads it: the file that is left out (the directory, or its `Cargo.toml`) with why. A crate whose
+/// manifest the walk of the layer finds is read, whatever is in it.
+fn unseen_crate(seen: &Seen, layer: &str, dir: &str) -> io::Result<Option<(String, Why)>> {
+    let manifest = join(dir, "Cargo.toml");
+    if seen.walks(layer, &manifest)? {
+        return Ok(None);
+    }
+    for path in [dir.to_string(), manifest] {
+        if let Some(why) = seen.unseen(layer, &path)? {
+            return Ok(Some((path, why)));
+        }
+    }
+    Ok(None)
+}
+
+/// Each `mod x;` of a file of a layer's crates, outside the tests, whose file (`x.rs` or `x/mod.rs`, in the directory
+/// of the file for `lib.rs`, `main.rs` and `mod.rs`, in the directory named as the file for any other, and under the
+/// directory of each module with a body it sits in) no check reads: the module is code of the layer, and nothing else
+/// would say that it is not looked at. The file that is there decides; where none is (code a build generates), both
+/// are asked, by the path the declaration writes.
+fn unseen_modules(
+    tree: &dyn Tree,
+    layout: &Layout,
+    seen: &Seen,
+    places: &[&Place],
+    direction: &mut Direction,
+) -> io::Result<()> {
+    for layer in places.iter().copied().filter(|p| p.is_layer()) {
+        for (path, source) in program_files(tree, layout, layer, "modules", &mut Vec::new())? {
+            let code = without_tests(&code(&source));
+            let stem = file_name(&path).trim_end_matches(".rs");
+            let dir = match stem {
+                "lib" | "main" | "mod" => parent(&path).to_string(),
+                _ => join(parent(&path), stem),
+            };
+            for (at, names) in declared_modules(&code) {
+                let Some((name, inside)) = names.split_last() else {
+                    continue;
+                };
+                let base = inside
+                    .iter()
+                    .fold(dir.clone(), |dir, name| join(&dir, name));
+                let files = [
+                    join(&base, &format!("{name}.rs")),
+                    join(&join(&base, name), "mod.rs"),
+                ];
+                let mut walked = false;
+                for file in &files {
+                    walked |= seen.walks(&layer.path, file)?;
+                }
+                if walked {
+                    continue;
+                }
+                let there = files.iter().find(|file| tree.found(file) == Some(false));
+                for file in there.map_or(files.as_slice(), std::slice::from_ref) {
+                    if let Some(why) = seen.unseen(&layer.path, file)? {
+                        direction.unseen.push(Unseen {
+                            file: path.clone(),
+                            line: line_of(&source, at),
+                            import: format!("mod {name}"),
+                            target: file.clone(),
+                            layer: layer.name.clone(),
+                            layer_path: layer.path.clone(),
+                            why,
+                        });
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The manifest of every crate the check reads, by its path from the root, each with the place its code is in: the
@@ -1085,5 +1183,100 @@ mod tests {
         // An entry file that is not there says nothing
         let tree = Fake::new(&[("crates/domain/Cargo.toml", &domain)]);
         assert_eq!(details(&tree, &declared), (vec![], vec![]));
+    }
+
+    /// The imports of a file no check reads that the check finds in a Rust project of one unit, as `file:line import ->
+    /// target (why)`.
+    fn unseen(tree: &Fake) -> Vec<String> {
+        let declared = Declared::new(
+            parse_declaration("stack = \"rust\"\nareas = []\nui_design = \"none\"\n").unwrap(),
+        )
+        .unwrap();
+        let found = read(tree, &Readers, &declared).unwrap();
+        found
+            .unseen
+            .iter()
+            .map(|u| {
+                format!(
+                    "{}:{} {} -> {} ({:?})",
+                    u.file, u.line, u.import, u.target, u.why
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_module_of_a_crate_of_a_layer_and_a_crate_inside_it_that_git_ignores_are_unseen_there_or_not()
+     {
+        let manifest = package("domain", &[]);
+        let nested = package("domain", &[("helper", "helper")]);
+        let lib = "pub mod generated;\npub mod seen;\nmod inline {\n    pub mod deep;\n}\n#[cfg(test)]\nmod tests;\n";
+        let files = |extra: &[(&'static str, &'static str)]| {
+            let mut all = vec![
+                ("crates/domain/Cargo.toml", manifest.as_str()),
+                ("crates/domain/src/lib.rs", lib),
+                ("crates/domain/src/seen.rs", ""),
+            ];
+            all.extend_from_slice(extra);
+            Fake::new(&all)
+        };
+        // A module of the crate: `x.rs`, `x/mod.rs` and, in a module with a body, its directory
+        let tree = files(&[
+            ("crates/domain/src/generated.rs", ""),
+            ("crates/domain/src/inline/deep.rs", ""),
+            ("crates/domain/src/tests.rs", ""),
+        ]);
+        assert!(unseen(&tree).is_empty());
+        for there in [true, false] {
+            let tree = if there {
+                files(&[
+                    ("crates/domain/src/generated.rs", ""),
+                    ("crates/domain/src/inline/deep.rs", ""),
+                    ("crates/domain/src/tests.rs", ""),
+                ])
+            } else {
+                files(&[])
+            };
+            // A test module is no code of the program, ignored or not
+            for ignored in [
+                "crates/domain/src/generated.rs",
+                "crates/domain/src/inline/deep.rs",
+                "crates/domain/src/tests.rs",
+            ] {
+                tree.ignore(ignored);
+            }
+            assert_eq!(
+                unseen(&tree),
+                [
+                    "crates/domain/src/lib.rs:1 mod generated -> crates/domain/src/generated.rs (Ignored)",
+                    "crates/domain/src/lib.rs:4 mod deep -> crates/domain/src/inline/deep.rs (Ignored)",
+                ],
+                "there: {there}"
+            );
+        }
+        // A crate inside the directory of a layer, which the manifest depends on by a path
+        let crate_files = [
+            ("crates/domain/Cargo.toml", nested.as_str()),
+            ("crates/domain/src/lib.rs", "pub fn x() { helper::y() }\n"),
+            (
+                "crates/domain/helper/Cargo.toml",
+                "[package]\nname = \"helper\"\n",
+            ),
+            ("crates/domain/helper/src/lib.rs", "pub fn y() {}\n"),
+        ];
+        let tree = Fake::new(&crate_files);
+        assert!(unseen(&tree).is_empty());
+        tree.ignore("crates/domain/helper");
+        assert_eq!(
+            unseen(&tree),
+            ["crates/domain/Cargo.toml:6 helper -> crates/domain/helper (Ignored)"]
+        );
+        // Not there at all, ignored: the path the manifest writes
+        let tree = Fake::new(&crate_files[..2]);
+        tree.ignore("crates/domain/helper");
+        assert_eq!(
+            unseen(&tree),
+            ["crates/domain/Cargo.toml:6 helper -> crates/domain/helper (Ignored)"]
+        );
     }
 }

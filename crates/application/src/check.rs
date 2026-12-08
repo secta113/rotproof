@@ -26,7 +26,9 @@ use domain::forbidden::{Forbidden, Rule};
 use domain::guide::GUIDE;
 use domain::markers::{KNOWLEDGE_HEADING, MARKERS, Markers};
 use domain::moving::Candidates;
-use domain::outside::{UNREAD_HEADING, said_in_check, unread_findings};
+use domain::outside::{
+    UNREAD_HEADING, UNSEEN_HEADING, said_in_check, unread_findings, unseen_findings,
+};
 use domain::project::MAP_HEADING;
 use domain::running::{PATH as RUNNING_PATH, RUNNING};
 use domain::schema::Time;
@@ -248,6 +250,13 @@ fn code(
         UNREAD_HEADING,
         runs.iter()
             .flat_map(|(view, run)| said(view, unread_findings(&run.direction.unread))),
+    ));
+    // No approval or baseline, and no line of the declaration: a layer cannot be switched off, so the way out is for
+    // git to track the file, or to move it out of the layers
+    report.findings.extend(under(
+        UNSEEN_HEADING,
+        runs.iter()
+            .flat_map(|(view, run)| said(view, unseen_findings(&run.direction.unseen))),
     ));
     report.findings.extend(under(
         domain::inner_io::HEADING,

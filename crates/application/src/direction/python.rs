@@ -26,15 +26,15 @@ use super::templates::templates;
 use super::vocabulary::Landings;
 use super::{Direction, layer_files, misread, test_dirs};
 use crate::dependencies::{listing, manifest_of};
-use crate::tree::{Resolver, entry_files, is_dir, is_file, read_code};
+use crate::tree::{Resolver, Seen, entry_files, is_dir, is_file, read_code};
 use domain::code::{Form, module_parts};
 use domain::declaration::{Beside, Declared};
 use domain::dependencies::python::distribution_of;
 use domain::direction::{Landing, Way, imports_part, imports_test, judged_landing, landing_of};
 use domain::file_imports::FileImport;
 use domain::layers::{Language, Layout, Place, Table, table};
-use domain::outside::{listed_in, lists, outside as outside_of};
-use domain::paths::{join, within};
+use domain::outside::{Unseen, Why, listed_in, lists, outside as outside_of};
+use domain::paths::{join, parent, within};
 use domain::readers::read_of;
 use domain::units::Unit;
 use domain::vocabulary;
@@ -74,6 +74,7 @@ pub(super) fn python<'a>(
     // The files read are the layers', the entry files' and the packages': none is a test, and no test is read
     let tests = test_dirs(tree, layout, units);
     let resolver = Resolver::new(tree);
+    let seen = Seen::new(tree);
     // What the files that `protocol.inbound` imports from its own unit's `domain` define, each read once
     let mut landings = Landings::new(tree, parsers, layout.language);
     for (path, from) in files {
@@ -139,6 +140,20 @@ pub(super) fn python<'a>(
             direction
                 .file_imports
                 .push(FileImport::of(&path, from, places, to));
+            // A file of a layer that the walk leaves out, which no check reads
+            if let Landing::Place(layer) = to
+                && let Some((file, why)) = unseen_module(tree, &seen, &layer.path, &at)?
+            {
+                direction.unseen.push(Unseen {
+                    file: path.clone(),
+                    line,
+                    import: dotted.clone(),
+                    target: file,
+                    layer: layer.name.clone(),
+                    layer_path: layer.path.clone(),
+                    why,
+                });
+            }
             let what = format!("imports {dotted}");
             // A `protocol.inbound` importing its own unit's `domain` is judged by the names it takes, not by the table
             let named = landings.named(from, to, |place| {
@@ -176,6 +191,43 @@ pub(super) fn python<'a>(
         &mut direction.forbidden,
     )?;
     Ok(direction)
+}
+
+/// The file of the module at `at`, from the root, imported into the directory `layer` that no check reads, with why
+/// ([`Seen::unseen`]): the module itself and each package above it down to the layer, as Python loads them all, each a
+/// `.py` file or the `__init__.py` of a directory. The file that is there decides; where none is (code a build
+/// generates), both are asked, by the path the import writes, so that a fresh checkout and a machine that has built
+/// tell the same.
+fn unseen_module(
+    tree: &dyn Tree,
+    seen: &Seen,
+    layer: &str,
+    at: &str,
+) -> io::Result<Option<(String, Why)>> {
+    let mut module = at;
+    while within(module, layer) {
+        let files: Vec<String> = [format!("{module}.py"), join(module, "__init__.py")]
+            .into_iter()
+            .filter(|file| within(file, layer))
+            .collect();
+        let mut walked = false;
+        for file in &files {
+            walked |= seen.walks(layer, file)?;
+        }
+        if walked {
+            module = parent(module);
+            continue;
+        }
+        let there = files.iter().find(|file| tree.found(file) == Some(false));
+        let judged = there.map_or(files.as_slice(), std::slice::from_ref);
+        for file in judged {
+            if let Some(why) = seen.unseen(layer, file)? {
+                return Ok(Some((file.clone(), why)));
+            }
+        }
+        module = parent(module);
+    }
+    Ok(None)
 }
 
 /// What each of the files that are moving imports, as the module it names: a file or a package of another that is
@@ -1568,6 +1620,65 @@ mod tests {
                 "billing/domain/a.py:1: imports acme_billing.infrastructure.outbound, in infrastructure.outbound; \
               domain imports no other layer"
             ]
+        );
+    }
+
+    /// The imports of a file no check reads in a project of one unit at the root, as `file -> target` for each.
+    fn unseen(tree: &Fake) -> Vec<String> {
+        let declared = Declared::new(parse_declaration(&declaration(&[])).unwrap()).unwrap();
+        read(tree, &Readers, &declared)
+            .unwrap()
+            .unseen
+            .iter()
+            .map(|u| {
+                format!(
+                    "{}:{} {} -> {} ({:?})",
+                    u.file, u.line, u.import, u.target, u.why
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn an_import_of_a_module_of_a_layer_that_git_ignores_is_unseen_there_or_not_by_the_module_and_each_package_above_it()
+     {
+        let layers = [("domain/__init__.py", ""), ("domain/sub/__init__.py", "")];
+        let importer = "from domain.helper import copy\nfrom domain import tool\nfrom domain.sub import name\n";
+        let files = |extra: &[(&'static str, &'static str)]| {
+            let mut all = vec![("domain/a.py", importer)];
+            all.extend_from_slice(&layers);
+            all.extend_from_slice(extra);
+            Fake::new(&all)
+        };
+        // Tracked
+        let tree = files(&[("domain/helper.py", ""), ("domain/tool.py", "")]);
+        assert!(unseen(&tree).is_empty());
+        // There and ignored, the module a name is taken from and the module itself
+        tree.ignore("domain/helper.py");
+        tree.ignore("domain/tool.py");
+        assert_eq!(
+            unseen(&tree),
+            [
+                "domain/a.py:1 domain.helper.copy -> domain/helper.py (Ignored)",
+                "domain/a.py:2 domain.tool -> domain/tool.py (Ignored)",
+            ]
+        );
+        // Not there, as on a fresh checkout: the path the import writes is judged, and what is no module is none
+        let tree = files(&[]);
+        tree.ignore("domain/helper.py");
+        assert_eq!(
+            unseen(&tree),
+            ["domain/a.py:1 domain.helper.copy -> domain/helper.py (Ignored)"]
+        );
+        // A package, ignored whole
+        let tree = files(&[
+            ("domain/pkg/__init__.py", ""),
+            ("domain/b.py", "import domain.pkg\n"),
+        ]);
+        tree.ignore("domain/pkg");
+        assert_eq!(
+            unseen(&tree),
+            ["domain/b.py:1 domain.pkg -> domain/pkg/__init__.py (Ignored)"]
         );
     }
 }

@@ -199,7 +199,9 @@ that has a declaration:
   is read as the unit's entry files are, by the environment check and in the sizes. To a project with code (any stack
   but `none`): that the `protocol` layer and its levels write no raw type, what counts, and how to resolve a finding
   (give the value a type, `rotproof approve` with a reason the user gave, or `rotproof baseline`, with `raw_types` in
-  the declaration for a library's own raw type), whether or not a raw type is there. To a Python or TypeScript project:
+  the declaration for a library's own raw type), whether or not a raw type is there; and that an import by a layer of a
+  file inside a layer that no check reads (one a `.gitignore` of the project excludes, or one under a name that starts
+  with a dot) fails, and the two ways out, whether or not one is there. To a Python or TypeScript project:
   that an import by the name of the project's own package is judged in the layer it lands in, and in Python fails where
   it lands in none, whether or not one is written. To a Rust project: that a crate inside the directory of a layer is
   read as that layer's code, whether or not one is there. To a project that pins Rotproof,
@@ -582,7 +584,8 @@ whose every level is in `absent` is not there either, and is declared absent as 
 not both of its levels, which fails the declaration (it would otherwise make a directory with nothing in it, and
 there would be two ways to write one thing). Files `.gitignore` excludes and
 hidden files are not looked at, so a virtual environment or a build directory is not code (one thing looks at them, for
-a Python project: the search for virtual environments, below). A link in the tree is read as what it leads to: a
+a Python project: the search for virtual environments, below; and a layer's import of such a file inside the layer
+fails, see "What the layers import of a file inside a layer that no check reads"). A link in the tree is read as what it leads to: a
 file it leads to is a file where the link is, and the files of a directory it leads to are files below the link, so
 the code a link brings into a layer is checked and counted as that layer's, wherever it is kept, outside the
 repository too; a file that two paths lead to is read at both, and counted in both. Two limits: a commit holds a
@@ -750,6 +753,40 @@ is judged by the name", after TypeScript's (`std::env`, the clocks, the methods 
   project of parts the path is looked up in `unchecked` and `moving` of the whole repository, whichever part it is
   given to, and an import of code in a part of another stack (a TypeScript file in the directory of a Rust part) is
   code no check reads as well.
+- **What the layers import of a file inside a layer that no check reads fails.** The walk of a layer leaves out the
+  files the project's own `.gitignore` files exclude, and every file under a name that starts with a dot below the
+  layer's directory (`src/domain/.gen.ts`, `src/domain/.gen/x.ts`): no check reads them, so a file of the layer that
+  imports one would be judged for what it says and never for what it brings in, and a file git tracks stays tracked
+  when a `.gitignore` names it later, so a CI build passes while every check skips it. An import by a file of a
+  layer or an entry file that lands on such a file fails, one finding for each file, with the first three imports of
+  it (the importing file, its line and the import as written), how many more there are, why no check reads it, and
+  the two ways out: let git track the file (take it out of `.gitignore`; for a name that starts with a dot, rename it
+  and the directories above it below the layer), or move it out of the layers and list it in `unchecked`, which is the
+  person's to decide unless git ignores the file. Listing a path inside a layer stays refused, in `unchecked` and in
+  `moving` (a layer cannot be switched off: see the check that the tree matches the declaration), and there is no
+  approval and no baseline for it:
+
+  ```text
+  the layers import no file of a layer that no check reads:
+    src/domain/gen.ts: src/domain/a.ts:1 imports ./gen; no check reads it, though it sits in the layer domain (src/domain/), because git ignores it, so what it does is judged nowhere: let git track it by taking it out of .gitignore, or move it out of the layers and list it in unchecked in .config/rotproof.toml, which the person decides unless git ignores it (code a build generates)
+  ```
+
+  It is judged by the path the import writes, as the rule above is, so that a fresh checkout, where a file a build
+  generates is not there yet, says what a machine that has built says: `.gitignore` is asked about the path whether
+  the file is there or not (`Tree::ignores`). In TypeScript the file that is there decides (the first that can make
+  the module: `./gen` is `gen.ts`, `gen.tsx`, ... or `gen/index.ts`), and where none is, the files the module may be,
+  the one with an extension of source before the bare name, the first that is left out being the one named; a pattern
+  of another file of the module (`*.js` beside a `gen.ts` that is tracked) leaves it read; an asset is no code, and a
+  module written without an extension whose name itself starts with a dot, where no file is, is not told to be code.
+  In Python the module and each package above it down to the layer is a `.py` file or the `__init__.py` of a
+  directory (`from domain.io_helper import copy` asks about `domain/io_helper.py` and `domain/io_helper/__init__.py`,
+  then `domain/__init__.py`): a file that is there decides for its module, and where none is, both are asked. In Rust
+  the files read are the `src/` of each crate of a layer and the crates inside the layer's directory: a `mod x;` there
+  (outside `#[cfg(test)]`, and through the modules with a body it sits in) is `x.rs` or `x/mod.rs` in the directory its
+  file's module has, and a dependency of a manifest on a crate by a path inside the layer's directory is that crate's
+  directory and its `Cargo.toml`, the path being the one the manifest writes where the crate is not there. A file
+  nothing imports is no finding, and neither is one that git ignores outside every layer, which is the rule above's.
+  In a project of parts, each part is judged with its own layers, and every finding names its part.
 - **Seen through every spelling the file binds an entry by.** In Python, an import is matched by its dotted name as a
   prefix of the entry: `urllib.request` is matched by `import urllib.request`, `import urllib.request as r`,
   `from urllib import request` and `from urllib.request import urlopen`, and not by `from urllib import parse`;

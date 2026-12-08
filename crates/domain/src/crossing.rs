@@ -148,6 +148,16 @@ pub const UNREAD_FAILS: &str = "an import by a layer or an entry file of code th
                                 decides unless git ignores it (code a build generates, which may be listed before \
                                 the build makes it)";
 
+/// What crossing [`STRICTER`] asks of a project with code: an import by a layer of a file inside a layer that no check
+/// reads fails.
+pub const UNSEEN_FAILS: &str = "an import by a layer or an entry file of a file inside a layer that no check reads \
+                                fails now, where it passed with no trace: a file that a .gitignore of the project \
+                                excludes, or whose path below the layer holds a name that starts with a dot, is left \
+                                out of every check, and no declaration switches a layer off. `rotproof check` names \
+                                each such file with the imports of it: let git track it (take it out of .gitignore), \
+                                or move it out of the layers and list it in unchecked, which the person decides \
+                                unless git ignores it (code a build generates)";
+
 /// What crossing [`STRICTER`] does to a TypeScript project: the aliases of a unit are read, and an alias no `paths`
 /// maps fails.
 pub const ALIASES_READ: &str = "the paths and baseUrl of the tsconfig*.json files at the root of each unit are read \

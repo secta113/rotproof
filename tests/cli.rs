@@ -14566,3 +14566,379 @@ fn an_entry_file_of_a_unit_at_the_root_of_a_rust_part_is_refused_as_one_at_the_r
         "{workspace}"
     );
 }
+
+// --- A file of a layer that no check reads ---
+
+/// The heading of the imports of a file inside a layer that no check reads.
+const UNSEEN_HEADING: &str = "the layers import no file of a layer that no check reads:\n";
+
+/// What `said` lists under [`UNSEEN_HEADING`], each finding up to its first `;`: the file, and the first import of it.
+fn unseen_findings(said: &str) -> Vec<String> {
+    said.split_once(UNSEEN_HEADING)
+        .map(|(_, under)| {
+            under
+                .lines()
+                .take_while(|line| line.starts_with("  "))
+                .map(|line| line.split(';').next().unwrap().to_string())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// `lines` added to the project's `.gitignore`.
+fn gitignore(root: &Path, lines: &str) {
+    let at = root.join(".gitignore");
+    let before = fs::read_to_string(&at).unwrap_or_default();
+    fs::write(at, format!("{before}{lines}")).unwrap();
+}
+
+#[test]
+fn a_typescript_layer_does_not_import_a_file_of_its_own_that_git_ignores() {
+    let project = made("typescript", "none");
+    let r = project.path();
+    plant(
+        r,
+        &[
+            ("src/domain/gen.ts", "export const g = 1;\n"),
+            (
+                "src/domain/a.ts",
+                "import { g } from './gen';\nexport const a = g;\n",
+            ),
+        ],
+    );
+    // Tracked, read, and passes
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+    let before = fs::read_to_string(r.join(".gitignore")).unwrap();
+    // Ignored, there or not (a fresh checkout of a project whose build makes the file)
+    gitignore(r, "src/domain/gen.ts\n");
+    let one = ["  src/domain/gen.ts: src/domain/a.ts:1 imports ./gen".to_string()];
+    for there in [true, false] {
+        if !there {
+            fs::remove_file(r.join("src/domain/gen.ts")).unwrap();
+        }
+        let (code, said) = checked(r);
+        assert_eq!(code, Some(1), "{said}");
+        assert_eq!(unseen_findings(&said), one, "{said}");
+        assert!(
+            said.contains(
+                "no check reads it, though it sits in the layer domain (src/domain/), because git ignores it"
+            ) && said.contains("let git track it by taking it out of .gitignore, or move it out of the layers"),
+            "{said}"
+        );
+        assert!(!said.contains("to moving"), "{said}");
+    }
+    plant(r, &[("src/domain/gen.ts", "export const g = 1;\n")]);
+    // A path inside a layer stays refused in `unchecked` and in `moving`: the layer is not switched off
+    let declaration = fs::read_to_string(r.join(".config/rotproof.toml")).unwrap();
+    for field in ["unchecked", "moving"] {
+        fs::write(
+            r.join(".config/rotproof.toml"),
+            declaration.replace(
+                &format!("\n{field} = []\n"),
+                &format!("\n{field} = [\"src/domain/gen.ts\"]\n"),
+            ),
+        )
+        .unwrap();
+        let (code, said) = checked(r);
+        assert_eq!(code, Some(1), "{field}: {said}");
+        assert!(
+            said.contains("a layer cannot be switched off"),
+            "{field}: {said}"
+        );
+        assert_eq!(unseen_findings(&said), one, "{field}: {said}");
+    }
+    fs::write(r.join(".config/rotproof.toml"), &declaration).unwrap();
+    // A file nothing imports is no finding
+    plant(r, &[("src/domain/a.ts", "export const a = 1;\n")]);
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+    plant(
+        r,
+        &[(
+            "src/domain/a.ts",
+            "import { g } from './gen';\nexport const a = g;\n",
+        )],
+    );
+    // The two ways out: git tracks the file, or it is out of the layers and in `unchecked`
+    fs::write(r.join(".gitignore"), &before).unwrap();
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+    fs::remove_file(r.join("src/domain/gen.ts")).unwrap();
+    gitignore(r, "generated/\n");
+    plant(
+        r,
+        &[
+            ("generated/gen.ts", "export const g = 1;\n"),
+            (
+                "src/domain/a.ts",
+                "import { g } from '../../generated/gen';\nexport const a = g;\n",
+            ),
+        ],
+    );
+    fs::write(
+        r.join(".config/rotproof.toml"),
+        declaration.replace("\nunchecked = []\n", "\nunchecked = [\"generated\"]\n"),
+    )
+    .unwrap();
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(unseen_findings(&said).is_empty(), "{said}");
+}
+
+#[test]
+fn a_typescript_layer_does_not_import_a_file_below_a_name_that_starts_with_a_dot() {
+    let project = made("typescript", "none");
+    let r = project.path();
+    plant(
+        r,
+        &[
+            ("src/domain/.gen.ts", "export const g = 1;\n"),
+            ("src/domain/.d/x.ts", "export const h = 1;\n"),
+            (
+                "src/domain/a.ts",
+                "import { g } from './.gen';\nimport { h } from './.d/x';\nexport const a = [g, h];\n",
+            ),
+        ],
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert_eq!(
+        unseen_findings(&said),
+        [
+            "  src/domain/.d/x.ts: src/domain/a.ts:2 imports ./.d/x",
+            "  src/domain/.gen.ts: src/domain/a.ts:1 imports ./.gen",
+        ]
+        .map(String::from),
+        "{said}"
+    );
+    assert!(
+        said.contains("because a name below the layer starts with a dot")
+            && said.contains("give it, and the directories above it below the layer, names that do not start with a dot"),
+        "{said}"
+    );
+    // Named without a dot, the files are read, and pass
+    fs::rename(r.join("src/domain/.gen.ts"), r.join("src/domain/gen.ts")).unwrap();
+    fs::rename(r.join("src/domain/.d"), r.join("src/domain/d")).unwrap();
+    plant(
+        r,
+        &[(
+            "src/domain/a.ts",
+            "import { g } from './gen';\nimport { h } from './d/x';\nexport const a = [g, h];\n",
+        )],
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+}
+
+#[test]
+fn a_python_layer_does_not_import_a_module_of_its_own_that_git_ignores() {
+    let project = made("python", "none");
+    let r = project.path();
+    plant(
+        r,
+        &[
+            (
+                "domain/io_helper.py",
+                "def copy() -> None:\n    return None\n",
+            ),
+            (
+                "domain/a.py",
+                "from domain.io_helper import copy\n\ncopy()\n",
+            ),
+        ],
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+    let before = fs::read_to_string(r.join(".gitignore")).unwrap();
+    gitignore(r, "domain/io_helper.py\n");
+    for there in [true, false] {
+        if !there {
+            fs::remove_file(r.join("domain/io_helper.py")).unwrap();
+        }
+        let (code, said) = checked(r);
+        assert_eq!(code, Some(1), "{said}");
+        assert_eq!(
+            unseen_findings(&said),
+            ["  domain/io_helper.py: domain/a.py:1 imports domain.io_helper.copy".to_string()],
+            "{said}"
+        );
+    }
+    // The module imported whole, and the module nothing imports
+    plant(
+        r,
+        &[
+            (
+                "domain/io_helper.py",
+                "def copy() -> None:\n    return None\n",
+            ),
+            (
+                "domain/a.py",
+                "from domain import io_helper\n\nio_helper.copy()\n",
+            ),
+        ],
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert_eq!(
+        unseen_findings(&said),
+        ["  domain/io_helper.py: domain/a.py:1 imports domain.io_helper".to_string()],
+        "{said}"
+    );
+    plant(r, &[("domain/a.py", "value = 1\n")]);
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+    // Tracked, read
+    plant(
+        r,
+        &[(
+            "domain/a.py",
+            "from domain.io_helper import copy\n\ncopy()\n",
+        )],
+    );
+    fs::write(r.join(".gitignore"), before).unwrap();
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+}
+
+#[test]
+fn a_rust_layer_does_not_declare_a_module_or_depend_on_a_crate_of_its_own_that_git_ignores() {
+    let project = made("rust", "none");
+    let r = project.path();
+    plant(
+        r,
+        &[("crates/domain/src/generated.rs", "pub fn read() {}\n")],
+    );
+    append_to(r, "crates/domain/src/lib.rs", "pub mod generated;\n");
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+    let before = fs::read_to_string(r.join(".gitignore")).unwrap();
+    gitignore(r, "crates/domain/src/generated.rs\n");
+    for there in [true, false] {
+        if !there {
+            fs::remove_file(r.join("crates/domain/src/generated.rs")).unwrap();
+        }
+        let (code, said) = checked(r);
+        assert_eq!(code, Some(1), "{said}");
+        assert_eq!(
+            unseen_findings(&said),
+            ["  crates/domain/src/generated.rs: crates/domain/src/lib.rs:5 imports mod generated".to_string()],
+            "{said}"
+        );
+    }
+    fs::write(r.join(".gitignore"), &before).unwrap();
+    plant(
+        r,
+        &[("crates/domain/src/generated.rs", "pub fn read() {}\n")],
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+    // A crate inside the directory of the layer: ignored, and hidden by its name
+    for (dir, why) in [
+        ("helper", "because git ignores it"),
+        (
+            ".helper",
+            "because a name below the layer starts with a dot",
+        ),
+    ] {
+        let project = made("rust", "none");
+        let r = project.path();
+        plant(
+            r,
+            &[
+                (
+                    &format!("crates/domain/{dir}/Cargo.toml"),
+                    "[package]\nname = \"helper\"\nversion = \"0.1.0\"\nedition = \"2024\"\npublish = false\n",
+                ),
+                (
+                    &format!("crates/domain/{dir}/src/lib.rs"),
+                    "pub fn read() -> u8 {\n    1\n}\n",
+                ),
+            ],
+        );
+        append_to(
+            r,
+            "crates/domain/Cargo.toml",
+            &format!("\n[dependencies]\nhelper = {{ path = \"{dir}\" }}\n"),
+        );
+        append_to(
+            r,
+            "crates/domain/src/lib.rs",
+            "pub fn x() -> u8 {\n    helper::read()\n}\n",
+        );
+        if dir == "helper" {
+            let (code, said) = checked(r);
+            assert_eq!(code, Some(0), "{said}");
+            gitignore(r, "crates/domain/helper/\n");
+        }
+        let (code, said) = checked(r);
+        assert_eq!(code, Some(1), "{dir}: {said}");
+        let found = unseen_findings(&said);
+        assert_eq!(found.len(), 1, "{dir}: {said}");
+        assert!(
+            found[0].starts_with(&format!("  crates/domain/{dir}: crates/domain/Cargo.toml:")),
+            "{dir}: {said}"
+        );
+        assert!(said.contains(why), "{dir}: {said}");
+    }
+}
+
+/// `text` added at the end of the file `path` of `root`.
+fn append_to(root: &Path, path: &str, text: &str) {
+    let at = root.join(path);
+    let before = fs::read_to_string(&at).unwrap();
+    fs::write(at, format!("{before}{text}")).unwrap();
+}
+
+#[test]
+fn the_part_of_a_repository_that_imports_a_file_of_its_own_layer_that_git_ignores_is_named() {
+    let (_parent, root) = parted(TAURI);
+    let (code, said, _) = made_in(&root, &["--yes", "--install", "release"]);
+    assert_eq!(code, Some(0), "{said}");
+    plant(
+        &root,
+        &[
+            ("ui/src/domain/gen.ts", "export const g = 1;\n"),
+            (
+                "ui/src/domain/a.ts",
+                "import { g } from './gen';\nexport const a = g;\n",
+            ),
+        ],
+    );
+    let (code, said) = checked(&root);
+    assert_eq!(code, Some(0), "{said}");
+    gitignore(&root, "ui/src/domain/gen.ts\n");
+    let (code, said) = checked(&root);
+    assert_eq!(code, Some(1), "{said}");
+    assert_eq!(
+        unseen_findings(&said),
+        ["  part ui: ui/src/domain/gen.ts: ui/src/domain/a.ts:1 imports ./gen".to_string()],
+        "{said}"
+    );
+    // A part of Python, beside the front end
+    let (_parent, root) = parted(SERVER);
+    let (code, said, _) = made_in(&root, &["--yes", "--install", "uv"]);
+    assert_eq!(code, Some(0), "{said}");
+    plant(
+        &root,
+        &[
+            ("api/uv.lock", ""),
+            ("api/domain/io_helper.py", "value = 1\n"),
+            (
+                "api/domain/a.py",
+                "from domain.io_helper import value\n\nheld = value\n",
+            ),
+        ],
+    );
+    gitignore(&root, "api/domain/io_helper.py\n");
+    let (code, said) = checked(&root);
+    assert_eq!(code, Some(1), "{said}");
+    assert_eq!(
+        unseen_findings(&said),
+        [
+            "  part api: api/domain/io_helper.py: api/domain/a.py:1 imports domain.io_helper.value"
+                .to_string()
+        ],
+        "{said}"
+    );
+}

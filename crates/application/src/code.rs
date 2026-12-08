@@ -1,8 +1,12 @@
 //! Where a TypeScript import lands, the tree asked whether a module is under a `baseUrl`, and whether the module is a
 //! test.
 
+use std::io;
+
+use crate::tree::Seen;
 use domain::code::{Aliases, Reach, SpecifierLanding, is_source, module_files};
 use domain::layers::Layout;
+use domain::outside::Why;
 use domain::paths::file_name;
 use protocol::outbound::Tree;
 
@@ -68,6 +72,44 @@ pub fn names_code(tree: &dyn Tree, path: &str) -> bool {
             Some(file) => is_source(&file),
             None => !file_name(path).contains('.'),
         }
+}
+
+/// The file of the module an import lands at, `path` from the root, in the directory `layer`, that no check reads, with
+/// why ([`Seen::unseen`]): `None` when the module is no code of the stack (an asset), or the files that make it are
+/// read. The file that is there decides; where none is (code a build generates), the files the module may be, by the
+/// path the import writes, so that a fresh checkout and a machine that has built tell the same: the first of them that
+/// is left out, the bare name after the ones with an extension.
+pub fn unseen_module(
+    tree: &dyn Tree,
+    seen: &Seen,
+    layer: &str,
+    path: &str,
+) -> io::Result<Option<(String, Why)>> {
+    // The common case, asked of every import, answered without the operating system: a file the walk finds makes it
+    for file in module_files(path) {
+        if seen.walks(layer, &file)? {
+            return Ok(None);
+        }
+    }
+    if !names_code(tree, path) {
+        return Ok(None);
+    }
+    let candidates = match module_file(tree, path) {
+        Some(file) => vec![file],
+        None => {
+            let mut files = module_files(path);
+            if !is_source(path) {
+                files.rotate_left(1);
+            }
+            files
+        }
+    };
+    for file in candidates {
+        if let Some(why) = seen.unseen(layer, &file)? {
+            return Ok(Some((file, why)));
+        }
+    }
+    Ok(None)
 }
 
 /// Whether the module an import lands at, `path` from the root, is a test of the layout ([`Layout::is_test_file`]): a
