@@ -148,6 +148,14 @@ pub const UNREAD_FAILS: &str = "an import by a layer or an entry file of code th
                                 decides unless git ignores it (code a build generates, which may be listed before \
                                 the build makes it)";
 
+/// What crossing [`STRICTER`] does to a TypeScript project: the aliases of a unit are read, and an alias no `paths`
+/// maps fails.
+pub const ALIASES_READ: &str = "the paths and baseUrl of the tsconfig*.json files at the root of each unit are read \
+                                now, before those at the project's root, so an import through them is judged in the \
+                                unit; and an import written @/... or ~/... that no paths maps fails, as its layer \
+                                cannot be judged: map it in compilerOptions.paths, where an alias that only the \
+                                bundler reads (resolve.alias of vite.config.ts) is not seen";
+
 /// What crossing [`STRICTER`] asks of a project that pins Rotproof, by any of the forms `rotproof check` reads. Said
 /// by the version of the pin and the running one apart, as `rotproof check` names each pin that differs, and edits no
 /// file, as for the lock: a manifest is the project's.

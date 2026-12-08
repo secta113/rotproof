@@ -10,7 +10,8 @@
 //! Where a TypeScript import lands is a path from the root, found without asking whether a file is there: the place of
 //! an import is its directory. A relative specifier resolves against the file's directory, and one that starts with
 //! `/` against the root, as Vite reads it. Another resolves through the aliases (`compilerOptions.paths`), then
-//! through a `baseUrl` when a module is there, then through the name of a unit's package ([`Aliases::package`]);
+//! through a `baseUrl` when a module is there, those of the unit that holds the file before those of the project's
+//! root, then through the name of a unit's package ([`Aliases::package`]);
 //! otherwise it names a package that is no unit's, which no layer is. A query (`./logo.svg?url`) is not part of the
 //! path. Whether a module is under a `baseUrl` is the one question asked of the tree: [`Aliases::resolve`] gives the
 //! paths to ask about, and the caller asks.
@@ -22,12 +23,12 @@
 //! path is taken. An import of a subpath it does not list names no file Node or tsc would find, so it is a finding of
 //! its own, never a path ([`Reach::Unlisted`]); so does one it lists whose target holds no file, which the caller that
 //! asks the tree finds ([`Reach::Missing`]). Without `exports`, a subpath is a path in the package, and the
-//! package itself is its `types`, or its `main`, or its root. Not read: a `tsconfig` of the unit, `imports`
-//! (`#name`), and a condition other than the three.
+//! package itself is its `types`, or its `main`, or its root. Not read: `imports` (`#name`), and a condition other
+//! than the three.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::paths::{join, normalize, parent};
+use crate::paths::{join, normalize, parent, within};
 
 /// What one file of code holds: what it imports, as `I`, its comments and its first syntax error.
 #[derive(Debug, Clone)]
@@ -440,16 +441,30 @@ pub struct Alias {
     pub config: String,
 }
 
-/// How a specifier that is not relative resolves in this project, from the `tsconfig*.json` files at the root.
+/// How a specifier that is not relative resolves in this project, from the `tsconfig*.json` files at the root and at
+/// the root of each unit.
 #[derive(Debug, Default)]
 pub struct Aliases {
     pub paths: Vec<Alias>,
     /// The `baseUrl` directories, from the root
     pub base_urls: BTreeSet<String>,
+    /// The aliases of each unit whose root holds a `tsconfig*.json` that gives some, once for each root: a file of the
+    /// unit resolves through them before those of the project's root
+    pub units: Vec<UnitAliases>,
     /// The package of each unit that has a `package.json` with a name, once for each root
     pub packages: Vec<Package>,
     /// What could not be read, each with the config it is in: the aliases it would give are not known
     pub problems: Vec<String>,
+}
+
+/// The aliases of the `tsconfig*.json` files at the root of a unit (and the local files they extend).
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct UnitAliases {
+    /// The unit's root, from the root of the tree
+    pub root: String,
+    pub paths: Vec<Alias>,
+    /// The `baseUrl` directories, from the root of the tree
+    pub base_urls: BTreeSet<String>,
 }
 
 /// Where a specifier lands, as far as the aliases say.
@@ -616,7 +631,8 @@ impl Alias {
 
 impl Aliases {
     /// Where `specifier`, imported by the file at `file` (from the root), lands, in the order TypeScript tries: a
-    /// relative path, a path from the root, `paths`, then each `baseUrl`.
+    /// relative path, a path from the root, `paths`, then each `baseUrl`. The `paths` and `baseUrl` of the unit that
+    /// holds the file, the innermost when units nest, come before those of the project's root.
     pub fn resolve(&self, file: &str, specifier: &str) -> SpecifierLanding {
         let specifier = without_query(specifier);
         if is_relative(specifier) {
@@ -625,15 +641,39 @@ impl Aliases {
         if let Some(from_root) = specifier.strip_prefix('/') {
             return SpecifierLanding::At(normalize(from_root));
         }
-        if let Some(target) = self.mapped(specifier) {
+        let unit = self.unit_of(file);
+        let target = unit
+            .and_then(|unit| mapped(&unit.paths, specifier))
+            .or_else(|| mapped(&self.paths, specifier));
+        if let Some(target) = target {
             return SpecifierLanding::At(normalize(&target));
         }
-        SpecifierLanding::UnderBaseUrl(
-            self.base_urls
-                .iter()
-                .filter_map(|base| normalize(&join(base, specifier)))
-                .collect(),
-        )
+        let unit_bases = unit.into_iter().flat_map(|unit| unit.base_urls.iter());
+        let mut under = Vec::new();
+        for base in unit_bases.chain(self.base_urls.iter()) {
+            if let Some(path) = normalize(&join(base, specifier))
+                && !under.contains(&path)
+            {
+                under.push(path);
+            }
+        }
+        SpecifierLanding::UnderBaseUrl(under)
+    }
+
+    /// Whether an entry of `paths` maps `specifier` for the file at `file`: one of its unit's, or of the root's.
+    pub fn maps(&self, file: &str, specifier: &str) -> bool {
+        let specifier = without_query(specifier);
+        self.unit_of(file)
+            .is_some_and(|unit| mapped(&unit.paths, specifier).is_some())
+            || mapped(&self.paths, specifier).is_some()
+    }
+
+    /// The aliases of the innermost unit whose root holds `file`.
+    fn unit_of(&self, file: &str) -> Option<&UnitAliases> {
+        self.units
+            .iter()
+            .filter(|unit| within(file, &unit.root))
+            .max_by_key(|unit| unit.root.len())
     }
 
     /// Where `specifier` lands through the package of a unit whose name it starts with (the longest, when two do), or
@@ -660,15 +700,23 @@ impl Aliases {
             })
             .max_by_key(|(package, _)| package.name.len())
     }
+}
 
-    /// The target of the alias in `paths` that maps `specifier`: the one with the longest prefix, as in TypeScript.
-    fn mapped(&self, specifier: &str) -> Option<String> {
-        self.paths
-            .iter()
-            .filter_map(|alias| Some((alias.prefix.len(), alias.mapped(specifier)?)))
-            .max_by_key(|(length, _)| *length)
-            .map(|(_, target)| target)
-    }
+/// The target of the alias among `paths` that maps `specifier`: the one with the longest prefix, as in TypeScript.
+fn mapped(paths: &[Alias], specifier: &str) -> Option<String> {
+    paths
+        .iter()
+        .filter_map(|alias| Some((alias.prefix.len(), alias.mapped(specifier)?)))
+        .max_by_key(|(length, _)| *length)
+        .map(|(_, target)| target)
+}
+
+/// Whether `specifier` is spelled as an alias of the project's own files, `@/...` or `~/...`: no package of npm is
+/// named so, so one that no entry of `paths` maps names neither a package nor a path the check can place. `~name`
+/// without the `/` is not: a plugin of the bundler names its virtual modules so (`~icons/mdi/home`).
+pub fn is_alias_spelling(specifier: &str) -> bool {
+    let specifier = without_query(specifier);
+    specifier.starts_with("@/") || specifier.starts_with("~/")
 }
 
 /// `specifier` without a query: the part before the first `?`.
@@ -827,6 +875,108 @@ mod tests {
             aliases.resolve("src/a.ts", "react"),
             SpecifierLanding::UnderBaseUrl(Vec::new())
         );
+    }
+
+    #[test]
+    fn a_file_of_a_unit_resolves_through_the_aliases_of_its_unit_before_those_of_the_root() {
+        let alias = |pattern: &str, target: &str, config: &str| {
+            Alias::from_entry(pattern, target, "", config).unwrap()
+        };
+        let aliases = Aliases {
+            paths: vec![
+                alias("@/*", "src/*", "tsconfig.json"),
+                alias("#root", "src/root", "tsconfig.json"),
+            ],
+            base_urls: ["src".to_string()].into(),
+            units: vec![
+                UnitAliases {
+                    root: "packages/billing".into(),
+                    paths: vec![alias(
+                        "@/*",
+                        "packages/billing/src/*",
+                        "packages/billing/tsconfig.json",
+                    )],
+                    base_urls: ["packages/billing/src".to_string()].into(),
+                },
+                UnitAliases {
+                    root: "packages/billing/nested".into(),
+                    paths: vec![alias(
+                        "@/*",
+                        "packages/billing/nested/lib/*",
+                        "packages/billing/nested/tsconfig.json",
+                    )],
+                    base_urls: BTreeSet::new(),
+                },
+            ],
+            ..Aliases::default()
+        };
+        let at = |file: &str, s: &str| match aliases.resolve(file, s) {
+            SpecifierLanding::At(path) => path,
+            other => panic!("{s}: {other:?}"),
+        };
+        // The unit's alias wins in the unit, the innermost unit's in a nested one, and the root's everywhere else
+        assert_eq!(
+            at("packages/billing/src/domain/a.ts", "@/infra/db"),
+            Some("packages/billing/src/infra/db".into())
+        );
+        assert_eq!(
+            at("packages/billing/nested/lib/a.ts", "@/b"),
+            Some("packages/billing/nested/lib/b".into())
+        );
+        assert_eq!(at("src/domain/a.ts", "@/b"), Some("src/b".into()));
+        // A directory that only starts with the unit's name is not in it
+        assert_eq!(at("packages/billing-old/a.ts", "@/b"), Some("src/b".into()));
+        // What the unit does not map, the root's aliases still do
+        assert_eq!(
+            at("packages/billing/src/a.ts", "#root"),
+            Some("src/root".into())
+        );
+        // The unit's `baseUrl` is asked about first, then the root's
+        assert_eq!(
+            aliases.resolve("packages/billing/src/a.ts", "domain/song"),
+            SpecifierLanding::UnderBaseUrl(vec![
+                "packages/billing/src/domain/song".into(),
+                "src/domain/song".into()
+            ])
+        );
+    }
+
+    #[test]
+    fn only_at_slash_and_tilde_slash_are_spelled_as_an_alias() {
+        for alias in ["@/a", "~/a/b", "@/a.md?raw", "~/"] {
+            assert!(is_alias_spelling(alias), "{alias}");
+        }
+        for other in [
+            "~icons/mdi/home",
+            "@scope/pkg",
+            "#internal",
+            "./a",
+            "/a",
+            "react",
+            "@",
+        ] {
+            assert!(!is_alias_spelling(other), "{other}");
+        }
+    }
+
+    #[test]
+    fn paths_map_a_specifier_for_a_file_through_its_unit_or_the_root() {
+        let alias = |pattern: &str, target: &str| {
+            Alias::from_entry(pattern, target, "", "tsconfig.json").unwrap()
+        };
+        let aliases = Aliases {
+            paths: vec![alias("~/*", "src/*")],
+            units: vec![UnitAliases {
+                root: "packages/a".into(),
+                paths: vec![alias("@/*", "packages/a/src/*")],
+                base_urls: BTreeSet::new(),
+            }],
+            ..Aliases::default()
+        };
+        assert!(aliases.maps("packages/a/src/x.ts", "@/y?raw"));
+        assert!(aliases.maps("packages/a/src/x.ts", "~/y"));
+        assert!(!aliases.maps("packages/b/src/x.ts", "@/y"));
+        assert!(aliases.maps("packages/b/src/x.ts", "~/y"));
     }
 
     #[test]

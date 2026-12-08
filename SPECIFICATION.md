@@ -1804,8 +1804,16 @@ entry can be told, is one.
   file binds (a parameter, a variable, a function, a name it imports) names no module. The place of an import is the path it lands on, whether or not a file is there: a relative
   specifier from the file, one starting with `/` from the root (as Vite reads it), and any other through
   `compilerOptions.paths` of the `tsconfig*.json` files at the root (and the local files they extend), then through
-  their `baseUrl` when a module is there, then through the package of a unit when it starts with the `name` of the
-  `package.json` at a unit's `root` (see below); otherwise it names a package, which is not judged. The path is placed where
+  their `baseUrl` when a module is there, those at the `root` of the unit that holds the file (the innermost, when
+  units nest) before those at the project's root, then through the package of a unit when it starts with the `name` of the
+  `package.json` at a unit's `root` (see below); otherwise it names a package, which is not judged. A specifier
+  written `@/...` or `~/...`, as an alias of the project's own files is and no package of npm is, names no package:
+  when no `paths` maps it for the file, it fails as `src/domain/a.ts:1: imports @/infrastructure/db, which no
+  compilerOptions.paths of a tsconfig*.json at the project's root or at the root of the file's unit maps, so its layer
+  cannot be judged: map it in paths, which tsc reads where it does not read the bundler's alias, or import the file by
+  its relative path`, which no approval covers, as an alias that only the bundler reads (`resolve.alias` of
+  `vite.config.ts`) is not read. `~name` without the `/` is not such a spelling: a plugin of the bundler names its
+  virtual modules so (`~icons/mdi/home`), and it is a package as before. The path is placed where
   it lands as the operating system that runs the check resolves it: on Windows, `../Infrastructure/db`,
   `../infrastructure./db` and a short name (`../INFRAS~1/db`) land in `infrastructure`, as Vite builds them, and
   links are followed everywhere. A `tsconfig*.json` that
@@ -1831,8 +1839,7 @@ entry can be told, is one.
   source it is built from; a target that lands outside every unit (build output that is not there yet) says nothing.
   A package with no `exports`, which takes the subpath as a path, is held to the same. A `package.json` that cannot be
   read as JSON, or whose `exports` is not a string, a list or a map, fails too, and a package with no `name` is no
-  package an import names. Limits: the `tsconfig` of a
-  unit is not read (its `paths` are not applied; only those at the project's root are), `imports` (`#name`) and a
+  package an import names. Limits: `imports` (`#name`) and a
   condition other than the three are not read, and an import through a package whose `exports` point to build output
   outside every unit's path (`./dist/client.js`) is not judged. Any other import that lands outside every unit is code
   no check reads, which fails until the declaration lists it. The imports of a test (a file named
@@ -2076,7 +2083,8 @@ entry can be told, is one.
   a `baseUrl` are files of the project and need nothing; a specifier that starts with the `name` of another unit's
   `package.json` (`@shop/kernel/domain`, wherever it lands, or if its subpath is not exported) needs that package,
   which the importing unit's manifest lists by that name (`"@shop/kernel": "workspace:*"`); `node:` names, a path, a
-  subpath import (`#name`) and a scheme (`npm:`, `virtual:`) need nothing; any other specifier needs the package it
+  subpath import (`#name`), a scheme (`npm:`, `virtual:`) and a specifier written `@/...` or `~/...` (which the
+  direction check fails when no `paths` maps it) need nothing; any other specifier needs the package it
   names, without its subpath (`lodash/fp` is `lodash`, `@shop/kernel/utils` is `@shop/kernel`). A name Node reads as
   a builtin without `node:` (`fs`, `path/posix`, `buffer`) is Node's, unless the manifest lists a package of that
   name, which then is used. Then, in each manifest:

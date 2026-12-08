@@ -10,10 +10,10 @@
 use crate::create::ui_in_tree;
 use crate::declaration::declared;
 use domain::crossing::{
-    DAYS_WRITTEN, INDEX_SPELLED, LINKS_FOLLOWED, LOCKED, LOCKED_MOVES, LOCKED_REQUIREMENTS, ONION,
-    PACKAGE_FILE_JUDGED, PIN_MATCHES, PORTS_MOVED, PRESENTATION, PRESENTATION_ADDED,
-    RAW_TYPES_FAIL, STRICTER, TEXTS_ON_ONE_LINE, UI_NONE, UI_SPLIT, UNREAD_FAILS, WORK_LEFT,
-    WORK_STOPPED, crosses, old_paths, retired,
+    ALIASES_READ, DAYS_WRITTEN, INDEX_SPELLED, LINKS_FOLLOWED, LOCKED, LOCKED_MOVES,
+    LOCKED_REQUIREMENTS, ONION, PACKAGE_FILE_JUDGED, PIN_MATCHES, PORTS_MOVED, PRESENTATION,
+    PRESENTATION_ADDED, RAW_TYPES_FAIL, STRICTER, TEXTS_ON_ONE_LINE, UI_NONE, UI_SPLIT,
+    UNREAD_FAILS, WORK_LEFT, WORK_STOPPED, crosses, old_paths, retired,
 };
 use domain::declaration_upgrade::Fields;
 use domain::layers::{NO_UI, layout};
@@ -133,6 +133,15 @@ pub(super) fn moves(tree: &dyn Tree, declared: &Fields, from: &str, running: &st
             .any(|project| project.stack == Some("python") && project.units)
     {
         moves.push(format!("units: {PACKAGE_FILE_JUDGED}"));
+    }
+    // Said to a TypeScript project, whether or not it writes such an import: none is looked for, as `rotproof check`
+    // names each one that fails
+    if crosses(STRICTER, from, running)
+        && projects
+            .iter()
+            .any(|project| project.stack == Some("typescript"))
+    {
+        moves.push(format!("aliases: {ALIASES_READ}"));
     }
     // Said to a project with code, whether or not its protocol layer holds a raw type: none is looked for, as `rotproof
     // check` names each one it finds. A repository of records only has no layer to judge
@@ -543,6 +552,38 @@ mod tests {
     }
 
     #[test]
+    fn crossing_the_version_that_reads_the_code_more_strictly_says_that_aliases_are_read_to_typescript_alone()
+     {
+        let aliases = |declaration: &str, from: &str, running: &str| -> Vec<String> {
+            let declared = fields(declaration).unwrap();
+            moves(&Fake::default(), &declared, from, running)
+                .into_iter()
+                .filter(|said| said.starts_with("aliases: "))
+                .collect()
+        };
+        let typescript = "stack = \"typescript\"\nareas = []\n";
+        assert_eq!(
+            aliases(typescript, "2.0.0-rc.2", STRICTER),
+            [format!("aliases: {ALIASES_READ}")]
+        );
+        assert!(aliases(typescript, STRICTER, "2.0.0").is_empty());
+        // A part of TypeScript beside one of Python is told too
+        let parted = "areas = []\n\n[[part]]\nroot = \"web\"\nstack = \"typescript\"\n\n[[part]]\nroot = \"api\"\nstack = \"python\"\n";
+        assert_eq!(aliases(parted, "2.0.0-rc.2", STRICTER).len(), 1);
+        for other in ["python", "rust", "none"] {
+            assert!(
+                aliases(
+                    &format!("stack = \"{other}\"\nareas = []\n"),
+                    "2.0.0-rc.2",
+                    STRICTER
+                )
+                .is_empty(),
+                "{other}"
+            );
+        }
+    }
+
+    #[test]
     fn crossing_the_version_that_judges_raw_types_says_so_to_a_project_with_code_and_to_no_other() {
         // And that an import of code no check reads fails, said to the same projects
         let said = [
@@ -551,11 +592,12 @@ mod tests {
         ];
         for stack in ["python", "typescript", "rust"] {
             let declared = fields(&format!("stack = \"{stack}\"\nareas = []\n")).unwrap();
-            assert_eq!(
-                moves(&Fake::default(), &declared, "2.0.0-rc.2", STRICTER),
-                said,
-                "{stack}"
-            );
+            // What is said of the aliases of TypeScript alone is the test below
+            let moved: Vec<String> = moves(&Fake::default(), &declared, "2.0.0-rc.2", STRICTER)
+                .into_iter()
+                .filter(|line| !line.starts_with("aliases: "))
+                .collect();
+            assert_eq!(moved, said, "{stack}");
             // Said once: not by an upgrade that starts at the version or after it
             assert!(moves(&Fake::default(), &declared, STRICTER, "2.0.0").is_empty());
             assert!(moves(&Fake::default(), &declared, "2.0.0-rc.2", "2.0.0-rc.2").is_empty());
