@@ -199,7 +199,9 @@ that has a declaration:
   is read as the unit's entry files are, by the environment check and in the sizes. To a project with code (any stack
   but `none`): that the `protocol` layer and its levels write no raw type, what counts, and how to resolve a finding
   (give the value a type, `rotproof approve` with a reason the user gave, or `rotproof baseline`, with `raw_types` in
-  the declaration for a library's own raw type), whether or not a raw type is there. To a project that pins Rotproof,
+  the declaration for a library's own raw type), whether or not a raw type is there. To a Python or TypeScript project:
+  that an import by the name of the project's own package is judged in the layer it lands in, and in Python fails where
+  it lands in none, whether or not one is written. To a project that pins Rotproof,
   in a manifest or in `ROTPROOF_VERSION` of its workflow (read as `rotproof check` reads them, so a manifest that cannot
   be read is told too): that `rotproof check` fails a pin of another version than the Rotproof that runs, and one that is
   no one exact version, so each pin is raised to the version that runs, in the forms it names, and installed;
@@ -1819,10 +1821,11 @@ entry can be told, is one.
   links are followed everywhere. A `tsconfig*.json` that
   cannot be read, or a `paths` entry with more than one `*`, fails rather than leaving its aliases unjudged. Two
   limits: only the first target of a `paths` entry is used, and a config extended from a package is not read, so an
-  alias defined only there is taken for a package. A project that declares units reads the `package.json` at the `root`
-  of each unit (the root of the project too, when a unit's root is there), and an import through a package's `name`
-  and a subpath (`@acme/db/client`) is placed where that package says it lands, then judged between units as any
-  import is: the package without `exports` takes the subpath as a path in the package (`@acme/db/src/domain`), and
+  alias defined only there is taken for a package. The `package.json` at the `root` of each unit is read (the root of
+  the project too, when a unit's root is there), and in a project that declares no unit the one at the root of the
+  project, whose package is the project's own; an import through a package's `name` and a subpath (`@acme/db/client`)
+  is placed where that package says it lands, then judged between units as any import is, and one through the project's
+  own name (`app/src/infrastructure/outbound/db`) is judged in the layer it lands in as one by the path of the file is: the package without `exports` takes the subpath as a path in the package (`@acme/db/src/domain`), and
   the package itself is its `types`, or its `main`, or its root; with `exports` (a string, a map of subpaths, a pattern
   with one `*`, a map of conditions, a list), only the subpaths it lists are the package's, each an exact key or the
   pattern with the longest prefix, and among conditions the first of `types`, `import` and `default` that leads to a
@@ -1992,7 +1995,16 @@ entry can be told, is one.
   in the directory that holds the unit (`packages/billing/src` for `packages/billing/src/billing`) and lands in a layer
   of the unit, or in the unit outside its layers: `import billing`, `from billing import models` and the like fail by
   the first rule (a module reached through an attribute, `billing.protocol` after `import billing.domain`, is not
-  seen). A bare layer name is looked up from the root of the project, as Python does when the program starts there: it lands in the layer of a
+  seen). A module whose first name is the name the unit's own `pyproject.toml` gives its package (`[project] name`,
+  compared as PEP 503 compares names; or the import name `imports` under `[dependencies]` maps to it), where no unit is
+  imported by that name and the root of the project holds no directory or `.py` file of it, is looked up from the
+  unit's directory with that name taken off, as the package installed, or a program started above a part (`uvicorn
+  api.main:app` at the root of the repository), finds it: in the part `api`, whose package `rotproof create` names for
+  its directory, `api.infrastructure.outbound.db` is the part's `infrastructure/outbound/db`, and lands in that layer.
+  One that lands in no layer fails as `api/domain/a.py:1: imports api.nothing.x by api, the name of its own package,
+  and lands in no layer, so its layer cannot be judged: import a module of a layer, through the name of the package or
+  by the layer's name from the root of the project`, which no approval covers: the dependencies check takes the package's own name for
+  its own code, and the check of the inner layers' packages for no package, so nothing else would say it. A bare layer name is looked up from the root of the project, as Python does when the program starts there: it lands in the layer of a
   unit at the root (`path = "."`) and, where the root has none, nowhere, so what it imports is not judged. The
   `__init__.py` directly in a unit's directory is read as a place that imports no layer: it may import none, and the
   code of another unit outside its layers fails there as everywhere. A relative import is a path, and lands where the

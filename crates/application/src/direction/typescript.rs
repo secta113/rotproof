@@ -17,7 +17,7 @@ use domain::outside::{Unread, lists, outside as outside_of};
 use domain::paths::{join, parent, relative};
 use domain::readers::read_of;
 use domain::text::line_of;
-use domain::units::{Unit, declared_roots};
+use domain::units::{Unit, package_roots};
 use domain::vocabulary;
 use protocol::outbound::Parsers;
 use protocol::outbound::Tree;
@@ -42,7 +42,7 @@ pub(super) fn typescript<'a>(
 ) -> io::Result<Direction> {
     let units = &declared.units;
     // The packages are the declared units': the implicit unit of a project that declares none is no package
-    let roots = declared_roots(units);
+    let roots = package_roots(units);
     let aliases = parsers.typescript_aliases(tree, &declared.home, &roots)?;
     let mut direction = Direction {
         problems: aliases
@@ -243,7 +243,7 @@ pub(crate) fn packages_beside(
         .iter()
         .filter(|other| other.language == Language::TypeScript)
         .filter(|other| other.units.iter().any(|unit| unit.declared))
-        .map(|other| parsers.typescript_aliases(tree, &other.home, &declared_roots(&other.units)))
+        .map(|other| parsers.typescript_aliases(tree, &other.home, &package_roots(&other.units)))
         .collect()
 }
 
@@ -827,7 +827,7 @@ mod tests {
     }
 
     #[test]
-    fn a_project_that_declares_no_unit_reads_no_package_json() {
+    fn a_project_that_declares_no_unit_reads_the_package_json_at_its_root_alone() {
         let declared = Declared::new(
             parse_declaration("stack = \"typescript\"\nareas = []\nui_design = \"none\"\n")
                 .unwrap(),
@@ -850,6 +850,58 @@ mod tests {
             "{found:?}"
         );
         assert_eq!(tree.reads_of("src/package.json"), 0);
+    }
+
+    #[test]
+    fn an_import_by_the_name_of_the_projects_own_package_is_judged_where_it_lands() {
+        let declared = Declared::new(
+            parse_declaration("stack = \"typescript\"\nareas = []\nui_design = \"none\"\n")
+                .unwrap(),
+        )
+        .unwrap();
+        let read = |manifest: &str, imports: &str| {
+            let tree = Fake::new(&[
+                ("package.json", manifest),
+                ("src/infrastructure/outbound/db.ts", ""),
+                ("src/application/play.ts", ""),
+                ("src/domain/song.ts", imports),
+            ]);
+            crate::direction::read(&tree, &Readers, &declared).unwrap()
+        };
+        // With no `exports`, by the path of its files, as a unit's package is
+        let found = read(
+            "{ \"name\": \"app\" }",
+            "import { db } from \"app/src/infrastructure/outbound/db\";\n",
+        );
+        assert!(found.problems.is_empty(), "{:?}", found.problems);
+        assert_eq!(
+            details(&found),
+            [
+                "src/domain/song.ts:1: imports app/src/infrastructure/outbound/db (src/infrastructure/outbound/db), \
+              in infrastructure.outbound; domain imports no other layer"
+            ]
+        );
+        // Through what `exports` lists, and a subpath it does not list is a problem
+        let found = read(
+            "{ \"name\": \"app\", \"exports\": { \"./*\": \"./src/*.ts\" } }",
+            "import { db } from \"app/infrastructure/outbound/db\";\nimport { p } from \"app/application/play\";\n",
+        );
+        assert!(found.problems.is_empty(), "{:?}", found.problems);
+        assert_eq!(
+            details(&found),
+            [
+                "src/domain/song.ts:1: imports app/infrastructure/outbound/db (src/infrastructure/outbound/db.ts), \
+              in infrastructure.outbound; domain imports no other layer",
+                "src/domain/song.ts:2: imports app/application/play (src/application/play.ts), in application; \
+              domain imports no other layer"
+            ]
+        );
+        let found = read(
+            "{ \"name\": \"app\", \"exports\": { \".\": \"./src/index.ts\" } }",
+            "import { db } from \"app/infrastructure/outbound/db\";\n",
+        );
+        assert_eq!(found.problems.len(), 1, "{:?}", found.problems);
+        assert!(found.forbidden.is_empty(), "{:?}", details(&found));
     }
 
     #[test]

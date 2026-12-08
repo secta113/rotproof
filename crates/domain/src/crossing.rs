@@ -156,6 +156,13 @@ pub const ALIASES_READ: &str = "the paths and baseUrl of the tsconfig*.json file
                                 cannot be judged: map it in compilerOptions.paths, where an alias that only the \
                                 bundler reads (resolve.alias of vite.config.ts) is not seen";
 
+/// What crossing [`STRICTER`] does to a Python or TypeScript project: an import by the name of its own package is
+/// judged where it lands, and one that lands in no layer fails.
+pub const OWN_NAME_JUDGED: &str = "an import by the name of the project's own package (the name of pyproject.toml or \
+                                   package.json: api.infrastructure.outbound.db, app/src/infrastructure/outbound/db) \
+                                   is judged now in the layer it lands in, as an import by the path of the file is; \
+                                   in Python one that lands in no layer fails, as its layer cannot be judged";
+
 /// What crossing [`STRICTER`] asks of a project that pins Rotproof, by any of the forms `rotproof check` reads. Said
 /// by the version of the pin and the running one apart, as `rotproof check` names each pin that differs, and edits no
 /// file, as for the lock: a manifest is the project's.
