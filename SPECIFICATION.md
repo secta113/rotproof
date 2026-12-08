@@ -1801,7 +1801,14 @@ entry can be told, is one.
   `compilerOptions.paths` of the `tsconfig*.json` files at the root (and the local files they extend), then through
   their `baseUrl` when a module is there, those at the `root` of the unit that holds the file (the innermost, when
   units nest) before those at the project's root, then through the package of a unit when it starts with the `name` of the
-  `package.json` at a unit's `root` (see below); otherwise it names a package, which is not judged. The path is placed where
+  `package.json` at a unit's `root` (see below); otherwise it names a package, which is not judged. A specifier
+  written `@/...` or `~/...`, as an alias of the project's own files is and no package of npm is, names no package:
+  when no `paths` maps it for the file, it fails as `src/domain/a.ts:1: imports @/infrastructure/db, which no
+  compilerOptions.paths of a tsconfig*.json at the project's root or at the root of the file's unit maps, so its layer
+  cannot be judged: map it in paths, which tsc reads where it does not read the bundler's alias, or import the file by
+  its relative path`, which no approval covers, as an alias that only the bundler reads (`resolve.alias` of
+  `vite.config.ts`) is not read. `~name` without the `/` is not such a spelling: a plugin of the bundler names its
+  virtual modules so (`~icons/mdi/home`), and it is a package as before. The path is placed where
   it lands as the operating system that runs the check resolves it: on Windows, `../Infrastructure/db`,
   `../infrastructure./db` and a short name (`../INFRAS~1/db`) land in `infrastructure`, as Vite builds them, and
   links are followed everywhere. A `tsconfig*.json` that
@@ -2071,7 +2078,8 @@ entry can be told, is one.
   a `baseUrl` are files of the project and need nothing; a specifier that starts with the `name` of another unit's
   `package.json` (`@shop/kernel/domain`, wherever it lands, or if its subpath is not exported) needs that package,
   which the importing unit's manifest lists by that name (`"@shop/kernel": "workspace:*"`); `node:` names, a path, a
-  subpath import (`#name`) and a scheme (`npm:`, `virtual:`) need nothing; any other specifier needs the package it
+  subpath import (`#name`), a scheme (`npm:`, `virtual:`) and a specifier written `@/...` or `~/...` (which the
+  direction check fails when no `paths` maps it) need nothing; any other specifier needs the package it
   names, without its subpath (`lodash/fp` is `lodash`, `@shop/kernel/utils` is `@shop/kernel`). A name Node reads as
   a builtin without `node:` (`fs`, `path/posix`, `buffer`) is Node's, unless the manifest lists a package of that
   name, which then is used. Then, in each manifest:

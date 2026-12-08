@@ -7,7 +7,7 @@ use super::vocabulary::Landings;
 use super::{Direction, layer_files, misread};
 use crate::code::{is_test_module, lands, module_candidates, module_file, names_code};
 use crate::tree::{entry_files, read_code, resolved};
-use domain::code::{Aliases, Reach, is_source, without_extension};
+use domain::code::{Aliases, Reach, is_alias_spelling, is_source, without_extension};
 use domain::declaration::Declared;
 use domain::definitions::Shape;
 use domain::direction::{Landing, Way, imports_part, imports_test, judged_landing, landing_of};
@@ -95,6 +95,16 @@ pub(super) fn typescript<'a>(
                 // A package no unit of this part has: one of a unit of another part is code of that part
                 Reach::At(None) => match package_beside(&packages_beside, &specifier) {
                     Some(target) => resolved(tree, &target),
+                    // An alias no `paths` maps names no package, and no path either: where it lands is not known
+                    None if is_alias_spelling(&specifier) && !aliases.maps(&path, &specifier) => {
+                        direction.problems.push(format!(
+                            "{path}:{line}: imports {specifier}, which no compilerOptions.paths of a tsconfig*.json \
+                             at the project's root or at the root of the file's unit maps, so its layer cannot be \
+                             judged: map it in paths, which tsc reads where it does not read the bundler's alias, or \
+                             import the file by its relative path"
+                        ));
+                        continue;
+                    }
                     None => continue,
                 },
                 Reach::Unlisted { config } => {
@@ -389,7 +399,7 @@ mod tests {
     #[test]
     fn an_alias_of_the_tsconfig_at_a_units_root_is_judged_in_that_unit_only() {
         // The `@/*` each package of a monorepo maps to its own `src/`: in billing it is billing's, and in web, whose
-        // root maps none, the import stays a package's
+        // root maps none, it is placed nowhere
         let found = read(&[
             (
                 "packages/billing/tsconfig.json",
@@ -405,7 +415,13 @@ mod tests {
                 "import { db } from '@/infrastructure/outbound/db';\n",
             ),
         ]);
-        assert!(found.problems.is_empty(), "{:?}", found.problems);
+        assert_eq!(
+            found.problems,
+            [unmapped(
+                "apps/web/src/composition/wire.ts",
+                "@/infrastructure/outbound/db"
+            )]
+        );
         assert_eq!(
             details(&found),
             [
@@ -414,6 +430,56 @@ mod tests {
                  other layer"
             ]
         );
+    }
+
+    /// The problem of an import on line 1 of `file` written as an alias no `paths` maps.
+    fn unmapped(file: &str, specifier: &str) -> String {
+        format!(
+            "{file}:1: imports {specifier}, which no compilerOptions.paths of a tsconfig*.json at the project's root \
+             or at the root of the file's unit maps, so its layer cannot be judged: map it in paths, which tsc reads \
+             where it does not read the bundler's alias, or import the file by its relative path"
+        )
+    }
+
+    #[test]
+    fn an_import_spelled_as_an_alias_that_no_paths_maps_fails_as_one_whose_layer_cannot_be_judged()
+    {
+        // As when the alias is the bundler's alone (`resolve.alias` of `vite.config.ts`), which tsc does not read
+        let found = read(&[
+            ("packages/billing/src/infrastructure/outbound/db.ts", ""),
+            (
+                "packages/billing/src/domain/a.ts",
+                "import { db } from '@/infrastructure/outbound/db';\n",
+            ),
+            (
+                "packages/billing/src/domain/b.ts",
+                "import { db } from '~/infrastructure/outbound/db';\n",
+            ),
+            (
+                "packages/billing/src/domain/c.ts",
+                "import text from '@/content/intro.md?raw';\n",
+            ),
+            // A virtual module of a bundler's plugin, and a package of a scope, are no alias
+            (
+                "packages/billing/src/domain/d.ts",
+                "import Home from '~icons/mdi/home';\nimport { z } from '@scope/z';\n",
+            ),
+        ]);
+        assert_eq!(
+            found.problems,
+            [
+                unmapped(
+                    "packages/billing/src/domain/a.ts",
+                    "@/infrastructure/outbound/db"
+                ),
+                unmapped(
+                    "packages/billing/src/domain/b.ts",
+                    "~/infrastructure/outbound/db"
+                ),
+                unmapped("packages/billing/src/domain/c.ts", "@/content/intro.md?raw"),
+            ]
+        );
+        assert!(details(&found).is_empty(), "{:?}", details(&found));
     }
 
     #[test]

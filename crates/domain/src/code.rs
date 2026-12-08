@@ -660,6 +660,14 @@ impl Aliases {
         SpecifierLanding::UnderBaseUrl(under)
     }
 
+    /// Whether an entry of `paths` maps `specifier` for the file at `file`: one of its unit's, or of the root's.
+    pub fn maps(&self, file: &str, specifier: &str) -> bool {
+        let specifier = without_query(specifier);
+        self.unit_of(file)
+            .is_some_and(|unit| mapped(&unit.paths, specifier).is_some())
+            || mapped(&self.paths, specifier).is_some()
+    }
+
     /// The aliases of the innermost unit whose root holds `file`.
     fn unit_of(&self, file: &str) -> Option<&UnitAliases> {
         self.units
@@ -701,6 +709,14 @@ fn mapped(paths: &[Alias], specifier: &str) -> Option<String> {
         .filter_map(|alias| Some((alias.prefix.len(), alias.mapped(specifier)?)))
         .max_by_key(|(length, _)| *length)
         .map(|(_, target)| target)
+}
+
+/// Whether `specifier` is spelled as an alias of the project's own files, `@/...` or `~/...`: no package of npm is
+/// named so, so one that no entry of `paths` maps names neither a package nor a path the check can place. `~name`
+/// without the `/` is not: a plugin of the bundler names its virtual modules so (`~icons/mdi/home`).
+pub fn is_alias_spelling(specifier: &str) -> bool {
+    let specifier = without_query(specifier);
+    specifier.starts_with("@/") || specifier.starts_with("~/")
 }
 
 /// `specifier` without a query: the part before the first `?`.
@@ -923,6 +939,44 @@ mod tests {
                 "src/domain/song".into()
             ])
         );
+    }
+
+    #[test]
+    fn only_at_slash_and_tilde_slash_are_spelled_as_an_alias() {
+        for alias in ["@/a", "~/a/b", "@/a.md?raw", "~/"] {
+            assert!(is_alias_spelling(alias), "{alias}");
+        }
+        for other in [
+            "~icons/mdi/home",
+            "@scope/pkg",
+            "#internal",
+            "./a",
+            "/a",
+            "react",
+            "@",
+        ] {
+            assert!(!is_alias_spelling(other), "{other}");
+        }
+    }
+
+    #[test]
+    fn paths_map_a_specifier_for_a_file_through_its_unit_or_the_root() {
+        let alias = |pattern: &str, target: &str| {
+            Alias::from_entry(pattern, target, "", "tsconfig.json").unwrap()
+        };
+        let aliases = Aliases {
+            paths: vec![alias("~/*", "src/*")],
+            units: vec![UnitAliases {
+                root: "packages/a".into(),
+                paths: vec![alias("@/*", "packages/a/src/*")],
+                base_urls: BTreeSet::new(),
+            }],
+            ..Aliases::default()
+        };
+        assert!(aliases.maps("packages/a/src/x.ts", "@/y?raw"));
+        assert!(aliases.maps("packages/a/src/x.ts", "~/y"));
+        assert!(!aliases.maps("packages/b/src/x.ts", "@/y"));
+        assert!(aliases.maps("packages/b/src/x.ts", "~/y"));
     }
 
     #[test]
