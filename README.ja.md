@@ -2,7 +2,7 @@
 
 [English](https://github.com/secta113/rotproof/blob/main/README.md) | 日本語
 
-<!-- Translated from README.md at 7236f731. `cargo xtask ci` fails when README.md is another text: bring this file to
+<!-- Translated from README.md at 6b8ef2ab. `cargo xtask ci` fails when README.md is another text: bring this file to
 it, then write the hash the failure names here. -->
 
 Rotproof は、LLM と人がコードを変えていくあいだにプロジェクトの構造がずれて腐っていくのを防ぎます。言語のランタイムを
@@ -66,15 +66,14 @@ Rotproof がやらないこと: `rotproof check` は報告するだけで、何�
 
 ## インストール
 
-Rotproof は Windows x86_64、Linux x86_64（glibc 2.17 以上）、macOS arm64（Apple silicon、macOS 11 以上）向けに
-出しています。版は厳密に固定してください。アップグレードは新しい規則を持ち込みうるので、それだけのコミットにするためです。
+Rotproof は Windows x86_64 と Linux x86_64（glibc 2.17 以上）向けに出しています。版は厳密に固定してください。アップグレードは新しい規則を持ち込みうるので、それだけのコミットにするためです。
 
 ```sh
 pip install rotproof==2.0.0-rc.2
 ```
 
 Node のプロジェクトでは npm で固定します。プラットフォームに合ったバイナリも一緒に入ります（パッケージ `rotproof` と、
-`@rotproof/linux-x64`、`@rotproof/win32-x64`、`@rotproof/darwin-arm64` のいずれか）。
+`@rotproof/linux-x64` と `@rotproof/win32-x64` のどちらか）。
 
 ```sh
 npm install -D -E rotproof@2.0.0-rc.2
@@ -93,6 +92,12 @@ wheel に入っているのはバイナリだけで、Python のコードは動�
 ```sh
 cargo build --release   # バイナリは target/release/rotproof（Windows では rotproof.exe）
 ```
+
+**2.0.0-rc.3 から、macOS は対象外です。** 障害を再現できる macOS の環境が手元に無いので、macOS 向けのバイナリは
+出さず、macOS での障害も直しません。pip と uv は macOS では Rotproof を見つけられません（Rotproof を依存グループで
+固定した Python のプロジェクトでは、Mac でそのグループの `uv sync` が失敗します）。npm のパッケージは、その旨を出して
+exit 1 で終わります。2.0.0-rc.1 と 2.0.0-rc.2 の macOS 向けバイナリは公開されたまま残りますが、保守しません。Mac で
+上のようにソースからビルドすることは止めませんが、それも保証しません。
 
 ## チュートリアル: 5 分
 
