@@ -636,4 +636,50 @@ const all = import.meta.env;
             ]
         );
     }
+
+    #[test]
+    fn a_crate_inside_the_directory_of_a_layer_is_read_as_the_layers_code() {
+        let read = "pub fn r() { let _ = std::env::var(\"A\"); }\n";
+        let manifest = |name: &str| format!("[package]\nname = \"{name}\"\n");
+        let (helper, inner, tested, example) = (
+            manifest("helper"),
+            manifest("inner"),
+            manifest("tested"),
+            manifest("example"),
+        );
+        let tree = crate::tree::fake::Fake::new(&[
+            ("crates/domain/Cargo.toml", "[package]\nname = \"domain\"\n"),
+            ("crates/domain/src/lib.rs", "pub fn a() {}\n"),
+            // A crate of its own beside the layer's `src/`, and in the places Cargo keeps tests and examples
+            ("crates/domain/helper/Cargo.toml", &helper),
+            ("crates/domain/helper/src/lib.rs", read),
+            ("crates/domain/tests/tested/Cargo.toml", &tested),
+            ("crates/domain/tests/tested/src/lib.rs", read),
+            ("crates/domain/examples/example/Cargo.toml", &example),
+            ("crates/domain/examples/example/src/lib.rs", read),
+            // What Cargo keeps beside the nested crate's `src/` is no more its program than the layer's is
+            ("crates/domain/helper/build.rs", read),
+            ("crates/domain/helper/tests/it.rs", read),
+            // A crate inside a nested crate's `src/` is read with it, once
+            ("crates/domain/helper/src/inner/Cargo.toml", &inner),
+            ("crates/domain/helper/src/inner/src/lib.rs", read),
+        ]);
+        let declared = Declared::new(
+            domain::declaration::parse_declaration(
+                "stack = \"rust\"\nareas = []\nui_design = \"none\"\n",
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let found = |path: &str| format!("{path}:1: std::env::var\n{}", read.trim());
+        assert_eq!(
+            problems(&tree, &Readers, &declared).unwrap(),
+            [
+                found("crates/domain/examples/example/src/lib.rs"),
+                found("crates/domain/helper/src/inner/src/lib.rs"),
+                found("crates/domain/helper/src/lib.rs"),
+                found("crates/domain/tests/tested/src/lib.rs"),
+            ]
+        );
+    }
 }

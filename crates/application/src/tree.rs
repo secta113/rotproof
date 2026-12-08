@@ -359,7 +359,9 @@ pub fn code_files(
 ///   script beside it, and a module's file that a `#[cfg(test)] mod x;` declares (`x.rs` or `x/mod.rs`, in the
 ///   directory of the file for `lib.rs`, `main.rs` and `mod.rs`, and in the directory named as the file for any other)
 ///   is a test with the files under it. The items under `#[cfg(test)]` inside a file are the rule's to leave out
-///   ([`domain::rust::without_tests`]).
+///   ([`domain::rust::without_tests`]). A crate of its own inside the layer's directory (`crates/domain/helper`, with
+///   its `Cargo.toml`), wherever it sits there, `tests/` and `examples/` too, is the layer's code as a subdirectory is
+///   in Python and TypeScript: the files of its `src/` are read the same way, in the byte order of the whole path.
 pub fn program_files(
     tree: &dyn Tree,
     layout: &Layout,
@@ -367,11 +369,38 @@ pub fn program_files(
     what: &str,
     found: &mut Vec<String>,
 ) -> io::Result<Vec<(String, String)>> {
-    let dir = match layout.language {
-        Language::Rust => join(&layer.path, "src"),
-        Language::Python | Language::TypeScript => layer.path.clone(),
-    };
-    program_files_in(tree, layout, &dir, what, found)
+    match layout.language {
+        Language::Rust => {
+            let mut files = Vec::new();
+            for src in crate_sources(tree, layout, &layer.path)? {
+                files.extend(program_files_in(tree, layout, &src, what, found)?);
+            }
+            files.sort_by(|a, b| a.0.cmp(&b.0));
+            Ok(files)
+        }
+        Language::Python | Language::TypeScript => {
+            program_files_in(tree, layout, &layer.path, what, found)
+        }
+    }
+}
+
+/// The `src/` of the Rust crate at `dir`, and of every crate inside `dir` that no `src/` taken before holds: a crate
+/// is the directory of a manifest. Each source directory once, the crate's own first.
+fn crate_sources(tree: &dyn Tree, layout: &Layout, dir: &str) -> io::Result<Vec<String>> {
+    let mut sources = vec![join(dir, "src")];
+    let mut nested: Vec<String> = code_files(tree, dir, |name| name == layout.manifest)?
+        .iter()
+        .map(|manifest| parent(manifest).to_string())
+        .filter(|crate_dir| crate_dir != dir)
+        .collect();
+    // The outer crate before the ones inside it, so that a crate in another's `src/` is read with it, once
+    nested.sort_by_key(String::len);
+    for crate_dir in nested {
+        if !sources.iter().any(|src| within(&crate_dir, src)) {
+            sources.push(join(&crate_dir, "src"));
+        }
+    }
+    Ok(sources)
 }
 
 /// What a check of what the program does judges, with the text of each file and the place it was read for: the files

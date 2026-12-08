@@ -11,9 +11,10 @@ use crate::create::ui_in_tree;
 use crate::declaration::declared;
 use domain::crossing::{
     ALIASES_READ, DAYS_WRITTEN, INDEX_SPELLED, LINKS_FOLLOWED, LOCKED, LOCKED_MOVES,
-    LOCKED_REQUIREMENTS, ONION, OWN_NAME_JUDGED, PACKAGE_FILE_JUDGED, PIN_MATCHES, PORTS_MOVED,
-    PRESENTATION, PRESENTATION_ADDED, RAW_TYPES_FAIL, STRICTER, TEXTS_ON_ONE_LINE, UI_NONE,
-    UI_SPLIT, UNREAD_FAILS, WORK_LEFT, WORK_STOPPED, crosses, old_paths, retired,
+    LOCKED_REQUIREMENTS, NESTED_CRATES_READ, ONION, OWN_NAME_JUDGED, PACKAGE_FILE_JUDGED,
+    PIN_MATCHES, PORTS_MOVED, PRESENTATION, PRESENTATION_ADDED, RAW_TYPES_FAIL, STRICTER,
+    TEXTS_ON_ONE_LINE, UI_NONE, UI_SPLIT, UNREAD_FAILS, WORK_LEFT, WORK_STOPPED, crosses,
+    old_paths, retired,
 };
 use domain::declaration_upgrade::Fields;
 use domain::layers::{NO_UI, layout};
@@ -150,6 +151,12 @@ pub(super) fn moves(tree: &dyn Tree, declared: &Fields, from: &str, running: &st
             .any(|project| matches!(project.stack, Some("python" | "typescript")))
     {
         moves.push(format!("own name: {OWN_NAME_JUDGED}"));
+    }
+    // Said to a Rust project, whether or not a layer holds such a crate, as for the own name
+    if crosses(STRICTER, from, running)
+        && projects.iter().any(|project| project.stack == Some("rust"))
+    {
+        moves.push(format!("nested crates: {NESTED_CRATES_READ}"));
     }
     // Said to a project with code, whether or not its protocol layer holds a raw type: none is looked for, as `rotproof
     // check` names each one it finds. A repository of records only has no layer to judge
@@ -627,6 +634,38 @@ mod tests {
     }
 
     #[test]
+    fn crossing_the_version_that_reads_the_code_more_strictly_says_that_nested_crates_are_read_to_rust_alone()
+     {
+        let nested = |declaration: &str, from: &str, running: &str| -> Vec<String> {
+            let declared = fields(declaration).unwrap();
+            moves(&Fake::default(), &declared, from, running)
+                .into_iter()
+                .filter(|said| said.starts_with("nested crates: "))
+                .collect()
+        };
+        let rust = "stack = \"rust\"\nareas = []\n";
+        assert_eq!(
+            nested(rust, "2.0.0-rc.2", STRICTER),
+            [format!("nested crates: {NESTED_CRATES_READ}")]
+        );
+        assert!(nested(rust, STRICTER, "2.0.0").is_empty());
+        // A Rust part beside one of TypeScript is told too
+        let parted = "areas = []\n\n[[part]]\nroot = \".\"\nstack = \"rust\"\n\n[[part]]\nroot = \"ui\"\nstack = \"typescript\"\n";
+        assert_eq!(nested(parted, "2.0.0-rc.2", STRICTER).len(), 1);
+        for other in ["python", "typescript", "none"] {
+            assert!(
+                nested(
+                    &format!("stack = \"{other}\"\nareas = []\n"),
+                    "2.0.0-rc.2",
+                    STRICTER
+                )
+                .is_empty(),
+                "{other}"
+            );
+        }
+    }
+
+    #[test]
     fn crossing_the_version_that_judges_raw_types_says_so_to_a_project_with_code_and_to_no_other() {
         // And that an import of code no check reads fails, said to the same projects
         let said = [
@@ -639,7 +678,11 @@ mod tests {
             // tests above
             let moved: Vec<String> = moves(&Fake::default(), &declared, "2.0.0-rc.2", STRICTER)
                 .into_iter()
-                .filter(|line| !line.starts_with("aliases: ") && !line.starts_with("own name: "))
+                .filter(|line| {
+                    !["aliases: ", "own name: ", "nested crates: "]
+                        .iter()
+                        .any(|start| line.starts_with(start))
+                })
                 .collect();
             assert_eq!(moved, said, "{stack}");
             // Said once: not by an upgrade that starts at the version or after it
