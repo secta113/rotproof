@@ -129,13 +129,13 @@ impl Unit {
     }
 }
 
-/// The roots of the units that the project declares, in their order: the implicit unit of a project that declares none
-/// is no package.
-pub fn declared_roots(units: &[Unit]) -> Vec<String> {
+/// Where the package of each unit is, in their order: the root of a unit the project declares, and the root of the
+/// project for the implicit unit of a project that declares none, whose `package.json` is the project's. An import by
+/// the name of the project's own package lands through it, as one by the name of a unit's package does.
+pub fn package_roots(units: &[Unit]) -> Vec<String> {
     units
         .iter()
-        .filter(|unit| unit.declared)
-        .map(|unit| unit.root.clone())
+        .map(|unit| unit.manifest_dir().to_string())
         .collect()
 }
 

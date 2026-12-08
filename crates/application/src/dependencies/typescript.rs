@@ -33,7 +33,7 @@ use domain::dependencies::typescript::{Specifier, specifier};
 use domain::dependencies::{Dep, Kind, Listing};
 use domain::layers::{Language, Layout, Place, table};
 use domain::paths::{join, within};
-use domain::units::{Unit, declared_roots};
+use domain::units::{Unit, package_roots};
 use protocol::outbound::{Parsers, Tree};
 
 /// The packages of units that an import may be of: this part's, whose aliases also say where a path lands, and those of
@@ -121,7 +121,7 @@ pub(super) fn typescript(
         }
         None => None,
     };
-    let roots = declared_roots(units);
+    let roots = package_roots(units);
     let aliases = parsers.typescript_aliases(tree, &declared.home, &roots)?;
     let beside = packages_beside(tree, parsers, declared)?;
     let known = Known {

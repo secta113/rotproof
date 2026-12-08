@@ -11,9 +11,9 @@ use crate::create::ui_in_tree;
 use crate::declaration::declared;
 use domain::crossing::{
     ALIASES_READ, DAYS_WRITTEN, INDEX_SPELLED, LINKS_FOLLOWED, LOCKED, LOCKED_MOVES,
-    LOCKED_REQUIREMENTS, ONION, PACKAGE_FILE_JUDGED, PIN_MATCHES, PORTS_MOVED, PRESENTATION,
-    PRESENTATION_ADDED, RAW_TYPES_FAIL, STRICTER, TEXTS_ON_ONE_LINE, UI_NONE, UI_SPLIT,
-    UNREAD_FAILS, WORK_LEFT, WORK_STOPPED, crosses, old_paths, retired,
+    LOCKED_REQUIREMENTS, ONION, OWN_NAME_JUDGED, PACKAGE_FILE_JUDGED, PIN_MATCHES, PORTS_MOVED,
+    PRESENTATION, PRESENTATION_ADDED, RAW_TYPES_FAIL, STRICTER, TEXTS_ON_ONE_LINE, UI_NONE,
+    UI_SPLIT, UNREAD_FAILS, WORK_LEFT, WORK_STOPPED, crosses, old_paths, retired,
 };
 use domain::declaration_upgrade::Fields;
 use domain::layers::{NO_UI, layout};
@@ -142,6 +142,14 @@ pub(super) fn moves(tree: &dyn Tree, declared: &Fields, from: &str, running: &st
             .any(|project| project.stack == Some("typescript"))
     {
         moves.push(format!("aliases: {ALIASES_READ}"));
+    }
+    // Said to a Python or TypeScript project, whether or not it writes such an import, as for the aliases
+    if crosses(STRICTER, from, running)
+        && projects
+            .iter()
+            .any(|project| matches!(project.stack, Some("python" | "typescript")))
+    {
+        moves.push(format!("own name: {OWN_NAME_JUDGED}"));
     }
     // Said to a project with code, whether or not its protocol layer holds a raw type: none is looked for, as `rotproof
     // check` names each one it finds. A repository of records only has no layer to judge
@@ -584,6 +592,41 @@ mod tests {
     }
 
     #[test]
+    fn crossing_the_version_that_reads_the_code_more_strictly_says_that_the_own_name_is_judged_to_python_and_typescript()
+     {
+        let own = |declaration: &str, from: &str, running: &str| -> Vec<String> {
+            let declared = fields(declaration).unwrap();
+            moves(&Fake::default(), &declared, from, running)
+                .into_iter()
+                .filter(|said| said.starts_with("own name: "))
+                .collect()
+        };
+        for stack in ["python", "typescript"] {
+            let declaration = format!("stack = \"{stack}\"\nareas = []\n");
+            assert_eq!(
+                own(&declaration, "2.0.0-rc.2", STRICTER),
+                [format!("own name: {OWN_NAME_JUDGED}")],
+                "{stack}"
+            );
+            assert!(own(&declaration, STRICTER, "2.0.0").is_empty(), "{stack}");
+        }
+        // Once for a repository of parts, whatever their stacks
+        let parted = "areas = []\n\n[[part]]\nroot = \"web\"\nstack = \"typescript\"\n\n[[part]]\nroot = \"api\"\nstack = \"python\"\n";
+        assert_eq!(own(parted, "2.0.0-rc.2", STRICTER).len(), 1);
+        for other in ["rust", "none"] {
+            assert!(
+                own(
+                    &format!("stack = \"{other}\"\nareas = []\n"),
+                    "2.0.0-rc.2",
+                    STRICTER
+                )
+                .is_empty(),
+                "{other}"
+            );
+        }
+    }
+
+    #[test]
     fn crossing_the_version_that_judges_raw_types_says_so_to_a_project_with_code_and_to_no_other() {
         // And that an import of code no check reads fails, said to the same projects
         let said = [
@@ -592,10 +635,11 @@ mod tests {
         ];
         for stack in ["python", "typescript", "rust"] {
             let declared = fields(&format!("stack = \"{stack}\"\nareas = []\n")).unwrap();
-            // What is said of the aliases of TypeScript alone is the test below
+            // What is said of the aliases of TypeScript alone, and of the own name of Python and TypeScript, are the
+            // tests above
             let moved: Vec<String> = moves(&Fake::default(), &declared, "2.0.0-rc.2", STRICTER)
                 .into_iter()
-                .filter(|line| !line.starts_with("aliases: "))
+                .filter(|line| !line.starts_with("aliases: ") && !line.starts_with("own name: "))
                 .collect();
             assert_eq!(moved, said, "{stack}");
             // Said once: not by an upgrade that starts at the version or after it

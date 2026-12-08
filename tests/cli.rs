@@ -13807,6 +13807,64 @@ fn create_without_a_channel_in_a_project_of_several_stacks_says_so_and_writes_no
 }
 
 #[test]
+fn a_python_part_imports_its_own_layers_by_the_name_of_its_directory_as_a_program_started_above_it_does()
+ {
+    // `rotproof create` names the part's package for its directory, and `uvicorn api.main:app` started at the root of
+    // the repository finds `api.infrastructure` there
+    let (_parent, root) = parted(SERVER);
+    let (code, said, why) = made_in(&root, &["--yes", "--install", "uv"]);
+    assert_eq!(code, Some(0), "{said}{why}");
+    plant(
+        &root,
+        &[
+            ("api/uv.lock", ""),
+            ("api/infrastructure/outbound/db.py", "db = 1\n"),
+            (
+                "api/infrastructure/inbound/handler.py",
+                "from api.protocol.inbound import port\n\nheld = port\n",
+            ),
+            ("api/protocol/inbound/port.py", "port = 1\n"),
+        ],
+    );
+    let (code, said) = checked(&root);
+    assert_eq!(code, Some(0), "{said}");
+    // Judged as the layer it lands in, and the name is no package an inner layer would be asked to allow
+    plant(
+        &root,
+        &[(
+            "api/domain/bad.py",
+            "from api.infrastructure.outbound.db import db\n\nheld = db\n",
+        )],
+    );
+    let (code, said) = checked(&root);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains(
+            "part api: api/domain/bad.py:1: imports api.infrastructure.outbound.db.db, in infrastructure.outbound; \
+             domain imports no other layer"
+        ),
+        "{said}"
+    );
+    assert!(!said.contains("of the package api"), "{said}");
+    // What lands in no layer cannot be judged
+    plant(
+        &root,
+        &[(
+            "api/domain/bad.py",
+            "from api.nothing import x\n\nheld = x\n",
+        )],
+    );
+    let (code, said) = checked(&root);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains(
+            "api/domain/bad.py:1: imports api.nothing.x by api, the name of its own package, and lands in no layer"
+        ),
+        "{said}"
+    );
+}
+
+#[test]
 fn the_pin_goes_in_the_manifest_of_the_part_of_the_channels_stack_and_ci_runs_in_it() {
     let (_parent, root) = parted(SERVER);
     let (code, said, why) = made_in(&root, &["--yes", "--install", "uv"]);

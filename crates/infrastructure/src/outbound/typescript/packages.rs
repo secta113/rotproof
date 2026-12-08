@@ -1,7 +1,8 @@
-//! The packages of a TypeScript project's units: the `package.json` at each unit's `root`, with the `name` an import of
-//! the package starts with, its `exports` (a string, a map of subpaths, a pattern with one `*`, conditions), `types`
-//! and `main`. Where an import lands through them is the rule of `code.rs`
-//! ([`Aliases::package`](domain::code::Aliases::package)); this reads the files that say it.
+//! The packages of a TypeScript project's units: the `package.json` at each unit's `root` (the project's root for the
+//! implicit unit, whose package is the project's own), with the `name` an import of the package starts with, its
+//! `exports` (a string, a map of subpaths, a pattern with one `*`, conditions), `types` and `main`. Where an import
+//! lands through them is the rule of `code.rs` ([`Aliases::package`](domain::code::Aliases::package)); this reads the
+//! files that say it.
 //!
 //! As the aliases are, a file that cannot be read is a problem of the [`Aliases`](domain::code::Aliases), not an error,
 //! so the check can name it; an error is a file the tree cannot read at all. A `package.json` that is not there is no
@@ -28,6 +29,10 @@ pub fn packages(tree: &dyn Tree, roots: &[String]) -> io::Result<(Vec<Package>, 
         }
         seen.push(root);
         let config = join(root, "package.json");
+        // A directory of that name is no manifest, as the dependencies check reads it
+        if tree.found(&config) == Some(true) {
+            continue;
+        }
         let text = match tree.read(&config) {
             Ok(text) => with_lf(&text),
             Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
@@ -348,5 +353,14 @@ mod tests {
         );
         // Above the root
         assert_eq!(at(&plain, "../../../x"), None);
+    }
+
+    #[test]
+    fn a_directory_named_package_json_is_no_package_and_no_error() {
+        let (found, problems) = read(&[("package.json/x", "y")], &[""]);
+        assert!(
+            found.is_empty() && problems.is_empty(),
+            "{found:?} {problems:?}"
+        );
     }
 }

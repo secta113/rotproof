@@ -22,7 +22,7 @@ use domain::inner_io::{
 use domain::layers::{Language, Layout, Place};
 use domain::moving::Does;
 use domain::paths::within;
-use domain::units::declared_roots;
+use domain::units::package_roots;
 use protocol::outbound::{Parsers, Tree};
 
 /// What the check found: the I/O of the inner layers, and every file that could not be read.
@@ -75,7 +75,7 @@ fn aliases_of(
 ) -> io::Result<Option<Aliases>> {
     match layout.language {
         Language::TypeScript => parsers
-            .typescript_aliases(tree, &declared.home, &declared_roots(&declared.units))
+            .typescript_aliases(tree, &declared.home, &package_roots(&declared.units))
             .map(Some),
         Language::Python | Language::Rust => Ok(None),
     }

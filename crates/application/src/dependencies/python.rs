@@ -27,7 +27,9 @@ use super::{
     read_listings, without_import,
 };
 use crate::direction::layer_files;
-use crate::direction::python::{at_the_root, beside_module, listed_module, package_files, path_of};
+use crate::direction::python::{
+    OwnNames, at_the_root, beside_module, listed_module, package_files, path_of,
+};
 use crate::tree::{Resolver, code_files, entry_files, read_code};
 use domain::code::module_parts;
 use domain::declaration::{DECLARATION, Declared};
@@ -59,6 +61,8 @@ struct Imports<'a> {
     directories: RefCell<BTreeMap<String, Vec<(String, bool)>>>,
     /// Where a path lands, each asked once: the same module is imported by many files
     resolver: Resolver<'a>,
+    /// The name of each unit's own package, which its code may import its own modules by
+    own: OwnNames<'a>,
 }
 
 impl Imports<'_> {
@@ -67,7 +71,9 @@ impl Imports<'_> {
         let Some(first) = module.first() else {
             return Needs::Nothing;
         };
-        let (target, _) = path_of(module, &self.imported, &self.home);
+        let own = self.own.path(&unit.name, module);
+        let through_own = own.is_some();
+        let target = own.unwrap_or_else(|| path_of(module, &self.imported, &self.home).0);
         let at = self.resolver.of(&target);
         // Code of another part is no package, so none is needed for it: the direction check says it is not imported,
         // once. A manifest that lists the distribution named for it (a path dependency on the part) is not left
@@ -87,8 +93,11 @@ impl Imports<'_> {
                 _ => Needs::Nothing,
             };
         }
-        // Code of the repository outside the part that the declaration lists is no package either
-        if is_standard_library(first)
+        // The unit's own code, by the name of its package, is none where it lands in no layer too: the direction check
+        // says that it cannot be judged. Code of the repository outside the part that the declaration lists is no
+        // package either
+        if through_own
+            || is_standard_library(first)
             || self.is_module_of_project(file, first)
             || listed_module(self.declared, module).is_some()
         {
@@ -180,6 +189,7 @@ pub(super) fn python(
         bases,
         directories: RefCell::new(BTreeMap::new()),
         resolver: Resolver::new(tree),
+        own: OwnNames::read(tree, parsers, declared, layout)?,
     };
     // The files that are moving, for the packages they import alone: no manifest is compared with them, as none is with
     // the code outside the layers
