@@ -170,6 +170,15 @@ pub const NESTED_CRATES_READ: &str = "a crate of its own inside the directory of
                                       environment check, the check of the I/O of the inner layers and of raw types \
                                       judge the files of its src/ as they judge the layer's own";
 
+/// What crossing [`STRICTER`] tells a project that pins Rotproof: no binary is released for macOS from it, so a person
+/// or a CI on a Mac that installs the pin finds none. Said with [`PIN_MATCHES`], as it is the pin raised past the
+/// version that leaves a Mac without Rotproof.
+pub const MACOS_DROPPED: &str = "no binary of Rotproof is released for macOS from this version: pip, uv and npm find \
+                                 none on a Mac (the npm package says so and exits 1), so a person or a CI on a Mac \
+                                 that installs the pin stops there. Rotproof is released for Windows x86_64 and \
+                                 Linux x86_64; building it from source on a Mac is not stopped, and not supported \
+                                 either (Install in the README)";
+
 /// What crossing [`STRICTER`] asks of a project that pins Rotproof, by any of the forms `rotproof check` reads. Said
 /// by the version of the pin and the running one apart, as `rotproof check` names each pin that differs, and edits no
 /// file, as for the lock: a manifest is the project's.

@@ -11,10 +11,10 @@ use crate::create::ui_in_tree;
 use crate::declaration::declared;
 use domain::crossing::{
     ALIASES_READ, DAYS_WRITTEN, INDEX_SPELLED, LINKS_FOLLOWED, LOCKED, LOCKED_MOVES,
-    LOCKED_REQUIREMENTS, NESTED_CRATES_READ, ONION, OWN_NAME_JUDGED, PACKAGE_FILE_JUDGED,
-    PIN_MATCHES, PORTS_MOVED, PRESENTATION, PRESENTATION_ADDED, RAW_TYPES_FAIL, STRICTER,
-    TEXTS_ON_ONE_LINE, UI_NONE, UI_SPLIT, UNREAD_FAILS, WORK_LEFT, WORK_STOPPED, crosses,
-    old_paths, retired,
+    LOCKED_REQUIREMENTS, MACOS_DROPPED, NESTED_CRATES_READ, ONION, OWN_NAME_JUDGED,
+    PACKAGE_FILE_JUDGED, PIN_MATCHES, PORTS_MOVED, PRESENTATION, PRESENTATION_ADDED,
+    RAW_TYPES_FAIL, STRICTER, TEXTS_ON_ONE_LINE, UI_NONE, UI_SPLIT, UNREAD_FAILS, WORK_LEFT,
+    WORK_STOPPED, crosses, old_paths, retired,
 };
 use domain::declaration_upgrade::Fields;
 use domain::layers::{NO_UI, layout};
@@ -23,7 +23,8 @@ use protocol::inbound::Upgraded;
 use protocol::outbound::{Parsers, Tree};
 
 /// What an upgrade from `upgraded.from` to `running` tells a project that pins Rotproof, in any of the forms
-/// `rotproof check` reads: one more line of `upgraded.moves`, when the upgrade crosses [`STRICTER`]. A project that
+/// `rotproof check` reads: two more lines of `upgraded.moves`, when the upgrade crosses [`STRICTER`], that a pin of
+/// another version fails and that no binary is released for macOS. A project that
 /// pins nothing is told nothing, and one whose manifest or workflow cannot be read is told, as it may pin there and
 /// `rotproof check` says why it cannot be read. Nothing for a declaration that cannot be read (the other checks say
 /// why). It edits no manifest and no workflow.
@@ -42,6 +43,7 @@ pub fn pinned(
     let found = crate::pin::pins(tree, parsers, &declared, None).map_err(|e| e.to_string())?;
     if !found.pins.is_empty() || !found.unread.is_empty() {
         upgraded.moves.push(format!("pin: {PIN_MATCHES}"));
+        upgraded.moves.push(format!("macOS: {MACOS_DROPPED}"));
     }
     Ok(())
 }
@@ -739,7 +741,10 @@ mod tests {
     #[test]
     fn crossing_the_version_that_fails_a_pin_of_another_version_says_so_to_a_project_that_pins_and_edits_nothing()
      {
-        let said = [format!("pin: {PIN_MATCHES}")];
+        let said = [
+            format!("pin: {PIN_MATCHES}"),
+            format!("macOS: {MACOS_DROPPED}"),
+        ];
         let pinned = "[dependency-groups]\ndev = [\"rotproof==2.0.0rc2\"]\n";
         let (moves, tree) = pin_said(
             PYTHON,
@@ -860,6 +865,16 @@ mod tests {
             "edits none",
         ] {
             assert!(PIN_MATCHES.contains(word), "{word}");
+        }
+        for word in [
+            "macOS",
+            "Windows x86_64",
+            "Linux x86_64",
+            "npm",
+            "source",
+            "not supported",
+        ] {
+            assert!(MACOS_DROPPED.contains(word), "{word}");
         }
     }
 }
