@@ -7,6 +7,7 @@ use std::io;
 
 use domain::declaration::Declared;
 use domain::layers::{Language, Layout, Place};
+use domain::outside::{Why, hidden_below};
 use domain::paths::{file_name, join, parent, within};
 use domain::tree::{Written, as_windows_reads, with_lf};
 use protocol::outbound::Tree;
@@ -184,6 +185,55 @@ pub fn unfollowed(tree: &dyn Tree) -> io::Result<Vec<String>> {
         .into_iter()
         .filter_map(|(path, why)| Some(format!("{path}: {}", why?)))
         .collect())
+}
+
+/// What a layer's walk finds, kept for one reading of the tree, to tell which files of a layer no check reads
+/// ([`Seen::unseen`]): every import that lands in a layer asks, and the walk of a directory is made once.
+pub struct Seen<'a> {
+    tree: &'a dyn Tree,
+    walked: RefCell<BTreeMap<String, BTreeSet<String>>>,
+}
+
+impl<'a> Seen<'a> {
+    pub fn new(tree: &'a dyn Tree) -> Self {
+        Seen {
+            tree,
+            walked: RefCell::new(BTreeMap::new()),
+        }
+    }
+
+    /// Whether the walk of the directory `layer` (a layer, or a level of one) finds `path`, from the root: not what is
+    /// under a name that starts with a dot, which the walk leaves out.
+    pub fn walks(&self, layer: &str, path: &str) -> io::Result<bool> {
+        if hidden_below(layer, path) {
+            return Ok(false);
+        }
+        if !self.walked.borrow().contains_key(layer) {
+            let files = self.tree.files(layer)?.into_iter().collect();
+            self.walked.borrow_mut().insert(layer.to_string(), files);
+        }
+        Ok(self.walked.borrow()[layer].contains(path))
+    }
+
+    /// Why no check reads the file at `path`, from the root, which sits in the directory `layer`: a name below `layer`
+    /// that starts with a dot, or the project's `.gitignore` files, which [`Tree::ignores`] reads whether the file is
+    /// there or not, so that code a build generates is told the same before the build and after it, on a fresh
+    /// checkout and where it is. `None` when the walk of the layer finds it, or nothing leaves it out. Where the
+    /// operating system reads a name as another case, the file is the one it lands on.
+    pub fn unseen(&self, layer: &str, path: &str) -> io::Result<Option<Why>> {
+        if hidden_below(layer, path) {
+            return Ok(Some(Why::Hidden));
+        }
+        if self.walks(layer, path)? {
+            return Ok(None);
+        }
+        let real = self.tree.landed("", path);
+        let at = real.as_deref().unwrap_or(path);
+        if at != path && self.walks(layer, at)? {
+            return Ok(None);
+        }
+        Ok(self.tree.ignores(at).then_some(Why::Ignored))
+    }
 }
 
 /// The tree as one part of a repository reads it: the files under the roots of the parts inside it are left out of what

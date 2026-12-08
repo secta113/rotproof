@@ -753,6 +753,41 @@ pub fn inline_modules(code: &str) -> Vec<(String, usize, usize)> {
     out
 }
 
+/// Every module the code alone ([`code`]) declares without a body (`mod x;`, `pub mod x;`), each with the offset of its
+/// keyword and the names that lead to its file from the directory of the file's own module: the modules with a body it
+/// sits in, then its own name. `mod b;` in `mod a { .. }` is `a`, `b`: the file `a/b.rs`.
+pub fn declared_modules(code: &str) -> Vec<(usize, Vec<String>)> {
+    let tokens = tokens(code);
+    let bodies = inline_modules(code);
+    let mut found = Vec::new();
+    for window in tokens.windows(3) {
+        let [
+            (at, Token::Word(keyword)),
+            (_, Token::Word(name)),
+            (_, Token::Punct(';')),
+        ] = window
+        else {
+            continue;
+        };
+        if keyword != "mod" {
+            continue;
+        }
+        let mut inside: Vec<(usize, &String)> = bodies
+            .iter()
+            .filter(|(_, open, close)| open < at && at < close)
+            .map(|(module, open, _)| (*open, module))
+            .collect();
+        inside.sort();
+        let mut names: Vec<String> = inside
+            .into_iter()
+            .map(|(_, module)| module.clone())
+            .collect();
+        names.push(name.clone());
+        found.push((*at, names));
+    }
+    found
+}
+
 /// The offsets of every attribute named `name` in the code alone ([`code`]), outer (`#[name]`) or inner (`#![name]`).
 pub fn attributes(code: &str, name: &str) -> Vec<usize> {
     let tokens = tokens(code);
@@ -1393,6 +1428,17 @@ let k = '/'; let l = 'é'; let m = '\u{2F}'; // four
         assert_eq!(name, "tests");
         assert_eq!(&source[*open..=*open], "{");
         assert_eq!(*close, source.find("}\nfn").unwrap());
+    }
+
+    #[test]
+    fn a_module_without_a_body_is_read_with_the_modules_with_a_body_it_sits_in() {
+        let source =
+            "pub mod a;\nmod b { mod c; mod d { pub(crate) mod e; } }\nmod f {}\n// mod g;\n";
+        let found: Vec<String> = declared_modules(&code(source))
+            .into_iter()
+            .map(|(_, names)| names.join("::"))
+            .collect();
+        assert_eq!(found, ["a", "b::c", "b::d::e"]);
     }
 
     #[test]
