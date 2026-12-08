@@ -2,7 +2,7 @@
 
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 
 fn run(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_rotproof"))
@@ -147,6 +147,76 @@ fn a_clean_repository_passes() {
     let out = run(&["--root", &root_arg(root.path()), "check"]);
     assert!(out.status.success(), "{}", stdout(&out));
     assert!(stdout(&out).contains("the layers and every record keep the rules"));
+}
+
+/// Run `args` with the stream `closed` ("stdout" or "stderr") on a pipe whose reader is gone before the command starts,
+/// as `rotproof check | head -n 3` is once `head` has read its lines; the other stream is read.
+fn unread(args: &[&str], closed: &str) -> Output {
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let mut command = Command::new(env!("CARGO_BIN_EXE_rotproof"));
+    command.args(args);
+    if closed == "stdout" {
+        command.stdout(writer).stderr(Stdio::piped());
+    } else {
+        command.stderr(writer).stdout(Stdio::piped());
+    }
+    command.output().expect("the binary runs")
+}
+
+#[test]
+fn a_reader_that_stops_reading_changes_no_exit_code() {
+    let clean = clean_repo();
+    let broken = clean_repo();
+    fs::write(
+        broken.path().join("docs/log.md"),
+        "# Log\n\n## 2999-01-01\n\n* Something\n",
+    )
+    .unwrap();
+    // (the repository, the command, the stream whose reader is gone, the exit code)
+    let cases: [(&Path, &[&str], &str, i32); 6] = [
+        (clean.path(), &["check"], "stdout", 0),
+        (broken.path(), &["check"], "stdout", 1),
+        (clean.path(), &["guide"], "stdout", 0),
+        (clean.path(), &["guide", "--stack", "python"], "stdout", 0),
+        // A refusal goes to stderr
+        (clean.path(), &["new", "Not A Slug"], "stderr", 2),
+        (broken.path(), &["check"], "stderr", 1),
+    ];
+    for (root, args, closed, code) in cases {
+        let mut all = vec!["--root", root.to_str().unwrap()];
+        all.extend(args);
+        let out = unread(&all, closed);
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(
+            out.status.code(),
+            Some(code),
+            "`rotproof {}` with its {closed} closed: {said}",
+            args.join(" ")
+        );
+        assert!(!said.contains("panicked"), "{said}");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn output_lost_otherwise_than_to_a_closed_pipe_fails_with_2_and_says_so() {
+    let root = clean_repo();
+    let full = fs::OpenOptions::new()
+        .write(true)
+        .open("/dev/full")
+        .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_rotproof"))
+        .args(["--root", &root_arg(root.path()), "check"])
+        .stdout(full)
+        .output()
+        .expect("the binary runs");
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{said}");
+    assert!(
+        said.contains("could not write to standard output: "),
+        "{said}"
+    );
 }
 
 #[test]

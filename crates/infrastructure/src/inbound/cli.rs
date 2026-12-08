@@ -20,6 +20,7 @@ use super::help::{ALARM_QUESTIONS, CHECK_HELP, QUESTIONS, START};
 use super::lines::{
     linked_lines, moving_lines, outside_lines, template_lines, test_line, warnings,
 };
+use super::out::{self, say, tell};
 use super::{counted, sizes};
 
 /// Keeps a project's structure from drifting while LLMs and people change it: the layers (which part of the code may
@@ -349,7 +350,7 @@ pub fn run(commands: &dyn Commands) -> ExitCode {
     };
     // A root that does not exist fails here. Read as an empty tree, it would pass every check with nothing checked
     if !cli.root.is_dir() {
-        eprintln!("the root is not a directory: {}", cli.root.display());
+        tell!("the root is not a directory: {}", cli.root.display());
         return ExitCode::from(2);
     }
     let root = cli.root.as_path();
@@ -364,7 +365,7 @@ pub fn run(commands: &dyn Commands) -> ExitCode {
         Command::Sizes => measured(commands, &names, root),
         Command::Guide { stack, ui } => commands
             .guide(root, stack.as_deref(), ui.as_deref())
-            .map(|text| print!("{text}")),
+            .map(|text| out::text(format_args!("{text}"))),
         Command::Index => index(commands, root),
         Command::Approve {
             file,
@@ -414,14 +415,22 @@ pub fn run(commands: &dyn Commands) -> ExitCode {
             log(commands, root, &entry)
         }
     };
-    match result {
+    let code = match result {
         Ok(()) if kept => ExitCode::SUCCESS,
         // A broken rule: 1. A file that could not be read or written: 2
         Ok(()) => ExitCode::FAILURE,
         Err(why) => {
-            eprintln!("{why}");
+            tell!("{why}");
             ExitCode::from(2)
         }
+    };
+    // Output that could not be written is a file that could not be written, but for a reader that stopped reading
+    match out::failed() {
+        Some(lost) => {
+            tell!("{lost}");
+            ExitCode::from(2)
+        }
+        None => code,
     }
 }
 
@@ -449,7 +458,7 @@ fn wrong_command_line(e: &clap::Error, names: &Names) -> ExitCode {
     if e.use_stderr()
         && let Some(hook) = names_a_hook(names)
     {
-        eprintln!("{}", hook_removed(hook));
+        tell!("{}", hook_removed(hook));
         return ExitCode::FAILURE;
     }
     e.exit()
@@ -490,11 +499,11 @@ fn init(
     } = names;
     let upgraded = match commands.init(root, stack, ui)? {
         Initialized::Declared(path) => {
-            println!("wrote {path}");
+            say!("wrote {path}");
             if stack == Some(names.records_only) {
-                println!("next: run `rotproof create` to make docs/");
+                say!("next: run `rotproof create` to make docs/");
             } else {
-                println!(
+                say!(
                     "next: declare in absent the layers this project does not have, then run `rotproof create`, \
                      which lists the layers it would make, and `rotproof create --yes` to make them"
                 );
@@ -504,32 +513,32 @@ fn init(
         Initialized::Upgraded(upgraded) => upgraded,
     };
     for renamed in &upgraded.renamed {
-        println!("renamed in {declaration}: {renamed}");
+        say!("renamed in {declaration}: {renamed}");
     }
     for (name, path) in &upgraded.applied {
-        println!("updated {path}: {name}");
+        say!("updated {path}: {name}");
     }
     for how in &upgraded.moves {
-        println!("move by hand: {how}");
+        say!("move by hand: {how}");
     }
     report_made(names, &upgraded.made);
     if let Some(path) = &upgraded.drafted {
-        println!(
+        say!(
             "drafted {path}: the units as the code has them, to write over with the picture you intend; it follows \
              the units of {declaration}, so `rotproof check` fails when one changes until it is read again"
         );
     }
     if let Some(why) = &upgraded.not_drafted {
-        println!("{why}");
+        say!("{why}");
     }
     // The map is the project's file, so it is told of and never written over
     for stale in &upgraded.stale_map {
-        println!("note: {stale}");
+        say!("note: {stale}");
     }
     ask(&upgraded.made);
     if !upgraded.by_hand.is_empty() {
         for why in &upgraded.by_hand {
-            println!("needs a person: {why}");
+            say!("needs a person: {why}");
         }
         return Err(format!(
             "the project's files stay up to {} in {declaration} until these are done, or declined where the line \
@@ -538,17 +547,17 @@ fn init(
         ));
     }
     if upgraded.files_set {
-        println!(
+        say!(
             "the project's files are up to {version} (from {}): files = \"{version}\" in {declaration}",
             upgraded.from
         );
     } else {
-        println!("the project's files are up to {version} already");
+        say!("the project's files are up to {version} already");
     }
     if !upgraded.made.question.is_empty() {
         return Err(UNANSWERED.to_string());
     }
-    println!("next: run `rotproof check`");
+    say!("next: run `rotproof check`");
     Ok(())
 }
 
@@ -558,7 +567,7 @@ const UNANSWERED: &str = "the question above is the person's to answer: `rotproo
 /// Ask the question the project has not answered, if any, on standard output, where an agent reads what to do next.
 fn ask(made: &Made) {
     for line in &made.question {
-        println!("{line}");
+        say!("{line}");
     }
 }
 
@@ -566,13 +575,13 @@ fn ask(made: &Made) {
 fn report_made(names: &Names, made: &Made) {
     report_written(&made.written, &made.removed);
     for field in &made.added {
-        println!("added to {}: {field}", names.declaration);
+        say!("added to {}: {field}", names.declaration);
     }
     for (path, what) in &made.changed {
-        println!("changed {path}: {what}");
+        say!("changed {path}: {what}");
     }
     if let Some(why) = &made.not_written {
-        println!("not written: {why}");
+        say!("not written: {why}");
     }
     report_left_out(&made.left_out);
 }
@@ -580,17 +589,17 @@ fn report_made(names: &Names, made: &Made) {
 /// One line for each file written, then one for each file removed.
 fn report_written(written: &[String], removed: &[String]) {
     for path in written {
-        println!("wrote {path}");
+        say!("wrote {path}");
     }
     for path in removed {
-        println!("removed {path}");
+        say!("removed {path}");
     }
 }
 
 /// One line for each record left out of the index, with why.
 fn report_left_out(left_out: &[(String, String)]) {
     for (name, why) in left_out {
-        println!("left out of the index, fix it: {name}: {why}");
+        say!("left out of the index, fix it: {name}: {why}");
     }
 }
 
@@ -607,7 +616,7 @@ fn create(
     // A changed file is written too, and told of above
     let wrote = !made.written.is_empty() || !made.removed.is_empty() || !made.changed.is_empty();
     if !wrote {
-        println!(
+        say!(
             "nothing to make: the tree has what {} declares",
             names.declaration
         );
@@ -617,7 +626,7 @@ fn create(
         return Err(UNANSWERED.to_string());
     }
     if wrote {
-        println!("next: run `rotproof check`; the rules it keeps are in .rotproof/AGENTS.md");
+        say!("next: run `rotproof check`; the rules it keeps are in .rotproof/AGENTS.md");
     }
     Ok(())
 }
@@ -626,26 +635,26 @@ fn create(
 fn check(commands: &dyn Commands, names: &Names, root: &Path) -> Result<bool, String> {
     let report = commands.check(root)?;
     if let Some(why) = &report.skipped {
-        println!("{why}");
+        say!("{why}");
     }
     // An approval never hides: every one is printed, on every run, before what fails
     if !report.approved.is_empty() {
-        println!(
+        say!(
             "approved in {} ({}):",
             names.approvals,
             report.approved.len()
         );
         for line in &report.approved {
-            println!("  {line}");
+            say!("  {line}");
         }
     }
     // The baseline is one line, on every run: how many violations are still frozen, which each fails nothing
     if let Some(line) = &report.baseline {
-        println!("{line}");
+        say!("{line}");
     }
     // A comment tied to an issue is listed apart, on every run, before the warnings and what fails, and fails nothing
     for line in linked_lines(&report.linked) {
-        println!("{line}");
+        say!("{line}");
     }
     // What is said of the code on every run: of the project, or, when it declares parts, of each part in turn
     said_of_code(
@@ -666,29 +675,29 @@ fn check(commands: &dyn Commands, names: &Names, root: &Path) -> Result<bool, St
     }
     // A warning: printed on every run, under the heading of its kind, and failing nothing
     for (heading, details) in warnings(&report.warnings) {
-        println!(
+        say!(
             "{heading} (a warning, which fails nothing) ({}):",
             details.len()
         );
         for detail in details {
-            println!("  {}", detail.replace('\n', "\n    "));
+            say!("  {}", detail.replace('\n', "\n    "));
         }
     }
     let found = report.findings;
     let mut last = "";
     for finding in &found {
         if finding.check != last {
-            println!("{}:", finding.check);
+            say!("{}:", finding.check);
             last = &finding.check;
         }
         // A detail of several lines (an example to write, the line a marker sits on) stays under its finding
-        println!("  {}", finding.detail.replace('\n', "\n    "));
+        say!("  {}", finding.detail.replace('\n', "\n    "));
     }
     if found.is_empty() {
         if report.layers_checked {
-            println!("the layers and every record keep the rules");
+            say!("the layers and every record keep the rules");
         } else {
-            println!("every record keeps the rules");
+            say!("every record keeps the rules");
         }
     }
     Ok(found.is_empty())
@@ -700,9 +709,9 @@ fn said_of_code(names: &Names, lead: &str, lines: &PartLines) {
     let say = |line: String| {
         // A line that continues the one above is indented, and says whose it is by it
         if line.starts_with(' ') || line.is_empty() {
-            println!("{line}");
+            say!("{line}");
         } else {
-            println!("{lead}{line}");
+            say!("{lead}{line}");
         }
     };
     // The code that is moving is counted on every run, and nothing fails for it
@@ -743,7 +752,7 @@ fn measured(commands: &dyn Commands, names: &Names, root: &Path) -> Result<(), S
         names.declaration
     );
     for line in sizes::detail(&found.units, &none) {
-        println!("{line}");
+        say!("{line}");
     }
     Ok(())
 }
@@ -790,14 +799,12 @@ fn approve(
         }
     }
     let by = signer(commands, root)?;
-    println!("forbidden, and not approved yet:");
+    say!("forbidden, and not approved yet:");
     for detail in &pending {
-        println!("  {detail}");
+        say!("  {detail}");
     }
     let path = commands.approve(root, file, imports, reason, &by)?;
-    println!(
-        "wrote {path}: {named} in {file} kept by {by}; `rotproof check` prints it on every run"
-    );
+    say!("wrote {path}: {named} in {file} kept by {by}; `rotproof check` prints it on every run");
     Ok(())
 }
 
@@ -805,16 +812,16 @@ fn approve(
 fn baseline(commands: &dyn Commands, root: &Path) -> Result<(), String> {
     let Baselined { path, entries } = commands.baseline(root)?;
     let count = counted(entries, "entry", "entries");
-    println!(
+    say!(
         "wrote {path}: {count}, one for each forbidden import or entry of the table of I/O of the inner layers that \
          `rotproof check` found in a file and no approval covers"
     );
-    println!(
+    say!(
         "the baseline only shrinks: a violation not in it fails, so does an entry that matches nothing (`rotproof \
          baseline --prune` removes it) and more entries than {entries}, and `rotproof check` prints how many remain \
          on every run. Never write it again or raise its count"
     );
-    println!(
+    say!(
         "not frozen, so still to fix: reads of the environment, strings written as HTML, comments that switch the type \
          checker off, markers and missing dependencies"
     );
@@ -825,18 +832,22 @@ fn baseline(commands: &dyn Commands, root: &Path) -> Result<(), String> {
 fn baseline_prune(commands: &dyn Commands, names: &Names, root: &Path) -> Result<(), String> {
     let BaselinePruned { removed, count } = commands.prune_baseline(root)?;
     for entry in &removed {
-        println!(
+        say!(
             "removed from {}: {} in {}",
-            names.baseline, entry.import, entry.from
+            names.baseline,
+            entry.import,
+            entry.from
         );
     }
     if count.0 != count.1 {
-        println!(
+        say!(
             "count in {} is {} now, from {}",
-            names.baseline, count.1, count.0
+            names.baseline,
+            count.1,
+            count.0
         );
     } else if removed.is_empty() {
-        println!(
+        say!(
             "nothing to prune: no entry of {} matches nothing",
             names.baseline
         );
@@ -857,15 +868,17 @@ fn signer(commands: &dyn Commands, root: &Path) -> Result<String, String> {
 fn approve_prune(commands: &dyn Commands, names: &Names, root: &Path) -> Result<(), String> {
     let removed = commands.prune(root)?;
     if removed.is_empty() {
-        println!(
+        say!(
             "nothing to prune: every approval in {} matches a forbidden import",
             names.approvals
         );
     }
     for entry in &removed {
-        println!(
+        say!(
             "removed from {}: {} in {}",
-            names.approvals, entry.import, entry.from
+            names.approvals,
+            entry.import,
+            entry.from
         );
     }
     Ok(())
@@ -881,15 +894,15 @@ fn follows(
     let pinned = commands.pin(root, document, keys)?;
     for (key, before, now) in &pinned.keys {
         match before {
-            None => println!("  {key}: added {now}"),
-            Some(before) if before == now => println!("  {key}: unchanged"),
-            Some(before) => println!("  {key}: {before} -> {now}"),
+            None => say!("  {key}: added {now}"),
+            Some(before) if before == now => say!("  {key}: unchanged"),
+            Some(before) => say!("  {key}: {before} -> {now}"),
         }
     }
     if pinned.written {
-        println!("wrote docs/knowledge/{}", pinned.doc);
+        say!("wrote docs/knowledge/{}", pinned.doc);
     } else {
-        println!(
+        say!(
             "nothing written: docs/knowledge/{} pins these keys as the code is now",
             pinned.doc
         );
@@ -904,9 +917,9 @@ fn new_document(
     document: &NewDocument,
 ) -> Result<(), String> {
     let started = commands.start(root, document)?;
-    println!("wrote {} (area: {})", started.path, started.area);
-    println!();
-    println!(
+    say!("wrote {} (area: {})", started.path, started.area);
+    say!();
+    say!(
         "{}",
         if document.alarm {
             ALARM_QUESTIONS
@@ -914,8 +927,8 @@ fn new_document(
             QUESTIONS
         }
     );
-    println!();
-    println!(
+    say!();
+    say!(
         "next: write the description (one sentence: what the document tells), and the title if the slug says less, then \
          run `rotproof index`; `rotproof check` fails until the description is written{}",
         if document.alarm {
@@ -930,11 +943,12 @@ fn new_document(
 /// Add the entry to the log, and say under which day it went.
 fn log(commands: &dyn Commands, root: &Path, entry: &LogEntry) -> Result<(), String> {
     let logged = commands.log(root, entry)?;
-    println!(
+    say!(
         "wrote {}: the entry is under ## {}",
-        logged.path, logged.day
+        logged.path,
+        logged.day
     );
-    println!("next: run `rotproof check`");
+    say!("next: run `rotproof check`");
     Ok(())
 }
 
@@ -942,7 +956,7 @@ fn log(commands: &dyn Commands, root: &Path, entry: &LogEntry) -> Result<(), Str
 fn index(commands: &dyn Commands, root: &Path) -> Result<(), String> {
     let indexed = commands.index(root)?;
     if indexed.written.is_empty() && indexed.removed.is_empty() {
-        println!("nothing written: every index file is up to date");
+        say!("nothing written: every index file is up to date");
     }
     report_written(&indexed.written, &indexed.removed);
     report_left_out(&indexed.left_out);

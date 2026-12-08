@@ -38,7 +38,8 @@ there yet) or refuses the one it is given, `rotproof init` is given --stack or -
 parts, `rotproof create` or `rotproof init` asks a question the project has not answered (whether its agent
 reads .rotproof/AGENTS.md), `rotproof init` leaves an update of the project's files to a person,
 or `rotproof approve` is given no reason, or an import that is not forbidden, or `rotproof baseline` has nothing to freeze,
-or is refused (a baseline is there already, or `moving` lists a path).";
+or is refused (a baseline is there already, or `moving` lists a path), or the output cannot be written. A reader that
+stops reading early (`rotproof check | head`) changes no exit code.";
 
 /// What `rotproof new` asks, for a document of knowledge: what the code cannot tell, which only a person or the task
 /// can. The text is here and not in a file Rotproof writes, so that what an agent is told to ask is what the command it
