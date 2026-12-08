@@ -14,8 +14,8 @@
 //! - **Its outline** ([`outline`], in `outline.rs`), every definition with its names and its range, for a knowledge
 //!   document that follows one.
 //! - **The aliases an import resolves through** ([`aliases`], in `aliases.rs`): `compilerOptions.paths` and `baseUrl`
-//!   of the `tsconfig*.json` files at the root and the local files they extend. Where an import lands through them is
-//!   the rule of `code.rs` ([`Aliases::resolve`](domain::code::Aliases::resolve)).
+//!   of the `tsconfig*.json` files at the root and at each unit's root, and the local files they extend. Where an
+//!   import lands through them is the rule of `code.rs` ([`Aliases::resolve`](domain::code::Aliases::resolve)).
 //! - **The packages of the units** ([`aliases`] too, from `packages.rs`): the `name`, `exports`, `types` and `main` of
 //!   the `package.json` at each unit's root, which an import of the package resolves through after the aliases
 //!   ([`Aliases::package`](domain::code::Aliases::package)).
@@ -53,10 +53,11 @@ use domain::text::line_of;
 use protocol::outbound::Tree;
 
 /// The aliases an import resolves through in the project in `tree` that starts at the directory `home` ("" for the
-/// root): those of the `tsconfig*.json` files there, and the packages of the units whose roots are `roots` (from the
-/// root of the tree). An error is a file that cannot be read at all.
+/// root): those of the `tsconfig*.json` files there and at the roots `roots` of its units (from the root of the
+/// tree), and the packages of those units. An error is a file that cannot be read at all.
 pub fn aliases(tree: &dyn Tree, home: &str, roots: &[String]) -> io::Result<Aliases> {
     let mut aliases = aliases::aliases_in(tree, home)?;
+    aliases.units = aliases::units(tree, home, roots, &mut aliases.problems)?;
     let (packages, problems) = packages::packages(tree, roots)?;
     aliases.packages = packages;
     aliases.problems.extend(problems);

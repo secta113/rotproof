@@ -387,6 +387,36 @@ mod tests {
     }
 
     #[test]
+    fn an_alias_of_the_tsconfig_at_a_units_root_is_judged_in_that_unit_only() {
+        // The `@/*` each package of a monorepo maps to its own `src/`: in billing it is billing's, and in web, whose
+        // root maps none, the import stays a package's
+        let found = read(&[
+            (
+                "packages/billing/tsconfig.json",
+                "{ \"compilerOptions\": { \"paths\": { \"@/*\": [\"./src/*\"] } } }",
+            ),
+            ("packages/billing/src/infrastructure/outbound/db.ts", ""),
+            (
+                "packages/billing/src/domain/song.ts",
+                "import { db } from '@/infrastructure/outbound/db';\n",
+            ),
+            (
+                "apps/web/src/composition/wire.ts",
+                "import { db } from '@/infrastructure/outbound/db';\n",
+            ),
+        ]);
+        assert!(found.problems.is_empty(), "{:?}", found.problems);
+        assert_eq!(
+            details(&found),
+            [
+                "packages/billing/src/domain/song.ts:1: imports @/infrastructure/outbound/db \
+                 (packages/billing/src/infrastructure/outbound/db), in infrastructure.outbound; domain imports no \
+                 other layer"
+            ]
+        );
+    }
+
+    #[test]
     fn a_pattern_in_exports_reaches_the_layer_it_names_and_the_table_allows_what_it_allows() {
         let found = read(&[
             (

@@ -1799,7 +1799,8 @@ entry can be told, is one.
   file binds (a parameter, a variable, a function, a name it imports) names no module. The place of an import is the path it lands on, whether or not a file is there: a relative
   specifier from the file, one starting with `/` from the root (as Vite reads it), and any other through
   `compilerOptions.paths` of the `tsconfig*.json` files at the root (and the local files they extend), then through
-  their `baseUrl` when a module is there, then through the package of a unit when it starts with the `name` of the
+  their `baseUrl` when a module is there, those at the `root` of the unit that holds the file (the innermost, when
+  units nest) before those at the project's root, then through the package of a unit when it starts with the `name` of the
   `package.json` at a unit's `root` (see below); otherwise it names a package, which is not judged. The path is placed where
   it lands as the operating system that runs the check resolves it: on Windows, `../Infrastructure/db`,
   `../infrastructure./db` and a short name (`../INFRAS~1/db`) land in `infrastructure`, as Vite builds them, and
@@ -1826,8 +1827,7 @@ entry can be told, is one.
   source it is built from; a target that lands outside every unit (build output that is not there yet) says nothing.
   A package with no `exports`, which takes the subpath as a path, is held to the same. A `package.json` that cannot be
   read as JSON, or whose `exports` is not a string, a list or a map, fails too, and a package with no `name` is no
-  package an import names. Limits: the `tsconfig` of a
-  unit is not read (its `paths` are not applied; only those at the project's root are), `imports` (`#name`) and a
+  package an import names. Limits: `imports` (`#name`) and a
   condition other than the three are not read, and an import through a package whose `exports` point to build output
   outside every unit's path (`./dist/client.js`) is not judged. Any other import that lands outside every unit is code
   no check reads, which fails until the declaration lists it. The imports of a test (a file named

@@ -1,6 +1,6 @@
 //! The aliases of a TypeScript project: `compilerOptions.paths` and `baseUrl` of the `tsconfig*.json` files at the
-//! root and the local files they extend. Where an import lands through them is the rule of `code.rs`
-//! ([`Aliases::resolve`](domain::code::Aliases::resolve)); this reads the files that say it.
+//! root and at the root of each unit, and the local files they extend. Where an import lands through them is the
+//! rule of `code.rs` ([`Aliases::resolve`](domain::code::Aliases::resolve)); this reads the files that say it.
 //!
 //! No parser of oxc is in it: a config is JSON with comments, made into JSON by [`strip_jsonc`] and read with
 //! `serde_json`. What cannot be read is a problem of the [`Aliases`] and not an error, so the check can name it; an
@@ -10,7 +10,7 @@ use std::io;
 
 use serde_json::Value;
 
-use domain::code::{Alias, Aliases};
+use domain::code::{Alias, Aliases, UnitAliases};
 use domain::paths::{join, normalize, parent};
 use domain::tree::with_lf;
 use protocol::outbound::Tree;
@@ -54,6 +54,36 @@ pub fn aliases_in(tree: &dyn Tree, home: &str) -> io::Result<Aliases> {
         }
     }
     Ok(aliases)
+}
+
+/// The aliases of the units whose roots are `roots` (from the root of the tree), each from the `tsconfig*.json` files
+/// at its root, for the project at `home`, whose own are read apart ([`aliases_in`]): a unit at `home` has none of its
+/// own. A unit whose configs give no alias is left out. What cannot be read is added to `problems`, as the configs of
+/// the unit name it. An error is a config that cannot be read at all.
+pub fn units(
+    tree: &dyn Tree,
+    home: &str,
+    roots: &[String],
+    problems: &mut Vec<String>,
+) -> io::Result<Vec<UnitAliases>> {
+    let mut units: Vec<UnitAliases> = Vec::new();
+    let mut read_roots: Vec<&str> = Vec::new();
+    for root in roots {
+        if root == home || read_roots.contains(&root.as_str()) {
+            continue;
+        }
+        read_roots.push(root);
+        let read = aliases_in(tree, root)?;
+        problems.extend(read.problems);
+        if !read.paths.is_empty() || !read.base_urls.is_empty() {
+            units.push(UnitAliases {
+                root: root.clone(),
+                paths: read.paths,
+                base_urls: read.base_urls,
+            });
+        }
+    }
+    Ok(units)
 }
 
 /// The `tsconfig*.json` files at the root of the project, which is at `home`, in the order they are read.
@@ -367,6 +397,54 @@ mod tests {
                 .iter()
                 .any(|p| p.contains("missing.json: extended by tsconfig.app.json"))
         );
+    }
+
+    #[test]
+    fn a_unit_with_configs_at_its_root_gets_their_aliases_and_their_problems() {
+        let root = project(&[
+            ("tsconfig.base.json", "{ \"extends\": \"./gone.json\" }"),
+            (
+                "tsconfig.json",
+                "{ \"extends\": \"./tsconfig.base.json\", \"compilerOptions\": { \"paths\": { \"@/*\": [\"src/*\"] } } }",
+            ),
+            (
+                "packages/billing/tsconfig.json",
+                "{\n  // the unit's own\n  \"compilerOptions\": { \"baseUrl\": \".\", \"paths\": { \"@/*\": [\"./src/*\"] } },\n}\n",
+            ),
+            (
+                "packages/billing/tsconfig.build.json",
+                "{ \"extends\": \"../../tsconfig.base.json\" }",
+            ),
+            ("packages/plain/package.json", "{}"),
+        ]);
+        let tree = Disk::new(root.path());
+        let mut problems = Vec::new();
+        let roots = [
+            "packages/billing".to_string(),
+            "packages/plain".to_string(),
+            "packages/billing".to_string(),
+            "packages/gone".to_string(),
+            String::new(),
+        ];
+        let units = units(&tree, "", &roots, &mut problems).unwrap();
+        // The unit at the project's root, a unit with no config, a unit not there yet and a root named twice give none
+        assert_eq!(units.len(), 1, "{units:?}");
+        assert_eq!(units[0].root, "packages/billing");
+        assert_eq!(units[0].paths.len(), 1);
+        assert_eq!(
+            normalize(&units[0].paths[0].target).as_deref(),
+            Some("packages/billing/src/*")
+        );
+        assert_eq!(units[0].paths[0].config, "packages/billing/tsconfig.json");
+        let bases: Vec<_> = units[0]
+            .base_urls
+            .iter()
+            .filter_map(|b| normalize(b))
+            .collect();
+        assert_eq!(bases, ["packages/billing"]);
+        // A config of the unit that extends one that is not there, through the root's
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].contains("gone.json"), "{problems:?}");
     }
 
     fn problems_of(files: &[(&str, &str)]) -> Vec<String> {
