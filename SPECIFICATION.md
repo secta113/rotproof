@@ -59,6 +59,11 @@ The binary leads the way without this file, for an agent that has only Rotproof:
 the order to start in and the exit codes, `rotproof <command> --help` what a command reads, writes and never does, and
 each command's output names the next step. A test follows that path from an empty directory to a passing check.
 
+A reader that stops reading early (`rotproof check | head -n 3`, `grep -q`) changes no exit code: the command does its
+work to the end, writes no more where nobody reads, and exits as that work went, on standard output and on standard
+error alike. Output lost any other way (a full disk, a device that refuses it) is a file that could not be written:
+the command says so on standard error and exits 2.
+
 Start a project with `rotproof init --stack <stack>` (`python`, `typescript`, `rust`, or `none` for a repository
 that keeps records only), and `--ui-design` for the stacks that offer a UI: `--ui-design atomic` for a project with screens (in Python, whose views
 may be templates the server renders too), `--ui-design none` for one without screens (a command-line tool, a library,
