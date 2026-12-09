@@ -195,8 +195,9 @@ that has a declaration:
   of a knowledge document is written with every digit; and that its title, description and tag hold no control
   character and no line or paragraph separator of Unicode, and a string of `match` none but a tab, read without the
   spaces around it; and that `rotproof index` and `rotproof create` write no index file when one is there only under
-  another spelling. To a Python project that declares units: that the `__init__.py` directly in the `path` of a unit
-  is read as the unit's entry files are, by the environment check and in the sizes. To a project with code (any stack
+  another spelling; and that a deprecated document opens with `# Resolution` before a heading of any level. To a
+  Python project that declares units: that the `__init__.py` directly in the `path` of a unit is read as the unit's
+  entry files are, by the environment check and in the sizes. To a project with code (any stack
   but `none`): that the `protocol` layer and its levels write no raw type, what counts, and how to resolve a finding
   (give the value a type, `rotproof approve` with a reason the user gave, or `rotproof baseline`, with `raw_types` in
   the declaration for a library's own raw type), whether or not a raw type is there; and that an import by a layer of a

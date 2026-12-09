@@ -112,6 +112,12 @@ pub const INDEX_SPELLED: &str = "`rotproof index` and `rotproof create` write no
                                  only under another spelling (Index.md, Rules.md), on Linux too, where they wrote \
                                  the file beside it: they name it and exit 2, so rename it as they say";
 
+/// What crossing [`STRICTER`] asks of a project that keeps knowledge documents, of a deprecated one: `# Resolution`
+/// comes before a heading of any level, where one of a lower level above it passed.
+pub const RESOLUTION_FIRST: &str = "a deprecated knowledge document opens with # Resolution before every heading \
+                                    of any level now, where a ## heading above it passed: `rotproof check` names \
+                                    each document that fails, so move # Resolution above it";
+
 /// What crossing [`STRICTER`] asks of a Rust project, of the root package's `src/`, where the entry file of a project
 /// that declares no unit is.
 pub const ENTRY_COMMENTS_READ: &str = "the comments of src/ at the root, where the entry file of a project that \

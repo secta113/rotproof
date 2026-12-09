@@ -13,8 +13,8 @@ use domain::crossing::{
     ALIASES_READ, DAYS_WRITTEN, ENTRY_COMMENTS_READ, INDEX_SPELLED, LINKS_FOLLOWED, LOCKED,
     LOCKED_MOVES, LOCKED_REQUIREMENTS, MACOS_DROPPED, NESTED_CRATES_READ, ONION, OWN_NAME_JUDGED,
     PACKAGE_FILE_JUDGED, PIN_MATCHES, PORTS_MOVED, PRESENTATION, PRESENTATION_ADDED,
-    RAW_TYPES_FAIL, STRICTER, TEXTS_ON_ONE_LINE, UI_NONE, UI_SPLIT, UNREAD_FAILS, UNSEEN_FAILS,
-    WORK_LEFT, WORK_STOPPED, crosses, old_paths, retired,
+    RAW_TYPES_FAIL, RESOLUTION_FIRST, STRICTER, TEXTS_ON_ONE_LINE, UI_NONE, UI_SPLIT, UNREAD_FAILS,
+    UNSEEN_FAILS, WORK_LEFT, WORK_STOPPED, crosses, old_paths, retired,
 };
 use domain::declaration_upgrade::Fields;
 use domain::layers::{NO_UI, layout};
@@ -127,6 +127,7 @@ pub(super) fn moves(tree: &dyn Tree, declared: &Fields, from: &str, running: &st
         moves.push(format!("{KNOWLEDGE_DIR}/: {DAYS_WRITTEN}"));
         moves.push(format!("{KNOWLEDGE_DIR}/: {TEXTS_ON_ONE_LINE}"));
         moves.push(format!("{KNOWLEDGE_DIR}/: {INDEX_SPELLED}"));
+        moves.push(format!("{KNOWLEDGE_DIR}/: {RESOLUTION_FIRST}"));
     }
     // Said to a Python project that declares units, whether or not a unit has such a file: none is looked for, as
     // `rotproof check` names each one that fails
@@ -532,7 +533,8 @@ mod tests {
             [
                 format!("docs/knowledge/: {DAYS_WRITTEN}"),
                 format!("docs/knowledge/: {TEXTS_ON_ONE_LINE}"),
-                format!("docs/knowledge/: {INDEX_SPELLED}")
+                format!("docs/knowledge/: {INDEX_SPELLED}"),
+                format!("docs/knowledge/: {RESOLUTION_FIRST}")
             ]
         );
         assert_eq!(
@@ -544,7 +546,7 @@ mod tests {
         assert!(moves(&with_knowledge, &declared, "2.0.0-rc.1", "2.0.0-rc.2").is_empty());
         assert!(moves(&with_knowledge, &declared, STRICTER, "2.0.0").is_empty());
         // A release that follows the candidates crosses it too
-        assert_eq!(moves(&with_knowledge, &declared, "1.0.0", "2.0.0").len(), 3);
+        assert_eq!(moves(&with_knowledge, &declared, "1.0.0", "2.0.0").len(), 4);
     }
 
     #[test]
