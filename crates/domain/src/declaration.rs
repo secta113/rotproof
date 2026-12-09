@@ -1057,19 +1057,26 @@ impl Declared {
             .collect()
     }
 
-    /// The directories, from the root, where code is looked for: the layout's `scope`, then the root of each unit that
-    /// is not inside one before it, so a file is read once.
+    /// The directories, from the root, where code is looked for: the layout's `scope`, the directories of its
+    /// `also_code` (the root package's `src/` in Rust, where the entry file of a project with no unit is), then the
+    /// root of each unit; each left out when another holds it, so a file is read once.
     pub fn scopes(&self) -> Vec<String> {
         let Some(layout) = &self.layout else {
             return Vec::new();
         };
-        let mut scopes = vec![layout.scope.clone()];
-        for unit in &self.units {
-            if !scopes
+        let candidates: Vec<&String> = std::iter::once(&layout.scope)
+            .chain(layout.also_code.iter().map(|also| &also.scope))
+            .chain(self.units.iter().map(|unit| &unit.root))
+            .collect();
+        let mut scopes: Vec<String> = Vec::new();
+        for (i, dir) in candidates.iter().enumerate() {
+            // Held by another, or the same as one before it
+            let held = candidates
                 .iter()
-                .any(|scope| scope.is_empty() || within(&unit.root, scope))
-            {
-                scopes.push(unit.root.clone());
+                .enumerate()
+                .any(|(j, other)| (other != dir && inside(dir, other)) || (other == dir && j < i));
+            if !held {
+                scopes.push((*dir).clone());
             }
         }
         scopes
@@ -1604,7 +1611,11 @@ mod tests {
                 entries.iter().map(|e| &e.path).collect::<Vec<_>>(),
                 layout.entry.iter().collect::<Vec<_>>()
             );
-            assert_eq!(declared.scopes(), std::slice::from_ref(&layout.scope));
+            // with the directories of `also_code`: the root package's `src/` in Rust, whose `main.rs` is the entry
+            let mut scopes = vec![layout.scope.clone()];
+            scopes.extend(layout.also_code.iter().map(|also| also.scope.clone()));
+            assert_eq!(declared.scopes(), scopes, "{stack}");
+            assert_eq!(stack == "rust", scopes.len() == 2, "{stack}");
         }
         let none =
             Declared::new(parse_declaration("stack = \"none\"\nareas = []\n").unwrap()).unwrap();

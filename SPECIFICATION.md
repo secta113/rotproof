@@ -204,7 +204,8 @@ that has a declaration:
   with a dot) fails, and the two ways out, whether or not one is there. To a Python or TypeScript project:
   that an import by the name of the project's own package is judged in the layer it lands in, and in Python fails where
   it lands in none, whether or not one is written. To a Rust project: that a crate inside the directory of a layer is
-  read as that layer's code, whether or not one is there. To a project that pins Rotproof,
+  read as that layer's code, whether or not one is there; and that the comments of the root package's `src/` are
+  read for markers. To a project that pins Rotproof,
   in a manifest or in `ROTPROOF_VERSION` of its workflow (read as `rotproof check` reads them, so a manifest that cannot
   be read is told too): that `rotproof check` fails a pin of another version than the Rotproof that runs, and one that is
   no one exact version, so each pin is raised to the version that runs, in the forms it names, and installed;
@@ -2328,8 +2329,8 @@ entry can be told, is one.
 - **No comment holds `TODO`, `FIXME`, `XXX`, `HACK` or `NOTE`**: in upper case, as whole words, in any code file
   outside `unchecked` and `moving` (a path there that holds or sits in a layer skips nothing), `tests/` included; in TypeScript, the `//` and `/* */` comments of the source files in `src/`, the tests among them,
   JSX text not counted; in Rust, the `//` and `/* */` comments (doc comments too) of every `.rs` file in `crates/`,
-  a crate's `tests/` and `build.rs` included, read by Rotproof's own scanner, which skips strings, raw strings and
-  character literals as Rust's lexer does. The first four put off a finding: it is fixed now, written as one line in
+  a crate's `tests/` and `build.rs` included, and in the root package's `src/`, where the entry file is, read by
+  Rotproof's own scanner, which skips strings, raw strings and character literals as Rust's lexer does. The first four put off a finding: it is fixed now, written as one line in
   the task's issue, or let go, and the comment taken out. `NOTE` keeps knowledge where only someone reading that code
   finds it, and is printed under a heading of its own: what explains only the code beside it stays as a plain comment
   without the word, and what spans files, says how to run or operate something, or lies outside the repository moves

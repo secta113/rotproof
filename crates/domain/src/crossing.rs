@@ -112,6 +112,12 @@ pub const INDEX_SPELLED: &str = "`rotproof index` and `rotproof create` write no
                                  only under another spelling (Index.md, Rules.md), on Linux too, where they wrote \
                                  the file beside it: they name it and exit 2, so rename it as they say";
 
+/// What crossing [`STRICTER`] asks of a Rust project, of the root package's `src/`, where the entry file of a project
+/// that declares no unit is.
+pub const ENTRY_COMMENTS_READ: &str = "the comments of src/ at the root, where the entry file of a project that \
+                                       declares no unit is, are read now as those of the crates are: `rotproof \
+                                       check` fails a marker (TODO, FIXME and the rest) there and names it";
+
 /// What crossing [`STRICTER`] says to a project whose tree holds a link.
 pub const LINKS_FOLLOWED: &str = "a link in the tree is read as what it leads to now: the code a link brings into a \
                                   layer is checked and counted as the layer's, where it was read by no check, \

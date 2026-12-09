@@ -10,8 +10,8 @@
 use crate::create::ui_in_tree;
 use crate::declaration::declared;
 use domain::crossing::{
-    ALIASES_READ, DAYS_WRITTEN, INDEX_SPELLED, LINKS_FOLLOWED, LOCKED, LOCKED_MOVES,
-    LOCKED_REQUIREMENTS, MACOS_DROPPED, NESTED_CRATES_READ, ONION, OWN_NAME_JUDGED,
+    ALIASES_READ, DAYS_WRITTEN, ENTRY_COMMENTS_READ, INDEX_SPELLED, LINKS_FOLLOWED, LOCKED,
+    LOCKED_MOVES, LOCKED_REQUIREMENTS, MACOS_DROPPED, NESTED_CRATES_READ, ONION, OWN_NAME_JUDGED,
     PACKAGE_FILE_JUDGED, PIN_MATCHES, PORTS_MOVED, PRESENTATION, PRESENTATION_ADDED,
     RAW_TYPES_FAIL, STRICTER, TEXTS_ON_ONE_LINE, UI_NONE, UI_SPLIT, UNREAD_FAILS, UNSEEN_FAILS,
     WORK_LEFT, WORK_STOPPED, crosses, old_paths, retired,
@@ -154,11 +154,12 @@ pub(super) fn moves(tree: &dyn Tree, declared: &Fields, from: &str, running: &st
     {
         moves.push(format!("own name: {OWN_NAME_JUDGED}"));
     }
-    // Said to a Rust project, whether or not a layer holds such a crate, as for the own name
+    // Said to a Rust project, whether or not a layer holds such a crate or `src/` a marker, as for the own name
     if crosses(STRICTER, from, running)
         && projects.iter().any(|project| project.stack == Some("rust"))
     {
         moves.push(format!("nested crates: {NESTED_CRATES_READ}"));
+        moves.push(format!("src/: {ENTRY_COMMENTS_READ}"));
     }
     // Said to a project with code, whether or not its protocol layer holds a raw type or a layer imports a file that no
     // check reads: none is looked for, as `rotproof check` names each one it finds. A repository of records only has no
@@ -652,6 +653,13 @@ mod tests {
             nested(rust, "2.0.0-rc.2", STRICTER),
             [format!("nested crates: {NESTED_CRATES_READ}")]
         );
+        // With the comments of the root package's `src/`, said to the same projects
+        let declared = fields(rust).unwrap();
+        let said = moves(&Fake::default(), &declared, "2.0.0-rc.2", STRICTER);
+        assert!(said.contains(&format!("src/: {ENTRY_COMMENTS_READ}")));
+        let declared = fields("stack = \"typescript\"\nareas = []\n").unwrap();
+        let said = moves(&Fake::default(), &declared, "2.0.0-rc.2", STRICTER);
+        assert!(!said.iter().any(|line| line.starts_with("src/: ")));
         assert!(nested(rust, STRICTER, "2.0.0").is_empty());
         // A Rust part beside one of TypeScript is told too
         let parted = "areas = []\n\n[[part]]\nroot = \".\"\nstack = \"rust\"\n\n[[part]]\nroot = \"ui\"\nstack = \"typescript\"\n";
@@ -685,7 +693,7 @@ mod tests {
             let moved: Vec<String> = moves(&Fake::default(), &declared, "2.0.0-rc.2", STRICTER)
                 .into_iter()
                 .filter(|line| {
-                    !["aliases: ", "own name: ", "nested crates: "]
+                    !["aliases: ", "own name: ", "nested crates: ", "src/: "]
                         .iter()
                         .any(|start| line.starts_with(start))
                 })
