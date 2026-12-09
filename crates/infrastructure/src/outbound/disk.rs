@@ -107,8 +107,8 @@ struct Walked {
 }
 
 /// The link a walk stopped at, from the root, with why it cannot be followed: `None` for any other error. A link to
-/// a directory it is in would be walked without end, and one whose target is gone has nothing to read; neither is a
-/// fault of the disk, so the walk goes on past it.
+/// a directory it is in would be walked without end, and one whose target is gone, or that leads round to a link
+/// again, has nothing to read; neither is a fault of the disk, so the walk goes on past it.
 fn unfollowed_link(error: &ignore::Error, root: &Path) -> Option<(String, String)> {
     match error {
         ignore::Error::WithDepth { err, .. } => unfollowed_link(err, root),
@@ -120,14 +120,77 @@ fn unfollowed_link(error: &ignore::Error, root: &Path) -> Option<(String, String
                 format!("leads to {above}, a directory it is in"),
             ))
         }
-        // The entry is there and what it leads to is not: a link whose target is gone
+        // The entry is there and what it leads to cannot be read
         ignore::Error::WithPath { path, err }
             if err.is_io() && fs::symlink_metadata(path).is_ok() && fs::metadata(path).is_err() =>
         {
-            Some((relative_path(path, root), "leads to nothing".to_string()))
+            Some((relative_path(path, root), why_unfollowed(path, root)))
         }
         ignore::Error::WithPath { err, .. } => unfollowed_link(err, root),
         _ => None,
+    }
+}
+
+/// How many links [`why_unfollowed`] reads after a link before it gives up: more than any system follows (Linux
+/// stops at 40), so a chain the system would follow is never cut short here.
+const MOST_LINKS: usize = 64;
+
+/// Why a link whose entry is there leads to nothing that can be read, found by reading the links one by one as the
+/// system follows them: that it leads to nothing, to itself (through other links, named, or none), or into a circle
+/// of other links. The system says a circle by an error whose number differs on each system, and Windows by another
+/// error, so the links are read here, and the answer is the same on every system. Each link's directory is resolved
+/// before its target is joined to it, as the system resolves it, so two spellings of one link are one.
+fn why_unfollowed(link: &Path, root: &Path) -> String {
+    let root = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let unreadable = |error: io::Error| match error.kind() {
+        io::ErrorKind::NotFound => "leads to nothing".to_string(),
+        kind => format!("leads to what cannot be read ({kind})"),
+    };
+    let mut seen: Vec<PathBuf> = Vec::new();
+    let mut next = link.to_path_buf();
+    while seen.len() <= MOST_LINKS {
+        // A path that ends in `..` or `.` names a directory, never a link
+        let (Some(dir), Some(name)) = (next.parent(), next.file_name()) else {
+            break;
+        };
+        let here = match fs::canonicalize(dir) {
+            Ok(dir) => dir.join(name),
+            Err(error) => return unreadable(error),
+        };
+        if let Some(at) = seen.iter().position(|link| *link == here) {
+            if at > 0 {
+                return "leads into a circle of links".to_string();
+            }
+            let through: Vec<String> = seen[1..]
+                .iter()
+                .map(|link| relative_path(link, &root))
+                .collect();
+            return if through.is_empty() {
+                "leads to itself".to_string()
+            } else {
+                format!("leads to itself through {}", through.join(", "))
+            };
+        }
+        match fs::symlink_metadata(&here) {
+            Ok(meta) if meta.file_type().is_symlink() => match fs::read_link(&here) {
+                Ok(target) => {
+                    // A target from the root of the disk is taken as it is by the join
+                    next = here.parent().unwrap_or(&here).join(target);
+                    seen.push(here);
+                }
+                Err(error) => return unreadable(error),
+            },
+            Ok(_) => break,
+            Err(error) => return unreadable(error),
+        }
+    }
+    if seen.len() > MOST_LINKS {
+        return format!("leads through more than {MOST_LINKS} links");
+    }
+    // The links end at a file or a directory after all, which the system could not read
+    match fs::metadata(link) {
+        Err(error) => unreadable(error),
+        Ok(_) => "leads to what cannot be read".to_string(),
     }
 }
 
@@ -465,7 +528,8 @@ mod tests {
             "domain/lib",
         );
         link(&disk, "../infrastructure/db.py", "domain/db.py");
-        link(&disk, "gone", "domain/gone");
+        // Not "gone" itself: a link named as what it leads to leads to itself
+        link(&disk, "nowhere", "domain/gone");
         // A listing names a link as what it leads to, and one that leads to nothing as no directory
         let mut listed = disk.entries("domain").unwrap();
         listed.sort();
@@ -509,31 +573,56 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn a_link_that_leads_to_nothing_or_to_a_directory_it_is_in_is_left_out_and_named() {
+    fn a_link_that_leads_to_nothing_to_itself_or_to_a_directory_it_is_in_is_left_out_and_named() {
         let dir = tempfile::tempdir().unwrap();
         let disk = Disk::new(dir.path());
         disk.write("domain/a.py", "x\n").unwrap();
         disk.write("domain/sub/b.py", "x\n").unwrap();
         link(&disk, ".", "domain/loop");
         link(&disk, "../..", "domain/sub/up");
-        link(&disk, "gone.py", "domain/gone.py");
+        // Not "gone.py" itself: a link named as what it leads to leads to itself
+        link(&disk, "nowhere.py", "domain/gone.py");
+        // A link to a link that leads to nothing, and one through a directory that is not there
+        link(&disk, "gone.py", "domain/to_gone.py");
+        link(&disk, "missing/x.py", "domain/in_missing.py");
+        // A link to itself, two that lead to each other, and one that leads into their circle
+        link(&disk, "self.py", "domain/self.py");
+        link(&disk, "sub/two.py", "domain/one.py");
+        link(&disk, "../one.py", "domain/sub/two.py");
+        link(&disk, "one.py", "domain/into.py");
         // The walk goes on past each, and the files beside them are read
         assert_eq!(disk.files("").unwrap(), ["domain/a.py", "domain/sub/b.py"]);
+        let nothing = || Some("leads to nothing".to_string());
         assert_eq!(
             disk.links("").unwrap(),
             [
+                ("domain/gone.py".to_string(), nothing()),
+                ("domain/in_missing.py".to_string(), nothing()),
                 (
-                    "domain/gone.py".to_string(),
-                    Some("leads to nothing".to_string())
+                    "domain/into.py".to_string(),
+                    Some("leads into a circle of links".to_string())
                 ),
                 (
                     "domain/loop".to_string(),
                     Some("leads to domain, a directory it is in".to_string())
                 ),
                 (
+                    "domain/one.py".to_string(),
+                    Some("leads to itself through domain/sub/two.py".to_string())
+                ),
+                (
+                    "domain/self.py".to_string(),
+                    Some("leads to itself".to_string())
+                ),
+                (
+                    "domain/sub/two.py".to_string(),
+                    Some("leads to itself through domain/one.py".to_string())
+                ),
+                (
                     "domain/sub/up".to_string(),
                     Some("leads to ., a directory it is in".to_string())
                 ),
+                ("domain/to_gone.py".to_string(), nothing()),
             ]
         );
     }

@@ -1794,9 +1794,12 @@ entry can be told, is one.
 
 ## What `rotproof check` checks
 
-- **Every link in the tree is followed:** a link that leads to nothing, or to a directory it is in (which would be
-  walked without end), is read by no check, so it fails, named with why (`domain/loop: leads to domain, a directory
-  it is in`), in a repository of records only too. The walk goes on past it: the other checks read the rest.
+- **Every link in the tree is followed:** a link that leads to nothing, to itself or into a circle of links, or to a
+  directory it is in (which would be walked without end), is read by no check, so it fails, named with why
+  (`domain/loop: leads to domain, a directory it is in`, `domain/a.py: leads to itself through domain/b.py`), in a
+  repository of records only too. Rotproof reads such a link one link at a time to tell which it is, as each system
+  says a circle by an error of its own, so the words are the same on every system. The walk goes on past it: the
+  other checks read the rest.
 - **The tree matches `.config/rotproof.toml`, either way:** the declaration names a known stack and a UI it offers,
   and only layers that stack and UI have in `absent` (a misspelled field fails; a layer the UI leaves out, as `ui`
   with `ui_design = "none"`, fails until it is taken out, and so does a project with screens whose top `absent` lists

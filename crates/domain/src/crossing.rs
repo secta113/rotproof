@@ -135,8 +135,8 @@ pub const ENTRY_COMMENTS_READ: &str = "the comments of src/ at the root, where t
 /// What crossing [`STRICTER`] says to a project whose tree holds a link.
 pub const LINKS_FOLLOWED: &str = "a link in the tree is read as what it leads to now: the code a link brings into a \
                                   layer is checked and counted as the layer's, where it was read by no check, \
-                                  and `rotproof check` fails a link that leads to nothing or to a directory it \
-                                  is in, and names it";
+                                  and `rotproof check` fails a link that leads to nothing, to itself or to a \
+                                  directory it is in, and names it";
 
 /// What crossing [`STRICTER`] asks of a Python project that declares units: the package file of a unit is read as
 /// its entry files are.
