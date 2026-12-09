@@ -2465,6 +2465,7 @@ entry can be told, is one.
   there fails. A deprecated document no longer holds, so what it follows is not read.
 - **Every link in `docs/knowledge/` and the log resolves:** each read from the document's own directory, with heading
   anchors computed as GitHub computes them, a link from the log into the `docs/work/` of an older project included. A
+  link that is an anchor alone (`#how`) names a heading of the document itself, and fails when it has none. A
   path with a drive letter (`C:/...`) or a `file:` URL fails: it names a file on one machine. Only a URL (`https:`,
   `mailto:`) is not checked, and a file name with a line number (`check.rs:104`) is a path, not a URL. A path is
   separated with `/`: only Windows reads a backslash as a separator, so a path with one fails. A path that climbs

@@ -186,14 +186,14 @@ fn unresolved(
     parsers: &dyn Parsers,
 ) -> BTreeMap<String, String> {
     let mut bad = BTreeMap::new();
-    for (path, text) in documents {
+    for (path, document) in documents {
         let here = match path.rsplit_once('/') {
             Some((dir, _)) => in_docs(dir),
             None => DOCS.to_string(),
         };
-        let reasons: Vec<String> = markdown::links(text)
+        let reasons: Vec<String> = markdown::links(document)
             .iter()
-            .filter_map(|(text, target)| broken(tree, parsers, text, target, &here, DOCS))
+            .filter_map(|(text, target)| broken(tree, parsers, text, target, &here, document, DOCS))
             .collect();
         if !reasons.is_empty() {
             bad.insert(
