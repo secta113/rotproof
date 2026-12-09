@@ -144,6 +144,24 @@ fn walker(root: &Path) -> ignore::WalkBuilder {
     walker
 }
 
+impl Disk {
+    /// Whether every name of `path` (from the root, with `/`) is in the listing of the directory above it, exactly:
+    /// what Linux and git read as there, where Windows also finds a name in another case.
+    fn named_exactly(&self, path: &str) -> bool {
+        let mut dir = String::new();
+        for name in path.split('/').filter(|name| !name.is_empty()) {
+            let Ok(entries) = self.entries(&dir) else {
+                return false;
+            };
+            if !entries.iter().any(|(entry, _)| entry == name) {
+                return false;
+            }
+            dir = domain::paths::join(&dir, name);
+        }
+        true
+    }
+}
+
 impl Tree for Disk {
     fn read(&self, path: &str) -> io::Result<String> {
         fs::read_to_string(self.root.join(path))
@@ -182,7 +200,9 @@ impl Tree for Disk {
     }
 
     fn ignored(&self, path: &str) -> bool {
-        if self.found(path).is_none() {
+        // Only a path there under its exact name: Windows finds `LIBS` for `libs/`, which the walk below never yields,
+        // and that would read as a path the `.gitignore` files leave out
+        if !self.named_exactly(path) {
             return false;
         }
         // The walk of `files` with the hidden ones kept, down the path alone: the entry is yielded unless an ignore
@@ -210,7 +230,7 @@ impl Tree for Disk {
         if miswritten(path).is_some() {
             return false;
         }
-        if self.found(path).is_some() {
+        if self.named_exactly(path) {
             return self.ignored(path);
         }
         // The `.gitignore` of each directory above it that is there, from the root down: a deeper one that matches
@@ -221,7 +241,7 @@ impl Tree for Disk {
         let names: Vec<&str> = path.split('/').collect();
         for name in std::iter::once("").chain(names[..names.len() - 1].iter().copied()) {
             dir = domain::paths::join(&dir, name);
-            if self.found(&dir) != Some(true) && !dir.is_empty() {
+            if !dir.is_empty() && !(self.named_exactly(&dir) && self.found(&dir) == Some(true)) {
                 break;
             }
             let file = self.root.join(&dir).join(".gitignore");
@@ -634,5 +654,24 @@ mod tests {
             assert_eq!(disk.ignores(path), ignored, "{path}");
         }
         assert!(!disk.ignored("generated"));
+    }
+
+    /// Windows finds `LIBS` where `libs/` is: a path there only under another spelling is not there for the walk, so
+    /// it is not one the `.gitignore` files leave out, on every system
+    #[test]
+    fn a_path_there_only_under_another_spelling_is_not_ignored() {
+        let dir = tempfile::tempdir().unwrap();
+        let disk = Disk::new(dir.path());
+        disk.write("libs/helper.ts", "x\n").unwrap();
+        disk.write(".gitignore", "out/\n").unwrap();
+        for path in ["LIBS", "Libs/helper.ts", "libs/HELPER.ts"] {
+            assert!(!disk.ignored(path), "{path}");
+            assert!(!disk.ignores(path), "{path}");
+        }
+        // Under its exact name, what the `.gitignore` files leave out is ignored; under another it is not there, and a
+        // pattern matches it as it matches a path that is not there
+        disk.write("libs/out/x.ts", "x\n").unwrap();
+        assert!(disk.ignored("libs/out/x.ts") && disk.ignores("libs/out/x.ts"));
+        assert!(!disk.ignored("LIBS/out/x.ts") && disk.ignores("LIBS/out/x.ts"));
     }
 }
