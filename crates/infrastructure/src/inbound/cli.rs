@@ -57,7 +57,9 @@ enum Command {
     /// 2.0.0-rc.2 does, has it renamed ui_design, its value and comments kept. Crossing 2.0.0-rc.2, from which a
     /// Python project is locked, it says what to list in pyproject.toml, to lock and to change in CI, and edits none of
     /// those files. In a project that declares units and has no knowledge document that follows them, it drafts
-    /// docs/knowledge/units.md once, or says why it cannot (no area to tag it with). In a project that declares parts
+    /// docs/knowledge/units.md once, or says why it cannot (no area to tag it with), whether or not files is up to
+    /// this version already: when it is, it says so first, and what it writes is what the project lacked. In a new
+    /// project, that is the first run after `rotproof create`, which drafts none. In a project that declares parts
     /// it upgrades each part as a project of its stack, says what an update asks of a stack for each part of it, and
     /// drafts the document of the units of every part, which follows their [[part.unit]] tables; it never changes a
     /// stack or a UI, and leaves the workflow and the README.md of a project of several stacks to `rotproof create
@@ -512,6 +514,27 @@ fn init(
         }
         Initialized::Upgraded(upgraded) => upgraded,
     };
+    // With nothing to upgrade it is said first, so that what is written below reads as what the project lacked and
+    // not as an upgrade: a run on files that are up to the version still writes what Rotproof keeps that is not
+    // there or has changed, and drafts the document of the units
+    if !upgraded.files_set && upgraded.by_hand.is_empty() {
+        let made = &upgraded.made;
+        let writes = !upgraded.renamed.is_empty()
+            || !upgraded.applied.is_empty()
+            || !made.written.is_empty()
+            || !made.removed.is_empty()
+            || !made.added.is_empty()
+            || !made.changed.is_empty()
+            || upgraded.drafted.is_some();
+        if writes {
+            say!(
+                "the project's files are up to {version} already, so nothing is upgraded; what follows is what the \
+                 project lacked of what Rotproof keeps, or what had changed in it"
+            );
+        } else {
+            say!("the project's files are up to {version} already");
+        }
+    }
     for renamed in &upgraded.renamed {
         say!("renamed in {declaration}: {renamed}");
     }
@@ -551,8 +574,6 @@ fn init(
             "the project's files are up to {version} (from {}): files = \"{version}\" in {declaration}",
             upgraded.from
         );
-    } else {
-        say!("the project's files are up to {version} already");
     }
     if !upgraded.made.question.is_empty() {
         return Err(UNANSWERED.to_string());

@@ -85,11 +85,13 @@ pub fn draft(
     }
     out.write(FILE, &units_doc::draft(&units, &links, area, &hash, key))
         .map_err(|e| format!("{FILE}: {e}"))?;
-    // The document is in the index now
-    upgraded
-        .made
-        .written
-        .extend(crate::index::index(tree, out)?.written);
+    // The document is in the index now. The upgrade may have written the index already, and a file written twice is
+    // said once
+    for path in crate::index::index(tree, out)?.written {
+        if !upgraded.made.written.contains(&path) {
+            upgraded.made.written.push(path);
+        }
+    }
     upgraded.drafted = Some(FILE.to_string());
     Ok(())
 }
@@ -195,6 +197,22 @@ mod tests {
         let again = upgrade_and_draft(&tree);
         assert_eq!(again.drafted, None);
         assert_eq!(tree.text(FILE).unwrap(), mine);
+
+        // Taken away, it is drafted again; the index, which the upgrade writes too, is said to be written once
+        tree.remove(FILE).unwrap();
+        let again = upgrade_and_draft(&tree);
+        assert_eq!(again.drafted.as_deref(), Some(FILE));
+        assert_eq!(
+            again
+                .made
+                .written
+                .iter()
+                .filter(|p| *p == "docs/knowledge/index.md")
+                .count(),
+            1,
+            "{:?}",
+            again.made.written
+        );
     }
 
     #[test]

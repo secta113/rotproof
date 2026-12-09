@@ -218,7 +218,10 @@ that has a declaration:
   (`renamed in .config/rotproof.toml: ui to ui_design`); until then `rotproof check` fails on the field it does not
   know, and says that `rotproof init` renames it. For a project that declares units and has no
   document that follows them, it also drafts one, once ("The document of the units"). It never changes the
-  declaration's other values, and once it has set `files`, running it again changes nothing. It never writes the
+  declaration's other values, and once it has set `files`, running it again applies no update and sets nothing: it
+  still writes what Rotproof keeps that is not there or has changed, as `rotproof create` does, and drafts that
+  document when none follows the units, and then says first that the files are up to the version already
+  (`the project's files are up to <version> already, so nothing is upgraded; what follows is ...`). It never writes the
   project's `AGENTS.md`, but says on every run, as `note: ...` lines, what its map has gone behind on (see "The map in
   `AGENTS.md`").
 - **An update only adds, or takes out what Rotproof itself wrote and no longer keeps, matched exactly,** and does
@@ -1408,8 +1411,10 @@ when a unit is added, removed or changed until the document is read against it a
 neither a document of `docs/knowledge/` follows that key (a deprecated one counts, as it was deprecated on purpose) nor
 a file named `units.md` is there, in any case. It writes `docs/knowledge/units.md` once, then the index of
 `docs/knowledge/`, and says `drafted docs/knowledge/units.md`; a second run, with the document rewritten or not,
-writes nothing, and it never writes over a file. The draft is a knowledge document that passes `rotproof check` as it
-is written:
+writes nothing, and it never writes over a file. Whether `files` is up to the version that runs does not matter: in a
+project made with units declared, the draft comes on the first `rotproof init` after `rotproof create`, which drafts
+none, and a run after the document is taken out drafts it again. The draft is a knowledge document that passes
+`rotproof check` as it is written:
 
 - the frontmatter has the type `Knowledge`, the title `Units`, the first of the `areas` as its tag, the status `stable`,
   and `follows` with the key above at the hash of the tables as they are now;
