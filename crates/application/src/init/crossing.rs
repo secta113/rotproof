@@ -10,11 +10,11 @@
 use crate::create::ui_in_tree;
 use crate::declaration::declared;
 use domain::crossing::{
-    ALIASES_READ, DAYS_WRITTEN, ENTRY_COMMENTS_READ, INDEX_SPELLED, LINKS_FOLLOWED, LOCKED,
-    LOCKED_MOVES, LOCKED_REQUIREMENTS, MACOS_DROPPED, NESTED_CRATES_READ, ONION, OWN_NAME_JUDGED,
-    PACKAGE_FILE_JUDGED, PIN_MATCHES, PORTS_MOVED, PRESENTATION, PRESENTATION_ADDED,
-    RAW_TYPES_FAIL, RESOLUTION_FIRST, STRICTER, TEXTS_ON_ONE_LINE, UI_NONE, UI_SPLIT, UNREAD_FAILS,
-    UNSEEN_FAILS, WORK_LEFT, WORK_STOPPED, crosses, old_paths, retired,
+    ALIASES_READ, DAYS_WRITTEN, ENTRY_COMMENTS_READ, IGNORE_AFTER_OPTION, INDEX_SPELLED,
+    LINKS_FOLLOWED, LOCKED, LOCKED_MOVES, LOCKED_REQUIREMENTS, MACOS_DROPPED, NESTED_CRATES_READ,
+    ONION, OWN_NAME_JUDGED, PACKAGE_FILE_JUDGED, PIN_MATCHES, PORTS_MOVED, PRESENTATION,
+    PRESENTATION_ADDED, RAW_TYPES_FAIL, RESOLUTION_FIRST, STRICTER, TEXTS_ON_ONE_LINE, UI_NONE,
+    UI_SPLIT, UNREAD_FAILS, UNSEEN_FAILS, WORK_LEFT, WORK_STOPPED, crosses, old_paths, retired,
 };
 use domain::declaration_upgrade::Fields;
 use domain::layers::{NO_UI, layout};
@@ -154,6 +154,14 @@ pub(super) fn moves(tree: &dyn Tree, declared: &Fields, from: &str, running: &st
             .any(|project| matches!(project.stack, Some("python" | "typescript")))
     {
         moves.push(format!("own name: {OWN_NAME_JUDGED}"));
+    }
+    // Said to a Python project, whether or not a comment holds the option, as for the own name
+    if crosses(STRICTER, from, running)
+        && projects
+            .iter()
+            .any(|project| project.stack == Some("python"))
+    {
+        moves.push(format!("comments: {IGNORE_AFTER_OPTION}"));
     }
     // Said to a Rust project, whether or not a layer holds such a crate or `src/` a marker, as for the own name
     if crosses(STRICTER, from, running)
@@ -680,6 +688,29 @@ mod tests {
     }
 
     #[test]
+    fn crossing_the_version_that_reads_the_comments_more_strictly_says_ignore_errors_to_python_alone()
+     {
+        let comments = |stack: &str, from: &str, running: &str| -> Vec<String> {
+            let declared = fields(&format!("stack = \"{stack}\"\nareas = []\n")).unwrap();
+            moves(&Fake::default(), &declared, from, running)
+                .into_iter()
+                .filter(|said| said.starts_with("comments: "))
+                .collect()
+        };
+        assert_eq!(
+            comments("python", "2.0.0-rc.2", STRICTER),
+            [format!("comments: {IGNORE_AFTER_OPTION}")]
+        );
+        assert!(comments("python", STRICTER, "2.0.0").is_empty());
+        for other in ["typescript", "rust", "none"] {
+            assert!(
+                comments(other, "2.0.0-rc.2", STRICTER).is_empty(),
+                "{other}"
+            );
+        }
+    }
+
+    #[test]
     fn crossing_the_version_that_judges_raw_types_says_so_to_a_project_with_code_and_to_no_other() {
         // And that an import of code no check reads fails, and an import of a file of a layer that no check reads,
         // said to the same projects
@@ -695,9 +726,15 @@ mod tests {
             let moved: Vec<String> = moves(&Fake::default(), &declared, "2.0.0-rc.2", STRICTER)
                 .into_iter()
                 .filter(|line| {
-                    !["aliases: ", "own name: ", "nested crates: ", "src/: "]
-                        .iter()
-                        .any(|start| line.starts_with(start))
+                    ![
+                        "aliases: ",
+                        "own name: ",
+                        "nested crates: ",
+                        "comments: ",
+                        "src/: ",
+                    ]
+                    .iter()
+                    .any(|start| line.starts_with(start))
                 })
                 .collect();
             assert_eq!(moved, said, "{stack}");

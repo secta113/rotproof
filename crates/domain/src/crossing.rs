@@ -118,6 +118,14 @@ pub const RESOLUTION_FIRST: &str = "a deprecated knowledge document opens with #
                                     of any level now, where a ## heading above it passed: `rotproof check` names \
                                     each document that fails, so move # Resolution above it";
 
+/// What crossing [`STRICTER`] asks of a Python project, of a comment of a type checker that holds `ignore-errors`
+/// after another option, which mypy reads as one of its options.
+pub const IGNORE_AFTER_OPTION: &str = "a comment of a type checker that holds ignore-errors after another option (# \
+                                       mypy: warn-unreachable, ignore-errors) switches the checker off for the \
+                                       file, as mypy splits its options at the commas, and fails now where it \
+                                       was a warning: `rotproof check` names each one, so fix the types and take \
+                                       the option out";
+
 /// What crossing [`STRICTER`] asks of a Rust project, of the root package's `src/`, where the entry file of a project
 /// that declares no unit is.
 pub const ENTRY_COMMENTS_READ: &str = "the comments of src/ at the root, where the entry file of a project that \

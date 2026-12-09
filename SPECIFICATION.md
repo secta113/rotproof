@@ -197,8 +197,9 @@ that has a declaration:
   spaces around it; and that `rotproof index` and `rotproof create` write no index file when one is there only under
   another spelling; and that a deprecated document opens with `# Resolution` before a heading of any level. To a
   Python project that declares units: that the `__init__.py` directly in the `path` of a unit is read as the unit's
-  entry files are, by the environment check and in the sizes. To a project with code (any stack
-  but `none`): that the `protocol` layer and its levels write no raw type, what counts, and how to resolve a finding
+  entry files are, by the environment check and in the sizes. To a Python project: that a comment of a type
+  checker that holds `ignore-errors` after another option fails, whether or not one is there. To a project with
+  code (any stack but `none`): that the `protocol` layer and its levels write no raw type, what counts, and how to resolve a finding
   (give the value a type, `rotproof approve` with a reason the user gave, or `rotproof baseline`, with `raw_types` in
   the declaration for a library's own raw type), whether or not a raw type is there; and that an import by a layer of a
   file inside a layer that no check reads (one a `.gitignore` of the project excludes, or one under a name that starts
@@ -2417,7 +2418,9 @@ entry can be told, is one.
   write the key. The guide says that naming the file and approving it are a person's decisions.
 - **No comment switches the type checker off**, in the comments the marker check reads: in Python, `# type: ignore`
   and `# mypy: ignore`, `# pyright: ignore`, `# pyrefly: ignore` or `# ty: ignore`, with or without codes, and the
-  file-level `ignore-errors` of mypy and Pyrefly, also after another comment (`# noqa  # type: ignore`); in
+  file-level `ignore-errors` of mypy and Pyrefly, also after another comment (`# noqa  # type: ignore`) and after
+  another option of the checker's comment, which mypy splits at the commas
+  (`# mypy: warn-unreachable, ignore-errors`); in
   TypeScript, `@ts-ignore` and `@ts-expect-error` where the compiler reads them, at the start of a `//` comment or of
   the last line of a `/* */` comment, and `@ts-nocheck` at the start of a `//` comment; as the compiler does, the start
   of the name counts (`@ts-ignored` silences it too). Data from outside becomes a validated type where it comes in, and a comment that hides the

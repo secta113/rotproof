@@ -3,8 +3,8 @@
 //!
 //! - **Fails:** a comment that silences the type checker for a line or a file. In Python, `# type: ignore` (PEP 484)
 //!   and `# <checker>: ignore` for each checker in [`CHECKERS`], with or without a list of codes, and the file-level
-//!   `ignore-errors` of mypy and Pyrefly. In TypeScript, `@ts-ignore`, `@ts-expect-error` and `@ts-nocheck`, where the
-//!   compiler reads them. A
+//!   `ignore-errors` of mypy and Pyrefly, after another option too. In TypeScript, `@ts-ignore`, `@ts-expect-error`
+//!   and `@ts-nocheck`, where the compiler reads them. A
 //!   validated type is what makes the data from outside trustworthy, and a comment that hides the checker's error
 //!   hides the place where it is missing. Lint suppressions (`eslint-disable`, `# noqa`) are not read: which lint
 //!   guards the types is the project's choice.
@@ -114,10 +114,12 @@ fn python_one(text: &str) -> Option<Effect> {
     if !CHECKERS.contains(&name) {
         return None;
     }
-    if ignores {
+    let options = options(value);
+    // mypy reads the options of its comment split at the commas, so an `ignore-errors` after another silences the file
+    if ignores || options.iter().any(|option| option.starts_with("ignore")) {
         return Some(Effect::Silences);
     }
-    let weakens = options(value).iter().any(|option| !stricter(name, option));
+    let weakens = options.iter().any(|option| !stricter(name, option));
     weakens.then_some(Effect::Weakens)
 }
 
@@ -205,6 +207,8 @@ mod tests {
             "# pyrefly: ignore-errors",
             "# mypy: ignore-errors",
             "# mypy: ignore_errors",
+            "# mypy: disallow-untyped-defs, ignore-errors",
+            "# mypy: strict-equality,ignore_errors",
             "# ty: ignore[invalid-argument-type]",
             "# noqa  # type: ignore",
             "# pyright: basic  # type: ignore",
