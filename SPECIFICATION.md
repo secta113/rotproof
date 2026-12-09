@@ -195,16 +195,19 @@ that has a declaration:
   of a knowledge document is written with every digit; and that its title, description and tag hold no control
   character and no line or paragraph separator of Unicode, and a string of `match` none but a tab, read without the
   spaces around it; and that `rotproof index` and `rotproof create` write no index file when one is there only under
-  another spelling. To a Python project that declares units: that the `__init__.py` directly in the `path` of a unit
-  is read as the unit's entry files are, by the environment check and in the sizes. To a project with code (any stack
-  but `none`): that the `protocol` layer and its levels write no raw type, what counts, and how to resolve a finding
+  another spelling; and that a deprecated document opens with `# Resolution` before a heading of any level. To a
+  Python project that declares units: that the `__init__.py` directly in the `path` of a unit is read as the unit's
+  entry files are, by the environment check and in the sizes. To a Python project: that a comment of a type
+  checker that holds `ignore-errors` after another option fails, whether or not one is there. To a project with
+  code (any stack but `none`): that the `protocol` layer and its levels write no raw type, what counts, and how to resolve a finding
   (give the value a type, `rotproof approve` with a reason the user gave, or `rotproof baseline`, with `raw_types` in
   the declaration for a library's own raw type), whether or not a raw type is there; and that an import by a layer of a
   file inside a layer that no check reads (one a `.gitignore` of the project excludes, or one under a name that starts
   with a dot) fails, and the two ways out, whether or not one is there. To a Python or TypeScript project:
   that an import by the name of the project's own package is judged in the layer it lands in, and in Python fails where
   it lands in none, whether or not one is written. To a Rust project: that a crate inside the directory of a layer is
-  read as that layer's code, whether or not one is there. To a project that pins Rotproof,
+  read as that layer's code, whether or not one is there; and that the comments of the root package's `src/` are
+  read for markers. To a project that pins Rotproof,
   in a manifest or in `ROTPROOF_VERSION` of its workflow (read as `rotproof check` reads them, so a manifest that cannot
   be read is told too): that `rotproof check` fails a pin of another version than the Rotproof that runs, and one that is
   no one exact version, so each pin is raised to the version that runs, in the forms it names, and installed;
@@ -2328,8 +2331,8 @@ entry can be told, is one.
 - **No comment holds `TODO`, `FIXME`, `XXX`, `HACK` or `NOTE`**: in upper case, as whole words, in any code file
   outside `unchecked` and `moving` (a path there that holds or sits in a layer skips nothing), `tests/` included; in TypeScript, the `//` and `/* */` comments of the source files in `src/`, the tests among them,
   JSX text not counted; in Rust, the `//` and `/* */` comments (doc comments too) of every `.rs` file in `crates/`,
-  a crate's `tests/` and `build.rs` included, read by Rotproof's own scanner, which skips strings, raw strings and
-  character literals as Rust's lexer does. The first four put off a finding: it is fixed now, written as one line in
+  a crate's `tests/` and `build.rs` included, and in the root package's `src/`, where the entry file is, read by
+  Rotproof's own scanner, which skips strings, raw strings and character literals as Rust's lexer does. The first four put off a finding: it is fixed now, written as one line in
   the task's issue, or let go, and the comment taken out. `NOTE` keeps knowledge where only someone reading that code
   finds it, and is printed under a heading of its own: what explains only the code beside it stays as a plain comment
   without the word, and what spans files, says how to run or operate something, or lies outside the repository moves
@@ -2415,7 +2418,9 @@ entry can be told, is one.
   write the key. The guide says that naming the file and approving it are a person's decisions.
 - **No comment switches the type checker off**, in the comments the marker check reads: in Python, `# type: ignore`
   and `# mypy: ignore`, `# pyright: ignore`, `# pyrefly: ignore` or `# ty: ignore`, with or without codes, and the
-  file-level `ignore-errors` of mypy and Pyrefly, also after another comment (`# noqa  # type: ignore`); in
+  file-level `ignore-errors` of mypy and Pyrefly, also after another comment (`# noqa  # type: ignore`) and after
+  another option of the checker's comment, which mypy splits at the commas
+  (`# mypy: warn-unreachable, ignore-errors`); in
   TypeScript, `@ts-ignore` and `@ts-expect-error` where the compiler reads them, at the start of a `//` comment or of
   the last line of a `/* */` comment, and `@ts-nocheck` at the start of a `//` comment; as the compiler does, the start
   of the name counts (`@ts-ignored` silences it too). Data from outside becomes a validated type where it comes in, and a comment that hides the
@@ -2460,6 +2465,7 @@ entry can be told, is one.
   there fails. A deprecated document no longer holds, so what it follows is not read.
 - **Every link in `docs/knowledge/` and the log resolves:** each read from the document's own directory, with heading
   anchors computed as GitHub computes them, a link from the log into the `docs/work/` of an older project included. A
+  link that is an anchor alone (`#how`) names a heading of the document itself, and fails when it has none. A
   path with a drive letter (`C:/...`) or a `file:` URL fails: it names a file on one machine. Only a URL (`https:`,
   `mailto:`) is not checked, and a file name with a line number (`check.rs:104`) is a path, not a URL. A path is
   separated with `/`: only Windows reads a backslash as a separator, so a path with one fails. A path that climbs

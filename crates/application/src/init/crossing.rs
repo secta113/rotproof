@@ -10,11 +10,11 @@
 use crate::create::ui_in_tree;
 use crate::declaration::declared;
 use domain::crossing::{
-    ALIASES_READ, DAYS_WRITTEN, INDEX_SPELLED, LINKS_FOLLOWED, LOCKED, LOCKED_MOVES,
-    LOCKED_REQUIREMENTS, MACOS_DROPPED, NESTED_CRATES_READ, ONION, OWN_NAME_JUDGED,
-    PACKAGE_FILE_JUDGED, PIN_MATCHES, PORTS_MOVED, PRESENTATION, PRESENTATION_ADDED,
-    RAW_TYPES_FAIL, STRICTER, TEXTS_ON_ONE_LINE, UI_NONE, UI_SPLIT, UNREAD_FAILS, UNSEEN_FAILS,
-    WORK_LEFT, WORK_STOPPED, crosses, old_paths, retired,
+    ALIASES_READ, DAYS_WRITTEN, ENTRY_COMMENTS_READ, IGNORE_AFTER_OPTION, INDEX_SPELLED,
+    LINKS_FOLLOWED, LOCKED, LOCKED_MOVES, LOCKED_REQUIREMENTS, MACOS_DROPPED, NESTED_CRATES_READ,
+    ONION, OWN_NAME_JUDGED, PACKAGE_FILE_JUDGED, PIN_MATCHES, PORTS_MOVED, PRESENTATION,
+    PRESENTATION_ADDED, RAW_TYPES_FAIL, RESOLUTION_FIRST, STRICTER, TEXTS_ON_ONE_LINE, UI_NONE,
+    UI_SPLIT, UNREAD_FAILS, UNSEEN_FAILS, WORK_LEFT, WORK_STOPPED, crosses, old_paths, retired,
 };
 use domain::declaration_upgrade::Fields;
 use domain::layers::{NO_UI, layout};
@@ -127,6 +127,7 @@ pub(super) fn moves(tree: &dyn Tree, declared: &Fields, from: &str, running: &st
         moves.push(format!("{KNOWLEDGE_DIR}/: {DAYS_WRITTEN}"));
         moves.push(format!("{KNOWLEDGE_DIR}/: {TEXTS_ON_ONE_LINE}"));
         moves.push(format!("{KNOWLEDGE_DIR}/: {INDEX_SPELLED}"));
+        moves.push(format!("{KNOWLEDGE_DIR}/: {RESOLUTION_FIRST}"));
     }
     // Said to a Python project that declares units, whether or not a unit has such a file: none is looked for, as
     // `rotproof check` names each one that fails
@@ -154,11 +155,20 @@ pub(super) fn moves(tree: &dyn Tree, declared: &Fields, from: &str, running: &st
     {
         moves.push(format!("own name: {OWN_NAME_JUDGED}"));
     }
-    // Said to a Rust project, whether or not a layer holds such a crate, as for the own name
+    // Said to a Python project, whether or not a comment holds the option, as for the own name
+    if crosses(STRICTER, from, running)
+        && projects
+            .iter()
+            .any(|project| project.stack == Some("python"))
+    {
+        moves.push(format!("comments: {IGNORE_AFTER_OPTION}"));
+    }
+    // Said to a Rust project, whether or not a layer holds such a crate or `src/` a marker, as for the own name
     if crosses(STRICTER, from, running)
         && projects.iter().any(|project| project.stack == Some("rust"))
     {
         moves.push(format!("nested crates: {NESTED_CRATES_READ}"));
+        moves.push(format!("src/: {ENTRY_COMMENTS_READ}"));
     }
     // Said to a project with code, whether or not its protocol layer holds a raw type or a layer imports a file that no
     // check reads: none is looked for, as `rotproof check` names each one it finds. A repository of records only has no
@@ -531,7 +541,8 @@ mod tests {
             [
                 format!("docs/knowledge/: {DAYS_WRITTEN}"),
                 format!("docs/knowledge/: {TEXTS_ON_ONE_LINE}"),
-                format!("docs/knowledge/: {INDEX_SPELLED}")
+                format!("docs/knowledge/: {INDEX_SPELLED}"),
+                format!("docs/knowledge/: {RESOLUTION_FIRST}")
             ]
         );
         assert_eq!(
@@ -543,7 +554,7 @@ mod tests {
         assert!(moves(&with_knowledge, &declared, "2.0.0-rc.1", "2.0.0-rc.2").is_empty());
         assert!(moves(&with_knowledge, &declared, STRICTER, "2.0.0").is_empty());
         // A release that follows the candidates crosses it too
-        assert_eq!(moves(&with_knowledge, &declared, "1.0.0", "2.0.0").len(), 3);
+        assert_eq!(moves(&with_knowledge, &declared, "1.0.0", "2.0.0").len(), 4);
     }
 
     #[test]
@@ -652,6 +663,13 @@ mod tests {
             nested(rust, "2.0.0-rc.2", STRICTER),
             [format!("nested crates: {NESTED_CRATES_READ}")]
         );
+        // With the comments of the root package's `src/`, said to the same projects
+        let declared = fields(rust).unwrap();
+        let said = moves(&Fake::default(), &declared, "2.0.0-rc.2", STRICTER);
+        assert!(said.contains(&format!("src/: {ENTRY_COMMENTS_READ}")));
+        let declared = fields("stack = \"typescript\"\nareas = []\n").unwrap();
+        let said = moves(&Fake::default(), &declared, "2.0.0-rc.2", STRICTER);
+        assert!(!said.iter().any(|line| line.starts_with("src/: ")));
         assert!(nested(rust, STRICTER, "2.0.0").is_empty());
         // A Rust part beside one of TypeScript is told too
         let parted = "areas = []\n\n[[part]]\nroot = \".\"\nstack = \"rust\"\n\n[[part]]\nroot = \"ui\"\nstack = \"typescript\"\n";
@@ -664,6 +682,29 @@ mod tests {
                     STRICTER
                 )
                 .is_empty(),
+                "{other}"
+            );
+        }
+    }
+
+    #[test]
+    fn crossing_the_version_that_reads_the_comments_more_strictly_says_ignore_errors_to_python_alone()
+     {
+        let comments = |stack: &str, from: &str, running: &str| -> Vec<String> {
+            let declared = fields(&format!("stack = \"{stack}\"\nareas = []\n")).unwrap();
+            moves(&Fake::default(), &declared, from, running)
+                .into_iter()
+                .filter(|said| said.starts_with("comments: "))
+                .collect()
+        };
+        assert_eq!(
+            comments("python", "2.0.0-rc.2", STRICTER),
+            [format!("comments: {IGNORE_AFTER_OPTION}")]
+        );
+        assert!(comments("python", STRICTER, "2.0.0").is_empty());
+        for other in ["typescript", "rust", "none"] {
+            assert!(
+                comments(other, "2.0.0-rc.2", STRICTER).is_empty(),
                 "{other}"
             );
         }
@@ -685,9 +726,15 @@ mod tests {
             let moved: Vec<String> = moves(&Fake::default(), &declared, "2.0.0-rc.2", STRICTER)
                 .into_iter()
                 .filter(|line| {
-                    !["aliases: ", "own name: ", "nested crates: "]
-                        .iter()
-                        .any(|start| line.starts_with(start))
+                    ![
+                        "aliases: ",
+                        "own name: ",
+                        "nested crates: ",
+                        "comments: ",
+                        "src/: ",
+                    ]
+                    .iter()
+                    .any(|start| line.starts_with(start))
                 })
                 .collect();
             assert_eq!(moved, said, "{stack}");

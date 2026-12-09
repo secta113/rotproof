@@ -138,10 +138,13 @@ pub(crate) fn closed_record(text: &str, resolution: &str) -> String {
 /// meets the closing before anything that reads as current.
 fn resolution_first(text: &str, kind: &str) -> Result<(), String> {
     match first_heading(text) {
-        Some(first) if first == CLOSED_SECTION => Ok(()),
+        Some((1, first)) if first == CLOSED_SECTION => Ok(()),
         first => Err(format!(
             "a closed {kind} opens with # {CLOSED_SECTION}, before every other heading (its first heading is {})",
-            first.map_or("none".into(), |first| format!("# {first}"))
+            first.map_or("none".into(), |(level, first)| format!(
+                "{} {first}",
+                "#".repeat(level)
+            ))
         )),
     }
 }
@@ -955,6 +958,19 @@ Check the trusted publisher on PyPI, and run the release workflow again.
         // A heading only in a comment does not count: the reader sees # Shape first
         let hidden = at_the_end.replacen("\n# Shape", "\n<!--\n# Resolution\n-->\n# Shape", 1);
         assert!(knowledge_doc(&hidden).is_err());
+        // A heading of a lower level before it comes first too, and is named at its level
+        let first = KNOWLEDGE.replace("status: stable", "status: deprecated");
+        let first = first.replacen("\n# Shape", "\n# Resolution\n\nReplaced.\n\n# Shape", 1);
+        assert!(knowledge_doc(&first).is_ok());
+        let below = first.replacen("\n# Resolution", "\n## Note\n\nx\n\n# Resolution", 1);
+        assert_eq!(
+            knowledge_doc(&below).err(),
+            Some(
+                "a closed knowledge document opens with # Resolution, before every other heading (its first \
+                 heading is ## Note)"
+                    .into()
+            )
+        );
     }
 
     #[test]

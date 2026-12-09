@@ -7066,6 +7066,9 @@ fn a_marker_in_a_rust_comment_fails() {
         "[package]\nname = \"generated\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
     );
     write("crates/generated/src/lib.rs", "// XXX generated\n");
+    // The entry file of a project that declares no unit, in the root package's `src/`, is read as a unit's is
+    let entry = fs::read_to_string(r.join("src/main.rs")).unwrap();
+    write("src/main.rs", &format!("// FIXME in the entry\n{entry}"));
     fs::write(
         r.join(".config/rotproof.toml"),
         up_to_date(
@@ -7087,10 +7090,12 @@ fn a_marker_in_a_rust_comment_fails() {
         "  crates/domain/tests/song.rs:1\n    /* FIXME\n",
         "  crates/domain/tests/song.rs:2\n    and HACK */\n",
         "  crates/composition/build.rs:1\n    /// NOTE on the build\n",
+        "  src/main.rs:1\n    // FIXME in the entry\n",
     ] {
         assert!(said.contains(found), "{found}:\n{said}");
     }
     assert_eq!(said.matches("\n  crates/").count(), 4, "{said}");
+    assert_eq!(said.matches("\n  src/main.rs:").count(), 1, "{said}");
     for path in [
         "crates/domain/src/song.rs",
         "crates/domain/tests/song.rs",
@@ -7098,6 +7103,7 @@ fn a_marker_in_a_rust_comment_fails() {
     ] {
         write(path, "// A plain comment\n");
     }
+    write("src/main.rs", &entry);
     let out = run(&["--root", &arg, "check"]);
     assert!(out.status.success(), "{}", stdout(&out));
 }

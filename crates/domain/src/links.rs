@@ -43,6 +43,8 @@ pub enum Target {
         /// file rather than a heading
         language: Option<Language>,
     },
+    /// A heading of the document that holds the link (`#how`), by its anchor: the fragment, never empty
+    Here { fragment: String },
 }
 
 /// Where `target` points, or why it cannot resolve anywhere.
@@ -51,7 +53,8 @@ pub enum Target {
 /// relative to `bundle_root`. A URL is not checked. A path with a drive letter (`C:/...`) or a `file:` URL fails: it
 /// names a file on one machine, which no other checkout and no reader on GitHub can follow. A path with `\` fails: only
 /// Windows reads it as a separator, so the same link would resolve on one machine and not on another. For the same
-/// reason the file is found by its exact name, and a path that climbs above the repository fails.
+/// reason the file is found by its exact name, and a path that climbs above the repository fails. A target that is a
+/// fragment alone names a heading of the document itself, as it does on GitHub.
 pub fn target(target: &str, here: &str, bundle_root: &str) -> Result<Target, String> {
     // A file: URL names a file on one machine as surely as a drive letter does
     if DRIVE.is_match(target) || FILE_URL.is_match(target) {
@@ -68,6 +71,11 @@ pub fn target(target: &str, here: &str, bundle_root: &str) -> Result<Target, Str
         return Err(format!("a path with \\; separate with /: {target}"));
     }
     if path.is_empty() {
+        if !fragment.is_empty() {
+            return Ok(Target::Here {
+                fragment: fragment.to_string(),
+            });
+        }
         return Err(format!("no file in the link: {target}"));
     }
     let (start, rel) = match path.strip_prefix('/') {
@@ -234,6 +242,13 @@ mod tests {
         };
         let at = |t: &str| target(t, "docs/backlog", "docs");
         assert_eq!(at("/log.md#a%20b"), file("docs", "log.md", "a b", None));
+        // A fragment alone is a heading of the document itself
+        assert_eq!(
+            at("#how-it-works"),
+            Ok(Target::Here {
+                fragment: "how-it-works".into()
+            })
+        );
         assert_eq!(
             at("../../src/x.PY"),
             file("docs/backlog", "../../src/x.PY", "", Some(Language::Python))
@@ -255,7 +270,8 @@ mod tests {
             ("C:/x.md", "a path on one machine"),
             ("file:///etc/hosts", "a path on one machine"),
             ("..\\log.md", "separate with /"),
-            ("#only", "no file in the link"),
+            ("#", "no file in the link"),
+            ("", "no file in the link"),
             ("../../../x.md", "outside the repository"),
         ] {
             assert!(at(t).unwrap_err().contains(why), "{t}");

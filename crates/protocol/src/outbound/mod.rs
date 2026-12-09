@@ -42,8 +42,9 @@ pub trait Tree {
         Ok(Vec::new())
     }
     /// Whether the project's own `.gitignore` files exclude the file or directory at `path`, hidden or not: whether
-    /// `files` would leave it out if it left out no hidden file. `false` for a path that is not there. The same
-    /// `.gitignore` files as `files` reads, so the answer is the same on every machine that has the path.
+    /// `files` would leave it out if it left out no hidden file. `false` for a path that is not there under its exact
+    /// name, as `files` names it (Windows finds `LIBS` where `libs` is; it is not there here). The same `.gitignore`
+    /// files as `files` reads, so the answer is the same on every machine that has the path.
     fn ignored(&self, path: &str) -> bool;
     /// Whether the project's own `.gitignore` files leave out `path`, whether it is there or not: for a path that is
     /// there, what `ignored` says; for one that is not, the `.gitignore` files of the directories above it that are

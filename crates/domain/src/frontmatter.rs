@@ -113,15 +113,14 @@ fn restored(value: Yaml, stand_in: char) -> Yaml {
     }
 }
 
-/// The first `# heading` of the body, as a reader sees the rendered page: one inside a comment or a code block does not
-/// count. `None` when the text has no frontmatter, or its body no heading. `text` is read as [`split`] reads it.
-pub fn first_heading(text: &str) -> Option<String> {
+/// The first heading of the body at any level, with its level, as a reader sees the rendered page: one inside a comment
+/// or a code block does not count. `None` when the text has no frontmatter, or its body no heading. `text` is read as
+/// [`split`] reads it.
+pub fn first_heading(text: &str) -> Option<(usize, String)> {
     let (_, body) = front_matter(text)?;
     let body = visible(body.unwrap_or(""));
-    body.split('\n').find_map(|line| match heading(line) {
-        Some((1, heading)) => Some(heading.to_string()),
-        _ => None,
-    })
+    body.split('\n')
+        .find_map(|line| heading(line).map(|(level, heading)| (level, heading.to_string())))
 }
 
 /// `text` as a YAML scalar in double quotes, with `\` and `"` escaped, which YAML reads back as it is.
@@ -220,8 +219,12 @@ mod tests {
 
     #[test]
     fn the_first_heading_is_the_first_one_shown() {
-        let text = "---\ntype: X\n---\n<!--\n# Hidden\n-->\n```\n# Code\n```\n## Sub\n# Resolution\nx\n# Goals\n";
-        assert_eq!(first_heading(text).as_deref(), Some("Resolution"));
+        let text =
+            "---\ntype: X\n---\n<!--\n# Hidden\n-->\n```\n# Code\n```\n# Resolution\nx\n# Goals\n";
+        assert_eq!(first_heading(text), Some((1, "Resolution".into())));
+        // A heading of any level counts: a `## Sub` above it is the first
+        let text = "---\ntype: X\n---\n## Sub\n# Resolution\nx\n";
+        assert_eq!(first_heading(text), Some((2, "Sub".into())));
         assert_eq!(first_heading("---\ntype: X\n---\ntext only\n"), None);
         assert_eq!(first_heading("# no frontmatter\n"), None);
     }

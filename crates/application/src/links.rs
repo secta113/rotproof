@@ -11,19 +11,21 @@ use protocol::outbound::Parsers;
 use protocol::outbound::Tree;
 
 /// Why the link with `text` to `target` does not resolve, or `None` when it does. `here` is the directory of the
-/// document that holds it, and `bundle_root` the directory a target starting with `/` is from (see
-/// [`domain::links::target`]).
+/// document that holds it, `own` the document's text, where a link to its own heading (`#how`) looks, and
+/// `bundle_root` the directory a target starting with `/` is from (see [`domain::links::target`]).
 pub fn broken(
     tree: &dyn Tree,
     parsers: &dyn Parsers,
     text: &str,
     target: &str,
     here: &str,
+    own: &str,
     bundle_root: &str,
 ) -> Option<String> {
     let (start, rel, fragment, language) = match pointed(target, here, bundle_root) {
         Err(why) => return Some(why),
         Ok(Target::Url) => return None,
+        Ok(Target::Here { fragment }) => return to_heading(target, &fragment, own),
         Ok(Target::File {
             start,
             rel,
@@ -145,6 +147,9 @@ mod tests {
         root
     }
 
+    /// The text of the document that holds the links
+    const OWN: &str = "# Own\n\n## How it works\n";
+
     fn reasons(root: &Path, cases: &[(&str, &str)]) -> Vec<Option<String>> {
         let tree = infrastructure::outbound::disk::Disk::new(root);
         cases
@@ -156,6 +161,7 @@ mod tests {
                     text,
                     target,
                     "docs/work",
+                    OWN,
                     "docs",
                 )
             })
@@ -171,6 +177,7 @@ mod tests {
                 "/work/rules.md#what-goes-here",
             ),
             ("heading by a relative path", "rules.md#what-goes-here"),
+            ("a heading of the document itself", "#how-it-works"),
             ("a file", "/log.md"),
             ("`render_index`", "../../tests/backlog_bundle.py"),
             // A name is a key of `follows`: a method with its type, at any depth of functions and classes
@@ -223,7 +230,9 @@ mod tests {
             ("`in_string`", "../../tests/backlog_bundle.py"),
             // The format guide at the top of the log is an HTML comment, so GitHub gives its headings no anchor
             ("heading inside a comment", "/log.md#task-name"),
+            // A fragment alone is a heading of the document itself, which has none of that anchor
             ("only a fragment", "#what-goes-here"),
+            ("only a fragment, empty", "#"),
             // A drive letter is not a URL scheme: the path names a file on one machine
             ("drive letter", "C:/no/such/file.md"),
             ("drive letter with backslashes", "c:\\no\\such\\file.md"),
