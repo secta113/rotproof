@@ -36,8 +36,9 @@ pub trait Tree {
     fn files(&self, dir: &str) -> io::Result<Vec<String>>;
     /// Every link the walk of `files` meets in `dir` and below, in the byte order of their paths, each with why it
     /// is left out of the walk, or `None` when it is followed: one that leads to a directory it is in would be
-    /// walked without end, and one that leads to nothing has nothing to read. A link the walk does not come to (in
-    /// what `.gitignore` excludes, or hidden) is not named, as nothing reads it. A tree that holds no link has none.
+    /// walked without end, and one that leads to nothing, to itself or into a circle of links has nothing to read. A
+    /// link the walk does not come to (in what `.gitignore` excludes, or hidden) is not named, as nothing reads it. A
+    /// tree that holds no link has none.
     fn links(&self, _dir: &str) -> io::Result<Vec<(String, Option<String>)>> {
         Ok(Vec::new())
     }

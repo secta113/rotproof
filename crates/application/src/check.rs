@@ -55,8 +55,8 @@ pub fn check(tree: &dyn Tree, parsers: &dyn Parsers, now: Time) -> io::Result<Re
         structure.found,
     ));
     report.findings.extend(under(
-        "every link in the tree is followed (a link is read as what it leads to; one that leads to nothing, or to a \
-         directory it is in, is read by no check: take it out, or make it lead to what it should)",
+        "every link in the tree is followed (a link is read as what it leads to; one that leads to nothing, to itself or \
+         to a directory it is in, is read by no check: take it out, or make it lead to what it should)",
         crate::tree::unfollowed(tree)?,
     ));
     let part_tests = std::mem::take(&mut structure.part_tests);

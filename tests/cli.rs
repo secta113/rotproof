@@ -9274,6 +9274,18 @@ fn init_drafts_the_document_of_the_units_once_and_the_check_passes_with_it() {
     let said = stdout(&out);
     assert!(said.contains("drafted docs/knowledge/units.md: "), "{said}");
     assert!(said.contains("wrote docs/knowledge/index.md\n"), "{said}");
+    // The files are up to this version already: that is said first, and what is written is what the project lacked
+    let current = format!(
+        "the project's files are up to {} already",
+        env!("CARGO_PKG_VERSION")
+    );
+    assert!(
+        said.starts_with(&format!(
+            "{current}, so nothing is upgraded; what follows is what the project lacked"
+        )),
+        "{said}"
+    );
+    assert_eq!(said.matches(&current).count(), 1, "{said}");
     let text = fs::read_to_string(&doc).unwrap();
     assert!(text.contains("\ntags: [\"a\"]\n"), "{text}");
     assert!(
@@ -9294,6 +9306,24 @@ fn init_drafts_the_document_of_the_units_once_and_the_check_passes_with_it() {
     let again = run(&["--root", &arg, "init"]);
     assert!(again.status.success(), "{}", stdout(&again));
     assert!(!stdout(&again).contains("draft"), "{}", stdout(&again));
+    assert!(
+        stdout(&again).starts_with(&format!("{current}\n")),
+        "{}",
+        stdout(&again)
+    );
+    assert_eq!(fs::read_to_string(&doc).unwrap(), text);
+
+    // Taken out, it is drafted again, and the index, which the run writes for both, is said once
+    fs::remove_file(&doc).unwrap();
+    let again = run(&["--root", &arg, "init"]);
+    assert!(again.status.success(), "{}", stdout(&again));
+    let said = stdout(&again);
+    assert!(said.contains("drafted docs/knowledge/units.md: "), "{said}");
+    assert_eq!(
+        said.matches("wrote docs/knowledge/index.md\n").count(),
+        1,
+        "{said}"
+    );
     assert_eq!(fs::read_to_string(&doc).unwrap(), text);
 
     // It pins the units: one that changes fails the check, naming the command that pins the document again

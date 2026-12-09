@@ -445,9 +445,10 @@ person who reads it, and for the diff that shows a name appearing or its readers
 Why the code is split into these units is for a person to say. `rotproof init`, run on a project that declares units,
 has an area to tag it with and has no document that follows them, drafts `docs/knowledge/units.md` once: a Mermaid
 diagram of the units and the imports between them as the code has them, and a section for each unit whose
-responsibility is left to write. The
-document follows `.config/rotproof.toml::unit`, so `rotproof check` fails when a unit is added, removed or changed
-until the document is read against the declaration and pinned again. Every rule, and how each stack imports a unit, is
+responsibility is left to write. It does so whether or not the files are up to the version already, so in a new
+project the draft comes with the first `rotproof init` after `rotproof create`. The document follows
+`.config/rotproof.toml::unit`, so `rotproof check` fails when a unit is added, removed or changed until the document
+is read against the declaration and pinned again. Every rule, and how each stack imports a unit, is
 in [Units](https://github.com/secta113/rotproof/blob/main/SPECIFICATION.md#units).
 
 ## Parts
