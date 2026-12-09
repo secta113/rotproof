@@ -54,7 +54,9 @@ pub enum Target {
 /// names a file on one machine, which no other checkout and no reader on GitHub can follow. A path with `\` fails: only
 /// Windows reads it as a separator, so the same link would resolve on one machine and not on another. For the same
 /// reason the file is found by its exact name, and a path that climbs above the repository fails. A target that is a
-/// fragment alone names a heading of the document itself, as it does on GitHub.
+/// fragment alone names a heading of the document itself, as it does on GitHub. A query (`?plain=1`) is no part of the
+/// file's name, and is not checked. The target is cut into the path, the query and the fragment before it is decoded,
+/// so an encoded `#` or `?` (`%23`, `%3F`) is part of the name.
 pub fn target(target: &str, here: &str, bundle_root: &str) -> Result<Target, String> {
     // A file: URL names a file on one machine as surely as a drive letter does
     if DRIVE.is_match(target) || FILE_URL.is_match(target) {
@@ -65,8 +67,14 @@ pub fn target(target: &str, here: &str, bundle_root: &str) -> Result<Target, Str
     if URL.is_match(target) {
         return Ok(Target::Url);
     }
-    let decoded = percent_decode_str(target).decode_utf8_lossy();
-    let (path, fragment) = decoded.split_once('#').unwrap_or((&decoded, ""));
+    // The target is cut at its `#` and `?` before it is decoded, as a URL is read, so that `%23` and `%3F` are part of
+    // a file's name. A query asks the server for another view of the same file (`rules.md?plain=1`), so the file is
+    // the path without it
+    let (before, fragment) = target.split_once('#').unwrap_or((target, ""));
+    let path = before.split_once('?').map_or(before, |(path, _query)| path);
+    let path = percent_decode_str(path).decode_utf8_lossy();
+    let fragment = percent_decode_str(fragment).decode_utf8_lossy();
+    let (path, fragment) = (path.as_ref(), fragment.as_ref());
     if path.contains('\\') {
         return Err(format!("a path with \\; separate with /: {target}"));
     }
@@ -261,6 +269,31 @@ mod tests {
             at("../x.rs"),
             file("docs/backlog", "../x.rs", "", Some(Language::Rust))
         );
+        // A query is no part of the file's name, with a fragment after it or without
+        assert_eq!(
+            at("../knowledge/rules.md?plain=1"),
+            file("docs/backlog", "../knowledge/rules.md", "", None)
+        );
+        assert_eq!(
+            at("rules.md?plain=1#knowledge-rules"),
+            file("docs/backlog", "rules.md", "knowledge-rules", None)
+        );
+        assert_eq!(
+            at("../x.rs?plain=1"),
+            file("docs/backlog", "../x.rs", "", Some(Language::Rust))
+        );
+        // The target is cut before it is decoded: an encoded `?` or `#` is part of the name, and a `?` in the fragment
+        // is the fragment's
+        assert_eq!(
+            at("a%3Fb.md#c%20d"),
+            file("docs/backlog", "a?b.md", "c d", None)
+        );
+        assert_eq!(at("a%23b.md"), file("docs/backlog", "a#b.md", "", None));
+        assert_eq!(
+            at("a%23b.md#c%23d"),
+            file("docs/backlog", "a#b.md", "c#d", None)
+        );
+        assert_eq!(at("a.md#b?c"), file("docs/backlog", "a.md", "b?c", None));
         assert_eq!(at("https://example.com"), Ok(Target::Url));
         assert_eq!(
             at("nothing.md:12"),
@@ -272,6 +305,7 @@ mod tests {
             ("..\\log.md", "separate with /"),
             ("#", "no file in the link"),
             ("", "no file in the link"),
+            ("?plain=1", "no file in the link"),
             ("../../../x.md", "outside the repository"),
         ] {
             assert!(at(t).unwrap_err().contains(why), "{t}");

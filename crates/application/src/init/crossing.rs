@@ -10,11 +10,12 @@
 use crate::create::ui_in_tree;
 use crate::declaration::declared;
 use domain::crossing::{
-    ALIASES_READ, DAYS_WRITTEN, ENTRY_COMMENTS_READ, IGNORE_AFTER_OPTION, INDEX_SPELLED,
-    LINKS_FOLLOWED, LOCKED, LOCKED_MOVES, LOCKED_REQUIREMENTS, MACOS_DROPPED, NESTED_CRATES_READ,
-    ONION, OWN_NAME_JUDGED, PACKAGE_FILE_JUDGED, PIN_MATCHES, PORTS_MOVED, PRESENTATION,
-    PRESENTATION_ADDED, RAW_TYPES_FAIL, RESOLUTION_FIRST, STRICTER, TEXTS_ON_ONE_LINE, UI_NONE,
-    UI_SPLIT, UNREAD_FAILS, UNSEEN_FAILS, WORK_LEFT, WORK_STOPPED, crosses, old_paths, retired,
+    ALIASES_READ, DAYS_WRITTEN, ENCODED_HASH, ENTRY_COMMENTS_READ, IGNORE_AFTER_OPTION,
+    INDEX_SPELLED, LINKS_FOLLOWED, LOCKED, LOCKED_MOVES, LOCKED_REQUIREMENTS, MACOS_DROPPED,
+    NESTED_CRATES_READ, ONION, OWN_NAME_JUDGED, PACKAGE_FILE_JUDGED, PIN_MATCHES, PORTS_MOVED,
+    PRESENTATION, PRESENTATION_ADDED, RAW_TYPES_FAIL, RESOLUTION_FIRST, STRICTER, STRICTER_RC4,
+    TEXTS_ON_ONE_LINE, UI_NONE, UI_SPLIT, UNREAD_FAILS, UNSEEN_FAILS, WORK_LEFT, WORK_STOPPED,
+    crosses, old_paths, retired,
 };
 use domain::declaration_upgrade::Fields;
 use domain::layers::{NO_UI, layout};
@@ -188,6 +189,11 @@ pub(super) fn moves(tree: &dyn Tree, declared: &Fields, from: &str, running: &st
     // told too: the line is short, and the check says what is wrong with the walk
     if crosses(STRICTER, from, running) && tree.links("").map_or(true, |links| !links.is_empty()) {
         moves.push(format!("links: {LINKS_FOLLOWED}"));
+    }
+    // Said to a project that keeps records, whose knowledge documents and log are read for links: none is read here,
+    // as `rotproof check` names each link that fails
+    if crosses(STRICTER_RC4, from, running) && tree.found("docs") == Some(true) {
+        moves.push(format!("docs/: {ENCODED_HASH}"));
     }
     moves
 }
@@ -552,9 +558,26 @@ mod tests {
         // One without the directory has no day to write, and an upgrade that does not cross the version says nothing
         assert!(moves(&Fake::default(), &declared, "2.0.0-rc.2", STRICTER).is_empty());
         assert!(moves(&with_knowledge, &declared, "2.0.0-rc.1", "2.0.0-rc.2").is_empty());
-        assert!(moves(&with_knowledge, &declared, STRICTER, "2.0.0").is_empty());
-        // A release that follows the candidates crosses it too
-        assert_eq!(moves(&with_knowledge, &declared, "1.0.0", "2.0.0").len(), 4);
+        assert_eq!(
+            moves(&with_knowledge, &declared, STRICTER, "2.0.0"),
+            [format!("docs/: {ENCODED_HASH}")]
+        );
+        // A release that follows the candidates crosses it too, and the next version that reads them more strictly
+        assert_eq!(moves(&with_knowledge, &declared, "1.0.0", "2.0.0").len(), 5);
+    }
+
+    #[test]
+    fn crossing_the_version_that_cuts_a_link_before_decoding_it_says_so_to_a_project_with_records()
+    {
+        let declared = fields("stack = \"none\"\nareas = []\n").unwrap();
+        let with_log = Fake::new(&[("docs/log.md", "")]);
+        assert_eq!(
+            moves(&with_log, &declared, STRICTER, STRICTER_RC4),
+            [format!("docs/: {ENCODED_HASH}")]
+        );
+        // No records, no link to read; and an upgrade that does not cross the version says nothing
+        assert!(moves(&Fake::default(), &declared, STRICTER, STRICTER_RC4).is_empty());
+        assert!(moves(&with_log, &declared, STRICTER_RC4, "2.0.0").is_empty());
     }
 
     #[test]
