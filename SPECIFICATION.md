@@ -213,7 +213,9 @@ that has a declaration:
   no one exact version, so each pin is raised to the version that runs, in the forms it names, and installed;
   `rotproof init` edits none of those files, as it edits no lock file, and none of its updates rewrites
   `ROTPROOF_VERSION`; and that no binary is released for macOS from that version, so a Mac that installs the pin
-  finds none. A declaration that names the field `ui`, as
+  finds none. Crossing 2.0.0-rc.4, which fails more of what passed before, it says the same way, to a project that has
+  `docs/`: that a link is cut into its file and its fragment before it is decoded, so `%23` is part of a file's name
+  and a link written `x.md%23how` fails. A declaration that names the field `ui`, as
   one written before 2.0.0-rc.2 does, has it renamed `ui_design` first, on its line, with its value and comments kept
   (`renamed in .config/rotproof.toml: ui to ui_design`); until then `rotproof check` fails on the field it does not
   know, and says that `rotproof init` renames it. For a project that declares units and has no
@@ -2187,8 +2189,10 @@ entry can be told, is one.
   manifest lists it (`openssl-sys` or `openssl_sys`); `imports` of the declaration is not used. This reads the `use` of
   the crates of every layer, which the direction check does only for a crate that depends on a crate of a shared unit. A
   manifest that cannot be read is the direction check's finding. Not read: a `[lib] path` or `[[bin]] path` that puts a
-  crate's code outside those directories, a file taken in with `include!` or `#[path]`, and a name a macro builds from
-  pieces.
+  crate's code outside those directories, a file taken in with `include!` or `#[path]`, a name a macro builds from
+  pieces, and the name a dependency gives its library in its own `Cargo.toml`, which is not in the project: a crate
+  whose code is named otherwise than its package with `-` as `_` (`md-5`, written `md5::`) fails as unused, and passes,
+  still judged, when it is listed under the name the code writes (`md5 = { package = "md-5", version = "0.10" }`).
 - **Only `infrastructure` reads or writes the environment variables:** the environment is input from outside, as
   unchecked as a request, so `infrastructure` reads it into a settings type it validates, and `composition` passes
   that on. The code of every other layer, the entry file and the package file of a unit (a Python unit's
@@ -2435,8 +2439,9 @@ entry can be told, is one.
   checker's error hides where that is missing. Lint suppressions (`eslint-disable`, `# noqa`) are not read. Any other
   comment of those four checkers is a warning, which fails nothing, unless every option in it only makes the checker
   stricter: `strict` and `report<Rule>=error` for Pyright, and an option that starts with `disallow-`, `warn-`,
-  `strict-` or `enable-error-code` for mypy (`# pyright: basic` and `# mypy: allow-untyped-defs` warn). Rust has no
-  such comment.
+  `strict-` or `enable-error-code` for mypy, but for one of the first three set to a value mypy reads as false (`0`,
+  `no`, `false` or `off`, in any case, quoted or not), which turns it off (`# pyright: basic`,
+  `# mypy: allow-untyped-defs` and `# mypy: disallow-untyped-defs=False` warn). Rust has no such comment.
 
 - **The bundle is there:** `docs/knowledge/`, `docs/index.md` and `docs/knowledge/rules.md` exist, and the declaration
   with its `areas` can be read. Without them every other check would pass with nothing checked.
@@ -2473,7 +2478,10 @@ entry can be told, is one.
   there fails. A deprecated document no longer holds, so what it follows is not read.
 - **Every link in `docs/knowledge/` and the log resolves:** each read from the document's own directory, with heading
   anchors computed as GitHub computes them, a link from the log into the `docs/work/` of an older project included. A
-  link that is an anchor alone (`#how`) names a heading of the document itself, and fails when it has none. A
+  link that is an anchor alone (`#how`) names a heading of the document itself, and fails when it has none. A query
+  (`rules.md?plain=1`, `rules.md?plain=1#how`) is no part of the file's name and is not checked. A target is cut into
+  its path, query and fragment before it is decoded, as a URL is read, so an encoded `#` or `?` is part of the name
+  (`a%23b.md` is the file `a#b.md`, and `x.md%23how` names no heading). A
   path with a drive letter (`C:/...`) or a `file:` URL fails: it names a file on one machine. Only a URL (`https:`,
   `mailto:`) is not checked, and a file name with a line number (`check.rs:104`) is a path, not a URL. A path is
   separated with `/`: only Windows reads a backslash as a separator, so a path with one fails. A path that climbs

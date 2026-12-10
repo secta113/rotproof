@@ -221,6 +221,17 @@ pub const PIN_MATCHES: &str = "`rotproof check` fails a pin of another version t
                                older Rotproof on the PATH than the one a project pins fails the same way: run the \
                                one the project pins (`uv run rotproof`, `npx rotproof`, the one its CI installs)";
 
+/// The second version from which `rotproof check` fails what it passed before, as [`STRICTER`] is the first: what
+/// crossing it asks is said the same way, to the project it applies to, and rewrites nothing.
+pub const STRICTER_RC4: &str = "2.0.0-rc.4";
+
+/// What crossing [`STRICTER_RC4`] asks of a project that keeps knowledge documents, of a link whose target encodes a
+/// `#`: it was decoded before it was cut, so `%23` began a fragment, where a URL keeps it in the name.
+pub const ENCODED_HASH: &str = "a link is cut into its file and its fragment before it is decoded now, as a URL is \
+                                read: %23 is part of the file's name (a%23b.md is the file a#b.md), where it began a \
+                                heading, so `rotproof check` fails a link written x.md%23heading and names it: write \
+                                x.md#heading";
+
 /// Whether an upgrade from `files` to `running` crosses the version `at`.
 pub fn crosses(at: &str, files: &str, running: &str) -> bool {
     let at = version(at);

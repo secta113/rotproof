@@ -11,7 +11,9 @@
 //! - **Warns:** any other comment that sets a checker's options in the file (`# pyright: basic`,
 //!   `# mypy: allow-untyped-defs`), unless every option in it only makes the checker stricter: `strict` and
 //!   `report<Rule>=error` for Pyright, and for mypy an option that starts with `disallow-`, `warn-`, `strict-` or
-//!   `enable-error-code`. Each option is judged by how it starts, never by the name of a rule. A warning fails nothing.
+//!   `enable-error-code`, but for one of the first three set to a value mypy reads as false
+//!   (`disallow-untyped-defs=False`), which turns it off. Each option is judged by how it starts, never by the name of
+//!   a rule. A warning fails nothing.
 //! - Rust's compiler has no comment that silences a type error, so Rust is not read.
 //!
 //! The comments are the ones the marker check reads, in the same files (`markers.rs`).
@@ -154,14 +156,29 @@ fn stricter(name: &str, option: &str) -> bool {
                 })
         }
         "mypy" => {
+            let (key, value) = option.split_once('=').unwrap_or((option, ""));
             // mypy takes `_` for `-` in an option's name
-            let option = option.replace('_', "-");
-            ["disallow-", "warn-", "strict-", "enable-error-code"]
+            let key = key.trim().replace('_', "-");
+            if key.starts_with("enable-error-code") {
+                return true;
+            }
+            ["disallow-", "warn-", "strict-"]
                 .iter()
-                .any(|start| option.starts_with(start))
+                .any(|start| key.starts_with(start))
+                && !mypy_false(value)
         }
         _ => false,
     }
+}
+
+/// Whether mypy reads the value of a switch as false, which turns a `disallow-`, `warn-` or `strict-` option off: the
+/// spellings of Python's `configparser`, in any case, with the quotes and the spaces mypy takes away (measured with
+/// mypy 2.4.1 on 2026-12-10). Any other value mypy refuses with an error and leaves the option on.
+fn mypy_false(value: &str) -> bool {
+    let value = value.replace('"', "");
+    ["0", "no", "false", "off"]
+        .iter()
+        .any(|spelling| value.trim().eq_ignore_ascii_case(spelling))
 }
 
 /// A TypeScript comment, read where the compiler reads a directive (TypeScript 6's `scanner.ts`, measured with tsc
@@ -229,6 +246,14 @@ mod tests {
             "# mypy: no-strict-optional",
             "# mypy: disable-error-code=\"misc\"",
             "# mypy: disallow-any-generics, allow-untyped-defs",
+            // A switch that turns a stricter option off, in every spelling mypy reads as false
+            "# mypy: disallow-untyped-defs=False",
+            "# mypy: strict-optional=false",
+            "# mypy: warn_unused_ignores=0",
+            "# mypy: disallow-any-generics=no",
+            "# mypy: warn-return-any = OFF",
+            "# mypy: disallow-untyped-calls=\"False\"",
+            "# mypy: warn-unreachable, disallow-untyped-defs=False",
             "# pyrefly: anything",
             "# ty: anything",
         ] {
@@ -244,6 +269,10 @@ mod tests {
             "# mypy: disallow-any-explicit",
             "# mypy: warn_unreachable, strict-equality",
             "# mypy: enable-error-code=\"possibly-undefined,truthy-bool\"",
+            // A switch left on: a value mypy reads as true, or one it refuses with an error of its own
+            "# mypy: disallow-untyped-defs=True",
+            "# mypy: strict-optional=1, warn-unreachable=yes",
+            "# mypy: disallow-untyped-defs=maybe",
             "# type: int",
             "# noqa: E501",
             "# eslint-disable",
