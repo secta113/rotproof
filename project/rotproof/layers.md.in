@@ -11,7 +11,8 @@
   list one to pass the check. The one exception is a path git ignores, code a build generates, which you list in
   `unchecked` yourself (before the build makes it, if need be) and never in `moving`, which fails it. Code that is
   generated and committed, or taken from outside, is no code to move either: ask the person rather than list it in
-  `moving`. A file inside a layer that no check reads (git ignores it, or a name below the layer starts with a dot) is
+  `moving`. A file whose code nests more than 50 levels deep fails, as no person writes it so: split it when it is the
+  project's own, and treat generated or minified code as above. A file inside a layer that no check reads (git ignores it, or a name below the layer starts with a dot) is
   no code to list: an import of it by a layer fails, and the way out is to let git track it, or to move it out of the
   layers and list it in `unchecked` (the one exception above, if git ignores it). Code of the project that is not in a
   layer yet is listed in `moving`: no check reads it, and while a path is listed `rotproof check` prints how many files are

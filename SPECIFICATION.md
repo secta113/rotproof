@@ -10,7 +10,7 @@ writes changes this file in the same commit.
 Rotproof makes the layer directories, checks that they are where the project declares them, and checks their
 direction: from the imports in Python and TypeScript, and in Rust from the dependencies each crate declares and, for
 the levels inside a crate, from the paths its code names. From the same reading of the code it checks that only
-`infrastructure` reads the environment variables, that the inner layers do no I/O and import only the packages they are allowed, that the protocol layer writes no raw type, that no comment switches the type checker off, that no code of a TypeScript project writes a string into the page as HTML, and that the manifest
+`infrastructure` reads the environment variables, that the inner layers do no I/O and import only the packages they are allowed, that the protocol layer writes no raw type, that no comment switches the type checker off, that no file of code nests deeper than a person writes, that no code of a TypeScript project writes a string into the page as HTML, and that the manifest
 of each package lists the dependencies its code imports, no more and no fewer (see "What `rotproof check` checks"). A project made of several pieces that each hold the layers declares them as units, and all
 of this holds in each unit, with the imports between units judged too (see "Units"). A repository with code in more than
 one stack declares a part for each stack, and all of this holds in each part (see "Parts").
@@ -215,7 +215,8 @@ that has a declaration:
   `ROTPROOF_VERSION`; and that no binary is released for macOS from that version, so a Mac that installs the pin
   finds none. Crossing 2.0.0-rc.4, which fails more of what passed before, it says the same way, to a project that has
   `docs/`: that a link is cut into its file and its fragment before it is decoded, so `%23` is part of a file's name
-  and a link written `x.md%23how` fails. A declaration that names the field `ui`, as
+  and a link written `x.md%23how` fails; and, to a project with code, that a file whose code nests more than 50
+  levels deep fails, with the ways out, whether or not one is there. A declaration that names the field `ui`, as
   one written before 2.0.0-rc.2 does, has it renamed `ui_design` first, on its line, with its value and comments kept
   (`renamed in .config/rotproof.toml: ui to ui_design`); until then `rotproof check` fails on the field it does not
   know, and says that `rotproof init` renames it. For a project that declares units and has no
@@ -408,8 +409,9 @@ import = "shutil"
 ```
 
 A raw type of the protocol layer is frozen, as an entry of the I/O table is, with the name the finding prints as its
-import. Environment reads, strings written as HTML, comments that switch the type checker off, markers and missing
-dependencies are not frozen: they stay failures to fix, and `rotproof baseline` says so.
+import. Environment reads, strings written as HTML, comments that switch the type checker off, markers, code nested
+deeper than a person writes and missing dependencies are not frozen: they stay failures to fix, and `rotproof baseline`
+says so.
 
 - **It is written once.** `rotproof baseline` exits 2, writing nothing, when the file is there already, when `moving`
   in `.config/rotproof.toml` is not empty (move the code into the layers first: the baseline freezes what is left once
@@ -639,6 +641,7 @@ What a test is in each rule that follows, the same in Python and TypeScript:
 | The inner layers do no I/O | it is not judged (see "The inner layers do no I/O") |
 | The protocol layer writes no raw type | it is not judged |
 | No marker (`TODO` and the like) in a comment, and no comment that switches the type checker off | its comments are read, as the code's |
+| No file of code nests deeper than a person writes | it is read, as the code is |
 
 In Rust no name tells a test: `[dev-dependencies]` are never judged, a crate's `tests/` are read by the dependencies
 check with its `src/`, and the marker check reads them. **The environment check and the check of the I/O of the inner
@@ -1517,7 +1520,7 @@ says. The `[[part]]` tables come last in the file, as `[[unit]]` tables do: a ke
     pin in a part's manifest is the part's.
 
   The code is the parts': the direction, the environment, the I/O of the inner layers, the raw types, the markers and the
-  comments that switch the type checker off, the dependencies, the locked Python project, the structure and the
+  comments that switch the type checker off, the nesting, the dependencies, the locked Python project, the structure and the
   size of the code are checked in each part, and the comments tied to an issue (`linked TODO`) are listed together in
   the order of their paths.
 - **What `rotproof check` prints on every run besides the findings** comes once for each part that has it, with the
@@ -2442,6 +2445,16 @@ entry can be told, is one.
   `strict-` or `enable-error-code` for mypy, but for one of the first three set to a value mypy reads as false (`0`,
   `no`, `false` or `off`, in any case, quoted or not), which turns it off (`# pyright: basic`,
   `# mypy: allow-untyped-defs` and `# mypy: disallow-untyped-defs=False` warn). Rust has no such comment.
+- **No file of code nests deeper than a person writes**, in the files the marker check reads: a file whose code goes
+  more than 50 levels deep fails, once, at the line it first goes past them. A level is an open bracket (`(`, `[` or
+  `{`) not closed yet, and in Python an indented block too; a bracket in a string, a comment, a template's text or a
+  regular expression is none, as the reader of the language tells it (Ruff's tokens, oxc's, and Rotproof's scanner of
+  Rust), while the braces of an f-string's expression are code. A person writes code some twenty levels deep at most,
+  and a tool writes it deeper, so such a file is generated or minified code, or code to split. The ways out are to
+  split it, to let git ignore what a build generates (no check reads it then), and to move it out of the layers and
+  list it in `unchecked`, which the person decides. The file is read all the same, and every other check judges it.
+  What nests without a bracket (a sum of many terms, `a ? b : a ? b : ...`) is not counted. A run of `rotproof check`
+  has a stack of 256 MiB, which reads such a file some 100,000 levels deep; one deeper still ends the run.
 
 - **The bundle is there:** `docs/knowledge/`, `docs/index.md` and `docs/knowledge/rules.md` exist, and the declaration
   with its `areas` can be read. Without them every other check would pass with nothing checked.

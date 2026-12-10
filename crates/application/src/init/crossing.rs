@@ -12,10 +12,10 @@ use crate::declaration::declared;
 use domain::crossing::{
     ALIASES_READ, DAYS_WRITTEN, ENCODED_HASH, ENTRY_COMMENTS_READ, IGNORE_AFTER_OPTION,
     INDEX_SPELLED, LINKS_FOLLOWED, LOCKED, LOCKED_MOVES, LOCKED_REQUIREMENTS, MACOS_DROPPED,
-    NESTED_CRATES_READ, ONION, OWN_NAME_JUDGED, PACKAGE_FILE_JUDGED, PIN_MATCHES, PORTS_MOVED,
-    PRESENTATION, PRESENTATION_ADDED, RAW_TYPES_FAIL, RESOLUTION_FIRST, STRICTER, STRICTER_RC4,
-    TEXTS_ON_ONE_LINE, UI_NONE, UI_SPLIT, UNREAD_FAILS, UNSEEN_FAILS, WORK_LEFT, WORK_STOPPED,
-    crosses, old_paths, retired,
+    NESTED_CRATES_READ, NESTING_FAILS, ONION, OWN_NAME_JUDGED, PACKAGE_FILE_JUDGED, PIN_MATCHES,
+    PORTS_MOVED, PRESENTATION, PRESENTATION_ADDED, RAW_TYPES_FAIL, RESOLUTION_FIRST, STRICTER,
+    STRICTER_RC4, TEXTS_ON_ONE_LINE, UI_NONE, UI_SPLIT, UNREAD_FAILS, UNSEEN_FAILS, WORK_LEFT,
+    WORK_STOPPED, crosses, old_paths, retired,
 };
 use domain::declaration_upgrade::Fields;
 use domain::layers::{NO_UI, layout};
@@ -184,6 +184,16 @@ pub(super) fn moves(tree: &dyn Tree, declared: &Fields, from: &str, running: &st
         moves.push(format!("protocol: {RAW_TYPES_FAIL}"));
         moves.push(format!("layers: {UNREAD_FAILS}"));
         moves.push(format!("layers: {UNSEEN_FAILS}"));
+    }
+    // Said to a project with code, as above: no file is read here for how deep it nests, as `rotproof check` names each
+    if crosses(STRICTER_RC4, from, running)
+        && projects.iter().any(|project| {
+            project
+                .stack
+                .is_some_and(|stack| layout(stack, NO_UI).is_some())
+        })
+    {
+        moves.push(format!("nesting: {NESTING_FAILS}"));
     }
     // Said to a project whose tree holds a link, as the walk of the files meets it. A tree that cannot be walked is
     // told too: the line is short, and the check says what is wrong with the walk
@@ -761,8 +771,11 @@ mod tests {
                 })
                 .collect();
             assert_eq!(moved, said, "{stack}");
-            // Said once: not by an upgrade that starts at the version or after it
-            assert!(moves(&Fake::default(), &declared, STRICTER, "2.0.0").is_empty());
+            // Said once: not by an upgrade that starts at the version or after it, which says what the next one asks
+            assert_eq!(
+                moves(&Fake::default(), &declared, STRICTER, "2.0.0"),
+                [format!("nesting: {NESTING_FAILS}")]
+            );
             assert!(moves(&Fake::default(), &declared, "2.0.0-rc.2", "2.0.0-rc.2").is_empty());
         }
         // A repository of records only has no protocol layer, and a declaration with no stack says nothing
@@ -776,6 +789,29 @@ mod tests {
         for word in ["gitignore", "starts with a dot", "unchecked", "track"] {
             assert!(UNSEEN_FAILS.contains(word), "{word}");
         }
+    }
+
+    #[test]
+    fn crossing_the_version_that_judges_nesting_says_so_to_a_project_with_code_and_to_no_other() {
+        let nesting = |declaration: &str, from: &str, running: &str| -> Vec<String> {
+            let declared = fields(declaration).unwrap();
+            moves(&Fake::default(), &declared, from, running)
+                .into_iter()
+                .filter(|said| said.starts_with("nesting: "))
+                .collect()
+        };
+        for stack in ["python", "typescript", "rust"] {
+            let declaration = format!("stack = \"{stack}\"\nareas = []\n");
+            assert_eq!(
+                nesting(&declaration, STRICTER, STRICTER_RC4),
+                [format!("nesting: {NESTING_FAILS}")],
+                "{stack}"
+            );
+            assert!(nesting(&declaration, STRICTER_RC4, "2.0.0").is_empty());
+        }
+        assert!(nesting("stack = \"none\"\nareas = []\n", STRICTER, STRICTER_RC4).is_empty());
+        assert!(nesting("areas = []\n", STRICTER, STRICTER_RC4).is_empty());
+        assert!(NESTING_FAILS.contains(&format!("{} levels", domain::nesting::LIMIT)));
     }
 
     #[test]

@@ -219,6 +219,125 @@ fn output_lost_otherwise_than_to_a_closed_pipe_fails_with_2_and_says_so() {
     );
 }
 
+/// How deep the code of [`code_nested_deeper_than_a_person_writes_is_named_and_ends_no_command_with_a_crash`] nests:
+/// more than the stack of the main thread holds a frame for at each level, on Windows (1 MiB) and on Linux (8 MiB)
+/// alike, in a debug build.
+const DEEP: usize = 5000;
+
+/// `open`, `levels` times, then `close` as many times.
+fn nested(open: &str, close: &str, levels: usize) -> String {
+    format!("{}{}", open.repeat(levels), close.repeat(levels))
+}
+
+/// Run `args` in `root`, and fail unless it ended as Rotproof ends (exit 0, 1 or 2), not with a crash.
+fn ends_as_rotproof(root: &Path, args: &[&str], case: &str) -> Output {
+    let mut all = vec!["--root", root.to_str().unwrap()];
+    all.extend(args);
+    let out = run(&all);
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        matches!(out.status.code(), Some(0..=2)) && !said.contains("overflowed"),
+        "`rotproof {}` on {case}: {:?}\n{said}",
+        args.join(" "),
+        out.status.code()
+    );
+    out
+}
+
+#[test]
+fn code_nested_deeper_than_a_person_writes_is_named_and_ends_no_command_with_a_crash() {
+    // (each source by what it nests, and whether that is in brackets, which the nesting check counts)
+    let python = vec![
+        ("a sum", format!("x = {}1\n", "1 + ".repeat(DEEP)), false),
+        (
+            "lists in lists",
+            format!("x = {}\n", nested("[", "]", DEEP)),
+            true,
+        ),
+    ];
+    let typescript = vec![
+        (
+            "a sum",
+            format!("const x = {}1;\n", "1 + ".repeat(DEEP)),
+            false,
+        ),
+        (
+            "arrays in arrays",
+            format!("const x = {};\n", nested("[", "]", DEEP)),
+            true,
+        ),
+        (
+            "conditions in conditions",
+            format!("const x = {}1;\n", "a ? 1 : ".repeat(DEEP)),
+            false,
+        ),
+    ];
+    let rust = vec![
+        (
+            "modules in modules",
+            format!("{}\n", nested("mod a { ", "}", DEEP)),
+            true,
+        ),
+        (
+            "functions in functions",
+            format!("{}\n", nested("fn f() { ", "}", DEEP)),
+            true,
+        ),
+    ];
+    for (stack, layer, extension, sources) in [
+        ("python", "domain", "py", python),
+        ("typescript", "src/domain", "ts", typescript),
+        ("rust", "crates/domain/src", "rs", rust),
+    ] {
+        let project = made(stack, "none");
+        let declaration = project.path().join(".config/rotproof.toml");
+        let declared = fs::read_to_string(&declaration).unwrap();
+        // In code no check reads too: what `rotproof sizes` counts there is read all the same
+        fs::write(
+            &declaration,
+            declared.replace("unchecked = []", "unchecked = [\"generated\"]"),
+        )
+        .unwrap();
+        for (name, source, in_brackets) in &sources {
+            for dir in [layer, "generated"] {
+                let path = format!("{dir}/deep.{extension}");
+                let case = format!("{stack}, {name} in {path}");
+                plant(project.path(), &[(&path, source)]);
+                ends_as_rotproof(project.path(), &["sizes"], &case);
+                let checked = stdout(&ends_as_rotproof(project.path(), &["check"], &case));
+                // Named in a layer when its brackets nest past the limit, and never where unchecked lists it
+                let named =
+                    checked.contains(&format!("{path}:1: the code nests {DEEP} levels deep"));
+                assert_eq!(named, *in_brackets && dir == layer, "{case}:\n{checked}");
+                fs::remove_file(project.path().join(&path)).unwrap();
+            }
+        }
+    }
+}
+
+#[test]
+fn a_record_nested_deeper_than_a_person_writes_ends_no_command_with_a_crash() {
+    let front =
+        "---\ntype: Knowledge\ntitle: Sample\ndescription: A sample.\ntags: [a]\nstatus: stable\n";
+    // The first sentence of an alarm is read for the index, and a parenthesis left open is read again as text
+    let opened = "(".repeat(30_000);
+    let alarm = format!("{front}---\n\n# When\n\n{opened}\n\n# Do\n\nx\n");
+    let mapped: String = (0..3000)
+        .map(|i| format!("{}a:\n", " ".repeat(i)))
+        .collect();
+    let mappings = format!("{front}{mapped}---\n\n# Why\n\nText.\n");
+    for (name, text) in [
+        ("an alarm that opens 30000 parentheses", alarm),
+        ("a frontmatter of mappings in mappings, 3000 deep", mappings),
+    ] {
+        let root = clean_repo();
+        fs::write(root.path().join("docs/knowledge/sample.md"), text).unwrap();
+        for args in [&["check"][..], &["index"]] {
+            ends_as_rotproof(root.path(), args, name);
+        }
+    }
+}
+
 #[test]
 fn a_record_with_a_byte_order_mark_passes() {
     // As PowerShell 5.1 writes UTF-8 with `-Encoding UTF8`

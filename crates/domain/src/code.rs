@@ -2,10 +2,10 @@
 //! `Parsers`.
 //!
 //! The readers wrap parsers (Ruff for Python, oxc for TypeScript, toml_edit for a `Cargo.toml`) and give what a file
-//! imports, its comments and its first syntax error; the checks judge those values and never see a parser. The
-//! rules on the values are here too: the module a Python file is, which files are TypeScript source, the alias an
-//! entry of `compilerOptions.paths` makes, where a TypeScript import lands through the project's aliases, and where
-//! one lands through the `package.json` of a unit's package.
+//! imports, its comments, its first syntax error and how deep it nests; the checks judge those values and never see
+//! a parser. The rules on the values are here too: the module a Python file is, which files are TypeScript source,
+//! the alias an entry of `compilerOptions.paths` makes, where a TypeScript import lands through the project's aliases,
+//! and where one lands through the `package.json` of a unit's package.
 //!
 //! Where a TypeScript import lands is a path from the root, found without asking whether a file is there: the place of
 //! an import is its directory. A relative specifier resolves against the file's directory, and one that starts with
@@ -28,6 +28,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::nesting::Deepest;
 use crate::paths::{join, normalize, parent, within};
 
 /// What one file of code holds: what it imports, as `I`, its comments and its first syntax error.
@@ -72,6 +73,9 @@ pub struct Source<I> {
     /// The first syntax error, if any: its line and what the parser says. The parser recovers, but what follows may be
     /// misread
     pub error: Option<(usize, String)>,
+    /// How deep the code nests, and where: the levels its tokens open, as `domain::nesting` counts them. Python's and
+    /// TypeScript's readers give it
+    pub deepest: Deepest,
 }
 
 impl<I> Default for Source<I> {
@@ -88,6 +92,7 @@ impl<I> Default for Source<I> {
             raw_html: Vec::new(),
             typing: Typing::default(),
             error: None,
+            deepest: Deepest::default(),
         }
     }
 }

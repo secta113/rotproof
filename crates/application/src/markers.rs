@@ -1,6 +1,7 @@
 //! The checks of the comments in the code, read from the tree: every code file walked and read, its comments found by
 //! the reader of its language, and judged by the rules in `domain` for markers (`markers.rs`) and for the comments
-//! that switch the type checker off (`suppressions.rs`), which read the same files.
+//! that switch the type checker off (`suppressions.rs`), which read the same files. The nesting check
+//! (`nesting.rs`) judges those files too, by how deep each nests, which the same reader gives.
 
 use std::io;
 
@@ -8,6 +9,7 @@ use crate::tree::{code_files, read_code};
 use domain::declaration::Declared;
 use domain::layers::Language;
 use domain::markers::{Markers, in_file};
+use domain::nesting::Deepest;
 use domain::suppressions::Effect;
 use protocol::outbound::Parsers;
 use protocol::outbound::Tree;
@@ -21,10 +23,13 @@ pub struct Comments {
     pub silenced: Vec<String>,
     /// Every comment that may make the type checker check less, as `silenced` names it: a warning
     pub weakened: Vec<String>,
+    /// Every file that nests deeper than a person writes, at the line it goes past the limit (`domain::nesting`)
+    pub deep: Vec<String>,
 }
 
 /// Every marker in a comment of the code of `declared`, and every comment that switches the type checker off or may
-/// make it check less. An error is a directory that could not be walked.
+/// make it check less; and every file that nests deeper than a person writes, which the same reading of each file
+/// gives. An error is a directory that could not be walked.
 pub fn problems(
     tree: &dyn Tree,
     parsers: &dyn Parsers,
@@ -53,7 +58,10 @@ pub fn problems(
             Language::Python => declared.in_project(&path),
             Language::TypeScript | Language::Rust => &path,
         };
-        let comments = comments(parsers, layout.language, &source, read_as);
+        let (comments, deepest) = whole(parsers, layout.language, &source, read_as);
+        found
+            .deep
+            .extend(domain::nesting::finding(&path, &source, deepest));
         for line in in_file(&path, &source, &comments, declared.todo_link) {
             found.markers.add(line);
         }
@@ -70,17 +78,26 @@ pub fn problems(
     Ok(found)
 }
 
-/// The comments of a source file, by the reader of its language: offset and text.
-fn comments(
+/// What the reader of its language gives of a whole source file: its comments, and how deep it nests.
+fn whole(
     parsers: &dyn Parsers,
     language: Language,
     source: &str,
     path: &str,
-) -> Vec<(usize, String)> {
+) -> (Vec<(usize, String)>, Deepest) {
     match language {
-        Language::Python => parsers.python(source, path).comments,
-        Language::TypeScript => parsers.typescript(source, path).comments,
-        Language::Rust => domain::rust::comments(source),
+        Language::Python => {
+            let read = parsers.python(source, path);
+            (read.comments, read.deepest)
+        }
+        Language::TypeScript => {
+            let read = parsers.typescript(source, path);
+            (read.comments, read.deepest)
+        }
+        Language::Rust => (
+            domain::rust::comments(source),
+            domain::nesting::in_rust(source),
+        ),
     }
 }
 
@@ -90,6 +107,16 @@ mod tests {
     use domain::markers::{MARKERS, TodoLink};
     use domain::suppressions::Effect;
     use infrastructure::outbound::readers::Readers;
+
+    /// The comments of a source file, by the reader of its language: offset and text.
+    fn comments(
+        parsers: &dyn Parsers,
+        language: Language,
+        source: &str,
+        path: &str,
+    ) -> Vec<(usize, String)> {
+        whole(parsers, language, source, path).0
+    }
 
     /// The lines of a source with a marker in a comment, as the reader of `language` finds its comments, and the
     /// markers on them in order
@@ -298,5 +325,36 @@ const empty = <div>{/* NOTE in a JSX comment */}</div>;
             words(Language::TypeScript, source, "src/a.tsx"),
             (vec![2, 4, 5, 7], vec!["TODO", "FIXME", "XXX", "NOTE"])
         );
+    }
+
+    /// How deep a source nests, as the reader of `language` counts it, and the line it first gets there.
+    fn depth(language: Language, source: &str, path: &str) -> (usize, usize) {
+        let deepest = whole(&Readers, language, source, path).1;
+        (deepest.depth, domain::text::line_of(source, deepest.at))
+    }
+
+    #[test]
+    fn each_reader_counts_the_levels_of_its_language_and_none_in_text() {
+        // Python: a bracket and an indented block; a bracket in a string or a comment is none, one in the braces of an
+        // f-string is code
+        let python = "\
+x = '(((('  # ((((
+def f():
+    if x:
+        return [(1, {2})]
+y = f\"{ {3: (4)} }\"
+";
+        assert_eq!(depth(Language::Python, python, "a.py"), (5, 4));
+        // TypeScript: the `${` of a template is no bracket, nor is one in a regular expression, a string or JSX text
+        let typescript = "\
+const s = `(((( ${ {b: [1]} } ((((`;
+const r = /\\(\\(\\(/;
+const v = <p>((((</p>;
+function f() { return g([h(1)]); }
+";
+        assert_eq!(depth(Language::TypeScript, typescript, "a.tsx"), (4, 4));
+        // Rust, by Rotproof's own scanner
+        let rust = "fn f() {\n    let s = \"((((\"; // ((((\n    g([1]);\n}\n";
+        assert_eq!(depth(Language::Rust, rust, "a.rs"), (3, 3));
     }
 }

@@ -5,6 +5,8 @@
 //!   `import.meta.resolve("...")` and `require("...")` with a literal string, `import x = require("...")`, and
 //!   `import("...")` in a type. A specifier built at run time is not seen.
 //! - **Its comments** (here), `//` and `/* */`. JSX text is not a comment.
+//! - **How deep it nests** (here, for `domain::nesting`), from the tokens oxc collects as it parses: a bracket is a
+//!   level, and the parser tells it from one in a string, a template's text or a regular expression.
 //! - **Its uses of names** (`uses.rs`, for `domain::environment`), with the scopes of the language, which oxc's
 //!   semantic analysis (`oxc_semantic`) resolves: a name an import binds, and a global. `process.env` and
 //!   `import.meta.env` are read from them. What a file cannot be read for is in `unread`.
@@ -42,13 +44,15 @@ use oxc_ast::ast::{
     TSImportType, TSModuleReference,
 };
 use oxc_ast_visit::{Visit, walk};
-use oxc_parser::{Parser, ParserReturn};
+use oxc_parser::config::TokensParserConfig;
+use oxc_parser::{Kind, Parser, ParserReturn};
 use oxc_semantic::{Scoping, SemanticBuilder};
 use oxc_span::SourceType;
 
 use std::io;
 
 use domain::code::{Aliases, Import, Source};
+use domain::nesting::{Step, deepest};
 use domain::text::line_of;
 use protocol::outbound::Tree;
 
@@ -67,7 +71,9 @@ pub fn aliases(tree: &dyn Tree, home: &str, roots: &[String]) -> io::Result<Alia
 /// Read one file, whose path from the root says how: `.tsx` with JSX, `.d.ts` as declarations.
 pub fn read(source: &str, path: &str) -> Source<Import> {
     let allocator = Allocator::default();
-    let parsed = Parser::new(&allocator, source, source_type(path)).parse();
+    let parsed = Parser::new(&allocator, source, source_type(path))
+        .with_config(TokensParserConfig)
+        .parse();
     // Scopes are read from the tree as the parser left it, whatever its errors: oxc recovers
     let semantic = SemanticBuilder::new().build(&parsed.program);
     let scoping = semantic.semantic.scoping();
@@ -100,6 +106,7 @@ pub fn read(source: &str, path: &str) -> Source<Import> {
             source_type(path).is_typescript(),
         ),
         error: first_error(source, &parsed),
+        deepest: deepest(&steps(&parsed)),
         ..Source::default()
     }
 }
@@ -228,6 +235,23 @@ fn module_argument<'b>(arguments: &'b [Argument]) -> Option<&'b str> {
         return None;
     };
     argument.as_expression().and_then(literal)
+}
+
+/// Every bracket of a parse that collected its tokens, as a level it opens or closes, with its byte offset. The `${`
+/// and `}` of a template's substitution are part of its pieces, never a bracket of their own.
+fn steps(parsed: &ParserReturn) -> Vec<(usize, Step)> {
+    parsed
+        .tokens
+        .iter()
+        .filter_map(|token| {
+            let step = match token.kind() {
+                Kind::LParen | Kind::LBrack | Kind::LCurly => Step::In,
+                Kind::RParen | Kind::RBrack | Kind::RCurly => Step::Out,
+                _ => return None,
+            };
+            Some((token.start() as usize, step))
+        })
+        .collect()
 }
 
 /// The line of the first syntax error of a parse, and what the parser says of it.
