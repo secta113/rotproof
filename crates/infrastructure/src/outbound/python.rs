@@ -11,6 +11,7 @@
 //!   relative one (`".x"`), is built at run time and is not seen: the reader says so in `Source::unread`. How each
 //!   entry was written is in `Source::forms` (`domain::code::Form`): the module and the name taken from it, none for
 //!   an `import`, so that `from m import n` and `import m.n` are told apart.
+//! - **How deep it nests** (`domain::nesting`), from Ruff's tokens: a bracket, and an indented block, is a level.
 //! - **Its comments,** `#` to the end of the line. A docstring is a string, so it is not a comment; its range is given
 //!   apart (`Source::docstrings`), for the count of the lines of code, which leaves documentation out.
 //! - **Its uses** (`uses.rs`, `domain::code::Use`): every name that resolves to something outside the file's own code,
@@ -34,6 +35,7 @@ use ruff_python_ast::token::TokenKind;
 use ruff_python_ast::{PySourceType, Stmt};
 
 use domain::code::{Form, Source, module_parts};
+use domain::nesting::{Step, deepest};
 use domain::text::line_of;
 
 /// Read one file, whose path from the root names the package its relative imports start from.
@@ -77,6 +79,24 @@ pub fn read(source: &str, path: &str) -> Source<Vec<String>> {
             e.error.to_string(),
         )
     });
+    // An indented block is a level, as a block in braces is in the other languages
+    let steps: Vec<_> = parsed
+        .tokens()
+        .iter()
+        .filter_map(|token| {
+            let (kind, range) = token.as_tuple();
+            let step = match kind {
+                TokenKind::Lpar | TokenKind::Lsqb | TokenKind::Lbrace | TokenKind::Indent => {
+                    Step::In
+                }
+                TokenKind::Rpar | TokenKind::Rsqb | TokenKind::Rbrace | TokenKind::Dedent => {
+                    Step::Out
+                }
+                _ => return None,
+            };
+            Some((range.start().to_usize(), step))
+        })
+        .collect();
     Source {
         imports,
         forms,
@@ -89,6 +109,7 @@ pub fn read(source: &str, path: &str) -> Source<Vec<String>> {
         raw_html: Vec::new(),
         typing: read.typing,
         error,
+        deepest: deepest(&steps),
     }
 }
 

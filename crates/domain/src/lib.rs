@@ -33,6 +33,7 @@ pub mod markers;
 pub mod members;
 pub mod modules;
 pub mod moving;
+pub mod nesting;
 pub mod outside;
 pub mod paths;
 pub mod pin;

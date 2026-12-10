@@ -219,9 +219,9 @@ fn output_lost_otherwise_than_to_a_closed_pipe_fails_with_2_and_says_so() {
     );
 }
 
-/// How deep the code of [`code_nested_deeper_than_a_person_writes_ends_no_command_with_a_crash`] nests: more than
-/// the stack of the main thread holds a frame for at each level, on Windows (1 MiB) and on Linux (8 MiB) alike, in a
-/// debug build.
+/// How deep the code of [`code_nested_deeper_than_a_person_writes_is_named_and_ends_no_command_with_a_crash`] nests:
+/// more than the stack of the main thread holds a frame for at each level, on Windows (1 MiB) and on Linux (8 MiB)
+/// alike, in a debug build.
 const DEEP: usize = 5000;
 
 /// `open`, `levels` times, then `close` as many times.
@@ -230,7 +230,7 @@ fn nested(open: &str, close: &str, levels: usize) -> String {
 }
 
 /// Run `args` in `root`, and fail unless it ended as Rotproof ends (exit 0, 1 or 2), not with a crash.
-fn ends_as_rotproof(root: &Path, args: &[&str], case: &str) {
+fn ends_as_rotproof(root: &Path, args: &[&str], case: &str) -> Output {
     let mut all = vec!["--root", root.to_str().unwrap()];
     all.extend(args);
     let out = run(&all);
@@ -241,37 +241,47 @@ fn ends_as_rotproof(root: &Path, args: &[&str], case: &str) {
         args.join(" "),
         out.status.code()
     );
+    out
 }
 
 #[test]
-fn code_nested_deeper_than_a_person_writes_ends_no_command_with_a_crash() {
-    // (each source by what it nests)
+fn code_nested_deeper_than_a_person_writes_is_named_and_ends_no_command_with_a_crash() {
+    // (each source by what it nests, and whether that is in brackets, which the nesting check counts)
     let python = vec![
-        ("a sum", format!("x = {}1\n", "1 + ".repeat(DEEP))),
+        ("a sum", format!("x = {}1\n", "1 + ".repeat(DEEP)), false),
         (
             "lists in lists",
             format!("x = {}\n", nested("[", "]", DEEP)),
+            true,
         ),
     ];
     let typescript = vec![
-        ("a sum", format!("const x = {}1;\n", "1 + ".repeat(DEEP))),
+        (
+            "a sum",
+            format!("const x = {}1;\n", "1 + ".repeat(DEEP)),
+            false,
+        ),
         (
             "arrays in arrays",
             format!("const x = {};\n", nested("[", "]", DEEP)),
+            true,
         ),
         (
             "conditions in conditions",
             format!("const x = {}1;\n", "a ? 1 : ".repeat(DEEP)),
+            false,
         ),
     ];
     let rust = vec![
         (
             "modules in modules",
             format!("{}\n", nested("mod a { ", "}", DEEP)),
+            true,
         ),
         (
             "functions in functions",
             format!("{}\n", nested("fn f() { ", "}", DEEP)),
+            true,
         ),
     ];
     for (stack, layer, extension, sources) in [
@@ -288,14 +298,17 @@ fn code_nested_deeper_than_a_person_writes_ends_no_command_with_a_crash() {
             declared.replace("unchecked = []", "unchecked = [\"generated\"]"),
         )
         .unwrap();
-        for (name, source) in &sources {
+        for (name, source, in_brackets) in &sources {
             for dir in [layer, "generated"] {
                 let path = format!("{dir}/deep.{extension}");
                 let case = format!("{stack}, {name} in {path}");
                 plant(project.path(), &[(&path, source)]);
-                for args in [&["check"][..], &["sizes"]] {
-                    ends_as_rotproof(project.path(), args, &case);
-                }
+                ends_as_rotproof(project.path(), &["sizes"], &case);
+                let checked = stdout(&ends_as_rotproof(project.path(), &["check"], &case));
+                // Named in a layer when its brackets nest past the limit, and never where unchecked lists it
+                let named =
+                    checked.contains(&format!("{path}:1: the code nests {DEEP} levels deep"));
+                assert_eq!(named, *in_brackets && dir == layer, "{case}:\n{checked}");
                 fs::remove_file(project.path().join(&path)).unwrap();
             }
         }

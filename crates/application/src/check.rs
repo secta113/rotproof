@@ -385,6 +385,11 @@ fn code(
         runs.iter_mut()
             .flat_map(|(view, run)| said(view, std::mem::take(&mut run.comments.silenced))),
     ));
+    report.findings.extend(under(
+        domain::nesting::heading(),
+        runs.iter_mut()
+            .flat_map(|(view, run)| said(view, std::mem::take(&mut run.comments.deep))),
+    ));
     Ok(warn(
         WEAKENS_HEADING,
         runs.iter_mut()

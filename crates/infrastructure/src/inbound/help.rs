@@ -105,7 +105,9 @@ no type annotation in TypeScript; std::any::Any in Rust; and the names raw_types
 resolves them; not in another layer, the entry file, a test or moving code; approved or frozen as an import is, by its \
 file and the name the finding prints, one finding for each name of a file), that no \
 comment holds {markers}, that no comment switches the type checker off (# type: ignore, # pyright: ignore and the \
-like in Python, @ts-ignore, @ts-expect-error and @ts-nocheck in TypeScript), that the project's files are up to this version (files in the declaration, neither older, which `rotproof init` \
+like in Python, @ts-ignore, @ts-expect-error and @ts-nocheck in TypeScript), that no file of code nests more than 50 \
+levels deep (brackets, and indented blocks in Python), which no person writes: generated or minified code, or code to \
+split, named at the line it goes past them, that the project's files are up to this version (files in the declaration, neither older, which `rotproof init` \
 updates, nor newer, which says an older Rotproof than the project's files is running), that .rotproof/AGENTS.md and .rotproof/running.md are up to date, that the project answered whether its agent reads .rotproof/AGENTS.md \
 (the root's AGENTS.md or CLAUDE.md names its path, or guide-pointer is in declined), that .rotproof/readers.md lists who reads each shared unit as `rotproof index` \
 would write it (there with a shared unit, not there without), that every knowledge document in docs/knowledge/ keeps its \

@@ -232,6 +232,13 @@ pub const ENCODED_HASH: &str = "a link is cut into its file and its fragment bef
                                 heading, so `rotproof check` fails a link written x.md%23heading and names it: write \
                                 x.md#heading";
 
+/// What crossing [`STRICTER_RC4`] asks of a project with code: no file of it nests deeper than a person writes.
+pub const NESTING_FAILS: &str = "a file of code that nests more than 50 levels deep (brackets, and indented blocks in \
+                                 Python) fails now, at the line it goes past them: no person writes code so, so it is \
+                                 generated or minified code, or code to split. Split it, let git ignore what a build \
+                                 generates, or ask the person whether to move it out of the layers and list it in \
+                                 unchecked";
+
 /// Whether an upgrade from `files` to `running` crosses the version `at`.
 pub fn crosses(at: &str, files: &str, running: &str) -> bool {
     let at = version(at);
