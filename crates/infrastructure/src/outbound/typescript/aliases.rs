@@ -114,14 +114,16 @@ fn alias_of(name: &str, base: &str, pattern: &str, target: &str) -> Result<Alias
 }
 
 /// `alias`, made from the entry `pattern`, among the aliases found so far. A pattern an earlier config maps already
-/// is kept as it was when both give the same path, and is a problem when they give two: which a file uses is not known.
+/// is kept as it was when both give the same path, however each spells it ([`Alias::same_target`]): a config at the
+/// root is read again through `./tsconfig.json` by one that extends it. It is a problem when they give two: which a
+/// file uses is not known.
 fn add(aliases: &mut Aliases, alias: Alias, pattern: &str) {
     match aliases
         .paths
         .iter()
         .find(|a| a.prefix == alias.prefix && a.suffix == alias.suffix)
     {
-        Some(other) if other.target != alias.target => aliases.problems.push(format!(
+        Some(other) if !other.same_target(&alias) => aliases.problems.push(format!(
             "{} and {} map {pattern:?} to different paths, so Rotproof does not know which a file uses",
             other.config, alias.config
         )),
@@ -590,6 +592,43 @@ mod tests {
         // The first config's alias stays
         assert_eq!(aliases.paths.len(), 1);
         assert_eq!(aliases.paths[0].target, "src/*");
+    }
+
+    #[test]
+    fn one_path_spelled_two_ways_by_two_configs_is_no_problem() {
+        let found = |files: &[(&str, &str)]| {
+            let root = project(files);
+            aliases(&Disk::new(root.path())).unwrap()
+        };
+        // The root config, read again through `./tsconfig.json` by the one that extends it, with `baseUrl` `.`
+        let extended = found(&[
+            (
+                "tsconfig.json",
+                "{ \"compilerOptions\": { \"baseUrl\": \".\", \"paths\": { \"@/*\": [\"src/*\"] } } }",
+            ),
+            (
+                "tsconfig.build.json",
+                "{ \"extends\": \"./tsconfig.json\", \"exclude\": [\"**/*.spec.ts\"] }",
+            ),
+        ]);
+        assert_eq!(extended.problems, Vec::<String>::new());
+        assert_eq!(extended.paths.len(), 1);
+        // `./src/*` with `baseUrl` `.` in one, and without it in the other
+        let based = found(&[
+            (
+                "tsconfig.json",
+                "{ \"compilerOptions\": { \"baseUrl\": \".\", \"paths\": { \"@/*\": [\"./src/*\"] } } }",
+            ),
+            (
+                "tsconfig.app.json",
+                "{ \"compilerOptions\": { \"paths\": { \"@/*\": [\"src/*\"] } } }",
+            ),
+        ]);
+        assert_eq!(based.problems, Vec::<String>::new());
+        assert_eq!(
+            based.resolve("src/ui/a.ts", "@/domain/song"),
+            SpecifierLanding::At(Some("src/domain/song".into()))
+        );
     }
 
     #[test]

@@ -621,6 +621,16 @@ impl Alias {
         })
     }
 
+    /// Whether `other` lands where this one does whatever the `*` matches, its target spelled another way or not
+    /// (`./src/*`, `././src/*` and `src/*` are one path). Two targets that cannot be folded so ([`folded_target`]) are
+    /// one only as written.
+    pub fn same_target(&self, other: &Alias) -> bool {
+        match (folded_target(&self.target), folded_target(&other.target)) {
+            (Some(one), Some(two)) => one == two,
+            _ => self.target == other.target,
+        }
+    }
+
     /// The target `specifier` maps to, with what the `*` matched in place of the target's `*`; `None` when the
     /// pattern does not match it.
     pub fn mapped(&self, specifier: &str) -> Option<String> {
@@ -705,6 +715,31 @@ impl Aliases {
             })
             .max_by_key(|(package, _)| package.name.len())
     }
+}
+
+/// The parts of `target` with `.`, `..` and empty parts folded and the part that holds the `*` kept as it is, so that
+/// two targets with the same parts land on the same path whatever the `*` matches: [`Aliases::resolve`] folds the path
+/// after it puts the match in, and the parts before the match fold the same whatever it is. `None` when they need not:
+/// a `..` after the `*`, which takes back a part of the match, or a target that climbs above the root.
+fn folded_target(target: &str) -> Option<Vec<String>> {
+    let parts: Vec<&str> = target.split('/').collect();
+    let star = parts.iter().position(|part| part.contains('*'));
+    let (before, from_star) = parts.split_at(star.unwrap_or(parts.len()));
+    if from_star.contains(&"..") {
+        return None;
+    }
+    let mut folded: Vec<String> = normalize(&before.join("/"))?
+        .split('/')
+        .filter(|part| !part.is_empty())
+        .map(str::to_string)
+        .collect();
+    folded.extend(
+        from_star
+            .iter()
+            .filter(|part| !matches!(**part, "" | "."))
+            .map(|part| part.to_string()),
+    );
+    Some(folded)
 }
 
 /// The target of the alias among `paths` that maps `specifier`: the one with the longest prefix, as in TypeScript.
@@ -856,6 +891,59 @@ mod tests {
                 Alias::from_entry(pattern, target, "", "t.json"),
                 None,
                 "{pattern} {target}"
+            );
+        }
+    }
+
+    #[test]
+    fn two_targets_are_one_when_they_land_on_one_path_whatever_the_star_matches() {
+        let target =
+            |base: &str, target: &str| Alias::from_entry("@/*", target, base, "t.json").unwrap();
+        let same = |one: &Alias, two: &Alias| (one.same_target(two), two.same_target(one));
+        let src = target("", "src/*");
+        // `./`, a base of `.` read through `./tsconfig.json`, an empty part, a `..` before the `*`, and a `.` or an
+        // empty part after it
+        for (base, written) in [
+            ("", "./src/*"),
+            ("./.", "src/*"),
+            (".", "./src/*"),
+            ("", "src//*"),
+            ("lib/..", "src/*"),
+            ("", "src/*/"),
+            ("", "src/*/."),
+        ] {
+            assert_eq!(
+                same(&src, &target(base, written)),
+                (true, true),
+                "{base} {written}"
+            );
+        }
+        // Another directory, the `*` in another part, or after the `..` the match takes back
+        for (base, written) in [("", "lib/*"), ("", "src/x*"), ("", "src/*/../lib")] {
+            assert_eq!(
+                same(&src, &target(base, written)),
+                (false, false),
+                "{written}"
+            );
+        }
+        // Above the root, or with a `..` after the `*`, a target is one only with itself as written
+        for written in ["../src/*", "src/*/../lib"] {
+            assert!(
+                target("", written).same_target(&target("", written)),
+                "{written}"
+            );
+        }
+        assert!(!target("", "../src/*").same_target(&target("", "./../src/*")));
+        // Two targets that are one land on one path, whatever the `*` matches: several parts, a `..` or nothing
+        let aliases = |alias: Alias| Aliases {
+            paths: vec![alias],
+            ..Aliases::default()
+        };
+        for specifier in ["@/a", "@/a/b", "@/../x", "@/"] {
+            assert_eq!(
+                aliases(src.clone()).resolve("x.ts", specifier),
+                aliases(target("./.", "./src//*/.")).resolve("x.ts", specifier),
+                "{specifier}"
             );
         }
     }
