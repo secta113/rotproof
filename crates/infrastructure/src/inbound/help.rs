@@ -105,7 +105,9 @@ no type annotation in TypeScript; std::any::Any in Rust; and the names raw_types
 resolves them; not in another layer, the entry file, a test or moving code; approved or frozen as an import is, by its \
 file and the name the finding prints, one finding for each name of a file), that no \
 comment holds {markers}, that no comment switches the type checker off (# type: ignore, # pyright: ignore and the \
-like in Python, @ts-ignore, @ts-expect-error and @ts-nocheck in TypeScript), that no file of code nests more than 50 \
+like in Python, @ts-ignore, @ts-expect-error and @ts-nocheck in TypeScript), that every unsafe of Rust says why it is \
+sound (a // SAFETY: comment with the reason just above an unsafe block, impl, extern block or attribute, a # Safety \
+section in the doc of an unsafe fn or trait; tests included, and no approval or baseline), that no file of code nests more than 50 \
 levels deep (brackets, and indented blocks in Python), which no person writes: generated or minified code, or code to \
 split, named at the line it goes past them, that the project's files are up to this version (files in the declaration, neither older, which `rotproof init` \
 updates, nor newer, which says an older Rotproof than the project's files is running), that .rotproof/AGENTS.md and .rotproof/running.md are up to date, that the project answered whether its agent reads .rotproof/AGENTS.md \

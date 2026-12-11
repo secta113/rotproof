@@ -150,19 +150,24 @@ pub fn problems(root: &Path) -> Result<Vec<String>, String> {
             .chain(raw.forbidden.into_iter().map(|f| f.detail))
             .map(|why| format!("raw types: {}", why.replace('\n', "\n    "))),
     );
-    // Rust has no comment that switches the type checker off, so the markers alone are read here
-    let mut markers = application::markers::problems(&tree, &Readers, &declared)
-        .map_err(|e| e.to_string())?
-        .markers;
+    // Rust has no comment that switches the type checker off, so the markers and the reasons of `unsafe` are read here
+    let comments =
+        application::markers::problems(&tree, &Readers, &declared).map_err(|e| e.to_string())?;
+    let mut markers = comments.markers;
     xtask_markers(&tree, &mut markers)?;
     // As `rotproof check` prints them: each heading once, and each finding under it with the line it names. Rotproof
     // declares no todo_link, so its headings offer no form
-    for (heading, under) in [
-        (markers.heading(None), &markers.found),
-        (KNOWLEDGE_HEADING.to_string(), &markers.knowledge),
+    for (check, heading, under) in [
+        ("markers", markers.heading(None), &markers.found),
+        ("markers", KNOWLEDGE_HEADING.to_string(), &markers.knowledge),
+        (
+            "unsafe",
+            domain::safety::HEADING.to_string(),
+            &comments.unsafe_unsaid,
+        ),
     ] {
         if !under.is_empty() {
-            found.push(format!("markers: {heading}"));
+            found.push(format!("{check}: {heading}"));
             found.extend(
                 under
                     .iter()

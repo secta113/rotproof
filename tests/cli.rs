@@ -316,6 +316,43 @@ fn code_nested_deeper_than_a_person_writes_is_named_and_ends_no_command_with_a_c
 }
 
 #[test]
+fn an_unsafe_that_does_not_say_why_it_is_sound_fails_in_a_layer_and_a_test_and_not_where_unchecked_lists_it()
+ {
+    let project = made("rust", "none");
+    let declaration = project.path().join(".config/rotproof.toml");
+    let declared = fs::read_to_string(&declaration).unwrap();
+    fs::write(
+        &declaration,
+        declared.replace("unchecked = []", "unchecked = [\"generated\"]"),
+    )
+    .unwrap();
+    let r = root_arg(project.path());
+    let heading = "every unsafe says why it is sound";
+    let bare = "pub fn read(p: *const u8) -> u8 {\n    unsafe { *p }\n}\n";
+    let said = "pub fn read(p: *const u8) -> u8 {\n    // SAFETY: the caller passes a live byte\n    unsafe { *p }\n}\n";
+    let paths = [
+        "crates/infrastructure/src/outbound/ffi.rs",
+        "crates/infrastructure/tests/ffi.rs",
+        "generated/ffi.rs",
+    ];
+    for path in paths {
+        plant(project.path(), &[(path, bare)]);
+    }
+    let checked = stdout(&run(&["--root", &r, "check"]));
+    assert!(checked.contains(heading), "{checked}");
+    for (path, named) in paths.iter().zip([true, true, false]) {
+        let line = format!("{path}:2: no `// SAFETY:` comment with the reason just above it");
+        assert_eq!(checked.contains(&line), named, "{path}:\n{checked}");
+    }
+    // The reason written, nothing is named
+    for path in paths {
+        plant(project.path(), &[(path, said)]);
+    }
+    let checked = stdout(&run(&["--root", &r, "check"]));
+    assert!(!checked.contains(heading), "{checked}");
+}
+
+#[test]
 fn a_record_nested_deeper_than_a_person_writes_ends_no_command_with_a_crash() {
     let front =
         "---\ntype: Knowledge\ntitle: Sample\ndescription: A sample.\ntags: [a]\nstatus: stable\n";

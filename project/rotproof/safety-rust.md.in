@@ -1,0 +1,8 @@
+- **Say beside every `unsafe` why it is sound.** `rotproof check` fails on an `unsafe` block, an `unsafe impl`, an
+  `unsafe extern` block or an unsafe attribute (`#[unsafe(no_mangle)]`) without a comment that starts with
+  `// SAFETY:` and gives the reason, on the lines just above the line it is on (comments and attributes may stand
+  between, a blank line or code may not) or, for a block, first inside it; and on an `unsafe fn` or an `unsafe trait`
+  without a `# Safety` section in its doc that says what its caller must keep. A method of an `impl` of a trait keeps
+  the trait's section, and an item of an `extern` block the block's comment. Tests are read; the code in `unchecked`
+  and `moving` is not. A comment is the only way out: no approval or baseline covers it, so write the reason, never
+  an empty `// SAFETY:` or one that only says it is safe.

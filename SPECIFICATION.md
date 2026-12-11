@@ -10,7 +10,7 @@ writes changes this file in the same commit.
 Rotproof makes the layer directories, checks that they are where the project declares them, and checks their
 direction: from the imports in Python and TypeScript, and in Rust from the dependencies each crate declares and, for
 the levels inside a crate, from the paths its code names. From the same reading of the code it checks that only
-`infrastructure` reads the environment variables, that the inner layers do no I/O and import only the packages they are allowed, that the protocol layer writes no raw type, that no comment switches the type checker off, that no file of code nests deeper than a person writes, that no code of a TypeScript project writes a string into the page as HTML, and that the manifest
+`infrastructure` reads the environment variables, that the inner layers do no I/O and import only the packages they are allowed, that the protocol layer writes no raw type, that no comment switches the type checker off, that every `unsafe` of Rust says why it is sound, that no file of code nests deeper than a person writes, that no code of a TypeScript project writes a string into the page as HTML, and that the manifest
 of each package lists the dependencies its code imports, no more and no fewer (see "What `rotproof check` checks"). A project made of several pieces that each hold the layers declares them as units, and all
 of this holds in each unit, with the imports between units judged too (see "Units"). A repository with code in more than
 one stack declares a part for each stack, and all of this holds in each part (see "Parts").
@@ -218,7 +218,8 @@ that has a declaration:
   and a link written `x.md%23how` fails; and, to a project with code, that a file whose code nests more than 50
   levels deep fails, with the ways out, whether or not one is there; and, to a TypeScript project, that an import that
   starts with `#` is resolved through the `imports` of the nearest `package.json` and judged where it lands, so one a
-  layer may not import fails, and so does one the `imports` do not map. A declaration that names the field `ui`, as
+  layer may not import fails, and so does one the `imports` do not map; and, to a Rust project, that an `unsafe` that
+  does not say beside it why it is sound fails, whether or not one is there. A declaration that names the field `ui`, as
   one written before 2.0.0-rc.2 does, has it renamed `ui_design` first, on its line, with its value and comments kept
   (`renamed in .config/rotproof.toml: ui to ui_design`); until then `rotproof check` fails on the field it does not
   know, and says that `rotproof init` renames it. For a project that declares units and has no
@@ -411,8 +412,8 @@ import = "shutil"
 ```
 
 A raw type of the protocol layer is frozen, as an entry of the I/O table is, with the name the finding prints as its
-import. Environment reads, strings written as HTML, comments that switch the type checker off, markers, code nested
-deeper than a person writes and missing dependencies are not frozen: they stay failures to fix, and `rotproof baseline`
+import. Environment reads, strings written as HTML, comments that switch the type checker off, markers, an `unsafe`
+that does not say why it is sound, code nested deeper than a person writes and missing dependencies are not frozen: they stay failures to fix, and `rotproof baseline`
 says so.
 
 - **It is written once.** `rotproof baseline` exits 2, writing nothing, when the file is there already, when `moving`
@@ -646,7 +647,7 @@ What a test is in each rule that follows, the same in Python and TypeScript:
 | No file of code nests deeper than a person writes | it is read, as the code is |
 
 In Rust no name tells a test: `[dev-dependencies]` are never judged, a crate's `tests/` are read by the dependencies
-check with its `src/`, and the marker check reads them. **The environment check and the check of the I/O of the inner
+check with its `src/`, and the marker check and the check of `unsafe` read them. **The environment check and the check of the I/O of the inner
 layers read a Rust test the same way,** by one judgement the two share: the items under `#[cfg(test)]` (a module with a
 body, a function, a `use`; a file that starts with `#![cfg(test)]` as a whole), the file of a `#[cfg(test)] mod x;`
 (`x.rs` or `x/mod.rs`, with the files under `x/`) and everything outside a crate's `src/` (`tests/`, `benches/`,
@@ -1522,7 +1523,7 @@ says. The `[[part]]` tables come last in the file, as `[[unit]]` tables do: a ke
     pin in a part's manifest is the part's.
 
   The code is the parts': the direction, the environment, the I/O of the inner layers, the raw types, the markers and the
-  comments that switch the type checker off, the nesting, the dependencies, the locked Python project, the structure and the
+  comments that switch the type checker off, the reasons of `unsafe`, the nesting, the dependencies, the locked Python project, the structure and the
   size of the code are checked in each part, and the comments tied to an issue (`linked TODO`) are listed together in
   the order of their paths.
 - **What `rotproof check` prints on every run besides the findings** comes once for each part that has it, with the
@@ -2464,6 +2465,29 @@ entry can be told, is one.
   `strict-` or `enable-error-code` for mypy, but for one of the first three set to a value mypy reads as false (`0`,
   `no`, `false` or `off`, in any case, quoted or not), which turns it off (`# pyright: basic`,
   `# mypy: allow-untyped-defs` and `# mypy: disallow-untyped-defs=False` warn). Rust has no such comment.
+- **Every `unsafe` says why it is sound**, in the Rust files the marker check reads, tests included. `unsafe` marks
+  what the compiler cannot prove, and one with no reason beside it leaves no one able to tell whether it holds: the
+  comment does not prove it either, and is read by the person who reviews or changes the code. What uses `unsafe`
+  needs a comment that says why it is sound: an `unsafe` block, an `unsafe impl`, an `unsafe extern` block, an unsafe
+  attribute (`#[unsafe(no_mangle)]`, `#[unsafe(export_name = ..)]`) and any other `unsafe` but those below. The comment
+  is on the lines just above the line the `unsafe` is on, or above the attribute it is in, with nothing between them
+  but comment lines and attribute lines, so a blank line or a line of code ends the search (a comment above the
+  statement is not read when the `unsafe` is on a later line of it); a block may hold it first inside it instead,
+  before its first token (`unsafe { // SAFETY: ..`). One of its lines starts with `SAFETY:`, in any case, after the
+  comment's delimiters (`//`, `///`, `/*`, a `*` that starts a line of a block comment), and text follows it, on that
+  line or a later one of the same run of comment lines: an empty `// SAFETY:` gives no reason and fails. One comment
+  above a line covers every `unsafe` on it, and one above several attributes covers each of them. What declares
+  `unsafe`, an `unsafe fn` (`unsafe extern "C" fn` with it) and an `unsafe trait` (`unsafe auto trait` too), needs a
+  `# Safety` section in its doc instead, which says what its caller or implementor must keep: a heading of any level
+  whose title is `Safety`, in any case, in a `///` or `/** */` comment above it (attributes may stand between), with
+  text under it before the next heading. A method of an `impl` of a trait (a block with `impl` and a `for` that is not
+  `for<`) keeps the section of the trait and is not read, and nor is an item of an `extern` block, which the block's
+  comment covers. Not read: a function pointer type (`unsafe fn(u8)`, `unsafe extern "C" fn(u8)`), which names a type
+  and claims nothing; an `unsafe` in a string or a comment; and the raw identifier `r#unsafe`. Whether the reason is
+  true is not judged. A finding names the line and what it lacks; no approval or baseline covers it, as the comment is
+  the way out. A brace that opens an `impl` and holds a brace of its own before its body (`impl Tr<{ N }> for X`) is
+  not told as the body of an `impl` of a trait, so its methods need their section. Python and TypeScript have no
+  `unsafe`.
 - **No file of code nests deeper than a person writes**, in the files the marker check reads: a file whose code goes
   more than 50 levels deep fails, once, at the line it first goes past them. A level is an open bracket (`(`, `[` or
   `{`) not closed yet, and in Python an indented block too; a bracket in a string, a comment, a template's text or a

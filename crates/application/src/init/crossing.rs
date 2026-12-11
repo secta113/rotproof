@@ -14,7 +14,7 @@ use domain::crossing::{
     INDEX_SPELLED, LINKS_FOLLOWED, LOCKED, LOCKED_MOVES, LOCKED_REQUIREMENTS, MACOS_DROPPED,
     NESTED_CRATES_READ, NESTING_FAILS, ONION, OWN_NAME_JUDGED, PACKAGE_FILE_JUDGED, PIN_MATCHES,
     PORTS_MOVED, PRESENTATION, PRESENTATION_ADDED, RAW_TYPES_FAIL, RESOLUTION_FIRST, STRICTER,
-    STRICTER_RC4, SUBPATH_IMPORTS, TEXTS_ON_ONE_LINE, UI_NONE, UI_SPLIT, UNREAD_FAILS,
+    STRICTER_RC4, SUBPATH_IMPORTS, TEXTS_ON_ONE_LINE, UI_NONE, UI_SPLIT, UNREAD_FAILS, UNSAFE_SAID,
     UNSEEN_FAILS, WORK_LEFT, WORK_STOPPED, crosses, old_paths, retired,
 };
 use domain::declaration_upgrade::Fields;
@@ -202,6 +202,12 @@ pub(super) fn moves(tree: &dyn Tree, declared: &Fields, from: &str, running: &st
             .any(|project| project.stack == Some("typescript"))
     {
         moves.push(format!("subpath imports: {SUBPATH_IMPORTS}"));
+    }
+    // Said to a Rust project, whether or not it writes `unsafe`: no code is read here, as `rotproof check` names each
+    if crosses(STRICTER_RC4, from, running)
+        && projects.iter().any(|project| project.stack == Some("rust"))
+    {
+        moves.push(format!("unsafe: {UNSAFE_SAID}"));
     }
     // Said to a project whose tree holds a link, as the walk of the files meets it. A tree that cannot be walked is
     // told too: the line is short, and the check says what is wrong with the walk
@@ -784,6 +790,9 @@ mod tests {
             if stack == "typescript" {
                 next.push(format!("subpath imports: {SUBPATH_IMPORTS}"));
             }
+            if stack == "rust" {
+                next.push(format!("unsafe: {UNSAFE_SAID}"));
+            }
             assert_eq!(
                 moves(&Fake::default(), &declared, STRICTER, "2.0.0"),
                 next,
@@ -848,6 +857,37 @@ mod tests {
         for other in ["python", "rust", "none"] {
             assert!(
                 subpath(
+                    &format!("stack = \"{other}\"\nareas = []\n"),
+                    STRICTER,
+                    STRICTER_RC4
+                )
+                .is_empty(),
+                "{other}"
+            );
+        }
+    }
+
+    #[test]
+    fn crossing_the_version_that_reads_the_reasons_of_unsafe_says_so_to_rust_alone() {
+        let said = |declaration: &str, from: &str, running: &str| -> Vec<String> {
+            let declared = fields(declaration).unwrap();
+            moves(&Fake::default(), &declared, from, running)
+                .into_iter()
+                .filter(|said| said.starts_with("unsafe: "))
+                .collect()
+        };
+        let rust = "stack = \"rust\"\nareas = []\n";
+        assert_eq!(
+            said(rust, STRICTER, STRICTER_RC4),
+            [format!("unsafe: {UNSAFE_SAID}")]
+        );
+        assert!(said(rust, STRICTER_RC4, "2.0.0").is_empty());
+        // A Rust part beside one of TypeScript is told too, once
+        let parted = "areas = []\n\n[[part]]\nroot = \".\"\nstack = \"rust\"\n\n[[part]]\nroot = \"ui\"\nstack = \"typescript\"\n";
+        assert_eq!(said(parted, STRICTER, STRICTER_RC4).len(), 1);
+        for other in ["python", "typescript", "none"] {
+            assert!(
+                said(
                     &format!("stack = \"{other}\"\nareas = []\n"),
                     STRICTER,
                     STRICTER_RC4
