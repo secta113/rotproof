@@ -5792,6 +5792,40 @@ fn a_tsconfig_rotproof_cannot_read_fails() {
 }
 
 #[test]
+fn a_tsconfig_at_the_root_extended_by_another_maps_its_alias_to_one_path() {
+    let root = repo_with_ui("typescript", "");
+    let r = root.path();
+    let arg = root_arg(r);
+    // `extends` names it with `./`, as TypeScript asks of a relative path, so its alias is read twice, spelled two ways
+    fs::write(
+        r.join("tsconfig.json"),
+        "{ \"compilerOptions\": { \"baseUrl\": \".\", \"paths\": { \"@/*\": [\"src/*\"] } } }",
+    )
+    .unwrap();
+    fs::write(
+        r.join("tsconfig.build.json"),
+        "{ \"extends\": \"./tsconfig.json\" }",
+    )
+    .unwrap();
+    let out = run(&["--root", &arg, "check"]);
+    assert!(out.status.success(), "{}", stdout(&out));
+    // Another path is still a problem
+    fs::write(
+        r.join("tsconfig.build.json"),
+        "{ \"extends\": \"./tsconfig.json\", \"compilerOptions\": { \"paths\": { \"@/*\": [\"lib/*\"] } } }",
+    )
+    .unwrap();
+    let out = run(&["--root", &arg, "check"]);
+    assert_eq!(out.status.code(), Some(1), "{}", stdout(&out));
+    assert!(
+        stdout(&out)
+            .contains("tsconfig.build.json and tsconfig.json map \"@/*\" to different paths"),
+        "{}",
+        stdout(&out)
+    );
+}
+
+#[test]
 fn a_tsconfig_that_extends_itself_is_a_finding_and_not_a_crash() {
     let root = repo_with_ui("typescript", "");
     let r = root.path();

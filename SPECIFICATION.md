@@ -1877,7 +1877,10 @@ entry can be told, is one.
   it lands as the operating system that runs the check resolves it: on Windows, `../Infrastructure/db`,
   `../infrastructure./db` and a short name (`../INFRAS~1/db`) land in `infrastructure`, as Vite builds them, and
   links are followed everywhere. A `tsconfig*.json` that
-  cannot be read, or a `paths` entry with more than one `*`, fails rather than leaving its aliases unjudged. Two
+  cannot be read, or a `paths` entry with more than one `*`, fails rather than leaving its aliases unjudged, and so
+  do two configs that map one pattern to two paths, as which a file uses is not known. One path spelled two ways is
+  one (`./src/*` and `src/*`, through a `baseUrl` of `.` or not, as a config at the root is read again through
+  `./tsconfig.json` by one that extends it); a target with `..` after its `*` is one only as written. Two
   limits: only the first target of a `paths` entry is used, and a config extended from a package is not read, so an
   alias defined only there is taken for a package. The `package.json` at the `root` of each unit is read (the root of
   the project too, when a unit's root is there), and in a project that declares no unit the one at the root of the
