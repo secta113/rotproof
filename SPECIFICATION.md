@@ -218,7 +218,8 @@ that has a declaration:
   and a link written `x.md%23how` fails; and, to a project with code, that a file whose code nests more than 50
   levels deep fails, with the ways out, whether or not one is there; and, to a TypeScript project, that an import that
   starts with `#` is resolved through the `imports` of the nearest `package.json` and judged where it lands, so one a
-  layer may not import fails, and so does one the `imports` do not map. A declaration that names the field `ui`, as
+  layer may not import fails, and so does one the `imports` do not map; and, to a Rust project, that an `unsafe` that
+  does not say beside it why it is sound fails, whether or not one is there. A declaration that names the field `ui`, as
   one written before 2.0.0-rc.2 does, has it renamed `ui_design` first, on its line, with its value and comments kept
   (`renamed in .config/rotproof.toml: ui to ui_design`); until then `rotproof check` fails on the field it does not
   know, and says that `rotproof init` renames it. For a project that declares units and has no

@@ -247,6 +247,13 @@ pub const SUBPATH_IMPORTS: &str = "an import that starts with # is resolved thro
                                    `rotproof check` fails one a layer may not import, and one the imports do not map, \
                                    which Node and tsc fail too. Map it there, or import the file by its relative path";
 
+/// What crossing [`STRICTER_RC4`] asks of a Rust project: every `unsafe` says beside it why it is sound.
+pub const UNSAFE_SAID: &str = "an unsafe block, an unsafe impl, an unsafe extern block or an unsafe attribute \
+                               (#[unsafe(no_mangle)]) fails now without a `// SAFETY:` comment and the reason on the \
+                               lines just above it, and an unsafe fn or an unsafe trait without a `# Safety` section \
+                               in its doc, tests included: write the reason, which no approval or baseline stands in \
+                               for";
+
 /// Whether an upgrade from `files` to `running` crosses the version `at`.
 pub fn crosses(at: &str, files: &str, running: &str) -> bool {
     let at = version(at);
