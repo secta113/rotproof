@@ -62,9 +62,10 @@ use protocol::outbound::Tree;
 pub fn aliases(tree: &dyn Tree, home: &str, roots: &[String]) -> io::Result<Aliases> {
     let mut aliases = aliases::aliases_in(tree, home)?;
     aliases.units = aliases::units(tree, home, roots, &mut aliases.problems)?;
-    let (packages, problems) = packages::packages(tree, roots)?;
-    aliases.packages = packages;
-    aliases.problems.extend(problems);
+    let read = packages::packages(tree, roots, home)?;
+    aliases.packages = read.packages;
+    aliases.imports = read.imports;
+    aliases.problems.extend(read.problems);
     Ok(aliases)
 }
 

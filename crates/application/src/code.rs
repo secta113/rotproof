@@ -4,7 +4,7 @@
 use std::io;
 
 use crate::tree::Seen;
-use domain::code::{Aliases, Reach, SpecifierLanding, is_source, module_files};
+use domain::code::{Aliases, Reach, SpecifierLanding, Through, is_source, module_files};
 use domain::layers::Layout;
 use domain::outside::Why;
 use domain::paths::file_name;
@@ -20,32 +20,72 @@ const SOURCE_OF: [(&str, &[&str]); 4] = [
 ];
 
 /// Where `specifier`, imported by the file at `file` (from the root), lands: through `paths`, then a `baseUrl` where a
-/// module is, then the package of a unit, as tsc tries them. A path from the root, or `At(None)` for a package that is
-/// no unit's, or a path above the root; `Unlisted` for a package of a unit that does not export what is imported; and
-/// `Missing` for one that exports it as a path where no file is.
+/// module is, then, for a `#name`, the `imports` of the nearest `package.json`, then the package of a unit, as tsc
+/// tries them. A path from the root, or `At(None)` for a package that is no unit's, or a path above the root;
+/// `Unlisted` for a package of a unit that does not export what is imported; `Missing` for one that exports it as a
+/// path where no file is; and `Unmapped` for a `#name` that the `imports` do not map.
 pub fn lands(tree: &dyn Tree, aliases: &Aliases, file: &str, specifier: &str) -> Reach {
+    if let Some(path) = local(tree, aliases, file, specifier) {
+        return Reach::At(path);
+    }
+    match aliases.through_imports(file, specifier) {
+        Some(Through::Path(path)) => Reach::At(Some(path)),
+        Some(Through::Specifier(other)) => through_package(tree, aliases, &other),
+        Some(Through::Unmapped(why)) => Reach::Unmapped { why },
+        None => through_package(tree, aliases, specifier),
+    }
+}
+
+/// The package's specifier a `#name` of the file at `file` stands for, when the `imports` of the nearest `package.json`
+/// map it to one (`"#dep": "lodash"` gives `lodash`) and neither `paths` nor a `baseUrl` takes it first; `None` for
+/// any other specifier. A check that judges a package by its name asks it, so that the import is the package's.
+pub fn stands_for(
+    tree: &dyn Tree,
+    aliases: &Aliases,
+    file: &str,
+    specifier: &str,
+) -> Option<String> {
+    if !specifier.starts_with('#') || local(tree, aliases, file, specifier).is_some() {
+        return None;
+    }
+    match aliases.through_imports(file, specifier)? {
+        Through::Specifier(other) => Some(other),
+        Through::Path(_) | Through::Unmapped(_) => None,
+    }
+}
+
+/// Where `specifier` lands through `paths`, or through a `baseUrl` where a module is: `Some` with the path (`None` in
+/// it for a package, or a path above the root, that `paths` gives), `None` when neither takes it.
+fn local(
+    tree: &dyn Tree,
+    aliases: &Aliases,
+    file: &str,
+    specifier: &str,
+) -> Option<Option<String>> {
     match aliases.resolve(file, specifier) {
-        SpecifierLanding::At(path) => Reach::At(path),
-        SpecifierLanding::UnderBaseUrl(paths) => {
-            let found = paths.into_iter().find(|path| {
+        SpecifierLanding::At(path) => Some(path),
+        SpecifierLanding::UnderBaseUrl(paths) => paths
+            .into_iter()
+            .find(|path| {
                 module_files(path)
                     .iter()
                     .any(|file| tree.found(file) == Some(false))
-            });
-            match found {
-                Some(path) => Reach::At(Some(path)),
-                None => match aliases.package_of(specifier) {
-                    Some((package, sub)) => match package.reach(sub) {
-                        Reach::At(Some(path)) if !is_there(tree, &path) => Reach::Missing {
-                            config: package.config.clone(),
-                            path,
-                        },
-                        reached => reached,
-                    },
-                    None => Reach::At(None),
-                },
-            }
-        }
+            })
+            .map(Some),
+    }
+}
+
+/// Where `specifier` lands through the package of a unit, or `At(None)` for a package that is no unit's.
+fn through_package(tree: &dyn Tree, aliases: &Aliases, specifier: &str) -> Reach {
+    match aliases.package_of(specifier) {
+        Some((package, sub)) => match package.reach(sub) {
+            Reach::At(Some(path)) if !is_there(tree, &path) => Reach::Missing {
+                config: package.config.clone(),
+                path,
+            },
+            reached => reached,
+        },
+        None => Reach::At(None),
     }
 }
 
@@ -141,7 +181,7 @@ pub fn module_candidates(path: &str) -> Vec<String> {
 mod tests {
     use super::*;
     use crate::tree::fake::Fake;
-    use domain::code::{Alias, Package, Target};
+    use domain::code::{Alias, Package, SubpathImports, Target};
 
     #[test]
     fn under_a_base_url_a_specifier_lands_only_where_a_module_is() {
@@ -157,6 +197,62 @@ mod tests {
         assert_eq!(at("domain/missing"), Reach::At(None));
         assert_eq!(at("react"), Reach::At(None));
         assert_eq!(at("../atoms/x"), Reach::At(Some("src/ui/atoms/x".into())));
+    }
+
+    #[test]
+    fn a_subpath_import_lands_through_imports_after_paths_and_a_base_url_and_may_stand_for_a_package()
+     {
+        let path = |p: &str| Target::Path(p.to_string());
+        let aliases = Aliases {
+            paths: vec![Alias::from_entry("#mapped", "lib/mapped", "", "tsconfig.json").unwrap()],
+            base_urls: ["src".to_string()].into(),
+            imports: vec![SubpathImports {
+                root: String::new(),
+                config: "package.json".into(),
+                entries: Some(vec![
+                    ("#infra/*".into(), path("./src/infrastructure/*")),
+                    ("#mapped".into(), path("./src/elsewhere.ts")),
+                    ("#under".into(), path("./src/elsewhere.ts")),
+                    ("#dep".into(), path("lodash")),
+                    ("#billing".into(), path("@acme/billing/domain")),
+                ]),
+            }],
+            packages: vec![Package {
+                name: "@acme/billing".into(),
+                root: "packages/billing".into(),
+                config: "packages/billing/package.json".into(),
+                exports: None,
+                types: None,
+                main: None,
+            }],
+            ..Aliases::default()
+        };
+        // A module under the base URL named like the import, which tsc finds first
+        let tree = Fake::new(&[
+            ("src/#under.ts", ""),
+            ("packages/billing/domain/index.ts", ""),
+        ]);
+        let at = |s: &str| lands(&tree, &aliases, "src/domain/a.ts", s);
+        let stands = |s: &str| stands_for(&tree, &aliases, "src/domain/a.ts", s);
+        assert_eq!(
+            at("#infra/db"),
+            Reach::At(Some("src/infrastructure/db".into()))
+        );
+        assert_eq!(at("#mapped"), Reach::At(Some("lib/mapped".into())));
+        assert_eq!(at("#under"), Reach::At(Some("src/#under".into())));
+        // A package's specifier resolves as that package: one of npm, and a unit's
+        assert_eq!(at("#dep"), Reach::At(None));
+        assert_eq!(
+            at("#billing"),
+            Reach::At(Some("packages/billing/domain".into()))
+        );
+        assert_eq!(stands("#dep"), Some("lodash".into()));
+        assert_eq!(stands("#billing"), Some("@acme/billing/domain".into()));
+        assert!(matches!(at("#gone"), Reach::Unmapped { .. }));
+        // Only a package stands for something: a path, one taken first, one not mapped and no `#name` do not
+        for specifier in ["#infra/db", "#mapped", "#under", "#gone", "lodash", "./a"] {
+            assert_eq!(stands(specifier), None, "{specifier}");
+        }
     }
 
     #[test]

@@ -9,14 +9,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
-use crate::code::lands;
+use crate::code::{lands, stands_for};
 use crate::direction::python::at_the_root;
 use crate::tree::{code_files, judged_files, read_code};
-use domain::code::{Aliases, Defined, Import, Reach, Source};
+use domain::code::{
+    Aliases, Defined, Import, Reach, Source, Use, split_typescript_name, typescript_name,
+};
 use domain::declaration::Declared;
 use domain::forbidden::Forbidden;
 use domain::inner_io::{
-    Excluded, Imported, Placed, findings, in_python, in_rust, in_typescript, is_judged,
+    Excluded, Found, Imported, Placed, findings, in_python, in_rust, in_typescript, is_judged,
     python_excluded, rust_defined, rust_excluded, unread,
 };
 use domain::layers::{Language, Layout, Place};
@@ -81,9 +83,66 @@ fn aliases_of(
     }
 }
 
+/// What the file at `path` uses of Rotproof's table, from its imports and uses (`in_typescript`), with each `#name`
+/// that the `imports` of a `package.json` map to a package judged as that package, by its name, both where it is
+/// imported and in the names of its uses: `"#fs": "fs"` is `fs`. One they map to a path is the project's own code, and
+/// one they do not map is the direction check's problem.
+fn typescript_found(
+    tree: &dyn Tree,
+    aliases: Option<&Aliases>,
+    path: &str,
+    read: &Source<Import>,
+) -> Vec<Found> {
+    let own = own(tree, aliases, path, &read.imports);
+    let renamed: BTreeMap<&str, String> = aliases
+        .map(|aliases| {
+            read.imports
+                .iter()
+                .filter_map(|(_, import)| {
+                    let package = stands_for(tree, aliases, path, &import.specifier)?;
+                    Some((import.specifier.as_str(), package))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    if renamed.is_empty() {
+        return in_typescript(&read.imports, &read.uses, &own);
+    }
+    let imports: Vec<(usize, Import)> = read
+        .imports
+        .iter()
+        .map(|(line, import)| {
+            let specifier = renamed
+                .get(import.specifier.as_str())
+                .cloned()
+                .unwrap_or_else(|| import.specifier.clone());
+            (
+                *line,
+                Import {
+                    specifier,
+                    ..import.clone()
+                },
+            )
+        })
+        .collect();
+    let uses: Vec<Use> = read
+        .uses
+        .iter()
+        .map(|used| match split_typescript_name(&used.name) {
+            (Some(module), parts) if renamed.contains_key(module.as_str()) => Use {
+                name: typescript_name(renamed.get(module.as_str()).map(String::as_str), &parts),
+                ..used.clone()
+            },
+            _ => used.clone(),
+        })
+        .collect();
+    in_typescript(&imports, &uses, &own)
+}
+
 /// The specifiers among `imports`, of the file at `path`, that land in the project as the direction check places
-/// them: through an alias, a `baseUrl` or the package of a unit. One that starts with a scheme is then the project's
-/// own name for a file (`"app:*"` in `paths`), which the direction check judges, and no scheme to this check.
+/// them: through an alias, a `baseUrl`, the `imports` of a `package.json` or the package of a unit; and a `#name` those
+/// `imports` do not map, which the direction check fails. One that starts with a scheme is then the project's own name
+/// for a file (`"app:*"` in `paths`), which the direction check judges, and no scheme to this check.
 fn own(
     tree: &dyn Tree,
     aliases: Option<&Aliases>,
@@ -176,8 +235,7 @@ pub fn problems(tree: &dyn Tree, parsers: &dyn Parsers, declared: &Declared) -> 
                 found
             }
             Parsed::TypeScript(read) => {
-                let own = own(tree, aliases.as_ref(), &file.path, &read.imports);
-                let mut found = in_typescript(&read.imports, &read.uses, &own);
+                let mut found = typescript_found(tree, aliases.as_ref(), &file.path, read);
                 found.extend(unread(&read.unread));
                 found
             }
@@ -269,8 +327,7 @@ pub(crate) fn of_files(
             }
             Language::TypeScript => {
                 let read = parsers.typescript(&source, path);
-                let own = own(tree, aliases.as_ref(), path, &read.imports);
-                let mut seen = in_typescript(&read.imports, &read.uses, &own);
+                let mut seen = typescript_found(tree, aliases.as_ref(), path, &read);
                 seen.extend(unread(&read.unread));
                 !seen.is_empty()
             }

@@ -4,6 +4,9 @@
 //! lands through them is the rule of `code.rs` ([`Aliases::package`](domain::code::Aliases::package)); this reads the
 //! files that say it.
 //!
+//! The same files, and the `package.json` at the project's root, give the `imports` a specifier that starts with `#`
+//! resolves through ([`Aliases::through_imports`](domain::code::Aliases::through_imports)).
+//!
 //! As the aliases are, a file that cannot be read is a problem of the [`Aliases`](domain::code::Aliases), not an error,
 //! so the check can name it; an error is a file the tree cannot read at all. A `package.json` that is not there is no
 //! problem, and one with no `name` is not a package an import names.
@@ -12,23 +15,45 @@ use std::io;
 
 use serde_json::Value;
 
-use domain::code::{Package, Target};
+use domain::code::{Package, SubpathImports, Target};
 use domain::paths::join;
 use domain::tree::with_lf;
 use protocol::outbound::Tree;
 
-/// The packages of the units whose roots are `roots` (from the root of the project, each read once), and what could
-/// not be read, each with the file it is in.
-pub fn packages(tree: &dyn Tree, roots: &[String]) -> io::Result<(Vec<Package>, Vec<String>)> {
-    let mut found: Vec<Package> = Vec::new();
-    let mut problems = Vec::new();
-    let mut seen: Vec<&String> = Vec::new();
-    for root in roots {
+/// What the `package.json` files say.
+#[derive(Debug, Default)]
+pub struct Packages {
+    /// The packages of the units
+    pub packages: Vec<Package>,
+    /// The `imports` of every `package.json` read, the project's own too
+    pub imports: Vec<SubpathImports>,
+    /// What could not be read, each with the file it is in
+    pub problems: Vec<String>,
+}
+
+/// The packages of the units whose roots are `roots` (from the root of the tree, each read once), and the `imports` of
+/// those and of the `package.json` at `home`, the root of the project, which is the package of no unit unless a unit's
+/// root is there.
+pub fn packages(tree: &dyn Tree, roots: &[String], home: &str) -> io::Result<Packages> {
+    let mut found = Packages::default();
+    let mut seen: Vec<&str> = Vec::new();
+    let home_too = (!roots.iter().any(|root| root == home)).then_some(home);
+    for (root, of_unit) in roots
+        .iter()
+        .map(|root| (root.as_str(), true))
+        .chain(home_too.map(|home| (home, false)))
+    {
         if seen.contains(&root) {
             continue;
         }
         seen.push(root);
         let config = join(root, "package.json");
+        // What is not known when the file cannot be read
+        let unknown = if of_unit {
+            "the package it names is"
+        } else {
+            "where its imports lead is"
+        };
         // A directory of that name is no manifest, as the dependencies check reads it
         if tree.found(&config) == Some(true) {
             continue;
@@ -37,25 +62,62 @@ pub fn packages(tree: &dyn Tree, roots: &[String]) -> io::Result<(Vec<Package>, 
             Ok(text) => with_lf(&text),
             Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
             Err(e) if e.kind() == io::ErrorKind::InvalidData => {
-                problems.push(format!(
-                    "{config}: cannot be read as UTF-8, so the package it names is not known"
+                found.problems.push(format!(
+                    "{config}: cannot be read as UTF-8, so {unknown} not known"
                 ));
                 continue;
             }
             Err(e) => return Err(io::Error::new(e.kind(), format!("{config}: {e}"))),
         };
-        match serde_json::from_str::<Value>(&text) {
-            Ok(json) => match package(&json, root, &config) {
-                Ok(Some(package)) => found.push(package),
+        let json = match serde_json::from_str::<Value>(&text) {
+            Ok(json) => json,
+            Err(e) => {
+                found.problems.push(format!(
+                    "{config}: cannot be read as JSON ({e}), so {unknown} not known"
+                ));
+                continue;
+            }
+        };
+        if of_unit {
+            match package(&json, root, &config) {
+                Ok(Some(package)) => found.packages.push(package),
                 Ok(None) => {}
-                Err(problem) => problems.push(problem),
-            },
-            Err(e) => problems.push(format!(
-                "{config}: cannot be read as JSON ({e}), so the package it names is not known"
+                Err(problem) => found.problems.push(problem),
+            }
+        }
+        match imports(&json) {
+            Ok(entries) => found.imports.push(SubpathImports {
+                root: root.to_string(),
+                config,
+                entries,
+            }),
+            Err(why) => found.problems.push(format!(
+                "{config}: imports {why}, so where a specifier that starts with # lands is not known"
             )),
         }
     }
-    Ok((found, problems))
+    Ok(found)
+}
+
+/// The entries of `imports` in one `package.json`, `None` when it has none: a map whose keys all start with `#`. The
+/// reason when it is not.
+fn imports(json: &Value) -> Result<Option<Vec<(String, Target)>>, String> {
+    let map = match json.get("imports") {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::Object(map)) => map,
+        Some(other) => {
+            return Err(format!(
+                "holds {other}, which is no map of names that start with #"
+            ));
+        }
+    };
+    if let Some(key) = map.keys().find(|key| !key.starts_with('#')) {
+        return Err(format!("maps {key:?}, which does not start with #"));
+    }
+    map.iter()
+        .map(|(key, value)| Ok((key.clone(), target(value)?)))
+        .collect::<Result<_, String>>()
+        .map(Some)
 }
 
 /// The package one `package.json` says, `None` when it names none, or the problem when Rotproof cannot read how it
@@ -125,6 +187,11 @@ mod tests {
     use domain::code::Reach;
 
     fn read(files: &[(&str, &str)], roots: &[&str]) -> (Vec<Package>, Vec<String>) {
+        let found = read_in(files, roots, "");
+        (found.packages, found.problems)
+    }
+
+    fn read_in(files: &[(&str, &str)], roots: &[&str], home: &str) -> Packages {
         let root = tempfile::tempdir().unwrap();
         for (path, text) in files {
             let full = root.path().join(path);
@@ -132,7 +199,7 @@ mod tests {
             std::fs::write(full, text).unwrap();
         }
         let roots: Vec<String> = roots.iter().map(|r| r.to_string()).collect();
-        packages(&crate::outbound::disk::Disk::new(root.path()), &roots).unwrap()
+        packages(&crate::outbound::disk::Disk::new(root.path()), &roots, home).unwrap()
     }
 
     fn only(exports: &str) -> Package {
@@ -148,7 +215,7 @@ mod tests {
     fn at(package: &Package, sub: &str) -> Option<String> {
         match package.reach(sub) {
             Reach::At(path) => path,
-            Reach::Unlisted { .. } | Reach::Missing { .. } => None,
+            Reach::Unlisted { .. } | Reach::Missing { .. } | Reach::Unmapped { .. } => None,
         }
     }
 
@@ -361,6 +428,79 @@ mod tests {
         assert!(
             found.is_empty() && problems.is_empty(),
             "{found:?} {problems:?}"
+        );
+    }
+
+    #[test]
+    fn the_imports_of_every_package_json_read_are_kept_and_what_cannot_be_read_is_a_problem() {
+        let found = read_in(
+            &[
+                (
+                    "package.json",
+                    r##"{ "imports": { "#infra/*": "./src/infrastructure/*", "#dep": { "import": "lodash" } } }"##,
+                ),
+                (
+                    "packages/billing/package.json",
+                    r#"{ "name": "@acme/billing" }"#,
+                ),
+                (
+                    "packages/bad/package.json",
+                    r#"{ "name": "@acme/bad", "imports": { "infra": "./x" } }"#,
+                ),
+                ("packages/list/package.json", r#"{ "imports": ["./x"] }"#),
+            ],
+            &[
+                "packages/billing",
+                "packages/bad",
+                "packages/list",
+                "packages/none",
+            ],
+            "",
+        );
+        // The project's root, read for its imports though it is the root of no unit, is no package
+        assert_eq!(found.packages.len(), 2, "{:?}", found.packages);
+        let roots: Vec<(&str, bool)> = found
+            .imports
+            .iter()
+            .map(|scope| (scope.root.as_str(), scope.entries.is_some()))
+            .collect();
+        assert_eq!(roots, [("packages/billing", false), ("", true)]);
+        let root = &found.imports[1];
+        assert_eq!(root.config, "package.json");
+        assert_eq!(
+            root.entries.as_ref().unwrap()[0],
+            (
+                "#infra/*".to_string(),
+                Target::Path("./src/infrastructure/*".into())
+            )
+        );
+        assert_eq!(found.problems.len(), 2, "{:?}", found.problems);
+        assert!(
+            found.problems[0].starts_with(
+                r#"packages/bad/package.json: imports maps "infra", which does not start with #"#
+            ),
+            "{:?}",
+            found.problems
+        );
+        assert!(
+            found.problems[1].starts_with(r#"packages/list/package.json: imports holds ["./x"]"#),
+            "{:?}",
+            found.problems
+        );
+        // The project's root as a unit's root is read once, as the unit's package
+        let once = read_in(
+            &[("package.json", r#"{ "name": "app", "imports": {} }"#)],
+            &[""],
+            "",
+        );
+        assert_eq!((once.packages.len(), once.imports.len()), (1, 1));
+        // Not JSON at the project's root, which is no unit's, says what is not known of it
+        let broken = read_in(&[("package.json", "{ not json")], &["packages/a"], "");
+        assert_eq!(broken.problems.len(), 1);
+        assert!(
+            broken.problems[0].ends_with("so where its imports lead is not known"),
+            "{:?}",
+            broken.problems
         );
     }
 }
