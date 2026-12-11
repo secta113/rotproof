@@ -239,6 +239,14 @@ pub const NESTING_FAILS: &str = "a file of code that nests more than 50 levels d
                                  generates, or ask the person whether to move it out of the layers and list it in \
                                  unchecked";
 
+/// What crossing [`STRICTER_RC4`] asks of a TypeScript project: a subpath import (`#name`) is resolved through the
+/// `imports` of the nearest `package.json`, where it passed every check unjudged.
+pub const SUBPATH_IMPORTS: &str = "an import that starts with # is resolved through the imports of the nearest \
+                                   package.json now, and judged where it lands as a relative import is, or as the \
+                                   package it names (\"#dep\": \"lodash\"), where it passed every check unjudged: \
+                                   `rotproof check` fails one a layer may not import, and one the imports do not map, \
+                                   which Node and tsc fail too. Map it there, or import the file by its relative path";
+
 /// Whether an upgrade from `files` to `running` crosses the version `at`.
 pub fn crosses(at: &str, files: &str, running: &str) -> bool {
     let at = version(at);

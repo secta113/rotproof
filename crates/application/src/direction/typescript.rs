@@ -6,7 +6,7 @@ use super::moving::Moving;
 use super::vocabulary::Landings;
 use super::{Direction, layer_files, misread};
 use crate::code::{
-    is_test_module, lands, module_candidates, module_file, names_code, unseen_module,
+    is_test_module, lands, module_candidates, module_file, names_code, stands_for, unseen_module,
 };
 use crate::tree::{Seen, entry_files, read_code, resolved};
 use domain::code::{Aliases, Reach, is_alias_spelling, is_source, without_extension};
@@ -28,7 +28,9 @@ use protocol::outbound::Tree;
 /// (`typescript.rs`), judged by the place that path sits in, or by the unit it sits in outside the places. An import
 /// through the name of a unit's package resolves through its `package.json`, as `exports` says; one of a subpath the
 /// package does not export is a problem, since where it lands is not known, and so is one it exports as a path where no
-/// file is (`"./*": "./src/*/index.ts"` takes `domain/invoice.ts` to `src/domain/invoice.ts/index.ts`). What a
+/// file is (`"./*": "./src/*/index.ts"` takes `domain/invoice.ts` to `src/domain/invoice.ts/index.ts`). A `#name`
+/// resolves through the `imports` of the nearest `package.json`, to a path judged as a relative one is or to a
+/// package's specifier, and is a problem where they do not map it, as an alias no `paths` maps is. What a
 /// `protocol.inbound` imports from the `domain` of its own unit is judged by the names the import takes and what the
 /// file it lands in defines (`domain::vocabulary`), a file being the first that can make the module that is there; a
 /// file that is not, or cannot be parsed, leaves the import to the table, which forbids it.
@@ -95,8 +97,13 @@ pub(super) fn typescript<'a>(
             let specifier = import.specifier;
             let target = match lands(tree, &aliases, &path, &specifier) {
                 Reach::At(Some(target)) => resolved(tree, &target),
-                // A package no unit of this part has: one of a unit of another part is code of that part
-                Reach::At(None) => match package_beside(&packages_beside, &specifier) {
+                // A package no unit of this part has: one of a unit of another part is code of that part, by its name
+                // or by the `#name` that stands for it
+                Reach::At(None) => match package_beside(
+                    &packages_beside,
+                    &stands_for(tree, &aliases, &path, &specifier)
+                        .unwrap_or_else(|| specifier.clone()),
+                ) {
                     Some(target) => resolved(tree, &target),
                     // An alias no `paths` maps names no package, and no path either: where it lands is not known
                     None if is_alias_spelling(&specifier) && !aliases.maps(&path, &specifier) => {
@@ -114,6 +121,15 @@ pub(super) fn typescript<'a>(
                     direction.problems.push(format!(
                         "{path}:{line}: imports {specifier}, which {config} does not export, so Node and tsc fail it \
                          and its layer cannot be judged: export the subpath in {config}, or import one that is exported"
+                    ));
+                    continue;
+                }
+                // A subpath import names no package and no path unless `imports` maps it
+                Reach::Unmapped { why } => {
+                    direction.problems.push(format!(
+                        "{path}:{line}: imports {specifier}, which {why}, so Node and tsc fail it and its layer \
+                         cannot be judged: map it in the imports of the package.json, or import the file by its \
+                         relative path"
                     ));
                     continue;
                 }
@@ -272,7 +288,7 @@ fn package_beside(packages: &[Aliases], specifier: &str) -> Option<String> {
         let (package, sub) = aliases.package_of(specifier)?;
         match package.reach(sub) {
             Reach::At(path) => path,
-            Reach::Unlisted { .. } | Reach::Missing { .. } => None,
+            Reach::Unlisted { .. } | Reach::Missing { .. } | Reach::Unmapped { .. } => None,
         }
     })
 }

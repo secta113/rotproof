@@ -23,13 +23,18 @@
 //! path is taken. An import of a subpath it does not list names no file Node or tsc would find, so it is a finding of
 //! its own, never a path ([`Reach::Unlisted`]); so does one it lists whose target holds no file, which the caller that
 //! asks the tree finds ([`Reach::Missing`]). Without `exports`, a subpath is a path in the package, and the
-//! package itself is its `types`, or its `main`, or its root. Not read: `imports` (`#name`), and a condition other
-//! than the three.
+//! package itself is its `types`, or its `main`, or its root. Not read: a condition other than the three.
+//!
+//! A specifier that starts with `#` and that neither `paths` nor a `baseUrl` takes is a subpath import of Node: it
+//! resolves through the `imports` of the nearest `package.json` above the file, among those at the roots of the units
+//! and at the project's root ([`Aliases::through_imports`]), read as `exports` is, to a path in that package or to
+//! another specifier, a package's. One that it does not map is no package and no path, so where it lands is not known
+//! ([`Through::Unmapped`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::nesting::Deepest;
-use crate::paths::{join, normalize, parent, within};
+use crate::paths::{inside, join, normalize, parent, within};
 
 /// What one file of code holds: what it imports, as `I`, its comments and its first syntax error.
 #[derive(Debug, Clone)]
@@ -458,8 +463,33 @@ pub struct Aliases {
     pub units: Vec<UnitAliases>,
     /// The package of each unit that has a `package.json` with a name, once for each root
     pub packages: Vec<Package>,
+    /// The `imports` of each `package.json` at the root of a unit or of the project, once for each root
+    pub imports: Vec<SubpathImports>,
     /// What could not be read, each with the config it is in: the aliases it would give are not known
     pub problems: Vec<String>,
+}
+
+/// The `imports` of one `package.json`, which a `#name` resolves through from the files under it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SubpathImports {
+    /// The directory the `package.json` is in, from the root
+    pub root: String,
+    /// The `package.json`, from the root, for the message
+    pub config: String,
+    /// `imports` as its entries, each a key (`#name`, with at most one `*`) and what it leads to; `None` when the
+    /// `package.json` has no `imports`, which still ends the search for one, as Node stops at the nearest
+    pub entries: Option<Vec<(String, Target)>>,
+}
+
+/// What a specifier that starts with `#` stands for through `imports`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Through {
+    /// A path from the root, in the package of the `package.json`
+    Path(String),
+    /// Another specifier, a package's (`"#dep": "lodash"`), which then resolves as a package does
+    Specifier(String),
+    /// Nothing that Node or tsc would resolve: the words that say why, after "which", for the message
+    Unmapped(String),
 }
 
 /// The aliases of the `tsconfig*.json` files at the root of a unit (and the local files they extend).
@@ -499,22 +529,67 @@ pub enum Target {
 /// takes, and `default` what is left. Any other (`node`, `require`, `browser`) is passed over.
 const CONDITIONS: [&str; 3] = ["types", "import", "default"];
 
+/// What an entry of `exports` or `imports` leads to, once its conditions are chosen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Lead {
+    /// A path from the package's root
+    Path(String),
+    /// A package's specifier, which only `imports` may lead to
+    Package(String),
+}
+
 impl Target {
     /// The path this leads to, `star` put where the pattern's `*` was, from the package's root; `None` when it leads
     /// to none: `null`, a path that is not written `./...`, or none of the three conditions.
     fn path(&self, star: &str) -> Option<String> {
+        match self.lead(star, false)? {
+            Lead::Path(path) => Some(path),
+            Lead::Package(_) => None,
+        }
+    }
+
+    /// What this leads to, `star` put where the pattern's `*` was: a path written `./...`, or, where `packages` (an
+    /// entry of `imports`), a package's specifier, which is no URL (`node:fs`) and does not start with `../` or `/`, as
+    /// Node resolves them. `None` when it leads to neither, or to none of the three conditions.
+    fn lead(&self, star: &str, packages: bool) -> Option<Lead> {
         match self {
-            Target::Path(path) => path.strip_prefix("./").map(|rest| rest.replace('*', star)),
+            Target::Path(path) => match path.strip_prefix("./") {
+                Some(rest) => Some(Lead::Path(rest.replace('*', star))),
+                None if packages
+                    && !path.starts_with("../")
+                    && !path.starts_with('/')
+                    && !is_url(path) =>
+                {
+                    Some(Lead::Package(path.replace('*', star)))
+                }
+                None => None,
+            },
             Target::Conditions(conditions) => CONDITIONS.iter().find_map(|wanted| {
                 conditions
                     .iter()
                     .find(|(name, _)| name == wanted)
-                    .and_then(|(_, target)| target.path(star))
+                    .and_then(|(_, target)| target.lead(star, packages))
             }),
-            Target::Any(targets) => targets.iter().find_map(|target| target.path(star)),
+            Target::Any(targets) => targets
+                .iter()
+                .find_map(|target| target.lead(star, packages)),
             Target::Nothing => None,
         }
     }
+}
+
+/// Whether `text` starts with a scheme, as a URL does (`node:fs`, `https:`): letters, digits, `+`, `-` and `.` before
+/// a `:`, the first a letter.
+fn is_url(text: &str) -> bool {
+    text.split_once(':').is_some_and(|(scheme, _)| {
+        scheme
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphabetic())
+            && scheme
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+    })
 }
 
 /// The package of a unit, from its `package.json`.
@@ -553,6 +628,12 @@ pub enum Reach {
         config: String,
         /// Where the export leads, from the root, where no file is
         path: String,
+    },
+    /// A subpath import (`#name`) that the `imports` of the nearest `package.json` does not map: Node and tsc fail it,
+    /// and where it lands is not known. The package never gives this: the caller that resolves a specifier does
+    Unmapped {
+        /// Why, after "which" ([`Through::Unmapped`])
+        why: String,
     },
 }
 
@@ -714,6 +795,60 @@ impl Aliases {
                 Some((package, sub))
             })
             .max_by_key(|(package, _)| package.name.len())
+    }
+
+    /// What `specifier`, imported by the file at `file` (from the root), stands for through the `imports` of the
+    /// nearest `package.json` above the file; `None` when it does not start with `#`. Its entries are read as those of
+    /// `exports` are (an exact key, then the pattern with the longest prefix; among conditions the first of `types`,
+    /// `import` and `default`). A path that holds an empty part, `.`, `..` or `node_modules` once the `*` is put in is
+    /// one Node refuses. It is asked after `paths` and a `baseUrl`, which tsc tries first.
+    pub fn through_imports(&self, file: &str, specifier: &str) -> Option<Through> {
+        let specifier = without_query(specifier);
+        if !specifier.starts_with('#') {
+            return None;
+        }
+        let Some(scope) = self
+            .imports
+            .iter()
+            .filter(|scope| inside(file, &scope.root))
+            .max_by_key(|scope| scope.root.len())
+        else {
+            return Some(Through::Unmapped(
+                "no package.json at the root of the file's unit or of the project maps in its imports".to_string(),
+            ));
+        };
+        let config = &scope.config;
+        let Some(entries) = &scope.entries else {
+            return Some(Through::Unmapped(format!(
+                "the nearest package.json, {config}, has no imports to map"
+            )));
+        };
+        let unmapped = || {
+            Through::Unmapped(format!(
+                "the imports of {config} do not map to a path written ./... or to a package"
+            ))
+        };
+        Some(
+            match export_for(entries, specifier).and_then(|(target, star)| target.lead(&star, true))
+            {
+                Some(Lead::Path(path)) => {
+                    let refused = path.split('/').any(|part| {
+                        matches!(part, "" | "." | "..") || part.eq_ignore_ascii_case("node_modules")
+                    });
+                    if refused {
+                        Through::Unmapped(format!(
+                            "the imports of {config} map to {path:?}, a path Node refuses (an empty part, ., .. or \
+                             node_modules)"
+                        ))
+                    } else {
+                        Through::Path(join(&scope.root, &path))
+                    }
+                }
+                // Node does not resolve a subpath import through another
+                Some(Lead::Package(other)) if !other.starts_with('#') => Through::Specifier(other),
+                Some(Lead::Package(_)) | None => unmapped(),
+            },
+        )
     }
 }
 
@@ -1090,6 +1225,120 @@ mod tests {
         assert!(files.contains(&"src/domain/song".into()));
         assert!(files.contains(&"src/domain/song.tsx".into()));
         assert!(files.contains(&"src/domain/song/index.mjs".into()));
+    }
+
+    #[test]
+    fn a_subpath_import_stands_for_what_the_imports_of_the_nearest_package_json_map() {
+        let path = |p: &str| Target::Path(p.to_string());
+        let scope = |root: &str, entries: Option<Vec<(&str, Target)>>| SubpathImports {
+            root: root.to_string(),
+            config: join(root, "package.json"),
+            entries: entries.map(|e| e.into_iter().map(|(k, t)| (k.to_string(), t)).collect()),
+        };
+        let aliases = Aliases {
+            imports: vec![
+                scope(
+                    "",
+                    Some(vec![
+                        ("#infra/*", path("./src/infrastructure/*")),
+                        ("#infra/db", path("./src/infrastructure/outbound/db.ts")),
+                        ("#helper", path("./libs/helper.ts")),
+                        ("#dep", path("lodash")),
+                        ("#fp/*", path("lodash/*")),
+                        ("#fs", path("node:fs")),
+                        ("#up", path("../outside.ts")),
+                        ("#rooted", path("/etc/x")),
+                        ("#loop", path("#helper")),
+                        ("#gone", Target::Nothing),
+                        ("#dots/*", path("./src/*")),
+                        ("#modules", path("./node_modules/x/index.js")),
+                        (
+                            "#env",
+                            Target::Conditions(vec![
+                                ("node".into(), path("./src/node.ts")),
+                                ("import".into(), path("./src/browser.ts")),
+                            ]),
+                        ),
+                    ]),
+                ),
+                scope(
+                    "packages/billing",
+                    Some(vec![("#infra/*", path("./src/infra/*"))]),
+                ),
+                scope("packages/plain", None),
+            ],
+            ..Aliases::default()
+        };
+        let at = |file: &str, specifier: &str| aliases.through_imports(file, specifier);
+        let to_path = |p: &str| Some(Through::Path(p.into()));
+        let to_package = |p: &str| Some(Through::Specifier(p.into()));
+        // A path in the package: the exact key before the pattern, the query left off, a condition of the three
+        assert_eq!(
+            at("src/domain/a.ts", "#infra/cache"),
+            to_path("src/infrastructure/cache")
+        );
+        assert_eq!(
+            at("src/domain/a.ts", "#infra/db"),
+            to_path("src/infrastructure/outbound/db.ts")
+        );
+        assert_eq!(
+            at("src/domain/a.ts", "#helper?raw"),
+            to_path("libs/helper.ts")
+        );
+        assert_eq!(at("src/domain/a.ts", "#env"), to_path("src/browser.ts"));
+        // A package, the match put in its subpath
+        assert_eq!(at("src/domain/a.ts", "#dep"), to_package("lodash"));
+        assert_eq!(at("src/domain/a.ts", "#fp/map"), to_package("lodash/map"));
+        // The nearest package.json decides: a unit's, and one with no imports, which ends the search
+        assert_eq!(
+            at("packages/billing/src/domain/a.ts", "#infra/db"),
+            to_path("packages/billing/src/infra/db")
+        );
+        assert!(
+            matches!(at("packages/plain/src/a.ts", "#infra/db"), Some(Through::Unmapped(why)) if why.contains("has no imports"))
+        );
+        // What Node refuses or does not map
+        for specifier in [
+            "#missing",
+            "#gone",
+            "#fs",
+            "#up",
+            "#rooted",
+            "#loop",
+            "#dots/../x",
+            "#dots/./x",
+            "#modules",
+        ] {
+            assert!(
+                matches!(at("src/domain/a.ts", specifier), Some(Through::Unmapped(_))),
+                "{specifier}"
+            );
+        }
+        // Not a subpath import
+        assert_eq!(at("src/domain/a.ts", "lodash"), None);
+        assert_eq!(at("src/domain/a.ts", "./a"), None);
+        // No package.json above the file
+        let none = Aliases::default();
+        assert!(matches!(
+            none.through_imports("src/a.ts", "#x"),
+            Some(Through::Unmapped(_))
+        ));
+    }
+
+    #[test]
+    fn an_export_leads_to_a_path_alone_where_an_import_may_lead_to_a_package() {
+        let target = Target::Any(vec![
+            Target::Path("lodash".into()),
+            Target::Path("./a/*.ts".into()),
+        ]);
+        assert_eq!(target.path("x"), Some("a/x.ts".into()));
+        assert_eq!(target.lead("x", true), Some(Lead::Package("lodash".into())));
+        for url in ["node:fs", "https://x", "data:text/javascript,"] {
+            assert!(is_url(url), "{url}");
+        }
+        for name in ["lodash", "@scope/pkg", "fs", "a/b:c", ":x", "1a:b"] {
+            assert!(!is_url(name), "{name}");
+        }
     }
 
     #[test]

@@ -6427,6 +6427,94 @@ fn a_rust_crate_of_a_layer_depends_on_a_crate_outside_crates_only_where_the_decl
 }
 
 #[test]
+fn a_subpath_import_is_judged_where_the_imports_of_package_json_take_it() {
+    let project = made("typescript", "none");
+    let r = project.path();
+    let manifest = |dependencies: &str| {
+        format!(
+            "{{ \"name\": \"app\", \"dependencies\": {{ {dependencies} }}, \"imports\": {{ \
+             \"#infra/*\": \"./src/infrastructure/outbound/*\", \"#helper\": \"./libs/helper.ts\", \
+             \"#dep\": \"lodash\", \"#fs\": \"fs\", \"#gone\": null }} }}\n"
+        )
+    };
+    plant(
+        r,
+        &[
+            ("package.json", &manifest("")),
+            (
+                "src/infrastructure/outbound/db.ts",
+                "export const db = 1;\n",
+            ),
+            ("libs/helper.ts", "export const help = 1;\n"),
+            (
+                "src/domain/x.ts",
+                "import { db } from '#infra/db';\nimport { help } from '#helper';\nexport const x = db + help;\n",
+            ),
+        ],
+    );
+    // A path: judged where it lands, as a relative import is, by the layer table and as code no check reads
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    for line in [
+        "  src/domain/x.ts:1: imports #infra/db (src/infrastructure/outbound/db), in infrastructure.outbound; domain \
+         imports no other layer",
+        "  libs: src/domain/x.ts:2 imports #helper; no check reads the code there",
+    ] {
+        assert!(said.contains(line), "{line}\n{said}");
+    }
+    // A package: an import of that package for the I/O of the inner layers, the packages domain may import and the
+    // manifest, which then uses what it lists
+    plant(
+        r,
+        &[
+            ("package.json", &manifest("\"lodash\": \"4.17.21\"")),
+            (
+                "src/domain/x.ts",
+                "import { readFileSync } from '#fs';\nimport map from '#dep';\nexport const x = [readFileSync, map];\n",
+            ),
+        ],
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains("uses `fs` (readFileSync), which does I/O"),
+        "{said}"
+    );
+    assert!(
+        said.contains("imports #dep, of the package lodash, which domain may not import"),
+        "{said}"
+    );
+    assert!(!said.contains("which no code imports"), "{said}");
+    // Not mapped: Node and tsc fail it, and no approval covers it
+    plant(
+        r,
+        &[(
+            "src/domain/x.ts",
+            "import a from '#gone';\nexport const x = a;\n",
+        )],
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains(
+            "  src/domain/x.ts:1: imports #gone, which the imports of package.json do not map to a path written ./... \
+             or to a package, so Node and tsc fail it and its layer cannot be judged"
+        ),
+        "{said}"
+    );
+    // A clean file
+    plant(
+        r,
+        &[
+            ("package.json", &manifest("")),
+            ("src/domain/x.ts", "export const x = 1;\n"),
+        ],
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+}
+
+#[test]
 fn a_typescript_import_of_code_outside_src_fails_until_the_declaration_lists_its_directory() {
     let project = made("typescript", "none");
     let r = project.path();

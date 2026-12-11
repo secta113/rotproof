@@ -14,8 +14,8 @@ use domain::crossing::{
     INDEX_SPELLED, LINKS_FOLLOWED, LOCKED, LOCKED_MOVES, LOCKED_REQUIREMENTS, MACOS_DROPPED,
     NESTED_CRATES_READ, NESTING_FAILS, ONION, OWN_NAME_JUDGED, PACKAGE_FILE_JUDGED, PIN_MATCHES,
     PORTS_MOVED, PRESENTATION, PRESENTATION_ADDED, RAW_TYPES_FAIL, RESOLUTION_FIRST, STRICTER,
-    STRICTER_RC4, TEXTS_ON_ONE_LINE, UI_NONE, UI_SPLIT, UNREAD_FAILS, UNSEEN_FAILS, WORK_LEFT,
-    WORK_STOPPED, crosses, old_paths, retired,
+    STRICTER_RC4, SUBPATH_IMPORTS, TEXTS_ON_ONE_LINE, UI_NONE, UI_SPLIT, UNREAD_FAILS,
+    UNSEEN_FAILS, WORK_LEFT, WORK_STOPPED, crosses, old_paths, retired,
 };
 use domain::declaration_upgrade::Fields;
 use domain::layers::{NO_UI, layout};
@@ -194,6 +194,14 @@ pub(super) fn moves(tree: &dyn Tree, declared: &Fields, from: &str, running: &st
         })
     {
         moves.push(format!("nesting: {NESTING_FAILS}"));
+    }
+    // Said to a TypeScript project, whether or not it writes such an import, as for the aliases
+    if crosses(STRICTER_RC4, from, running)
+        && projects
+            .iter()
+            .any(|project| project.stack == Some("typescript"))
+    {
+        moves.push(format!("subpath imports: {SUBPATH_IMPORTS}"));
     }
     // Said to a project whose tree holds a link, as the walk of the files meets it. A tree that cannot be walked is
     // told too: the line is short, and the check says what is wrong with the walk
@@ -772,9 +780,14 @@ mod tests {
                 .collect();
             assert_eq!(moved, said, "{stack}");
             // Said once: not by an upgrade that starts at the version or after it, which says what the next one asks
+            let mut next = vec![format!("nesting: {NESTING_FAILS}")];
+            if stack == "typescript" {
+                next.push(format!("subpath imports: {SUBPATH_IMPORTS}"));
+            }
             assert_eq!(
                 moves(&Fake::default(), &declared, STRICTER, "2.0.0"),
-                [format!("nesting: {NESTING_FAILS}")]
+                next,
+                "{stack}"
             );
             assert!(moves(&Fake::default(), &declared, "2.0.0-rc.2", "2.0.0-rc.2").is_empty());
         }
@@ -812,6 +825,37 @@ mod tests {
         assert!(nesting("stack = \"none\"\nareas = []\n", STRICTER, STRICTER_RC4).is_empty());
         assert!(nesting("areas = []\n", STRICTER, STRICTER_RC4).is_empty());
         assert!(NESTING_FAILS.contains(&format!("{} levels", domain::nesting::LIMIT)));
+    }
+
+    #[test]
+    fn crossing_the_version_that_resolves_subpath_imports_says_so_to_typescript_alone() {
+        let subpath = |declaration: &str, from: &str, running: &str| -> Vec<String> {
+            let declared = fields(declaration).unwrap();
+            moves(&Fake::default(), &declared, from, running)
+                .into_iter()
+                .filter(|said| said.starts_with("subpath imports: "))
+                .collect()
+        };
+        let typescript = "stack = \"typescript\"\nareas = []\n";
+        assert_eq!(
+            subpath(typescript, STRICTER, STRICTER_RC4),
+            [format!("subpath imports: {SUBPATH_IMPORTS}")]
+        );
+        assert!(subpath(typescript, STRICTER_RC4, "2.0.0").is_empty());
+        // A TypeScript part beside one of Python is told too, once
+        let parted = "areas = []\n\n[[part]]\nroot = \".\"\nstack = \"python\"\n\n[[part]]\nroot = \"ui\"\nstack = \"typescript\"\n";
+        assert_eq!(subpath(parted, STRICTER, STRICTER_RC4).len(), 1);
+        for other in ["python", "rust", "none"] {
+            assert!(
+                subpath(
+                    &format!("stack = \"{other}\"\nareas = []\n"),
+                    STRICTER,
+                    STRICTER_RC4
+                )
+                .is_empty(),
+                "{other}"
+            );
+        }
     }
 
     #[test]

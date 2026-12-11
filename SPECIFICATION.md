@@ -216,7 +216,9 @@ that has a declaration:
   finds none. Crossing 2.0.0-rc.4, which fails more of what passed before, it says the same way, to a project that has
   `docs/`: that a link is cut into its file and its fragment before it is decoded, so `%23` is part of a file's name
   and a link written `x.md%23how` fails; and, to a project with code, that a file whose code nests more than 50
-  levels deep fails, with the ways out, whether or not one is there. A declaration that names the field `ui`, as
+  levels deep fails, with the ways out, whether or not one is there; and, to a TypeScript project, that an import that
+  starts with `#` is resolved through the `imports` of the nearest `package.json` and judged where it lands, so one a
+  layer may not import fails, and so does one the `imports` do not map. A declaration that names the field `ui`, as
   one written before 2.0.0-rc.2 does, has it renamed `ui_design` first, on its line, with its value and comments kept
   (`renamed in .config/rotproof.toml: ui to ui_design`); until then `rotproof check` fails on the field it does not
   know, and says that `rotproof init` renames it. For a project that declares units and has no
@@ -1903,8 +1905,20 @@ entry can be told, is one.
   source it is built from; a target that lands outside every unit (build output that is not there yet) says nothing.
   A package with no `exports`, which takes the subpath as a path, is held to the same. A `package.json` that cannot be
   read as JSON, or whose `exports` is not a string, a list or a map, fails too, and a package with no `name` is no
-  package an import names. Limits: `imports` (`#name`) and a
-  condition other than the three are not read, and an import through a package whose `exports` point to build output
+  package an import names. A specifier that starts with `#` (a subpath import of Node) and that neither `paths` nor a
+  `baseUrl` takes resolves through the `imports` of the nearest `package.json` above the file, among those at the
+  roots of the units and at the project's root (one with no `imports` ends the search, as Node stops there), read as
+  `exports` is: an exact key, then the pattern with the longest prefix, and among conditions the first of `types`,
+  `import` and `default`. A target written `./...` is a path in that package, judged where it lands as a relative
+  path is; any other target that is no URL and does not start with `../` or `/` is a package's specifier
+  (`"#dep": "lodash"`), and the import is that package's, for the dependencies check, the I/O of the inner layers
+  (`"#fs": "fs"` is `fs`) and the packages an inner layer may import too. One the `imports` do not map (absent, `null`, no condition of the three, a path with an empty part,
+  `.`, `..` or `node_modules`), or with no `package.json` above it, fails as `src/domain/a.ts:1: imports #gone, which
+  the imports of package.json do not map to a path written ./... or to a package, so Node and tsc fail it and its
+  layer cannot be judged: map it in the imports of the package.json, or import the file by its relative path`, which
+  no approval covers; an `imports` that is not a map of names starting with `#` fails as an `exports` that cannot be
+  read does. Limits: a
+  condition other than the three is not read, and an import through a package whose `exports` point to build output
   outside every unit's path (`./dist/client.js`) is not judged. Any other import that lands outside every unit is code
   no check reads, which fails until the declaration lists it. The imports of a test (a file named
   `*.test.*` or `*.spec.*`, or in `__tests__/`: see "Tests") are not read: it is no code of a layer.
@@ -2155,8 +2169,10 @@ entry can be told, is one.
   placed as the direction check places it: a relative path, one from the root, an alias of `paths` and a module under
   a `baseUrl` are files of the project and need nothing; a specifier that starts with the `name` of another unit's
   `package.json` (`@shop/kernel/domain`, wherever it lands, or if its subpath is not exported) needs that package,
-  which the importing unit's manifest lists by that name (`"@shop/kernel": "workspace:*"`); `node:` names, a path, a
-  subpath import (`#name`), a scheme (`npm:`, `virtual:`) and a specifier written `@/...` or `~/...` (which the
+  which the importing unit's manifest lists by that name (`"@shop/kernel": "workspace:*"`); a subpath import
+  (`#name`) is what the `imports` of the nearest `package.json` map it to, a file of the project or a package's
+  specifier read as written there, and needs nothing where they map it to neither (the direction check fails it);
+  `node:` names, a path, a scheme (`npm:`, `virtual:`) and a specifier written `@/...` or `~/...` (which the
   direction check fails when no `paths` maps it) need nothing; any other specifier needs the package it
   names, without its subpath (`lodash/fp` is `lodash`, `@shop/kernel/utils` is `@shop/kernel`). A name Node reads as
   a builtin without `node:` (`fs`, `path/posix`, `buffer`) is Node's, unless the manifest lists a package of that

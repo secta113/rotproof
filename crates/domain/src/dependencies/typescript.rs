@@ -12,7 +12,7 @@ use crate::code::{scheme, without_query};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Specifier {
     /// A builtin of Node, or something that is no package: a URL scheme, a path, an alias such as `@/x`, a subpath
-    /// import (`#name`)
+    /// import (`#name`) that the caller could not read as a package's through the `imports` of a `package.json`
     Neither,
     /// A name Node reads as a builtin without `node:`, which is a package when the manifest lists one of that name
     Bare(String),

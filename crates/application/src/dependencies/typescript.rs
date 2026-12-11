@@ -10,9 +10,12 @@
 //!   nothing is needed;
 //! - **a unit's package**: a specifier that starts with the `name` of the `package.json` at another unit's root, which
 //!   the importer's manifest lists by that name (`"@shop/kernel": "workspace:*"`);
-//! - **a builtin of Node**, a path, a subpath import (`#name`) or a scheme: nothing is needed. A name Node reads as a
-//!   builtin without `node:` (`fs`, `buffer`) is a package when the manifest lists one of that name;
+//! - **a builtin of Node**, a path or a scheme: nothing is needed. A name Node reads as a builtin without `node:`
+//!   (`fs`, `buffer`) is a package when the manifest lists one of that name;
 //! - **a package**: `lodash/fp` is `lodash`, and `@shop/kernel/utils` is `@shop/kernel`.
+//!
+//! A subpath import (`#name`) is what the `imports` of the nearest `package.json` map it to: a file of the project, or
+//! a package, read as above by its name. One they do not map needs nothing: the direction check fails it.
 //!
 //! A unit whose root holds no `package.json` is not compared with one.
 
@@ -23,7 +26,7 @@ use super::{
     Ask, ManifestsRead, Needs, Use, by_manifest, holder, judge_manifest, listing, manifest_of,
     only_moving, read_listings, without_import,
 };
-use crate::code::lands;
+use crate::code::{lands, stands_for};
 use crate::direction::layer_files;
 use crate::direction::typescript::packages_beside;
 use crate::tree::{code_files, entry_files, read_code};
@@ -65,7 +68,11 @@ fn needs(
             .map_or(package.name.clone(), |unit| unit.name.clone());
         Needs::Unit(package.name.clone(), name)
     };
-    match lands(tree, aliases, path, from) {
+    let reach = lands(tree, aliases, path, from);
+    // A `#name` that the `imports` of a `package.json` map to a package is an import of that package, by its name
+    let named = stands_for(tree, aliases, path, from);
+    let from = named.as_deref().unwrap_or(from);
+    match reach {
         // What lands in a unit's directory through its name is its package; a path, an alias and a `baseUrl` land
         // there too, and are no package
         Reach::At(Some(target)) => match aliases.package_of(from) {
@@ -90,6 +97,8 @@ fn needs(
         Reach::Unlisted { .. } | Reach::Missing { .. } => aliases
             .package_of(from)
             .map_or(Needs::Nothing, |(package, _)| of(package)),
+        // A `#name` the `imports` do not map is the direction check's problem, and names no package
+        Reach::Unmapped { .. } => Needs::Nothing,
     }
 }
 
