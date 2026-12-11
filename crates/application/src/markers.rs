@@ -1,6 +1,7 @@
 //! The checks of the comments in the code, read from the tree: every code file walked and read, its comments found by
 //! the reader of its language, and judged by the rules in `domain` for markers (`markers.rs`) and for the comments
-//! that switch the type checker off (`suppressions.rs`), which read the same files. The nesting check
+//! that switch the type checker off (`suppressions.rs`), which read the same files, and, in Rust, for an `unsafe`
+//! that does not say why it is sound (`safety.rs`), which reads them whole. The nesting check
 //! (`nesting.rs`) judges those files too, by how deep each nests, which the same reader gives.
 
 use std::io;
@@ -25,11 +26,15 @@ pub struct Comments {
     pub weakened: Vec<String>,
     /// Every file that nests deeper than a person writes, at the line it goes past the limit (`domain::nesting`)
     pub deep: Vec<String>,
+    /// Every `unsafe` of a Rust file that does not say why it is sound, as `path:line: what it lacks` and the line
+    /// under it (`domain::safety`)
+    pub unsafe_unsaid: Vec<String>,
 }
 
 /// Every marker in a comment of the code of `declared`, and every comment that switches the type checker off or may
-/// make it check less; and every file that nests deeper than a person writes, which the same reading of each file
-/// gives. An error is a directory that could not be walked.
+/// make it check less; every `unsafe` of a Rust file that does not say why it is sound; and every file that nests
+/// deeper than a person writes, which the same reading of each file gives. An error is a directory that could not be
+/// walked.
 pub fn problems(
     tree: &dyn Tree,
     parsers: &dyn Parsers,
@@ -62,6 +67,11 @@ pub fn problems(
         found
             .deep
             .extend(domain::nesting::finding(&path, &source, deepest));
+        if layout.language == Language::Rust {
+            found
+                .unsafe_unsaid
+                .extend(domain::safety::in_file(&path, &source));
+        }
         for line in in_file(&path, &source, &comments, declared.todo_link) {
             found.markers.add(line);
         }

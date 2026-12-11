@@ -227,10 +227,11 @@ enum Command {
     /// nothing, fails on more entries than the count it was written with, and prints on every run how many entries
     /// remain. The file only shrinks: `rotproof baseline --prune` removes the entries that match nothing, lowers the
     /// count to the entries left, and never lets anything pass that failed before. Environment reads, comments that
-    /// switch the type checker off, strings written as HTML, markers, code nested deeper than a person writes and
-    /// missing dependencies are not frozen: they are fixed. Run it only when the user asked for it, never write the
-    /// baseline again and never raise its count, and say that you ran it. Exits 2 too when a file cannot be read or
-    /// written. `--prune` with no baseline file says there is nothing to prune, and exits 0.
+    /// switch the type checker off, strings written as HTML, markers, an `unsafe` that does not say why it is sound,
+    /// code nested deeper than a person writes and missing dependencies are not frozen: they are fixed. Run it only
+    /// when the user asked for it, never write the baseline again and never raise its count, and say that you ran it.
+    /// Exits 2 too when a file cannot be read or written. `--prune` with no baseline file says there is nothing to
+    /// prune, and exits 0.
     Baseline {
         /// Remove the entries that match no forbidden import, and lower the count
         #[arg(long)]
@@ -844,7 +845,8 @@ fn baseline(commands: &dyn Commands, root: &Path) -> Result<(), String> {
     );
     say!(
         "not frozen, so still to fix: reads of the environment, strings written as HTML, comments that switch the type \
-         checker off, markers, code nested deeper than a person writes and missing dependencies"
+         checker off, markers, an unsafe that does not say why it is sound, code nested deeper than a person writes and \
+         missing dependencies"
     );
     Ok(())
 }

@@ -47,6 +47,7 @@ pub mod readers;
 pub mod records;
 pub mod running;
 pub mod rust;
+pub mod safety;
 pub mod scaffold;
 pub mod schema;
 pub mod sentence;
