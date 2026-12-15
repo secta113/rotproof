@@ -8,6 +8,11 @@
 //! A line of code is counted by `domain::sizes`. The files are the ones the checks of what the program does read
 //! (`tree::program_files`): a test is none, and no file is counted twice. Nothing here fails: a file that cannot be
 //! read as UTF-8 is left out, as the checks that read it say.
+//!
+//! The shares of the files of each layer that import another (`UnitSizes::imports`) come from
+//! `domain::file_imports::shares`, counted by path on the files of the layer's own row that hold a line of code; in
+//! Rust the facts of each file are read here from the code the row counts, its tests blanked
+//! (`domain::file_imports::of_rust_file`). Without a `direction` they are `None`.
 
 use std::collections::BTreeSet;
 use std::io;

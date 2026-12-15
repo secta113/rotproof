@@ -13,6 +13,10 @@ pub const MIN_ROWS: usize = 10;
 /// is opened only when wanted, so the tables of modules, which grow with the code, are kept out of every session.
 pub const MAP_MD: &str = "MAP.md";
 
+/// The longest a row of a table of the map may be, in characters, with its `|`: a row says what a path or a module is
+/// and where to look, and what more there is to say is kept in its doc or in `SPECIFICATION.md`
+pub const MAX_ROW: usize = 200;
+
 /// The file whose base image names the toolchain version, from the root.
 pub const DOCKERFILE: &str = "Dockerfile";
 
@@ -189,6 +193,43 @@ pub fn map_problems(map: &Map, tracked: &[String]) -> Vec<String> {
         }
     }
     found
+}
+
+/// The rows of the map longer than [`MAX_ROW`]: in `AGENTS.md` those of its `## Map` section, in `MAP.md` every row.
+/// Without a limit the rows grew into a summary of the specification, 2,808 characters at the longest, and the map was
+/// read by no one as a map.
+pub fn wide_rows(agents_md: &str, map_md: &str) -> Vec<String> {
+    let mut in_map = false;
+    let agents = agents_md
+        .lines()
+        .enumerate()
+        .filter(|(_, line)| match line.strip_prefix("## ") {
+            Some(heading) => {
+                in_map = heading.trim() == "Map";
+                false
+            }
+            None => in_map,
+        });
+    let agents = agents.map(|(i, line)| ("AGENTS.md", i, line));
+    let map = map_md
+        .lines()
+        .enumerate()
+        .map(|(i, line)| (MAP_MD, i, line));
+    agents
+        .chain(map)
+        .filter(|(_, _, line)| line.trim_start().starts_with('|'))
+        .filter_map(|(file, i, line)| {
+            let width = line.chars().count();
+            (width > MAX_ROW).then(|| {
+                let name = line.split('`').nth(1).unwrap_or_default();
+                format!(
+                    "{file}:{}: the row of `{name}` is {width} characters, more than {MAX_ROW}: say what it is and \
+                     where to look, and keep the rest in its doc or in SPECIFICATION.md",
+                    i + 1
+                )
+            })
+        })
+        .collect()
 }
 
 /// Where the toolchain version differs between `rust-toolchain.toml`, the base image of the `Dockerfile` and the
@@ -583,6 +624,45 @@ The modules, as `AGENTS.md` names the paths.
         let found = map_problems(&map, &tracked(TREE));
         assert!(found[0].contains("AGENTS.md has 0 table rows"), "{found:?}");
         assert!(found[1].contains("MAP.md has 0 table rows"), "{found:?}");
+    }
+
+    /// A row of `width` characters for `name`, padded with `·`, two bytes in UTF-8, so a count of bytes would fail it
+    fn row(name: &str, width: usize) -> String {
+        let start = format!("| `{name}` | ");
+        let pad = width - start.chars().count() - 2;
+        format!("{start}{} |", "·".repeat(pad))
+    }
+
+    #[test]
+    fn a_row_of_the_limit_passes_and_one_longer_fails_in_either_file() {
+        let (fits, wide) = (row("a.toml", MAX_ROW), row("lib.rs", MAX_ROW + 1));
+        assert_eq!(fits.chars().count(), MAX_ROW);
+        let agents = AGENTS.replace("| `a.toml`, `b.toml` | Two files |", &fits);
+        let map = MAP.replace("| `lib.rs` | The library |", &wide);
+        let found = wide_rows(&agents, &map);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(
+            found[0].starts_with("MAP.md:8: the row of `lib.rs` is 201 characters, more than 200"),
+            "{found:?}"
+        );
+        let agents = AGENTS.replace(
+            "| `a.toml`, `b.toml` | Two files |",
+            &row("a.toml", MAX_ROW + 1),
+        );
+        let found = wide_rows(&agents, MAP);
+        assert!(
+            found[0].starts_with("AGENTS.md:8: the row of `a.toml`"),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn only_the_map_section_of_agents_is_held_to_the_limit() {
+        let agents = AGENTS.replace(
+            "- `not-a-path` is outside the map",
+            &format!("{}\n", row("elsewhere", MAX_ROW + 50)),
+        );
+        assert_eq!(wide_rows(&agents, MAP), Vec::<String>::new());
     }
 
     const TOOLCHAIN: &str = "[toolchain]\nchannel = \"1.98.1\"\n";

@@ -1,4 +1,6 @@
 //! The help text of the command line: what every help says after the commands, and what `rotproof new` and `check` say.
+//! The long help of `check` holds `{markers}`, which `cli.rs` fills in with the words the marker check fails on, and
+//! says that a project that declares parts is checked part by part, each finding naming its part.
 
 /// What every help says after the commands: how to start, where the rules are, and the exit codes. An agent with only
 /// the binary reads its way from here to a checked project.

@@ -1,4 +1,7 @@
 //! The lines `rotproof check` prints of the report besides its findings: the lists it keeps apart, and the warnings.
+//! The lists are the comments tied to an issue (whose heading and lines a CI step reads: the specification says it),
+//! the code that is moving, the imports of it and of `unchecked` by the inner layers, how the references between
+//! templates were read and how many files were read as tests; the warnings are grouped under their headings.
 
 use protocol::inbound::{LinkedTodo, Moving, MovingFile, Templates, TestFiles, Warning};
 

@@ -1,4 +1,7 @@
-//! The tree on the file system: [`Tree`] for a project's root directory.
+//! The tree on the file system: [`Tree`], [`Writer`] and [`Files`] for a project's root directory. `Tree::files`
+//! gives the paths in the byte order of the whole path, which a check does not sort again, and leaves out what the
+//! project's own `.gitignore` files exclude; `Tree::ignored` and `Tree::ignores` say whether they exclude a path, the
+//! second whether it is there or not. `Files::name` is the name of the root directory.
 
 use std::cell::RefCell;
 use std::collections::HashMap;

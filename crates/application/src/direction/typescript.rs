@@ -1,4 +1,9 @@
 //! The direction check of a TypeScript project, read from the tree.
+//!
+//! An import that lands in another part (also through the package of a unit of another part, by `packages_beside`,
+//! which the dependencies check asks too) is judged first, by `domain::direction::imports_part`. An import that lands
+//! on a test is forbidden, and the test's own imports are not read. An import that lands in a layer on a file the walk
+//! leaves out is a finding of `unseen` (`code::unseen_module`).
 
 use std::io;
 

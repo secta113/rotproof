@@ -1,4 +1,16 @@
 //! The direction check of a Rust project, read from the tree.
+//!
+//! The entry files of every unit are read through the first `Cargo.toml` with a `[package]` above them. For a crate
+//! that depends on a crate of another shared unit, the paths its `.rs` files write through it are the names it reads.
+//! For each crate of a layer, what its manifest lets its code name, and where each lands, is `Direction::crates`,
+//! which `rotproof sizes` reads the files by.
+//!
+//! A dependency whose path lands in another part is judged before the place it lands in, by
+//! `domain::direction::imports_part`, and is no name of a crate. One whose path lands in no unit and in no path of
+//! `unchecked` or `moving` is code no check reads, which fails (`domain::outside::Unread`, named by the crate's
+//! directory). A dependency by a path inside a layer's directory on a crate whose directory or manifest the walk leaves
+//! out (judged by the path the manifest writes where the crate is not there), and each `mod x;` of a file of a layer's
+//! crates (not under `#[cfg(test)]`) whose `x.rs` or `x/mod.rs` the walk leaves out, are findings of `unseen`.
 
 use std::collections::BTreeMap;
 use std::io;

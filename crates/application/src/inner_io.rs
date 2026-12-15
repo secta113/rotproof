@@ -5,6 +5,14 @@
 //!
 //! In Python and in Rust the net of method names leaves out the methods the project defines itself, which are read from
 //! every file of the project (a test, a file in `unchecked` too), not from the inner layers alone.
+//!
+//! A test is not judged: the files are those `tree::program_files` gives, which the environment check reads too (in
+//! Rust a crate's `src/` alone, the crates inside a layer's directory included, less the files of a `#[cfg(test)] mod
+//! x;`), listed in the order of the paths. In Python and TypeScript the packages each file imports are classified as
+//! the dependencies check classifies them (`dependencies::packages`: not a unit, the standard library or a module of
+//! the project) and judged by the allowlist of the file's layer or level and unit; what the list keeps that is gone is
+//! a problem. `of_files` asks the same functions of the files that are moving, to narrow the layers `rotproof check`
+//! offers a file to move to.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;

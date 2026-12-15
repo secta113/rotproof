@@ -180,8 +180,11 @@ fn tracked(root: &Path) -> Result<Vec<String>, String> {
 }
 
 fn map(root: &Path) -> Result<Vec<String>, String> {
-    let map = drift::read_map(&read(root, "AGENTS.md")?, &read(root, drift::MAP_MD)?);
-    Ok(drift::map_problems(&map, &tracked(root)?))
+    let (agents, map_md) = (read(root, "AGENTS.md")?, read(root, drift::MAP_MD)?);
+    let map = drift::read_map(&agents, &map_md);
+    let mut found = drift::map_problems(&map, &tracked(root)?);
+    found.extend(drift::wide_rows(&agents, &map_md));
+    Ok(found)
 }
 
 fn toolchain(root: &Path) -> Result<Vec<String>, String> {
