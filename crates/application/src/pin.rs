@@ -5,7 +5,8 @@
 //!
 //! A manifest of a unit is the one the dependencies check read, taken from what it read (`known`), so a run reads each
 //! once; the manifest at the root of a project that declares units, which is no unit's, is read here. A lock file is
-//! never read.
+//! never read. The workflow is `.github/workflows/ci.yml`, in every project that has it. `pins` is also what
+//! `rotproof init` asks whether the project pins anything.
 
 use std::collections::BTreeMap;
 use std::io;

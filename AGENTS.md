@@ -8,17 +8,17 @@ gives, how to start with it and what a version promises is in `README.md`.
 
 | Path | Content |
 |---|---|
-| `crates/` | The tool, one crate per layer, each with its modules (in `MAP.md`): `composition` (the one place that wires), `infrastructure` (the command line in `inbound`, the file system, git and the parsers in `outbound`), `application`, `protocol` (the input port and the output ports) and `domain` |
+| `crates/` | The tool, one crate per layer: `composition`, `infrastructure`, `application`, `protocol` and `domain`, each with its modules (in `MAP.md`) |
 | `src/` | The entry file of the root package `rotproof`, the binary named for what it ships: `main.rs` calls `composition` alone |
 | `tests/` | `cli.rs`: the tests that run the binary as a user runs it |
-| `layers/` | The layer definitions, built into the binary: `table.toml` (what the layers are, in every stack) and one layout per stack (`python.toml`, `typescript.toml`, `rust.toml`: where each layer lives, the files that make it, the files its toolchain needs at the root, and, in `python.toml` and `typescript.toml`, the manifest `rotproof create` writes at a unit's root; `python.toml` also names the template files and languages it reads in the `ui` of a project with screens, and `typescript.toml` the names that make a file a test: `*.test.*`, `*.spec.*` and the directory `__tests__`, and the packages an inner layer may import in every project: `react` in `presentation.models`) |
+| `layers/` | The layer definitions, built into the binary: `table.toml` (what the layers are, in every stack) and one layout per stack (`python.toml`, `typescript.toml`, `rust.toml`) |
 | `records/` | The records skeleton, built into the binary: `knowledge-rules.md` (the rules of `docs/knowledge/` Rotproof writes into every project) and `log.md` (the log `rotproof create` starts) |
-| `project/` | What Rotproof writes into a project outside `docs/`, built into the binary. Each file is named after the one it becomes, without a leading dot and with `.in` added, so no agent here reads a project's `AGENTS.md` as its own: the project's files at the top (`README.md.in`, `gitattributes.in`; no `AGENTS.md` or `CLAUDE.md`, which are the project's to write), `gitignore/` (one per stack), `pypi/` (for the stacks that install Rotproof from PyPI: the `pyproject.toml` that pins it in its `dev` group, and, for each tool of a lock file (`uv/`, `poetry/`, `pdm/`, `pip/`), the workflow and the README's instructions), `release/` (the workflow, which pins the version, and the README's instructions for the stacks that install it from the GitHub Release), `npm/` (the workflow and the README's instructions, with the pin the project adds to its own `package.json`, for the stacks that install it from npm), and `rotproof/` (what Rotproof generates in `.rotproof/`: the parts of `.rotproof/AGENTS.md`, the guide for each stack, what a project of parts is told once (`parts.md.in`), and `running.md.in`, the page on running Rotproof, the same for every project) |
-| `xtask/` | The CI entry point (`cargo xtask ci`), which also checks Rotproof's own layers with its library (`layers.rs`: the direction, that each crate lists only the crates its code names, the environment, the I/O of the inner layers, the markers and the reasons of `unsafe`), that every crate takes its dependencies from the workspace (`manifests.rs`), that `domain` calls no port (`pure.rs`) and the width of comment lines (`width.rs`), and `cargo xtask licenses`, which writes `THIRD-PARTY-LICENSES.txt` (`--check`: checks it) |
+| `project/` | What Rotproof writes into a project outside `docs/`, built into the binary: each file named for its target, no leading dot, `.in` added, so no agent here loads it |
+| `xtask/` | `cargo xtask ci`, with the checks of Rotproof's own layers, manifests, purity, comment width and map (`layers.rs` and the rest), and `cargo xtask licenses` |
 | `.cargo/` | The `cargo xtask` alias |
-| `.github/` | GitHub Actions: `ci.yml` runs `cargo xtask ci` in the container, and builds and installs the wheels on Linux and Windows and runs them through `smoke.sh`; `licenses.yml` checks `THIRD-PARTY-LICENSES.txt` with cargo-about; `release.yml` releases a pushed tag to PyPI, npm and GitHub Releases, after running each wheel and each npm package through `smoke.sh` and installing the assets as the CI of a rust or none project does (`project-ci.sh`) |
-| `npm/` | The npm packages, made by `release.yml` from the archives of a release with `pack.py`, which fills in the version from `Cargo.toml` and the description from `pyproject.toml`: `rotproof/` (the package a project installs, whose `bin/rotproof.js` runs the binary of its platform's package) and one directory per platform (`linux-x64/`, `win32-x64/`), named as Node names the platform, whose package holds the binary |
-| `Cargo.toml` | The root package `rotproof`, which depends on `composition` alone; the workspace of the crates, and the one place that names Rotproof's version (`[workspace.package]`: every crate takes it, and maturin takes the wheel version from it) and each dependency's version or path (`[workspace.dependencies]`: every crate takes them with `workspace = true`) |
+| `.github/` | GitHub Actions: `ci.yml` (CI in the container, the wheels through `smoke.sh`), `licenses.yml`, and `release.yml` (a pushed tag to PyPI, npm and GitHub Releases) |
+| `npm/` | The npm packages `release.yml` makes with `pack.py`: `rotproof/`, which runs the binary of its platform's package, and one per platform (`linux-x64/`, `win32-x64/`) |
+| `Cargo.toml` | The root package `rotproof` and the workspace: the one place that names Rotproof's version and each dependency's version or path |
 | `rust-toolchain.toml` | The one place that names the toolchain. The Dockerfile and CI install from it |
 | `Dockerfile`, `compose.yaml` | The development container: the Linux of CI, with the packaging tools and cargo-about |
 | `pyproject.toml` | The pip package: a wheel that carries only the binary and the licenses (maturin, `bindings = "bin"`, built from the root `Cargo.toml`) |
@@ -26,9 +26,9 @@ gives, how to start with it and what a version promises is in `README.md`.
 | `THIRD-PARTY-LICENSES.txt` | The licenses of every crate the binary links, which go with the binary: in the wheel next to Rotproof's own. Generated, never edited by hand |
 | `about.toml`, `about.hbs` | What cargo-about writes `THIRD-PARTY-LICENSES.txt` from: the licenses Rotproof may ship, and the file's template |
 | `README.md` | What Rotproof gives, how to install it, a tutorial, what a version promises, and how to build it. It is the page on PyPI and npm: every link in it to another file is a full URL |
-| `README.ja.md` | The README in Japanese, without the sections on development and the release. The English README is the one that holds when they differ. It names the hash of the README it was translated from, and `cargo xtask ci` fails once the README is another text (`xtask/src/drift.rs`): bring the Japanese text to it in the same commit, then write the hash the failure names. The hash says only that the README changed, so read the two against each other before pinning |
+| `README.ja.md` | The README in Japanese, without development and the release; the English one holds when they differ. It is pinned to the README by a hash (below) |
 | `MAP.md` | The modules of the code, one table for each directory of modules: where each part of Rotproof is |
-| `SPECIFICATION.md` | What Rotproof checks, keeps and writes, in full: the commands, the project's files, the layers, the records and every rule of `rotproof check`. The README links to its sections by full URL |
+| `SPECIFICATION.md` | What Rotproof checks, keeps and writes, in full: the commands, the project's files, the layers, the records and every rule of `rotproof check` |
 | `LICENSE-MIT`, `LICENSE-APACHE` | The license: MIT OR Apache-2.0 |
 
 Also tracked, as in most repositories: `.gitattributes`, `.gitignore`, `Cargo.lock`, `AGENTS.md`, and `CLAUDE.md`
@@ -57,9 +57,11 @@ table for each directory. Open it to find where something is.
 
 ## Rules for every change
 
-- **A module's row goes in its table in `MAP.md`, never in a module table here.** Every agent loads this file, so
-  the tables of modules, which grow with the code, are kept out of it. `cargo xtask ci` fails while a module tracked
-  is not in `MAP.md`, or one in it is not tracked, and while a module table is written here (`xtask/src/drift.rs`).
+- **A module's row goes in its table in `MAP.md`, never in a module table here, and a row of either map is at most
+  200 characters.** Every agent loads this file, so the tables of modules, which grow with the code, are kept out of
+  it; a row says what a path or a module is and where to look, and the rest is kept in the module's `//!` doc or in
+  `SPECIFICATION.md`. `cargo xtask ci` fails while a module tracked is not in `MAP.md`, or one in it is not tracked,
+  while a module table is written here, and on a longer row (`xtask/src/drift.rs`).
 - **A layer changes in `layers/`, not in code; a stack, in `layers/` and in three tables of code.** The table says
   what the layers are once; a layout says only where they live in one stack. A new stack is also named in `STACKS`
   (`crates/domain/src/layers.rs`, which builds its layout into the binary), in `GITIGNORE` with its file in
@@ -70,6 +72,10 @@ table for each directory. Open it to find where something is.
   names,** as Ruff and `ruff` are written. A sentence that starts with the command still writes it in backticks.
 - **Wrap a line that holds a comment at 120 characters.** rustfmt wraps code, not comments; `cargo xtask ci` fails on
   a longer one in any tracked `.rs` file (`xtask/src/width.rs`).
+- **Change `README.ja.md` with `README.md`.** It names the hash of the README it was translated from, and `cargo
+  xtask ci` fails once the README is another text (`xtask/src/drift.rs`): bring the Japanese text to it in the same
+  commit, then write the hash the failure names. The hash says only that the README changed, so read the two against
+  each other before pinning.
 - **Write what `rotproof check` checks, and what Rotproof keeps and writes, in `SPECIFICATION.md`, and link to it from
   the README with a full URL** (`https://github.com/secta113/rotproof/blob/main/...`): the README is the page on PyPI
   and npm, which take it as it is, so a relative link breaks there. A link inside the page (`#heading`) works on both.

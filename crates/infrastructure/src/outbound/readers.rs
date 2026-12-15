@@ -1,5 +1,6 @@
 //! The readers of code: [`Parsers`] with Ruff for Python, oxc for TypeScript and toml_edit for a `Cargo.toml`, and
-//! [`Remembering`], which reads a file once however many checks ask for it.
+//! [`Remembering`], which reads a file once however many checks ask for it: it gives a Python or TypeScript file the
+//! reading it was given before when the path and the text are the same. `Local` hands it out.
 
 use std::cell::RefCell;
 use std::collections::HashMap;

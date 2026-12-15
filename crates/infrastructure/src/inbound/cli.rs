@@ -6,6 +6,15 @@
 //! prints and how it exits are decided here. A command line that names `stop-hook` or `time-hook`, the hooks Rotproof
 //! wrote into a project's Claude Code settings before 1.0, says they are gone and exits 1; no command of that name
 //! is left.
+//!
+//! `rotproof check` prints, in this order: the approvals, one line for the baseline, the comments tied to an issue
+//! (a list of its own), what it says of the code on every run (`said_of_code`: the code that is moving, what the inner
+//! layers read outside the layers, how the templates were read, how many files were read as tests, the shares of the
+//! layers, the method net), the warnings, then the findings. The lines of the lists and the warnings are made in
+//! `lines.rs`, those of the shares in `sizes.rs`. In a project that declares parts, `said_of_code` runs for the
+//! project and once for each part of `Report::parts`, and each line that starts a block of a part is led by
+//! `part <root>: `. `rotproof create` and `rotproof init` ask whether the agent reads the guide, and exit 2 on it. The
+//! text after the commands and the long help of `check`, whose `{markers}` are filled in here, are in `help.rs`.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};

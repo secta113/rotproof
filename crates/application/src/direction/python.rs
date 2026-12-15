@@ -17,6 +17,9 @@
 //! An import by a `protocol.inbound` file of its own unit's `domain` is judged by the names it takes, as the reader
 //! says it was written (`Source::forms`), not by the table: a module and a glob take no name, and a name is judged by
 //! what the file of the module defines (`named_in`, `domain::vocabulary`). Every other import is judged by the table.
+//!
+//! A file is read as the module its path from the root of the project says (`Declared::in_project`, which every check
+//! that reads Python passes to the reader). An import that lands in the `tests/` directory fails.
 
 use std::collections::BTreeMap;
 use std::io;

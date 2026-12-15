@@ -1,7 +1,8 @@
 //! The approvals file, `.config/rotproof-approved.toml`, read from the tree and judged by the rules in `domain`, and
 //! `rotproof approve`: an entry added for a forbidden import, and the entries that match nothing removed.
 //!
-//! The reason and the name an entry carries are the command line's to give; these take them as they are.
+//! The reason and the name an entry carries are the command line's to give; these take them as they are. What the
+//! project forbids is what the checks of every part found.
 
 use std::io;
 

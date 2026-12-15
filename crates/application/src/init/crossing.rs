@@ -6,6 +6,16 @@
 //!
 //! What it says to a project that pins Rotproof needs the readers of the manifests, which the rest does not, so it is
 //! said apart ([`pinned`]), after the upgrade, as the document of the units is drafted.
+//!
+//! The words of each notice are constants of `domain::crossing`. Which of them applies is read from the tree and the
+//! declaration: a project with code is told what its checks now fail (that the `protocol` layer writes no raw type,
+//! that an import of code no check reads, or of a file inside a layer that no check reads, fails); a Python project,
+//! that `ignore-errors` after another option of a checker's comment fails; a Rust project, that the comments of the
+//! root package's `src/` are read for markers. From 2.0.0-rc.4 a project that has `docs/` is told that `%23` in a link
+//! is part of a file's name, a TypeScript project that a `#name` is resolved through the `imports` of the nearest
+//! `package.json` and judged, and a Rust project that an `unsafe` that does not say why it is sound fails. A project
+//! that pins Rotproof is told that a pin of another version than the one that runs fails, and that no binary is
+//! released for macOS.
 
 use crate::create::ui_in_tree;
 use crate::declaration::declared;

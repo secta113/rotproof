@@ -6,6 +6,19 @@
 //! The structure, the checks of the comments and the records each have a floor: when the scan finds nothing at all,
 //! it fails instead of passing with nothing checked. The checks of the environment, the I/O of the inner layers and
 //! the dependencies have none of their own.
+//!
+//! What each check found is printed under its heading. What the layer table forbids and the I/O of the inner layers
+//! are sorted together by the approvals, and what they leave by the baseline. The pin of Rotproof is read from the
+//! manifests the dependencies check read, and has no approval or baseline. The imports of code no check reads, and of
+//! a file inside a layer that no check reads, are findings under headings of their own, with no approval or baseline.
+//! The comments tied to an issue (`todo_link`), the imports of the inner layers of code outside the layers, how the
+//! references between templates were read and how many files were read as tests go into the report apart from the
+//! findings.
+//!
+//! In a project that declares parts, every check of the code runs on each part (`tree::per_view`) and names the part
+//! in its findings. What the repository has once is read and judged once: the approvals and the baseline, matched
+//! against what every part found; the list of who reads the shared units; the records; the guide, which is one text
+//! for the stacks of the parts (`domain::guide::guide_of`); and the pin in the workflow.
 
 use std::collections::BTreeMap;
 use std::io;
