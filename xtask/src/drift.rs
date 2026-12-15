@@ -5,8 +5,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use domain::markdown;
 
-/// Fewer table rows than this means the map's format changed and nothing was read, not that the repository shrank
+/// Fewer table rows than this in either file of the map means its format changed and nothing was read, not that the
+/// repository shrank
 pub const MIN_ROWS: usize = 10;
+
+/// The file of the map that holds the module tables, from the root. Every agent loads `AGENTS.md` by itself; this one
+/// is opened only when wanted, so the tables of modules, which grow with the code, are kept out of every session.
+pub const MAP_MD: &str = "MAP.md";
 
 /// The file whose base image names the toolchain version, from the root.
 pub const DOCKERFILE: &str = "Dockerfile";
@@ -14,16 +19,20 @@ pub const DOCKERFILE: &str = "Dockerfile";
 /// The CI workflow, from the root, whose container names the toolchain version.
 pub const CI_WORKFLOW: &str = ".github/workflows/ci.yml";
 
-/// The map in `AGENTS.md` (the `## Map` section).
+/// The map of the repository: the top-level paths in the `## Map` section of `AGENTS.md`, and the modules in `MAP.md`.
 #[derive(Debug, Default)]
 pub struct Map {
-    /// Top-level paths: the first column of the path table, and the names in the prose under it
+    /// Top-level paths: the first column of the path table of `AGENTS.md`, and the names in the prose under it
     pub paths: BTreeSet<String>,
-    /// Source directory -> its modules: the first column of each table whose header names a source directory (`src/`,
-    /// a crate's `crates/<name>/src/`, or a directory of modules below either, `src/domain/`)
+    /// Source directory -> its modules: the first column of each table of `MAP.md` whose header names a source
+    /// directory (`src/`, a crate's `crates/<name>/src/`, or a directory of modules below either, `src/domain/`)
     pub modules: BTreeMap<String, BTreeSet<String>>,
-    /// Table rows read, headers and separators excluded
-    pub rows: usize,
+    /// Table rows read in `AGENTS.md`, headers and separators excluded
+    pub path_rows: usize,
+    /// Table rows read in `MAP.md`, headers and separators excluded
+    pub module_rows: usize,
+    /// A table in the file it does not belong in: a module table in `AGENTS.md`, a table of paths in `MAP.md`
+    pub misplaced: Vec<String>,
 }
 
 fn backticked(s: &str) -> impl Iterator<Item = String> + '_ {
@@ -33,21 +42,21 @@ fn backticked(s: &str) -> impl Iterator<Item = String> + '_ {
         .map(|n| n.trim_end_matches('/').to_string())
 }
 
-pub fn read_map(agents_md: &str) -> Map {
-    let mut map = Map::default();
-    let (mut in_map, mut header) = (false, true);
-    let mut modules_table: Option<String> = None;
-    for line in agents_md.lines() {
-        if let Some(heading) = line.strip_prefix("## ") {
-            in_map = heading.trim() == "Map";
-            continue;
-        }
-        if !in_map {
-            continue;
-        }
+/// A table of the map: the source directory its header names, if any, and the names in the first column of its rows
+struct Table {
+    dir: Option<String>,
+    names: Vec<String>,
+    rows: usize,
+}
+
+/// The tables in `lines`, and the names in backticks in the lines outside them
+fn tables<'a>(lines: impl Iterator<Item = &'a str>) -> (Vec<Table>, Vec<String>) {
+    let (mut found, mut prose) = (Vec::<Table>::new(), Vec::new());
+    let mut header = true;
+    for line in lines {
         let Some(row) = line.trim_start().strip_prefix('|') else {
             header = true;
-            map.paths.extend(backticked(line));
+            prose.extend(backticked(line));
             continue;
         };
         let first = row.split('|').next().unwrap_or_default();
@@ -55,18 +64,57 @@ pub fn read_map(agents_md: &str) -> Map {
             continue;
         }
         if header {
-            modules_table = backticked(first).find(|n| is_source_dir(n));
+            let dir = backticked(first).find(|n| is_source_dir(n));
+            found.push(Table {
+                dir,
+                names: Vec::new(),
+                rows: 0,
+            });
             header = false;
             continue;
         }
-        map.rows += 1;
-        if let Some(dir) = &modules_table {
-            map.modules
-                .entry(dir.clone())
-                .or_default()
-                .extend(backticked(first));
-        } else {
-            map.paths.extend(backticked(first));
+        if let Some(table) = found.last_mut() {
+            table.rows += 1;
+            table.names.extend(backticked(first));
+        }
+    }
+    (found, prose)
+}
+
+/// The map, from the text of `AGENTS.md` (only its `## Map` section is read) and the text of `MAP.md` (all of it, its
+/// tables alone)
+pub fn read_map(agents_md: &str, map_md: &str) -> Map {
+    let mut map = Map::default();
+    let mut in_map = false;
+    let section = agents_md
+        .lines()
+        .filter(|line| match line.strip_prefix("## ") {
+            Some(heading) => {
+                in_map = heading.trim() == "Map";
+                false
+            }
+            None => in_map,
+        });
+    let (found, prose) = tables(section);
+    map.paths.extend(prose);
+    for table in found {
+        map.path_rows += table.rows;
+        match table.dir {
+            Some(dir) => map.misplaced.push(format!(
+                "the map in AGENTS.md has the module table of {dir}/: module tables go in {MAP_MD}"
+            )),
+            None => map.paths.extend(table.names),
+        }
+    }
+    let (found, _) = tables(map_md.lines());
+    for table in found {
+        map.module_rows += table.rows;
+        match table.dir {
+            Some(dir) => map.modules.entry(dir).or_default().extend(table.names),
+            None => map.misplaced.push(format!(
+                "{MAP_MD} has a table whose header names no directory of modules: the top-level paths go in the map \
+                 in AGENTS.md"
+            )),
         }
     }
     map
@@ -105,12 +153,17 @@ pub fn map_problems(map: &Map, tracked: &[String]) -> Vec<String> {
         }
     }
     let mut found = Vec::new();
-    if map.rows < MIN_ROWS {
-        found.push(format!(
-            "the map in AGENTS.md has {} table rows, fewer than {MIN_ROWS}: did its format change?",
-            map.rows
-        ));
+    for (file, rows) in [
+        ("the map in AGENTS.md", map.path_rows),
+        (MAP_MD, map.module_rows),
+    ] {
+        if rows < MIN_ROWS {
+            found.push(format!(
+                "{file} has {rows} table rows, fewer than {MIN_ROWS}: did its format change?"
+            ));
+        }
     }
+    found.extend(map.misplaced.iter().cloned());
     for p in top.difference(&map.paths) {
         found.push(format!("{p} is tracked but not in the map in AGENTS.md"));
     }
@@ -126,12 +179,12 @@ pub fn map_problems(map: &Map, tracked: &[String]) -> Vec<String> {
         );
         for m in tracked.difference(mapped) {
             found.push(format!(
-                "{dir}/{m} is tracked but not in the module table in AGENTS.md"
+                "{dir}/{m} is tracked but not in the module table in {MAP_MD}"
             ));
         }
         for m in mapped.difference(tracked) {
             found.push(format!(
-                "{dir}/{m} is in the module table in AGENTS.md but not tracked"
+                "{dir}/{m} is in the module table in {MAP_MD} but not tracked"
             ));
         }
     }
@@ -318,38 +371,58 @@ mod tests {
 | `src/` | The tool |
 | `a.toml`, `b.toml` | Two files |
 
-Also tracked: `c`.
-
-| Module of `src/` | Content |
-|---|---|
-| `main.rs` | The command line |
-| `lib.rs` | The library |
+Also tracked: `c`, and `MAP.md`.
 
 ## Rules
 
 - `not-a-path` is outside the map
 ";
 
+    const MAP: &str = "\
+# MAP.md
+
+The modules, as `AGENTS.md` names the paths.
+
+| Module of `src/` | Content |
+|---|---|
+| `main.rs` | The command line |
+| `lib.rs` | The library |
+";
+
     fn tracked(files: &[&str]) -> Vec<String> {
         files.iter().map(|f| f.to_string()).collect()
     }
 
-    fn problems(agents: &str, files: &[&str]) -> Vec<String> {
-        let map = read_map(agents);
+    fn problems(agents: &str, map: &str, files: &[&str]) -> Vec<String> {
+        let map = read_map(agents, map);
         map_problems(&map, &tracked(files))
             .into_iter()
             .filter(|p| !p.contains("table rows"))
             .collect()
     }
 
-    const TREE: &[&str] = &["src/main.rs", "src/lib.rs", "a.toml", "b.toml", "c"];
+    const TREE: &[&str] = &[
+        "src/main.rs",
+        "src/lib.rs",
+        "a.toml",
+        "b.toml",
+        "c",
+        "MAP.md",
+    ];
+
+    /// `MAP` with a table added at its end
+    fn map_with(table: &str) -> String {
+        format!("{MAP}\n{table}")
+    }
 
     #[test]
-    fn reads_both_tables_and_the_prose_of_the_map_only() {
-        let map = read_map(AGENTS);
+    fn reads_the_paths_from_agents_and_the_modules_from_the_map_only() {
+        let map = read_map(AGENTS, MAP);
         assert_eq!(
             map.paths,
-            ["a.toml", "b.toml", "c", "src"].map(String::from).into()
+            ["MAP.md", "a.toml", "b.toml", "c", "src"]
+                .map(String::from)
+                .into()
         );
         assert_eq!(
             map.modules,
@@ -358,17 +431,18 @@ Also tracked: `c`.
                 ["lib.rs", "main.rs"].map(String::from).into()
             )])
         );
-        assert_eq!(map.rows, 4);
+        assert_eq!((map.path_rows, map.module_rows), (2, 2));
+        assert!(map.misplaced.is_empty(), "{:?}", map.misplaced);
     }
 
     #[test]
     fn a_map_that_matches_the_tree_passes() {
-        assert_eq!(problems(AGENTS, TREE), Vec::<String>::new());
+        assert_eq!(problems(AGENTS, MAP, TREE), Vec::<String>::new());
     }
 
     #[test]
     fn a_tracked_path_missing_from_the_map_fails() {
-        let found = problems(AGENTS, &[TREE, &["Dockerfile"]].concat());
+        let found = problems(AGENTS, MAP, &[TREE, &["Dockerfile"]].concat());
         assert_eq!(
             found,
             ["Dockerfile is tracked but not in the map in AGENTS.md"]
@@ -377,7 +451,11 @@ Also tracked: `c`.
 
     #[test]
     fn a_row_for_a_path_that_is_gone_fails() {
-        let found = problems(AGENTS, &["src/main.rs", "src/lib.rs", "a.toml", "c"]);
+        let found = problems(
+            AGENTS,
+            MAP,
+            &["src/main.rs", "src/lib.rs", "a.toml", "c", "MAP.md"],
+        );
         assert_eq!(found, ["b.toml is in the map in AGENTS.md but not tracked"]);
     }
 
@@ -385,35 +463,43 @@ Also tracked: `c`.
     fn a_module_missing_from_the_table_fails_and_so_does_a_row_for_a_gone_module() {
         let found = problems(
             AGENTS,
-            &["src/main.rs", "src/new.rs", "a.toml", "b.toml", "c"],
+            MAP,
+            &[
+                "src/main.rs",
+                "src/new.rs",
+                "a.toml",
+                "b.toml",
+                "c",
+                "MAP.md",
+            ],
         );
         assert_eq!(
             found,
             [
-                "src/new.rs is tracked but not in the module table in AGENTS.md",
-                "src/lib.rs is in the module table in AGENTS.md but not tracked",
+                "src/new.rs is tracked but not in the module table in MAP.md",
+                "src/lib.rs is in the module table in MAP.md but not tracked",
             ]
         );
     }
 
     #[test]
     fn each_crate_has_a_module_table_of_its_own() {
+        let map = map_with(
+            "| Module of `crates/utils/src/` | Content |\n|---|---|\n| `lib.rs` | The parts |\n",
+        );
         let agents = AGENTS.replace(
-            "\n## Rules",
-            "\n| Module of `crates/utils/src/` | Content |\n|---|---|\n| `lib.rs` | The parts |\n\n## Rules",
-        )
-        .replace(
             "| `a.toml`, `b.toml` | Two files |",
             "| `a.toml`, `b.toml` | Two files |\n| `crates/` | The layers |",
         );
         let crates = &["crates/utils/src/lib.rs", "crates/utils/Cargo.toml"];
         assert_eq!(
-            problems(&agents, &[TREE, crates].concat()),
+            problems(&agents, &map, &[TREE, crates].concat()),
             Vec::<String>::new()
         );
         // A module of a crate is not a top-level path, and a crate without a table fails
         let found = problems(
             &agents,
+            &map,
             &[
                 TREE,
                 crates,
@@ -424,26 +510,26 @@ Also tracked: `c`.
         assert_eq!(
             found,
             [
-                "crates/domain/src/lib.rs is tracked but not in the module table in AGENTS.md",
-                "crates/utils/src/new.rs is tracked but not in the module table in AGENTS.md",
+                "crates/domain/src/lib.rs is tracked but not in the module table in MAP.md",
+                "crates/utils/src/new.rs is tracked but not in the module table in MAP.md",
             ]
         );
     }
 
     #[test]
     fn a_directory_of_modules_has_a_table_of_its_own() {
-        let agents = AGENTS.replace(
-            "\n## Rules",
-            "\n| Module of `src/domain/` | Content |\n|---|---|\n| `mod.rs` | The rules |\n\n## Rules",
+        let map = map_with(
+            "| Module of `src/domain/` | Content |\n|---|---|\n| `mod.rs` | The rules |\n",
         );
         let domain = &["src/domain/mod.rs"];
         assert_eq!(
-            problems(&agents, &[TREE, domain].concat()),
+            problems(AGENTS, &map, &[TREE, domain].concat()),
             Vec::<String>::new()
         );
         // Neither in the table of `src/` nor unchecked: deeper too, and in a crate
         let found = problems(
-            &agents,
+            AGENTS,
+            &map,
             &[
                 TREE,
                 domain,
@@ -459,18 +545,44 @@ Also tracked: `c`.
             found,
             [
                 "crates is tracked but not in the map in AGENTS.md",
-                "crates/utils/src/text/mod.rs is tracked but not in the module table in AGENTS.md",
-                "src/application/mod.rs is tracked but not in the module table in AGENTS.md",
-                "src/domain/tree.rs is tracked but not in the module table in AGENTS.md",
+                "crates/utils/src/text/mod.rs is tracked but not in the module table in MAP.md",
+                "src/application/mod.rs is tracked but not in the module table in MAP.md",
+                "src/domain/tree.rs is tracked but not in the module table in MAP.md",
             ]
         );
     }
 
     #[test]
-    fn a_map_read_as_empty_fails_by_its_floor() {
-        let map = read_map("# AGENTS.md\n\nNo map here.\n");
+    fn a_module_table_in_agents_fails_even_when_it_matches_the_tree() {
+        // AGENTS.md is loaded by every agent: a module table that grows back there fails, though the map is complete
+        let agents = AGENTS.replace(
+            "\n## Rules",
+            "\n| Module of `src/` | Content |\n|---|---|\n| `main.rs` | The command line |\n\n## Rules",
+        );
+        assert_eq!(
+            problems(&agents, MAP, TREE),
+            ["the map in AGENTS.md has the module table of src/: module tables go in MAP.md"]
+        );
+    }
+
+    #[test]
+    fn a_table_of_paths_in_the_map_file_fails() {
+        let map = map_with("| Path | Content |\n|---|---|\n| `d` | A path |\n");
+        assert_eq!(
+            problems(AGENTS, &map, TREE),
+            [
+                "MAP.md has a table whose header names no directory of modules: the top-level paths go in the map in \
+                 AGENTS.md"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_map_read_as_empty_fails_by_its_floor_in_each_file() {
+        let map = read_map("# AGENTS.md\n\nNo map here.\n", "# MAP.md\n");
         let found = map_problems(&map, &tracked(TREE));
-        assert!(found[0].contains("0 table rows"), "{found:?}");
+        assert!(found[0].contains("AGENTS.md has 0 table rows"), "{found:?}");
+        assert!(found[1].contains("MAP.md has 0 table rows"), "{found:?}");
     }
 
     const TOOLCHAIN: &str = "[toolchain]\nchannel = \"1.98.1\"\n";
