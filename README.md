@@ -563,7 +563,7 @@ The reference is [SPECIFICATION.md](https://github.com/secta113/rotproof/blob/ma
 ## Development
 
 `cargo xtask ci` runs format, lint and tests, the same checks as CI. It also fails when the map in `AGENTS.md`
-misses a tracked top-level path or a module of a crate in `crates/` (or names one that is gone), when
+misses a tracked top-level path, or `MAP.md` a module of a crate in `crates/` (or either names one that is gone), when
 `rust-toolchain.toml`, the `Dockerfile` and the CI workflow name different toolchain versions, and when
 `THIRD-PARTY-LICENSES.txt` does not list the crates the binary links (below), and when Rotproof's own crates break
 the rules of the Rust layout it keeps: a crate outside the layers, a dependency the table does not allow, I/O in

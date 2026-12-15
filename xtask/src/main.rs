@@ -180,7 +180,7 @@ fn tracked(root: &Path) -> Result<Vec<String>, String> {
 }
 
 fn map(root: &Path) -> Result<Vec<String>, String> {
-    let map = drift::read_map(&read(root, "AGENTS.md")?);
+    let map = drift::read_map(&read(root, "AGENTS.md")?, &read(root, drift::MAP_MD)?);
     Ok(drift::map_problems(&map, &tracked(root)?))
 }
 
@@ -432,7 +432,7 @@ fn main() -> ExitCode {
         .iter()
         .map(|(name, limit, args)| (*name, run(&cargo, name, *limit, args)))
         .collect();
-    results.push(check("Map (AGENTS.md)", map(root)));
+    results.push(check("Map (AGENTS.md, MAP.md)", map(root)));
     results.push(check("Toolchain version", toolchain(root)));
     results.push(check("Install version (README)", install_version(root)));
     results.push(check("Links (README)", doc_links(root)));
