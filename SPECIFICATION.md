@@ -250,7 +250,10 @@ that has a declaration:
   layer may not import fails, and so does one the `imports` do not map; and, to a TypeScript project, that each file a
   call of Vite's `import.meta.glob` matches is an import of the file that calls it, so one a layer may not import
   fails, and so do a pattern that matches no file, one whose alias no `paths` maps and a call not written in literals,
-  whether or not one is there; and, to a Rust project, that an `unsafe` that
+  whether or not one is there; and, to a TypeScript project that declares a part below the root, that a pattern or a
+  `base` of `import.meta.glob` that starts with `/` is read from the root of the part, as Vite reads it from its root,
+  so one written from the root of the repository (`/ui/src/*.ts` in the part `ui`) matches no file and fails, whether
+  or not one is there; and, to a Rust project, that an `unsafe` that
   does not say beside it why it is sound fails, whether or not one is there, and that `core::any::Any` is a raw type
   as `std::any::Any` is and a name `extern crate self as me;` binds is the crate, whether or not either is written; and,
   to a Python project, that the direction check and the dependencies check look a module up the same way, so one found
