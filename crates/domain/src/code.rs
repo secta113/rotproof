@@ -33,6 +33,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::glob::escaped;
 use crate::nesting::Deepest;
 use crate::paths::{inside, join, normalize, parent, within};
 
@@ -81,6 +82,9 @@ pub struct Source<I> {
     /// How deep the code nests, and where: the levels its tokens open, as `domain::nesting` counts them. Python's and
     /// TypeScript's readers give it
     pub deepest: Deepest,
+    /// Every call of Vite's `import.meta.glob`, with its line (from 1): what it asks for, or why it cannot be read.
+    /// TypeScript's reader gives them; the files they import are found in the tree (`crate::import_glob`)
+    pub globs: Vec<(usize, Result<GlobImport, String>)>,
 }
 
 impl<I> Default for Source<I> {
@@ -98,6 +102,7 @@ impl<I> Default for Source<I> {
             typing: Typing::default(),
             error: None,
             deepest: Deepest::default(),
+            globs: Vec::new(),
         }
     }
 }
@@ -410,6 +415,23 @@ pub struct Import {
     pub names: Vec<String>,
 }
 
+/// One call of Vite's `import.meta.glob`, as written: its patterns and the options that change what it imports. Every
+/// argument is a literal, or the call is not one of these but the reason it cannot be read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GlobImport {
+    /// The patterns, in the order written, each with its `!` when it leaves files out
+    pub patterns: Vec<String>,
+    /// `base`: the directory a pattern written `./` or `../` starts from, itself written `/`, `./` or `../`
+    pub base: Option<String>,
+    /// `caseSensitive`, `true` unless written `false`
+    pub case_sensitive: bool,
+    /// `exhaustive`: whether files in `node_modules` are matched too
+    pub exhaustive: bool,
+    /// The names each file is imported for, as [`Import::names`]: the export `import` names, `*` for an `eager`
+    /// call that names none (`import * as`), and none for a lazy one (`import("./x")`), which is the module
+    pub names: Vec<String>,
+}
+
 /// The module a file is, as parts: `ui/pages/home.py` is `ui.pages.home`, and `ui/pages/__init__.py` is `ui.pages`.
 pub fn module_parts(path: &str) -> Vec<String> {
     let mut parts: Vec<String> = path.split('/').map(String::from).collect();
@@ -718,12 +740,28 @@ impl Alias {
     /// The target `specifier` maps to, with what the `*` matched in place of the target's `*`; `None` when the
     /// pattern does not match it.
     pub fn mapped(&self, specifier: &str) -> Option<String> {
+        self.star(specifier)
+            .map(|star| self.target.replacen('*', star, 1))
+    }
+
+    /// The pattern of `import.meta.glob` that `pattern` maps to: the target with what the `*` matched in place of its
+    /// `*`, and the rest of the target, a path of the tree, escaped so that a pattern reads it as written
+    /// (`domain::glob::escaped`); `None` when the pattern of the alias does not match it.
+    fn mapped_pattern(&self, pattern: &str) -> Option<String> {
+        let star = self.star(pattern)?;
+        Some(match self.target.split_once('*') {
+            Some((before, after)) => format!("{}{star}{}", escaped(before), escaped(after)),
+            None => escaped(&self.target),
+        })
+    }
+
+    /// What the `*` of this alias matches in `specifier` ("" for an alias without one, which matches only itself);
+    /// `None` when it does not match.
+    fn star<'a>(&self, specifier: &'a str) -> Option<&'a str> {
         let rest = specifier.strip_prefix(&self.prefix)?;
         match &self.suffix {
-            None => rest.is_empty().then(|| self.target.clone()),
-            Some(suffix) => rest
-                .strip_suffix(suffix.as_str())
-                .map(|star| self.target.replacen('*', star, 1)),
+            None => rest.is_empty().then_some(rest),
+            Some(suffix) => rest.strip_suffix(suffix.as_str()),
         }
     }
 }
@@ -765,6 +803,24 @@ impl Aliases {
         self.unit_of(file)
             .is_some_and(|unit| mapped(&unit.paths, specifier).is_some())
             || mapped(&self.paths, specifier).is_some()
+    }
+
+    /// The pattern from the root an entry of `paths` maps the pattern of `import.meta.glob` `pattern` to for the file
+    /// at `file`, one of its unit's before one of the root's, the entry with the longest prefix as for an import
+    /// ([`Alias::mapped_pattern`]). The pattern is taken as written: a query is not cut from it, as `?` is a wildcard
+    /// there. `None` when no entry maps it, and `Some(None)` for a pattern above the root.
+    pub fn through_paths(&self, file: &str, pattern: &str) -> Option<Option<String>> {
+        let longest = |paths: &[Alias]| {
+            paths
+                .iter()
+                .filter_map(|alias| Some((alias.prefix.len(), alias.mapped_pattern(pattern)?)))
+                .max_by_key(|(length, _)| *length)
+                .map(|(_, target)| target)
+        };
+        self.unit_of(file)
+            .and_then(|unit| longest(&unit.paths))
+            .or_else(|| longest(&self.paths))
+            .map(|target| normalize(&target))
     }
 
     /// The aliases of the innermost unit whose root holds `file`.

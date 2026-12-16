@@ -11,7 +11,8 @@ use super::moving::Moving;
 use super::vocabulary::Landings;
 use super::{Direction, layer_files, misread};
 use crate::code::{
-    is_test_module, lands, module_candidates, module_file, names_code, stands_for, unseen_module,
+    globbed, is_test_module, lands, module_candidates, module_file, names_code, stands_for,
+    unseen_module,
 };
 use crate::tree::{Seen, entry_files, read_code, resolved};
 use domain::code::{Aliases, Reach, is_alias_spelling, is_source, without_extension};
@@ -38,7 +39,9 @@ use protocol::outbound::Tree;
 /// package's specifier, and is a problem where they do not map it, as an alias no `paths` maps is. What a
 /// `protocol.inbound` imports from the `domain` of its own unit is judged by the names the import takes and what the
 /// file it lands in defines (`domain::vocabulary`), a file being the first that can make the module that is there; a
-/// file that is not, or cannot be parsed, leaves the import to the table, which forbids it.
+/// file that is not, or cannot be parsed, leaves the import to the table, which forbids it. Each file a call of Vite's
+/// `import.meta.glob` matches is an import of it (`code::globbed`), and a call that cannot be read, a pattern whose
+/// alias no `paths` maps and a pattern that matches no file are problems.
 /// An `enum` in a file of a layer or the entry file is a finding of its own, wherever it is declared.
 pub(super) fn typescript<'a>(
     tree: &dyn Tree,
@@ -98,7 +101,13 @@ pub(super) fn typescript<'a>(
                 ));
             }
         }
-        for (line, import) in read.imports {
+        // Each file a call of `import.meta.glob` matches is an import of it, on the line of the call
+        let globbed = globbed(tree, &aliases, &path, &read.globs)?;
+        direction.problems.extend(globbed.problems);
+        let mut imports = read.imports;
+        imports.extend(globbed.imports);
+        imports.sort_by_key(|(line, _)| *line);
+        for (line, import) in imports {
             let specifier = import.specifier;
             let target = match lands(tree, &aliases, &path, &specifier) {
                 Reach::At(Some(target)) => resolved(tree, &target),
@@ -313,7 +322,11 @@ fn read_moving<'a>(
         let Some(source) = read_code(tree, &path, "imports", &mut Vec::new())? else {
             continue;
         };
-        for (_, import) in parsers.typescript(&source, &path).imports {
+        let read = parsers.typescript(&source, &path);
+        // What cannot be read of a call of `import.meta.glob` is no finding here, as no import here that cannot be
+        // resolved is
+        let globbed = globbed(tree, aliases, &path, &read.globs)?.imports;
+        for (_, import) in read.imports.into_iter().chain(globbed) {
             if let Reach::At(Some(target)) = lands(tree, aliases, &path, &import.specifier) {
                 let at = resolved(tree, &target);
                 moving.imports(
@@ -1370,6 +1383,102 @@ mod tests {
             found.problems[0].starts_with("packages/billing/src/domain/broken.ts"),
             "{:?}",
             found.problems
+        );
+    }
+
+    const APPLICATION: &str = "packages/billing/src/application";
+    const NOT_APPLICATION: &str = "in application; domain imports no other layer";
+
+    #[test]
+    fn each_file_a_glob_of_vite_matches_is_an_import_judged_as_one_written_by_hand() {
+        let a = format!("{BILLING}/a.ts");
+        let found = read(&[
+            (
+                &a,
+                "export const pages = import.meta.glob(['../application/*.ts', '!**/*.test.ts']);\n",
+            ),
+            ("packages/billing/src/application/use.ts", ""),
+            ("packages/billing/src/application/use.test.ts", ""),
+        ]);
+        assert!(found.problems.is_empty(), "{:?}", found.problems);
+        assert_eq!(
+            details(&found),
+            [
+                format!(
+                    "{a}:1: imports ../application/index.ts ({APPLICATION}/index.ts), {NOT_APPLICATION}"
+                ),
+                format!(
+                    "{a}:1: imports ../application/use.ts ({APPLICATION}/use.ts), {NOT_APPLICATION}"
+                ),
+            ]
+        );
+        // The same files, its own among them, from the root: the file that calls it is no import of its own
+        let found = read(&[(
+            &a,
+            "export const all = import.meta.glob('/packages/billing/src/domain/*.ts', { eager: true });\n",
+        )]);
+        assert!(found.problems.is_empty(), "{:?}", found.problems);
+        assert!(found.forbidden.is_empty());
+    }
+
+    #[test]
+    fn a_glob_of_vite_that_matches_nothing_cannot_be_read_or_has_an_alias_no_paths_maps_fails() {
+        let a = format!("{BILLING}/a.ts");
+        let found = read(&[(
+            &a,
+            "export const one = import.meta.glob('./pages/*.ts');\n\
+             export const two = import.meta.glob(`./${dir}/*.ts`);\n\
+             export const three = import.meta.glob('@/pages/*.ts');\n\
+             export const four = import.meta.glob('./a.*');\n",
+        )]);
+        assert!(found.forbidden.is_empty());
+        let problems: Vec<&str> = found.problems.iter().map(String::as_str).collect();
+        assert_eq!(problems.len(), 4, "{problems:?}");
+        assert!(problems[0].starts_with(&format!(
+            "{a}:1: imports through import.meta.glob ./pages/*.ts, which matches no file"
+        )));
+        assert!(problems[1].starts_with(&format!(
+            "{a}:2: imports through import.meta.glob what cannot be judged, as its patterns are no literal"
+        )));
+        assert!(problems[2].starts_with(&format!(
+            "{a}:3: imports through import.meta.glob @/pages/*.ts, which no compilerOptions.paths"
+        )));
+        // Its own file alone is no match
+        assert!(problems[3].starts_with(&format!(
+            "{a}:4: imports through import.meta.glob ./a.*, which matches no file"
+        )));
+    }
+
+    #[test]
+    fn a_glob_of_vite_through_an_alias_of_paths_and_into_code_no_check_reads_is_judged() {
+        let a = format!("{BILLING}/a.ts");
+        let found = read(&[
+            (
+                &a,
+                "export const one = import.meta.glob('@billing/application/*.ts');\n\
+                 export const two = import.meta.glob('/libs/*.ts', { query: '?raw', import: 'default' });\n",
+            ),
+            (
+                "tsconfig.json",
+                "{ \"compilerOptions\": { \"paths\": { \"@billing/*\": [\"./packages/billing/src/*\"] } } }",
+            ),
+            ("libs/helper.ts", ""),
+        ]);
+        assert!(found.problems.is_empty(), "{:?}", found.problems);
+        assert_eq!(
+            details(&found),
+            [format!(
+                "{a}:1: imports ../application/index.ts ({APPLICATION}/index.ts), {NOT_APPLICATION}"
+            )]
+        );
+        let unread: Vec<String> = found
+            .unread
+            .iter()
+            .map(|u| format!("{}:{} {} {}", u.file, u.line, u.import, u.target))
+            .collect();
+        assert_eq!(
+            unread,
+            [format!("{a}:2 ../../../../libs/helper.ts libs/helper.ts")]
         );
     }
 }

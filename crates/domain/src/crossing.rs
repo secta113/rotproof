@@ -247,6 +247,15 @@ pub const SUBPATH_IMPORTS: &str = "an import that starts with # is resolved thro
                                    `rotproof check` fails one a layer may not import, and one the imports do not map, \
                                    which Node and tsc fail too. Map it there, or import the file by its relative path";
 
+/// What crossing [`STRICTER_RC4`] asks of a TypeScript project: each file a call of Vite's `import.meta.glob` matches
+/// is an import of the file that calls it, where it passed every check unread.
+pub const GLOB_IMPORTS: &str = "each file a call of Vite's import.meta.glob matches is an import of the file that \
+                                calls it now, judged as an import of that file by its relative path is, where it \
+                                passed every check unread: `rotproof check` fails one a layer may not import, a \
+                                pattern that matches no file, one whose alias no compilerOptions.paths maps, and a \
+                                call whose patterns or options are not literals, which Rotproof cannot read. Fix the \
+                                pattern, map the alias in paths, or write the call in literals";
+
 /// What crossing [`STRICTER_RC4`] asks of a Rust project: every `unsafe` says beside it why it is sound.
 pub const UNSAFE_SAID: &str = "an unsafe block, an unsafe impl, an unsafe extern block or an unsafe attribute \
                                (#[unsafe(no_mangle)]) fails now without a `// SAFETY:` comment and the reason on the \

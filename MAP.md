@@ -52,6 +52,7 @@ a longer row (`xtask/src/drift.rs`).
 | `raw_html.rs` | Where a TypeScript or JavaScript file writes a string into the page as HTML, for `domain::raw_html`: a JSX attribute, an object key, an assigned property, a called method |
 | `typing.rs` | What a TypeScript file says of types, for `domain::raw_types`: each `any`, the parameters with no annotation, and the import each type reference takes; none from JavaScript |
 | `aliases.rs` | The aliases of the project: the `tsconfig*.json` files at its root (a part's root) and what they extend, read as JSON with comments; each `paths` entry is an alias |
+| `globs.rs` | A call of Vite's `import.meta.glob` as its arguments are written: the patterns and options, or why it cannot be read (not literals, an option Vite does not know) |
 | `dependencies.rs` | What a `package.json` lists as dependencies and its package's name: runtime, optional and development, each with its line and `Requirement` |
 | `packages.rs` | The packages of the units: each unit's `package.json` (`name`, `exports`, `types`, `main`) and the `imports` a `#name` resolves through, with what cannot be read |
 
@@ -112,6 +113,7 @@ a longer row (`xtask/src/drift.rs`).
 | `raw_types.rs` | The raw types that say "anything goes" (`typing.Any`, `any`, `std::any::Any`, a missing annotation) in the `protocol` layer: `in_python`, `in_typescript`, `in_rust`, `findings` |
 | `templates.rs` | The templates of a Python project with screens: the references one makes to another by a literal name, the template languages and versions read, and which a manifest leaves out |
 | `hook.rs` | The commands of the stop hook and the time hook Rotproof wrote into Claude Code's settings before, which `rotproof init` takes out |
+| `import_glob.rs` | Vite's `import.meta.glob`: where each pattern starts (`./`, `/`, `base`, `**`, an alias through `paths`), its dialect, and the import each file it matches makes |
 | `guide.rs` | The guide `.rotproof/AGENTS.md`, which `rotproof create` rewrites: the line to the running page, the layers and their table, the rules of units, the records; `guide_of` for parts |
 | `running.rs` | The page on running Rotproof, `.rotproof/running.md`, which `rotproof create` rewrites: how to upgrade and when to run which command, the same text for every project |
 | `pointer.rs` | Whether the project points its agent at the guide (`guide-pointer`): answered when `AGENTS.md` or `CLAUDE.md` names the guide's path, or `declined` does; the line to add |
@@ -123,6 +125,7 @@ a longer row (`xtask/src/drift.rs`).
 | `dependencies.rs` | The dependencies check: what a manifest lists against what the code imports (`Listing`, `Dep`, `Use`, `judge`, `judge_with_moving`); `dependencies/` names packages per language |
 | `readers.rs` | The list of who reads each shared unit, `.rotproof/readers.md`: `Read`, the text written from them, and `changes` between a list as written and what the code says now |
 | `structure.rs` | The structure check: the tree agrees with `.config/rotproof.toml`, either way, unit by unit when units are declared, from the paths it names and the code files it lists |
+| `glob.rs` | Patterns of paths matched against the paths of a project (`Globs`, `Dialect`, `Expansion`), with globset: the core of `import.meta.glob` and of the members of a workspace |
 | `frontmatter.rs` | Splitting a document into frontmatter and the sections of its body |
 | `markdown.rs` | What GitHub renders as text, headings and their anchors as GitHub computes them, and links |
 | `sentence.rs` | The first sentence of a paragraph, as the index shows it: the paragraph read as markdown reads it, in any language, with no sentence ending inside parentheses or inline code |
@@ -162,9 +165,10 @@ a longer row (`xtask/src/drift.rs`).
 | `commands.rs` | `protocol::inbound::Commands` implemented: each command opens the project at its root through the `Machine` `composition` passes in, and runs its use case |
 | `create.rs` | `rotproof create`: makes the layers, records skeleton, entry files and manifests a project lacks and completes the declaration; for an upgrade, the same without layers |
 | `tree.rs` | Reading a project's files through `Tree`: exact names, where an import lands (`Resolver`), the code of a layer that is no test (`program_files`), `Seen`, `Masked`, `per_view` |
-| `code.rs` | Where a TypeScript import lands (`paths`, `baseUrl`, `imports` of `package.json`, a unit's package), whether it lands on a test, and the file no check reads (`unseen_module`) |
+| `code.rs` | Where a TypeScript import lands (`paths`, `baseUrl`, `imports` of `package.json`, a unit's package), whether on a test, the file no check reads, and what `import.meta.glob` imports |
 | `declaration.rs` | Reading a project's `.config/rotproof.toml`, and the parts whose root is a file or lies in one (`file_roots`), said as the declaration's own reasons are |
 | `links.rs` | Whether a link in a record resolves, read from the tree: the file it names looked up and read |
+| `glob.rs` | Patterns of paths expanded over the tree: `expand` walks the bases of `domain::glob::Globs` and gives the files, or the directories that hold them, that the patterns match |
 | `follows.rs` | What a knowledge document follows, read from the tree and hashed as it is now, and the pin of `rotproof follows` |
 | `environment.rs` | The environment check, read from the tree: the code of every layer but `infrastructure` and the entry file, no test, read by the reader of its language and judged by `domain` |
 | `raw_html.rs` | The check of HTML written as a string, read from the tree: the code of every layer and entry file of a TypeScript project, no test; the one file `raw_html` names is approved by key |

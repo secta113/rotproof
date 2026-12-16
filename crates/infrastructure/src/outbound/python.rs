@@ -113,6 +113,7 @@ pub fn read(source: &str, path: &str) -> Source<Vec<String>> {
         typing: read.typing,
         error,
         deepest: deepest(&steps),
+        globs: Vec::new(),
     }
 }
 

@@ -15947,3 +15947,262 @@ fn a_python_relative_import_that_climbs_to_the_root_is_judged_and_one_out_of_it_
         );
     }
 }
+
+#[test]
+fn each_file_a_glob_of_vite_matches_is_judged_as_an_import_and_a_glob_that_cannot_be_judged_fails()
+{
+    let project = made("typescript", "none");
+    let r = project.path();
+    plant(
+        r,
+        &[
+            (
+                "src/infrastructure/outbound/db.ts",
+                "export const db = 1;\n",
+            ),
+            (
+                "src/infrastructure/outbound/db.test.ts",
+                "export const t = 1;\n",
+            ),
+            ("src/domain/song.ts", "export const song = 1;\n"),
+            ("libs/helper.ts", "export const help = 1;\n"),
+        ],
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+    // Each file it matches, but those it leaves out, is an import on the line of the call: the table, and code no check
+    // reads
+    plant(
+        r,
+        &[(
+            "src/domain/x.ts",
+            "export const stores = import.meta.glob(['../infrastructure/outbound/*.ts', '!**/*.test.ts']);\n\
+             export const raw = import.meta.glob('/libs/*.ts', { query: '?raw', import: 'default', eager: true });\n",
+        )],
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    for line in [
+        "  src/domain/x.ts:1: imports ../infrastructure/outbound/db.ts (src/infrastructure/outbound/db.ts), in \
+         infrastructure.outbound; domain imports no other layer",
+        "  libs: src/domain/x.ts:2 imports ../../libs/helper.ts; no check reads the code there",
+    ] {
+        assert!(said.contains(line), "{line}\n{said}");
+    }
+    assert!(!said.contains("db.test.ts"), "{said}");
+    // A pattern that matches no file, one whose alias no paths maps, and a call not written in literals: no approval
+    // covers them
+    plant(
+        r,
+        &[(
+            "src/domain/x.ts",
+            "export const a = import.meta.glob('./stores/*.ts');\n\
+             export const b = import.meta.glob('@/infrastructure/outbound/*.ts');\n\
+             export const c = import.meta.glob(`./${dir}/*.ts`);\n\
+             export const d = import.meta.glob('./*.ts', { lazy: true });\n",
+        )],
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    for line in [
+        "  src/domain/x.ts:1: imports through import.meta.glob ./stores/*.ts, which matches no file, so it imports \
+         nothing: fix a pattern its files moved away from, or take it out",
+        "  src/domain/x.ts:2: imports through import.meta.glob @/infrastructure/outbound/*.ts, which no \
+         compilerOptions.paths of a tsconfig*.json at the project's root or at the root of the file's unit maps, so its \
+         layer cannot be judged",
+        "  src/domain/x.ts:3: imports through import.meta.glob what cannot be judged, as its patterns are no literal \
+         string or array of literal strings, the only patterns Rotproof reads: write them as literals",
+        "  src/domain/x.ts:4: imports through import.meta.glob what cannot be judged, as its option lazy is none \
+         Rotproof knows",
+    ] {
+        assert!(said.contains(line), "{line}\n{said}");
+    }
+    // Through an alias that paths maps, it is judged where it lands
+    plant(
+        r,
+        &[
+            (
+                "tsconfig.json",
+                "{ \"compilerOptions\": { \"paths\": { \"@/*\": [\"./src/*\"] } } }\n",
+            ),
+            (
+                "src/domain/x.ts",
+                "export const a = import.meta.glob('@/infrastructure/outbound/d?.ts');\n",
+            ),
+        ],
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains(
+            "  src/domain/x.ts:1: imports ../infrastructure/outbound/db.ts (src/infrastructure/outbound/db.ts)"
+        ),
+        "{said}"
+    );
+    // What a layer may import passes
+    plant(
+        r,
+        &[
+            ("src/domain/x.ts", "export const x = 1;\n"),
+            (
+                "src/application/x.ts",
+                "export const songs = import.meta.glob('@/domain/*.ts', { import: 'song' });\n",
+            ),
+        ],
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+}
+
+#[test]
+fn a_glob_of_vite_is_read_in_javascript_through_casts_and_beside_a_directory_named_as_a_pattern() {
+    let project = made("typescript", "none");
+    let r = project.path();
+    plant(
+        r,
+        &[
+            (
+                "src/infrastructure/outbound/db.ts",
+                "export const db = 1;\n",
+            ),
+            // A directory named as a pattern reads (`[id]`), beside the file that calls it, as Vite reads it
+            (
+                "src/application/[id]/a.ts",
+                "export const all = import.meta.glob('./*.ts');\n",
+            ),
+            ("src/application/[id]/b.ts", "export const b = 1;\n"),
+        ],
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+    // Parentheses and TypeScript's casts around the callee or `import.meta`, and JavaScript files
+    let forms = [
+        (
+            "x.ts",
+            "(import.meta as any).glob('../infrastructure/outbound/d*.ts')",
+        ),
+        (
+            "x.ts",
+            "import.meta.glob!('../infrastructure/outbound/d*.ts')",
+        ),
+        (
+            "x.ts",
+            "(import.meta).glob('../infrastructure/outbound/d*.ts')",
+        ),
+        (
+            "x.ts",
+            "(import.meta.glob)('../infrastructure/outbound/d*.ts')",
+        ),
+        (
+            "x.ts",
+            "(<any>import.meta).glob('../infrastructure/outbound/d*.ts')",
+        ),
+        (
+            "x.js",
+            "import.meta.glob('../infrastructure/outbound/d*.ts')",
+        ),
+        (
+            "x.jsx",
+            "import.meta.glob('../infrastructure/outbound/d*.ts')",
+        ),
+        (
+            "x.mjs",
+            "import.meta.glob('../infrastructure/outbound/d*.ts')",
+        ),
+    ];
+    for (name, call) in forms {
+        let path = format!("src/domain/{name}");
+        plant(r, &[(&path, &format!("export const stores = {call};\n"))]);
+        let (code, said) = checked(r);
+        assert_eq!(code, Some(1), "{call}\n{said}");
+        let line = format!(
+            "  {path}:1: imports ../infrastructure/outbound/db.ts (src/infrastructure/outbound/db.ts), in \
+             infrastructure.outbound; domain imports no other layer"
+        );
+        assert!(said.contains(&line), "{call}\n{said}");
+        fs::remove_file(r.join(&path)).unwrap();
+    }
+    // A pattern that cannot be read as a glob
+    plant(
+        r,
+        &[(
+            "src/domain/x.ts",
+            "export const a = import.meta.glob('./[a.ts');\n",
+        )],
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains(
+            "  src/domain/x.ts:1: imports through import.meta.glob what cannot be judged, as its pattern ./[a.ts cannot \
+             be read as a glob ("
+        ),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_glob_of_vite_in_code_that_is_moving_says_where_it_may_go_and_one_into_another_part_fails() {
+    let project = made("typescript", "none");
+    let r = project.path();
+    let declaration = fs::read_to_string(r.join(".config/rotproof.toml")).unwrap();
+    plant(
+        r,
+        &[
+            (
+                ".config/rotproof.toml",
+                &declaration.replace("moving = []", "moving = [\"legacy\"]"),
+            ),
+            (
+                "src/infrastructure/outbound/db.ts",
+                "export const db = 1;\n",
+            ),
+            (
+                "legacy/stores.ts",
+                "export const stores = import.meta.glob('../src/infrastructure/outbound/*.ts');\n",
+            ),
+            (
+                "legacy/report.ts",
+                "export const all = import.meta.glob('./stores.ts');\n",
+            ),
+        ],
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+    // What a glob imports in the layers leaves only the layers that may import it, and a file a glob of another file
+    // that is moving imports waits for it
+    let stores = said
+        .lines()
+        .find(|line| line.trim_start().starts_with("legacy/stores.ts: "))
+        .unwrap_or_else(|| panic!("{said}"));
+    assert!(!stores.contains("any layer"), "{said}");
+    assert!(!stores.contains("domain"), "{said}");
+    assert!(!said.contains("legacy/report.ts: "), "{said}");
+    // Into another part: a part imports nothing of another part
+    let project = made("typescript", "none");
+    let repository = side_by_side(
+        project.path(),
+        &["src"],
+        ["apps/web", "apps/admin"],
+        "typescript",
+        "none",
+    );
+    let r = repository.path();
+    plant(
+        r,
+        &[
+            ("apps/admin/src/domain/x.ts", "export const x = 1;\n"),
+            (
+                "apps/web/src/domain/a.ts",
+                "export const all = import.meta.glob('../../../admin/src/domain/*.ts');\n",
+            ),
+        ],
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    let line = format!(
+        "  part apps/web: apps/web/src/domain/a.ts:1: imports ../../../admin/src/domain/x.ts \
+         (apps/admin/src/domain/x.ts), in part apps/admin: {NOT_OF_ANOTHER}"
+    );
+    assert!(said.contains(&line), "{said}");
+}

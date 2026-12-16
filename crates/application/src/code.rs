@@ -1,10 +1,14 @@
 //! Where a TypeScript import lands, the tree asked whether a module is under a `baseUrl`, and whether the module is a
-//! test.
+//! test; and the files a call of Vite's `import.meta.glob` imports, found in the tree ([`globbed`]).
 
 use std::io;
 
+use crate::glob::{Entries, expand};
 use crate::tree::Seen;
-use domain::code::{Aliases, Reach, SpecifierLanding, Through, is_source, module_files};
+use domain::code::{
+    Aliases, GlobImport, Import, Reach, SpecifierLanding, Through, is_source, module_files,
+};
+use domain::import_glob::{Unresolved, resolved, specifier};
 use domain::layers::Layout;
 use domain::outside::Why;
 use domain::paths::file_name;
@@ -18,6 +22,76 @@ const SOURCE_OF: [(&str, &[&str]); 4] = [
     (".mjs", &[".mts", ".d.mts"]),
     (".cjs", &[".cts", ".d.cts"]),
 ];
+
+/// The imports the calls of `import.meta.glob` in the file at `path` make, and what the direction check fails of them.
+#[derive(Debug, Default)]
+pub struct Globbed {
+    /// An import of each file a call matches, on the line of the call, by its relative path from the file
+    /// (`domain::import_glob::specifier`), so that it is judged as an import of that file written by hand is
+    pub imports: Vec<(usize, Import)>,
+    /// A call that cannot be read, a pattern whose alias no `paths` maps, and a pattern that matches no file
+    pub problems: Vec<String>,
+}
+
+/// What the calls `globs` of `import.meta.glob` in the file at `path` import: each pattern read as Vite reads it
+/// (`domain::import_glob`), the alias through `aliases`, and matched against the files of the tree.
+pub fn globbed(
+    tree: &dyn Tree,
+    aliases: &Aliases,
+    path: &str,
+    globs: &[(usize, Result<GlobImport, String>)],
+) -> io::Result<Globbed> {
+    let mut globbed = Globbed::default();
+    for (line, call) in globs {
+        let unreadable = |why: &str| {
+            format!(
+                "{path}:{line}: imports through import.meta.glob what cannot be judged, as its {why}"
+            )
+        };
+        let call = match call {
+            Ok(call) => call,
+            Err(why) => {
+                globbed.problems.push(unreadable(why));
+                continue;
+            }
+        };
+        let expanding = match resolved(call, path, aliases) {
+            Ok(expanding) => expanding,
+            Err(Unresolved::Unreadable(why)) => {
+                globbed.problems.push(unreadable(&why));
+                continue;
+            }
+            Err(Unresolved::Unmapped(pattern)) => {
+                globbed.problems.push(format!(
+                    "{path}:{line}: imports through import.meta.glob {pattern}, which no compilerOptions.paths of a \
+                     tsconfig*.json at the project's root or at the root of the file's unit maps, so its layer cannot \
+                     be judged: map it in paths, which tsc reads where it does not read the bundler's alias, or write \
+                     the pattern from the file (./) or from the root (/)"
+                ));
+                continue;
+            }
+        };
+        let expansion = expand(tree, &expanding.globs, Entries::Files, &[path])?;
+        for unmatched in expansion.unmatched {
+            let pattern = &expanding.written[unmatched];
+            globbed.problems.push(format!(
+                "{path}:{line}: imports through import.meta.glob {pattern}, which matches no file, so it imports \
+                 nothing: fix a pattern its files moved away from, or take it out (a file git ignores, one under a \
+                 name that starts with a dot and, unless exhaustive is true, one in node_modules are matched by none)"
+            ));
+        }
+        for matched in expansion.matched {
+            globbed.imports.push((
+                *line,
+                Import {
+                    specifier: specifier(path, &matched),
+                    names: call.names.clone(),
+                },
+            ));
+        }
+    }
+    Ok(globbed)
+}
 
 /// Where `specifier`, imported by the file at `file` (from the root), lands: through `paths`, then a `baseUrl` where a
 /// module is, then, for a `#name`, the `imports` of the nearest `package.json`, then the package of a unit, as tsc

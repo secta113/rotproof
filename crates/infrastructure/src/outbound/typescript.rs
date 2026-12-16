@@ -3,7 +3,8 @@
 //!
 //! - **What a file imports** (here): `import` (`import type` too), `export ... from`, `import("...")`,
 //!   `import.meta.resolve("...")` and `require("...")` with a literal string, `import x = require("...")`, and
-//!   `import("...")` in a type. A specifier built at run time is not seen.
+//!   `import("...")` in a type. A specifier built at run time is not seen. A call of Vite's `import.meta.glob` is read
+//!   apart (`globs.rs`), as its patterns name files only the tree can list.
 //! - **Its comments** (here), `//` and `/* */`. JSX text is not a comment.
 //! - **How deep it nests** (here, for `domain::nesting`), from the tokens oxc collects as it parses: a bracket is a
 //!   level, and the parser tells it from one in a string, a template's text or a regular expression.
@@ -29,6 +30,7 @@
 
 mod aliases;
 pub mod dependencies;
+mod globs;
 mod outline;
 mod packages;
 mod raw_html;
@@ -51,7 +53,7 @@ use oxc_span::SourceType;
 
 use std::io;
 
-use domain::code::{Aliases, Import, Source};
+use domain::code::{Aliases, GlobImport, Import, Source};
 use domain::nesting::{Step, deepest};
 use domain::text::line_of;
 use protocol::outbound::Tree;
@@ -82,6 +84,7 @@ pub fn read(source: &str, path: &str) -> Source<Import> {
         source,
         scoping,
         found: Vec::new(),
+        globs: Vec::new(),
     };
     imports.visit_program(&parsed.program);
     let comments = parsed
@@ -108,6 +111,7 @@ pub fn read(source: &str, path: &str) -> Source<Import> {
         ),
         error: first_error(source, &parsed),
         deepest: deepest(&steps(&parsed)),
+        globs: imports.globs,
         ..Source::default()
     }
 }
@@ -117,6 +121,8 @@ struct Imports<'s> {
     /// The scopes of the file, which say whether `require` is the global one
     scoping: &'s Scoping,
     found: Vec<(usize, Import)>,
+    /// Every call of `import.meta.glob`, or why it cannot be read
+    globs: Vec<(usize, Result<GlobImport, String>)>,
 }
 
 impl Imports<'_> {
@@ -186,6 +192,10 @@ impl<'a> Visit<'a> for Imports<'_> {
                 if member.property.name == "resolve" && matches!(member.object, Expression::ImportMeta(_)));
         if names_a_module && let Some(specifier) = module_argument(&it.arguments) {
             self.add(it.span.start, specifier);
+        }
+        if globs::is_glob(&it.callee) {
+            let line = line_of(self.source, it.span.start as usize);
+            self.globs.push((line, globs::read(&it.arguments)));
         }
         walk::walk_call_expression(self, it);
     }

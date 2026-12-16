@@ -13,22 +13,22 @@
 //! that `ignore-errors` after another option of a checker's comment fails; a Rust project, that the comments of the
 //! root package's `src/` are read for markers. From 2.0.0-rc.4 a project that has `docs/` is told that `%23` in a link
 //! is part of a file's name, a TypeScript project that a `#name` is resolved through the `imports` of the nearest
-//! `package.json` and judged, and a Rust project that an `unsafe` that does not say why it is sound fails, that
-//! `core::any::Any` is a raw type and that a name `extern crate self` binds is the crate; a project with knowledge
-//! documents, that a day of `verified` to come and a key of `follows` naming a directory with no code fail. A project
-//! that pins Rotproof is told that a pin of another version than the one that runs fails, and that no binary is
-//! released for macOS.
+//! `package.json` and judged and that each file a call of `import.meta.glob` matches is an import, and a Rust project
+//! that an `unsafe` that does not say why it is sound fails, that `core::any::Any` is a raw type and that a name
+//! `extern crate self` binds is the crate; a project with knowledge documents, that a day of `verified` to come and a
+//! key of `follows` naming a directory with no code fail. A project that pins Rotproof is told that a pin of another
+//! version than the one that runs fails, and that no binary is released for macOS.
 
 use crate::create::ui_in_tree;
 use crate::declaration::declared;
 use domain::crossing::{
-    ALIASES_READ, DAYS_WRITTEN, ENCODED_HASH, ENTRY_COMMENTS_READ, IGNORE_AFTER_OPTION,
-    INDEX_SPELLED, KNOWLEDGE_RC4, LINKS_FOLLOWED, LINKS_OUT, LOCKED, LOCKED_MOVES,
-    LOCKED_REQUIREMENTS, MACOS_DROPPED, NESTED_CRATES_READ, NESTING_FAILS, ONION, OWN_NAME_JUDGED,
-    PACKAGE_FILE_JUDGED, PIN_MATCHES, PORTS_MOVED, PRESENTATION, PRESENTATION_ADDED, PYTHON_LOOKUP,
-    RAW_TYPES_FAIL, RESOLUTION_FIRST, RUST_RC4, STRICTER, STRICTER_RC4, SUBPATH_IMPORTS,
-    TEXTS_ON_ONE_LINE, UI_NONE, UI_SPLIT, UNREAD_FAILS, UNSAFE_SAID, UNSEEN_FAILS, WORK_LEFT,
-    WORK_STOPPED, crosses, old_paths, retired,
+    ALIASES_READ, DAYS_WRITTEN, ENCODED_HASH, ENTRY_COMMENTS_READ, GLOB_IMPORTS,
+    IGNORE_AFTER_OPTION, INDEX_SPELLED, KNOWLEDGE_RC4, LINKS_FOLLOWED, LINKS_OUT, LOCKED,
+    LOCKED_MOVES, LOCKED_REQUIREMENTS, MACOS_DROPPED, NESTED_CRATES_READ, NESTING_FAILS, ONION,
+    OWN_NAME_JUDGED, PACKAGE_FILE_JUDGED, PIN_MATCHES, PORTS_MOVED, PRESENTATION,
+    PRESENTATION_ADDED, PYTHON_LOOKUP, RAW_TYPES_FAIL, RESOLUTION_FIRST, RUST_RC4, STRICTER,
+    STRICTER_RC4, SUBPATH_IMPORTS, TEXTS_ON_ONE_LINE, UI_NONE, UI_SPLIT, UNREAD_FAILS, UNSAFE_SAID,
+    UNSEEN_FAILS, WORK_LEFT, WORK_STOPPED, crosses, old_paths, retired,
 };
 use domain::declaration_upgrade::Fields;
 use domain::layers::{NO_UI, layout};
@@ -215,6 +215,15 @@ pub(super) fn moves(tree: &dyn Tree, declared: &Fields, from: &str, running: &st
             .any(|project| project.stack == Some("typescript"))
     {
         moves.push(format!("subpath imports: {SUBPATH_IMPORTS}"));
+    }
+    // Said to a TypeScript project, whether or not it calls `import.meta.glob`: no code is read here, as `rotproof
+    // check` names each
+    if crosses(STRICTER_RC4, from, running)
+        && projects
+            .iter()
+            .any(|project| project.stack == Some("typescript"))
+    {
+        moves.push(format!("import.meta.glob: {GLOB_IMPORTS}"));
     }
     // Said to a Rust project, whether or not it writes `unsafe`: no code is read here, as `rotproof check` names each
     if crosses(STRICTER_RC4, from, running)
@@ -854,6 +863,7 @@ mod tests {
             let mut next = vec![format!("nesting: {NESTING_FAILS}")];
             if stack == "typescript" {
                 next.push(format!("subpath imports: {SUBPATH_IMPORTS}"));
+                next.push(format!("import.meta.glob: {GLOB_IMPORTS}"));
             }
             if stack == "rust" {
                 next.push(format!("unsafe: {UNSAFE_SAID}"));
@@ -931,6 +941,30 @@ mod tests {
                     STRICTER_RC4
                 )
                 .is_empty(),
+                "{other}"
+            );
+        }
+    }
+
+    #[test]
+    fn crossing_the_version_that_reads_the_globs_of_vite_says_so_to_typescript_alone() {
+        let said = |declaration: &str, from: &str, running: &str| -> Vec<String> {
+            let declared = fields(declaration).unwrap();
+            moves(&Fake::default(), &declared, from, running)
+                .into_iter()
+                .filter(|said| said.starts_with("import.meta.glob: "))
+                .collect()
+        };
+        let typescript = "stack = \"typescript\"\nareas = []\n";
+        assert_eq!(
+            said(typescript, STRICTER, STRICTER_RC4),
+            [format!("import.meta.glob: {GLOB_IMPORTS}")]
+        );
+        assert!(said(typescript, STRICTER_RC4, "2.0.0").is_empty());
+        for other in ["python", "rust", "none"] {
+            let declaration = format!("stack = \"{other}\"\nareas = []\n");
+            assert!(
+                said(&declaration, STRICTER, STRICTER_RC4).is_empty(),
                 "{other}"
             );
         }
