@@ -11,7 +11,7 @@ use domain::code::{
 use domain::import_glob::{Unresolved, resolved, specifier};
 use domain::layers::Layout;
 use domain::outside::Why;
-use domain::paths::file_name;
+use domain::paths::{file_name, join};
 use protocol::outbound::Tree;
 
 /// The declaration and the TypeScript source an import of a `.js` file stands for, which a project that writes `.js` in
@@ -27,14 +27,19 @@ const SOURCE_OF: [(&str, &[&str]); 4] = [
 #[derive(Debug, Default)]
 pub struct Globbed {
     /// An import of each file a call matches, on the line of the call, by its relative path from the file
-    /// (`domain::import_glob::specifier`), so that it is judged as an import of that file written by hand is
+    /// (`domain::import_glob::specifier`), so that it is judged as an import of that file written by hand is; and one
+    /// of the place a pattern that matches no file starts from, when git ignores it
     pub imports: Vec<(usize, Import)>,
     /// A call that cannot be read, a pattern whose alias no `paths` maps, and a pattern that matches no file
     pub problems: Vec<String>,
 }
 
 /// What the calls `globs` of `import.meta.glob` in the file at `path` import: each pattern read as Vite reads it
-/// (`domain::import_glob`), the alias through `aliases`, and matched against the files of the tree.
+/// (`domain::import_glob`), the alias through `aliases`, and matched against the files of the tree. A pattern that
+/// matches no file imports the place it starts from when the project's `.gitignore` files leave that out
+/// (`Tree::ignores`, which answers whether the place is there or not) and its last part names code
+/// (`domain::import_glob::names_code`: not `*.svg`, which is judged as an import of such a file is, not at all), and
+/// fails when they do not leave it out.
 pub fn globbed(
     tree: &dyn Tree,
     aliases: &Aliases,
@@ -72,7 +77,35 @@ pub fn globbed(
             }
         };
         let expansion = expand(tree, &expanding.globs, Entries::Files, &[path])?;
+        // A pattern that starts in what git ignores (code a build generates) matches no file on a fresh checkout, and
+        // as many once it is built, as the walk yields none of it: it is an import of where it starts, written by hand,
+        // so that `unchecked` lists it and a layer cannot hold it unread, as for any import of that code. Once for each
+        // place, whatever the number of patterns that start there. One that names no code (`*.svg`) is judged as an
+        // import of such a file is: not at all
+        let mut ignored: Vec<&str> = Vec::new();
         for unmatched in expansion.unmatched {
+            let start = &expanding.starts[unmatched];
+            if !start.at.is_empty() && tree.ignores(&start.at) {
+                if start.code && !ignored.contains(&start.at.as_str()) {
+                    ignored.push(&start.at);
+                    // A directory whose name holds a dot (`gen.v2`) is read as a file by the import of it written by
+                    // hand, which names no code where no file is there: what the pattern says it names is code, so the
+                    // import is of a module in it (`gen.v2/index`), which no name can make an asset
+                    let place = if !start.whole && file_name(&start.at).contains('.') {
+                        join(&start.at, "index")
+                    } else {
+                        start.at.clone()
+                    };
+                    globbed.imports.push((
+                        *line,
+                        Import {
+                            specifier: specifier(path, &place),
+                            names: call.names.clone(),
+                        },
+                    ));
+                }
+                continue;
+            }
             let pattern = &expanding.written[unmatched];
             globbed.problems.push(format!(
                 "{path}:{line}: imports through import.meta.glob {pattern}, which matches no file, so it imports \
@@ -413,5 +446,113 @@ mod tests {
             }
         );
         assert!(matches!(at("@acme/db/esm/d.js"), Reach::Missing { .. }));
+    }
+
+    fn glob(patterns: &[&str]) -> Vec<(usize, Result<GlobImport, String>)> {
+        let call = GlobImport {
+            patterns: patterns.iter().map(|p| p.to_string()).collect(),
+            base: None,
+            case_sensitive: true,
+            exhaustive: false,
+            names: vec!["setup".to_string()],
+        };
+        vec![(3, Ok(call))]
+    }
+
+    #[test]
+    fn a_pattern_that_starts_in_what_git_ignores_imports_that_place_and_any_other_that_matches_none_fails()
+     {
+        let tree = Fake::new(&[
+            ("generated/a.ts", ""),
+            ("generated/sub/b.ts", ""),
+            ("src/domain/x.ts", ""),
+            ("src/domain/lone.gen.ts", ""),
+        ]);
+        tree.ignore("generated");
+        tree.ignore("later");
+        let aliases = Aliases::default();
+        let imports = |patterns: &[&str]| {
+            let found = globbed(&tree, &aliases, "src/domain/x.ts", &glob(patterns)).unwrap();
+            let imports: Vec<String> = found
+                .imports
+                .iter()
+                .map(|(line, import)| format!("{line} {} {:?}", import.specifier, import.names))
+                .collect();
+            (imports, found.problems)
+        };
+        // The place, once, as written by hand from the file, with the names the call takes; a place that is not there
+        // yet is the same
+        let (found, problems) = imports(&[
+            "../../generated/*.ts",
+            "../../generated/*.tsx",
+            "../../later/*.ts",
+        ]);
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(
+            found,
+            [
+                r#"3 ../../generated ["setup"]"#,
+                r#"3 ../../later ["setup"]"#
+            ]
+        );
+        // A pattern written out whole is the file
+        let (found, problems) = imports(&["../../generated/a.ts"]);
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(found, [r#"3 ../../generated/a.ts ["setup"]"#]);
+        // What git does not ignore fails as it did: a directory that is not there, one with no such file, and a file
+        // that is there
+        let (found, problems) =
+            imports(&["../../gone/*.ts", "./*.css", "../../src/domain/nope.ts"]);
+        assert!(found.is_empty(), "{found:?}");
+        assert_eq!(problems.len(), 3, "{problems:?}");
+        assert!(problems.iter().all(|p| p.contains("matches no file")));
+        // A pattern that matches a file is no import of the place beside it
+        let (found, problems) = imports(&["../../generated/*.ts", "../domain/*.gen.ts"]);
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(
+            found,
+            [
+                r#"3 ../../generated ["setup"]"#,
+                r#"3 ./lone.gen.ts ["setup"]"#
+            ]
+        );
+    }
+
+    #[test]
+    fn what_a_pattern_in_what_git_ignores_names_is_told_by_its_last_part_and_not_by_the_name_of_the_place()
+     {
+        let tree = Fake::new(&[("src/domain/x.ts", "")]);
+        for ignored in ["gen.v2", "icons", "mixed", "any"] {
+            tree.ignore(ignored);
+        }
+        let aliases = Aliases::default();
+        let imports = |patterns: &[&str]| {
+            let found = globbed(&tree, &aliases, "src/domain/x.ts", &glob(patterns)).unwrap();
+            assert!(found.problems.is_empty(), "{:?}", found.problems);
+            found
+                .imports
+                .iter()
+                .map(|(_, import)| import.specifier.clone())
+                .collect::<Vec<_>>()
+        };
+        // Code, whatever the place is called: a name with a dot is no extension that makes it an asset
+        assert_eq!(imports(&["../../gen.v2/*.ts"]), ["../../gen.v2/index"]);
+        assert_eq!(
+            imports(&["../../gen.v2/**/*.{ts,tsx}"]),
+            ["../../gen.v2/index"]
+        );
+        // Written out whole, the file is the place, as it is written
+        assert_eq!(imports(&["../../gen.v2/a.ts"]), ["../../gen.v2/a.ts"]);
+        // No code: as an import of such a file is, not judged at all, and no failure either
+        assert!(imports(&["../../icons/*.svg"]).is_empty());
+        assert!(imports(&["../../icons/*.{png,svg}", "../../gen.v2/*.css"]).is_empty());
+        // Mixed, or told by nothing: code, so that it does not pass in silence
+        assert_eq!(imports(&["../../mixed/*.{ts,svg}"]), ["../../mixed"]);
+        assert_eq!(imports(&["../../any/*", "../../any/*.*"]), ["../../any"]);
+        // Of two patterns that start in one place, the one that names code makes the import, once
+        assert_eq!(
+            imports(&["../../icons/*.svg", "../../icons/*.ts", "../../icons/*.tsx"]),
+            ["../../icons"]
+        );
     }
 }

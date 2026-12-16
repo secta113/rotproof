@@ -16170,6 +16170,178 @@ fn each_file_a_glob_of_vite_matches_is_judged_as_an_import_and_a_glob_that_canno
 }
 
 #[test]
+fn a_glob_of_vite_that_starts_in_code_git_ignores_is_an_import_of_that_directory_written_by_hand() {
+    let project = made("typescript", "none");
+    let r = project.path();
+    let declaration = fs::read_to_string(r.join(".config/rotproof.toml")).unwrap();
+    let list = |paths: &str| {
+        fs::write(
+            r.join(".config/rotproof.toml"),
+            declaration.replace("\nunchecked = []\n", &format!("\nunchecked = [{paths}]\n")),
+        )
+        .unwrap()
+    };
+    plant(
+        r,
+        &[
+            ("generated/a.ts", "export const a = 1;\n"),
+            (
+                "src/domain/x.ts",
+                "export const all = import.meta.glob('../../generated/*.ts', { import: 'a' });\n",
+            ),
+        ],
+    );
+    // Not ignored, the directory is there and its files are matched: what the glob imports is code no check reads
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains("  generated: src/domain/x.ts:1 imports ../../generated/a.ts"),
+        "{said}"
+    );
+    // Ignored, no file is matched, as on a fresh checkout whose build has not run: the glob is an import of the
+    // directory, as `import '../../generated'` is, and fails as that does until the declaration lists it
+    gitignore(r, "generated/\n");
+    let there = |there: bool| {
+        if !there {
+            let _ = fs::remove_dir_all(r.join("generated"));
+        }
+    };
+    for is_there in [true, false] {
+        there(is_there);
+        let (code, said) = checked(r);
+        assert_eq!(code, Some(1), "{said}");
+        assert!(
+            said.contains("  generated: src/domain/x.ts:1 imports ../../generated"),
+            "{said}"
+        );
+        assert!(!said.contains("matches no file"), "{said}");
+        // Listed, it passes, as the same import written by hand does, whether the build has run or not
+        list("\"generated\"");
+        let (code, said) = checked(r);
+        assert_eq!(code, Some(0), "{said}");
+        assert!(
+            said.contains("src/domain/x.ts:1 imports ../../generated, in a path of unchecked"),
+            "{said}"
+        );
+        fs::write(r.join(".config/rotproof.toml"), &declaration).unwrap();
+    }
+    // A directory that git does not ignore, and is not there, matches no file as before
+    plant(
+        r,
+        &[(
+            "src/domain/x.ts",
+            "export const all = import.meta.glob('../../elsewhere/*.ts');\n",
+        )],
+    );
+    list("\"generated\", \"elsewhere\"");
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains(
+            "  src/domain/x.ts:1: imports through import.meta.glob ../../elsewhere/*.ts, which matches no file"
+        ),
+        "{said}"
+    );
+    // Ignored inside a layer, it is code no check reads, and unchecked does not take a layer's path
+    plant(
+        r,
+        &[(
+            "src/domain/x.ts",
+            "export const all = import.meta.glob('./gen/*.ts');\n",
+        )],
+    );
+    gitignore(r, "gen/\n");
+    fs::write(r.join(".config/rotproof.toml"), &declaration).unwrap();
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains(
+            "no check reads it, though it sits in the layer domain (src/domain/), because git ignores it"
+        ),
+        "{said}"
+    );
+    assert!(!said.contains("matches no file"), "{said}");
+}
+
+#[test]
+fn a_glob_over_what_git_ignores_names_code_by_its_last_part_and_not_by_the_name_of_the_place() {
+    let project = made("typescript", "none");
+    let r = project.path();
+    gitignore(r, "gen.v2/\nicons/\nmixed/\n");
+    let declaration = fs::read_to_string(r.join(".config/rotproof.toml")).unwrap();
+    let list = |paths: &str| {
+        fs::write(
+            r.join(".config/rotproof.toml"),
+            declaration.replace("\nunchecked = []\n", &format!("\nunchecked = [{paths}]\n")),
+        )
+        .unwrap()
+    };
+    let glob = |pattern: &str| {
+        plant(
+            r,
+            &[(
+                "src/domain/x.ts",
+                &format!("export const all = import.meta.glob('{pattern}');\n"),
+            )],
+        )
+    };
+    // A source extension makes it code, though the directory's name holds a dot, as a fresh checkout reads it: it fails
+    // until the declaration lists the directory, as for any directory git ignores
+    for there in [true, false] {
+        if there {
+            plant(r, &[("gen.v2/a.ts", "export const a = 1;\n")]);
+        } else {
+            fs::remove_dir_all(r.join("gen.v2")).unwrap();
+        }
+        glob("../../gen.v2/*.ts");
+        let (code, said) = checked(r);
+        assert_eq!(code, Some(1), "{said}");
+        assert!(
+            said.contains("  gen.v2: src/domain/x.ts:1 imports ../../gen.v2/index"),
+            "{said}"
+        );
+        list("\"gen.v2\"");
+        let (code, said) = checked(r);
+        assert_eq!(code, Some(0), "{said}");
+        assert!(
+            said.contains("src/domain/x.ts:1 imports ../../gen.v2/index, in a path of unchecked"),
+            "{said}"
+        );
+        list("");
+    }
+    // In a layer it is code no check reads, and so is a mixed or an untold tail
+    for (pattern, directory) in [
+        ("./gen.v2/*.ts", "gen.v2"),
+        ("./gen.v2/**/*.{ts,tsx}", "gen.v2"),
+        ("./mixed/*.{ts,svg}", "mixed"),
+        ("./mixed/*", "mixed"),
+    ] {
+        glob(pattern);
+        let (code, said) = checked(r);
+        assert_eq!(code, Some(1), "{pattern}\n{said}");
+        assert!(
+            said.contains("no check reads it, though it sits in the layer domain (src/domain/), because git ignores it"),
+            "{pattern}\n{said}"
+        );
+        assert!(
+            said.contains(&format!("src/domain/{directory}")),
+            "{pattern}\n{said}"
+        );
+        assert!(!said.contains("matches no file"), "{pattern}\n{said}");
+    }
+    // No extension that is code: judged as an import of such a file is, not at all, in a layer or out of it
+    for pattern in ["./icons/*.svg", "../../icons/*.{png,svg}", "./gen.v2/*.css"] {
+        glob(pattern);
+        let (code, said) = checked(r);
+        assert_eq!(code, Some(0), "{pattern}\n{said}");
+        assert!(
+            !said.contains("icons") && !said.contains("gen.v2"),
+            "{pattern}\n{said}"
+        );
+    }
+}
+
+#[test]
 fn a_glob_of_vite_is_read_in_javascript_through_casts_and_beside_a_directory_named_as_a_pattern() {
     let project = made("typescript", "none");
     let r = project.path();

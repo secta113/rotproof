@@ -1997,8 +1997,30 @@ entry can be told, is one.
   `true`; and, as no check reads them, never a file the project's `.gitignore` files leave out or one under a name that
   starts with a dot, even with `exhaustive` or a pattern that writes the dot. `query` (`?raw`, `?url`, an object) is no
   part of the path, as for any import, and a file that is no code (`.svg`, `.css`) is judged as an import of it written
-  by hand is. The dependencies check and the I/O of the inner layers are not asked: a pattern names files of the
-  project, which no manifest lists and which are no module of Node. A call fails, and no approval covers it:
+  by hand is. A pattern that matches no file and starts in what the project's `.gitignore` files leave out (code a
+  build generates, which the walk yields none of) is no failure but an import of that place, written by hand from
+  the file (`../../generated`) with the names the call takes, once for each place: `unchecked` lists it and it passes
+  (`src/domain/x.ts:1 imports ../../generated, in a path of unchecked`), in a layer it fails as code no check
+  reads, and anywhere else it fails as an import of it written by hand does. A pattern starts in its parts before
+  the first that holds a character it reads otherwise (`*`, `?`, `[`, `]`, `{` or `}`; `\` takes the next as
+  written): `generated` for `../../generated/*.ts`, and the file itself for a pattern with none
+  (`../../generated/a.ts`). What git ignores is asked of the `.gitignore` files alone, whether the place is there
+  or not, so it is the same on every machine, built or not; a place it does not ignore fails as a pattern that
+  matches none does, below. Whether the pattern names code is told by its last part, the text after its last `/`,
+  and never by the name of the place, which is not there to be read on a fresh checkout (`gen.v2` is a directory,
+  and its dot no extension). The braces of the last part are expanded (`*.{ts,tsx}` is `*.ts` and `*.tsx`, nested
+  braces too, up to 64 choices), and each choice is read by the text after its last `.` (a `\.` is a dot as well):
+  an extension that is literal and that is source (`ts`, `tsx`, `mts`, `cts`, `js`, `jsx`, `mjs`, `cjs`, in any
+  case) names code, and any other literal extension (`svg`, `css`) names none. A choice with no `.`, an empty
+  extension, or an extension that holds `*`, `?`, `[`, `]`, `{` or `}` (`*`, `**`, `*.*`, `*.t?`, `*.[jt]s`) is not
+  told, and neither is a part whose braces cannot be expanded. The pattern names no code only when every choice has
+  a literal extension that is none (`*.svg`, `*.{png,svg}`): it is then judged as an import of such a file written
+  by hand is, which is not at all, so it passes in a layer and out of it. Any other, a mix (`*.{ts,svg}`) or what
+  is not told, names code, so that what cannot be told is judged and never passes in silence. A pattern that names
+  code, over a directory whose name holds a dot, is the import of a module in it (`../../gen.v2/index`), as the
+  import of the directory by that name would be read as a file. The dependencies check and the I/O of the inner layers are not asked: a pattern names
+  files of the project, which no manifest lists and which are no module of Node. A call fails, and no approval
+  covers it:
   - one whose arguments are not literals, the only arguments Rotproof reads, as it reads the call without running it
     (Vite's dev server refuses them too): the patterns no literal string or array of them (a variable, a template with
     `${}`, a spread), the options no object literal, an option no literal of its kind (`!0` and `!1` are `true` and
@@ -2013,7 +2035,8 @@ entry can be told, is one.
     root of the file's unit maps, so its layer cannot be judged: map it in paths, which tsc reads where it does not read
     the bundler's alias, or write the pattern from the file (./) or from the root (/)`;
   - each pattern that takes files and matches none once the patterns that leave files out have, such as one left
-    behind when its directory was renamed: `src/ui/app.tsx:3: imports through import.meta.glob ./pages/*.tsx, which
+    behind when its directory was renamed, unless it starts in what git ignores (above):
+    `src/ui/app.tsx:3: imports through import.meta.glob ./pages/*.tsx, which
     matches no file, so it imports nothing: fix a pattern its files moved away from, or take it out (a file git
     ignores, one under a name that starts with a dot and, unless exhaustive is true, one in node_modules are matched by
     none)`. A pattern that leaves files out need not match any, and a call with no pattern that takes files (`[]`)
@@ -2022,7 +2045,10 @@ entry can be told, is one.
   Limits: a pattern that leads above the root is not read, as an import there lands on nothing a check reads; Vite's
   `resolve.alias` is not read; a range in braces (`{1..3}`) and the extended forms (`@(a|b)`, which Vite turns off)
   are not read as picomatch reads them; and a file a glob would match that git ignores, or under a name that starts
-  with a dot, is no import, where an import of it written by hand fails as one no check reads. Where Vite's dev server
+  with a dot, is no import of its own, where an import of it written by hand fails as one no check reads (a pattern
+  that matches nothing but such files is an import of the place it starts in, when git ignores that and the pattern
+  names code: above). Where
+  Vite's dev server
   (tinyglobby) and its build (rolldown's plugin) match a pattern otherwise, Rotproof matches as the build does, the
   stricter: a pattern that leaves out a directory by its name (`!../outbound/sub`) leaves out none of the files in it,
   as it matches no file; `(a|b)` is no group but the characters written; `[...]` in a pattern is a class, never a

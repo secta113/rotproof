@@ -208,6 +208,11 @@ pub fn written_base(pattern: &str) -> String {
     written_parts(pattern).join("/")
 }
 
+/// Whether every part of a pattern is a name as written: the pattern names one file, and [`written_base`] is it.
+pub fn written_whole(pattern: &str) -> bool {
+    written_parts(pattern).len() == pattern.split('/').count()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

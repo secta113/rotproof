@@ -13,11 +13,15 @@
 //! matches it: in the case written unless `caseSensitive` is `false`, never a name that starts with
 //! a dot, nothing in `node_modules` unless `exhaustive` is `true`, and never the file that calls it.
 //!
+//! Where a pattern starts ([`Expanding::starts`]) is what `application` imports when the pattern matches no file, git
+//! ignores that place (code a build generates, which the walk yields none of) and the pattern names code
+//! ([`names_code`]), which its last part tells and the name of the place cannot.
+//!
 //! What it imports of each file is what `import` names, or the whole module (`*` when `eager`, as `import * as`). The
 //! `query` (`?raw`, `?url`) is no part of the path, as for any import, so it changes nothing here.
 
-use crate::code::{Aliases, GlobImport};
-use crate::glob::{Dialect, Globs, escaped, written_base};
+use crate::code::{Aliases, GlobImport, is_source};
+use crate::glob::{Dialect, Globs, escaped, written_base, written_whole};
 use crate::paths::{file_name, join, normalize, parent, relative};
 
 /// The patterns of one call, read from the root and ready to be matched.
@@ -26,6 +30,21 @@ pub struct Expanding {
     pub globs: Globs,
     /// The patterns that take files, as written and in the order of those of `globs`, to name one that matches none
     pub written: Vec<String>,
+    /// Where each of those patterns starts and what it names there, in the same order. A pattern that matches none,
+    /// from a place git ignores, is an import of that place if it names code
+    pub starts: Vec<Start>,
+}
+
+/// Where a pattern that takes files starts, and whether it names code there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Start {
+    /// From the root: the pattern's parts before the first that is no name as written ([`written_base`]), so
+    /// `src/pages` for `src/pages/*.tsx`, and the file itself for a pattern written out whole
+    pub at: String,
+    /// Whether the pattern is written out whole, so that `at` is a file and no directory
+    pub whole: bool,
+    /// Whether the pattern names code ([`names_code`]): what is told by its last part, never by the name of `at`
+    pub code: bool,
 }
 
 /// Why the patterns of a call are not read.
@@ -122,8 +141,112 @@ pub fn resolved(call: &GlobImport, file: &str, aliases: &Aliases) -> Result<Expa
         })?;
     Ok(Expanding {
         globs,
+        starts: take
+            .iter()
+            .map(|(at, _)| Start {
+                at: written_base(at),
+                whole: written_whole(at),
+                code: names_code(at),
+            })
+            .collect(),
         written: take.into_iter().map(|(_, written)| written).collect(),
     })
+}
+
+/// Whether the pattern `pattern` (from the root) names code, by its last part alone: the part after the last `/`. The
+/// braces of the part are expanded (`*.{ts,tsx}` is `*.ts` and `*.tsx`, nested ones too, at most 64 choices), and
+/// each choice is read by its extension, the text after its last `.` (a `\.` is a dot too): one with a literal
+/// extension names code when it is one that `is_source` reads (`ts`, `tsx`, `mts`, `cts`, `js`, `jsx`, `mjs`, `cjs`,
+/// in any case), and no code otherwise (`svg`, `css`); a choice with no `.`, an empty extension, or an extension that
+/// holds a character a pattern reads otherwise (`*`, `?`, `[`, `]`, `{`, `}`: `*.*`, `*.t?`, `*.[jt]s`) is not told,
+/// nor is a part whose braces cannot be expanded. The pattern names no code only when every choice has a literal
+/// extension that is none: `*.svg`, `*.{png,svg}`. A mixed part (`*.{ts,svg}`) and one that is not told (`*`, `**`,
+/// `*.*`) name code, so that what cannot be told is judged and never passes in silence.
+pub fn names_code(pattern: &str) -> bool {
+    let last = pattern.rsplit('/').next().unwrap_or(pattern);
+    let Some(choices) = expand_braces(last, 64) else {
+        return true;
+    };
+    !choices.iter().all(|choice| {
+        let Some((_, extension)) = choice.rsplit_once('.') else {
+            return false;
+        };
+        let literal = !extension.is_empty() && name_has_no_special(extension);
+        literal && !is_source(&format!("x.{}", extension.replace('\\', "")))
+    })
+}
+
+/// Whether `text` holds no character a pattern reads otherwise, but after a `\`.
+fn name_has_no_special(text: &str) -> bool {
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => {
+                chars.next();
+            }
+            '*' | '?' | '[' | ']' | '{' | '}' => return false,
+            _ => {}
+        }
+    }
+    true
+}
+
+/// The choices of `part` with its braces expanded, in the order written: `a.{b,c{d,e}}` is `a.b`, `a.cd` and `a.ce`; a
+/// `\` takes the next character as written. `None` when a brace is not closed, or there are more than `limit` choices.
+fn expand_braces(part: &str, limit: usize) -> Option<Vec<String>> {
+    let chars: Vec<char> = part.chars().collect();
+    let mut open = None;
+    let mut i = 0;
+    while i < chars.len() {
+        match chars[i] {
+            '\\' => i += 1,
+            '{' => {
+                open = Some(i);
+                break;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    let Some(open) = open else {
+        return Some(vec![part.to_string()]);
+    };
+    // The matching brace, and the commas of the first level between
+    let mut depth = 0;
+    let mut commas = Vec::new();
+    let mut close = None;
+    let mut i = open;
+    while i < chars.len() {
+        match chars[i] {
+            '\\' => i += 1,
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    close = Some(i);
+                    break;
+                }
+            }
+            ',' if depth == 1 => commas.push(i),
+            _ => {}
+        }
+        i += 1;
+    }
+    let close = close?;
+    let before: String = chars[..open].iter().collect();
+    let after: String = chars[close + 1..].iter().collect();
+    let mut bounds = vec![open];
+    bounds.extend(commas);
+    bounds.push(close);
+    let mut choices = Vec::new();
+    for pair in bounds.windows(2) {
+        let inner: String = chars[pair[0] + 1..pair[1]].iter().collect();
+        choices.extend(expand_braces(&format!("{before}{inner}{after}"), limit)?);
+        if choices.len() > limit {
+            return None;
+        }
+    }
+    Some(choices)
 }
 
 /// The directory that the patterns `take` (from the root) share, as Vite finds it for a pattern that starts with
@@ -334,6 +457,95 @@ mod tests {
         let mut based = call(&["./*.ts"]);
         based.base = Some("/src/[i]/a".to_string());
         assert_eq!(matched(&based, file, &none, &tree), ["src/i/a/a.ts"]);
+    }
+
+    #[test]
+    fn a_pattern_starts_where_its_parts_are_names_as_written() {
+        let aliases = Aliases {
+            paths: vec![Alias::from_entry("@id/*", "./src/[id]/*", "", "tsconfig.json").unwrap()],
+            ..Aliases::default()
+        };
+        let starts = |patterns: &[&str], base: Option<&str>| {
+            let mut call = call(patterns);
+            call.base = base.map(str::to_string);
+            resolved(&call, "src/ui/app.tsx", &aliases)
+                .unwrap()
+                .starts
+                .into_iter()
+                .map(|start| start.at)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            starts(
+                &["../../generated/*.ts", "./pages/**/*.tsx", "/lib/a?.ts"],
+                None
+            ),
+            ["generated", "src/ui/pages", "lib"]
+        );
+        // Written out whole, a pattern names a file, which is where it starts; the parts of a directory read as written
+        assert_eq!(
+            starts(&["../domain/song.ts", "@id/*/a.ts", "./[ab]/x.ts"], None),
+            ["src/domain/song.ts", "src/[id]", "src/ui"]
+        );
+        assert_eq!(starts(&["./*.ts", "!./a.ts"], Some("../gen")), ["src/gen"]);
+        // Where no part is a name, the root
+        assert_eq!(starts(&["/*.ts"], None), [""]);
+    }
+
+    #[test]
+    fn a_pattern_names_code_by_its_last_part_alone() {
+        let code = |pattern: &str, whole: bool| {
+            let found = resolved(&call(&[pattern]), "src/ui/app.tsx", &Aliases::default()).unwrap();
+            assert_eq!(found.starts[0].whole, whole, "{pattern}");
+            found.starts[0].code
+        };
+        // A source extension, whatever the name of the place holds, and whatever the parts before it
+        for pattern in [
+            "../gen.v2/*.ts",
+            "./gen.v2/**/*.tsx",
+            "./a/*.{ts,tsx}",
+            "./a/{b,c}/*.MJS",
+            "./a/*.d.ts",
+            "./a/s?ng.js",
+            "./a/[ab].cts",
+            "./a/*\\.ts",
+        ] {
+            assert!(code(pattern, false), "{pattern}");
+        }
+        // Only extensions that are no code
+        for pattern in [
+            "./icons/*.svg",
+            "./icons.v2/**/*.css",
+            "./a/*.{png,svg}",
+            "./a/{b,c}/*.{png,{svg,gif}}",
+            "./a/s?ng.SVG",
+            "./a/*.min.map",
+        ] {
+            assert!(!code(pattern, false), "{pattern}");
+        }
+        // A mix, and what no extension tells, is code, so that it is judged and not passed in silence
+        for pattern in [
+            "./a/*",
+            "./a/**",
+            "./a/*.*",
+            "./a/*.{ts,svg}",
+            "./a/*.t?",
+            "./a/*.[jt]s",
+            "./a/*.",
+            "./a/*.{ts,}",
+            "./a/{a,b}*",
+        ] {
+            assert!(code(pattern, false), "{pattern}");
+        }
+        // A brace left open cannot be expanded, which is not told either (and no glob matches it)
+        assert!(names_code("a/*.{ts"));
+        assert!(names_code("a/*.{svg"));
+        // Written out whole, the file names it
+        assert!(code("../domain/song.ts", true));
+        assert!(!code("../domain/logo.svg", true));
+        // Too many choices to expand are not told
+        let many = format!("./a/*.{{{}}}", vec!["svg"; 70].join(","));
+        assert!(code(&many, false));
     }
 
     #[test]

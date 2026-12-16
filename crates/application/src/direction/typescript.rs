@@ -41,7 +41,8 @@ use protocol::outbound::Tree;
 /// file it lands in defines (`domain::vocabulary`), a file being the first that can make the module that is there; a
 /// file that is not, or cannot be parsed, leaves the import to the table, which forbids it. Each file a call of Vite's
 /// `import.meta.glob` matches is an import of it (`code::globbed`), and a call that cannot be read, a pattern whose
-/// alias no `paths` maps and a pattern that matches no file are problems.
+/// alias no `paths` maps and a pattern that matches no file are problems, but one that starts in what git ignores is an
+/// import of that place when its last part names code, and none when it names none (`*.svg`).
 /// An `enum` in a file of a layer or the entry file is a finding of its own, wherever it is declared.
 pub(super) fn typescript<'a>(
     tree: &dyn Tree,
