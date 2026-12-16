@@ -13,6 +13,9 @@ use serde_json::{Map, Value};
 use crate::approvals::APPROVALS;
 use crate::hook;
 
+/// Claude Code's settings of the project, from the root.
+pub const SETTINGS: &str = ".claude/settings.json";
+
 /// What an edit came to: the new text of the settings, `None` when they need no change, or, as `Err`, why only a
 /// person can make it.
 pub type Edited = Result<Option<String>, String>;

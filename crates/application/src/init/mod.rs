@@ -34,6 +34,7 @@ use domain::declaration_text::declaration_text;
 use domain::declaration_upgrade::{fields, renamed_ui, with_files};
 use domain::layers::{chosen_ui, known_stacks};
 use domain::upgrade::{FIRST, pending};
+use domain::written::By;
 use protocol::inbound::{Initialized, Upgraded};
 use protocol::outbound::{Tree, Writer};
 
@@ -128,6 +129,10 @@ fn upgrade(
         from: from.clone(),
         ..Upgraded::default()
     };
+    // Before anything is written: a place the upgrade writes behind a link out of the root stops it whole. The files
+    // written once are read from the declaration as the refresh will read it, renamed and completed
+    let project = crate::create::as_refreshed(tree, renamed.as_deref().unwrap_or(&text));
+    crate::written::refuse(tree, By::Init, project.as_ref(), &[])?;
     if let Some(renamed) = renamed {
         out.write(DECLARATION, &was.restore(&renamed))
             .map_err(|e| format!("{DECLARATION}: {e}"))?;

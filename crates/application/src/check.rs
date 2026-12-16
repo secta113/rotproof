@@ -72,6 +72,10 @@ pub fn check(tree: &dyn Tree, parsers: &dyn Parsers, now: Time) -> io::Result<Re
          to a directory it is in, is read by no check: take it out, or make it lead to what it should)",
         crate::tree::unfollowed(tree)?,
     ));
+    report.findings.extend(under(
+        domain::written::HEADING,
+        crate::written::links_out(tree, structure.declared.as_ref()),
+    ));
     let part_tests = std::mem::take(&mut structure.part_tests);
     let mut weakened = Vec::new();
     if let Some(declared) = &structure.declared {

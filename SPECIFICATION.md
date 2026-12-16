@@ -55,6 +55,29 @@ rotproof guide --stack typescript --ui-design none  # the same for the layers of
 `--root` defaults to the current directory. The declaration is read from `<repository>/.config/rotproof.toml`, and the
 records from `<repository>/docs`.
 
+**Rotproof writes nothing outside the root.** A command that would write, make or remove a file through a link that
+leads out of the root stops, writes nothing, and exits 2, as when a file cannot be read or written: a link on the way
+(`docs`, `docs/knowledge`, `.rotproof`, `.config`, `.claude`), the file itself (`.rotproof/AGENTS.md` leading to a file
+of the person who runs the command), or a link whose target is not there yet, judged by where it points, as the write
+would make what it names. It says which link leads where, and which paths it would write through it
+(`docs leads to /elsewhere/docs, outside the root, and Rotproof writes docs/index.md, docs/knowledge, docs/log.md
+through it`; what a directory it names holds, such as each knowledge document, is not named again, and a link that is
+all there is to name says `Rotproof writes there`). A command checks every place it writes, and `create` every file of
+code it makes too, before it writes the first (`init`, `create`, `index`, `log`, `new`, `approve`, `baseline`), so one
+that writes several files writes none of them; a path no place names and that is not known before (a new knowledge
+document, the one `follows` pins, the declaration the first `init` writes) is refused when it comes to it. The list of who reads the shared units, `.rotproof/readers.md`, is a place `index`,
+`create` and `init` write, so a link there out of the root stops them before they write or remove anything, even on a
+run that would only remove it; removed by itself, a link is the link, not what it leads to. A link that lands inside
+the root is written through, and reading is not judged: a link is read as what it leads to. The places are the files Rotproof writes in
+every project (the declaration, the approvals and the baseline, `.claude/settings.json`, the guide, the page on running
+Rotproof, the list of who reads the shared units, the log, the index files, the knowledge rules, the document of the
+units and the directory of the knowledge documents), each knowledge document there is, and the project's files
+`rotproof create` writes once (`README.md`, `.gitignore`, `.gitattributes`, the workflow and the manifests at the root
+of the project or of each part); `rotproof check` fails a link out of the root on any of them (see "What `rotproof
+check` checks"). The code of the layers is not one: a link that brings code into a layer is read as the layer's, and
+only the files of a layer, an entry file or a manifest of a unit or a package that `rotproof create` would make
+through one stop it, before it writes anything.
+
 The binary leads the way without this file, for an agent that has only Rotproof: `rotproof --help` says what it is,
 the order to start in and the exit codes, `rotproof <command> --help` what a command reads, writes and never does, and
 each command's output names the next step. A test follows that path from an empty directory to a passing check.
@@ -219,7 +242,10 @@ that has a declaration:
   levels deep fails, with the ways out, whether or not one is there; and, to a TypeScript project, that an import that
   starts with `#` is resolved through the `imports` of the nearest `package.json` and judged where it lands, so one a
   layer may not import fails, and so does one the `imports` do not map; and, to a Rust project, that an `unsafe` that
-  does not say beside it why it is sound fails, whether or not one is there. A declaration that names the field `ui`, as
+  does not say beside it why it is sound fails, whether or not one is there. To a project whose tree holds a link,
+  where the files are read, it says that a command that would write through a link out of the root stops before it
+  writes anything, where it wrote what the link leads to, and that `rotproof check` fails such a link; a project that
+  has one on a place the upgrade writes is stopped by it before anything is said. A declaration that names the field `ui`, as
   one written before 2.0.0-rc.2 does, has it renamed `ui_design` first, on its line, with its value and comments kept
   (`renamed in .config/rotproof.toml: ui to ui_design`); until then `rotproof check` fails on the field it does not
   know, and says that `rotproof init` renames it. For a project that declares units and has no
@@ -1813,6 +1839,12 @@ entry can be told, is one.
   repository of records only too. Rotproof reads such a link one link at a time to tell which it is, as each system
   says a circle by an error of its own, so the words are the same on every system. The walk goes on past it: the
   other checks read the rest.
+- **No file Rotproof writes lies behind a link out of the root:** every place a Rotproof command writes (see "Rotproof
+  writes nothing outside the root" under "Usage"), whether it is there or not, is judged as the command judges it, and
+  each link that takes one out of the root fails, once, with where it leads and the paths Rotproof writes through it
+  (`.rotproof/AGENTS.md leads to /home/someone/.bashrc, outside the root, and Rotproof writes there`), in a repository of
+  records only too, and in a directory whose name starts with a dot, which the walk of the files does not enter. The
+  commands that write it stop on it, so CI tells of it before one is run.
 - **The tree matches `.config/rotproof.toml`, either way:** the declaration names a known stack and a UI it offers,
   and only layers that stack and UI have in `absent` (a misspelled field fails; a layer the UI leaves out, as `ui`
   with `ui_design = "none"`, fails until it is taken out, and so does a project with screens whose top `absent` lists

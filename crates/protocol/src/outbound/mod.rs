@@ -12,6 +12,7 @@ use domain::definitions::Definition;
 use domain::dependencies::Listing;
 use domain::layers::Language;
 use domain::schema::Time;
+use domain::written::Outside;
 
 /// The files of a project, as a check reads them.
 pub trait Tree {
@@ -59,16 +60,26 @@ pub trait Tree {
     /// What the operating system finds at `path`, as it reads names (on Windows, in any case): `Some(true)` for a
     /// directory, `Some(false)` for a file, `None` for nothing.
     fn found(&self, path: &str) -> Option<bool>;
+    /// Where writing the file or directory `path` (from the root) would land, when a link takes it out of the root: a
+    /// directory on the way, or `path` itself. A link that is there is judged by where the operating system resolves
+    /// it, and one whose target is not there yet by where it points, as a write would make what it names; a path not
+    /// there yet lands where the directory it would be made in is. `None` when it lands inside the root. A tree that
+    /// holds no link has none.
+    fn outside(&self, _path: &str) -> Option<Outside> {
+        None
+    }
 }
 
-/// The files a command writes into a project.
+/// The files a command writes into a project. Each refuses, writing nothing, a path that [`Tree::outside`] says a
+/// link takes out of the root: the last guard for a path no command checked before it wrote.
 pub trait Writer {
     /// Write `text` to the file at `path`, making the directories it sits in.
     fn write(&self, path: &str, text: &str) -> io::Result<()>;
     /// Make the directory `dir`, and the ones it sits in.
     fn make_dir(&self, dir: &str) -> io::Result<()>;
-    /// Remove the file at `path`. Only `rotproof index` and `rotproof create` remove, the list of who reads the shared
-    /// units once no unit is shared.
+    /// Remove the file at `path`: a link there is removed, not what it leads to, so only the directory it is in is
+    /// judged. Only `rotproof index` and `rotproof create` remove, the list of who reads the shared units once no unit
+    /// is shared.
     fn remove(&self, path: &str) -> io::Result<()>;
 }
 

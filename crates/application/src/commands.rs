@@ -10,6 +10,7 @@ use domain::layers::RECORDS_ONLY;
 use domain::markers::{MARKERS, joined_with_or};
 use domain::readers::FILE;
 use domain::version::VERSION;
+use domain::written::By;
 use protocol::inbound::{
     BaselinePruned, Baselined, Commands, Indexed, Initialized, LogEntry, Logged, Made, Names,
     NewDocument, Pinned, PrunedEntry, Report, Sizes, Started,
@@ -125,6 +126,7 @@ impl Commands for Rotproof<'_> {
 
     fn index(&self, root: &Path) -> Result<Indexed, String> {
         let files = self.machine.files(root);
+        crate::written::refuse(&*files, By::Index, None, &[])?;
         let mut indexed = crate::index::index(&*files, &*files)?;
         self.list_readers(&*files, &mut indexed.written, &mut indexed.removed)?;
         Ok(indexed)
@@ -165,11 +167,13 @@ impl Commands for Rotproof<'_> {
                 },
             })
             .collect();
+        crate::written::refuse(&*files, By::Approve, None, &[])?;
         crate::approvals::approve(&*files, &*files, &entries).map(String::from)
     }
 
     fn prune(&self, root: &Path) -> Result<Vec<PrunedEntry>, String> {
         let files = self.machine.files(root);
+        crate::written::refuse(&*files, By::Approve, None, &[])?;
         let removed = crate::approvals::prune(&*files, self.machine.parsers(), &*files)?;
         Ok(removed
             .into_iter()
@@ -182,6 +186,7 @@ impl Commands for Rotproof<'_> {
 
     fn baseline(&self, root: &Path) -> Result<Baselined, String> {
         let files = self.machine.files(root);
+        crate::written::refuse(&*files, By::Baseline, None, &[])?;
         let done = crate::baseline::baseline(&*files, self.machine.parsers(), &*files)?;
         Ok(Baselined {
             path: done.path.to_string(),
@@ -191,6 +196,7 @@ impl Commands for Rotproof<'_> {
 
     fn prune_baseline(&self, root: &Path) -> Result<BaselinePruned, String> {
         let files = self.machine.files(root);
+        crate::written::refuse(&*files, By::Baseline, None, &[])?;
         let pruned = crate::baseline::prune(&*files, self.machine.parsers(), &*files)?;
         Ok(BaselinePruned {
             removed: pruned
@@ -212,11 +218,13 @@ impl Commands for Rotproof<'_> {
 
     fn start(&self, root: &Path, document: &NewDocument) -> Result<Started, String> {
         let files = self.machine.files(root);
+        crate::written::refuse(&*files, By::New, None, &[])?;
         crate::scaffold::start(&*files, &*files, document)
     }
 
     fn log(&self, root: &Path, entry: &LogEntry) -> Result<Logged, String> {
         let files = self.machine.files(root);
+        crate::written::refuse(&*files, By::Log, None, &[])?;
         crate::log::write(&*files, &*files, self.machine.now(), entry)
     }
 }

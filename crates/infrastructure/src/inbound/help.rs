@@ -30,10 +30,11 @@ Upgrade Rotproof: change the pinned version, install it, run `rotproof init` (it
 `rotproof check`.
 
 The rules Rotproof keeps are in .rotproof/AGENTS.md once `rotproof create` has run; `rotproof guide --stack <stack>`
-prints them before. `rotproof <command> --help` says what a command reads, writes and never does.
+prints them before. `rotproof <command> --help` says what a command reads, writes and never does. No command writes
+outside the root: one that would write through a link that leads out of it stops before it writes anything.
 
 Exit codes: 0 when the rules are kept and the command did its work; 1 when `rotproof check` finds a rule broken; 2 when there is no
-.config/rotproof.toml to work from, a file cannot be read or written, the command line of another command is wrong or
+.config/rotproof.toml to work from, a file cannot be read or written (or lies behind a link out of the root), the command line of another command is wrong or
 its --root is not a directory, `rotproof create` would make layers
 without --yes, `rotproof create` needs --install (the parts are of several stacks and the workflow or the README is not
 there yet) or refuses the one it is given, `rotproof init` is given --stack or --ui-design for a project that declares
@@ -114,7 +115,8 @@ levels deep (brackets, and indented blocks in Python), which no person writes: g
 split, named at the line it goes past them, that the project's files are up to this version (files in the declaration, neither older, which `rotproof init` \
 updates, nor newer, which says an older Rotproof than the project's files is running), that .rotproof/AGENTS.md and .rotproof/running.md are up to date, that the project answered whether its agent reads .rotproof/AGENTS.md \
 (the root's AGENTS.md or CLAUDE.md names its path, or guide-pointer is in declined), that .rotproof/readers.md lists who reads each shared unit as `rotproof index` \
-would write it (there with a shared unit, not there without), that every knowledge document in docs/knowledge/ keeps its \
+would write it (there with a shared unit, not there without), that no file a Rotproof command writes lies behind a \
+link that leads out of the root (the commands stop on one), that every knowledge document in docs/knowledge/ keeps its \
 rules (docs/knowledge/rules.md), has one of the areas the declaration lists as its tag and matches the code it \
 follows, that every link in them and in the log resolves, and that the log keeps its structure, with no day later \
 than today. The rest of docs/ is the project's, and is not read. \

@@ -19,6 +19,7 @@
 
 use crate::create::ui_in_tree;
 use crate::declaration::declared;
+use domain::crossing::LINKS_OUT;
 use domain::crossing::{
     ALIASES_READ, DAYS_WRITTEN, ENCODED_HASH, ENTRY_COMMENTS_READ, IGNORE_AFTER_OPTION,
     INDEX_SPELLED, LINKS_FOLLOWED, LOCKED, LOCKED_MOVES, LOCKED_REQUIREMENTS, MACOS_DROPPED,
@@ -223,6 +224,13 @@ pub(super) fn moves(tree: &dyn Tree, declared: &Fields, from: &str, running: &st
     // told too: the line is short, and the check says what is wrong with the walk
     if crosses(STRICTER, from, running) && tree.links("").map_or(true, |links| !links.is_empty()) {
         moves.push(format!("links: {LINKS_FOLLOWED}"));
+    }
+    // Said to a project whose tree holds a link, as above: one that takes a place Rotproof writes out of the root has
+    // stopped the upgrade before this is said
+    if crosses(STRICTER_RC4, from, running)
+        && tree.links("").map_or(true, |links| !links.is_empty())
+    {
+        moves.push(format!("links out of the root: {LINKS_OUT}"));
     }
     // Said to a project that keeps records, whose knowledge documents and log are read for links: none is read here,
     // as `rotproof check` names each link that fails
@@ -921,7 +929,28 @@ mod tests {
         assert_eq!(moves(&left_out, &declared, "2.0.0-rc.2", STRICTER), said);
         // A tree with no link is told nothing, and neither is an upgrade that does not cross the version
         assert!(moves(&Fake::default(), &declared, "2.0.0-rc.2", STRICTER).is_empty());
-        assert!(moves(&followed, &declared, STRICTER, "2.0.0").is_empty());
+        assert!(moves(&followed, &declared, STRICTER_RC4, "2.0.0").is_empty());
+    }
+
+    #[test]
+    fn crossing_the_version_that_writes_nothing_out_of_the_root_says_so_to_a_tree_that_holds_a_link()
+     {
+        let declared = fields("stack = \"none\"\nareas = []\n").unwrap();
+        let said = |tree: &Fake, from: &str, running: &str| -> Vec<String> {
+            moves(tree, &declared, from, running)
+                .into_iter()
+                .filter(|line| line.starts_with("links out of the root: "))
+                .collect()
+        };
+        let linked = Fake::default();
+        linked.link("docs", None);
+        assert_eq!(
+            said(&linked, STRICTER, STRICTER_RC4),
+            [format!("links out of the root: {LINKS_OUT}")]
+        );
+        // Once, and not to a tree with no link
+        assert!(said(&linked, STRICTER_RC4, "2.0.0").is_empty());
+        assert!(said(&Fake::default(), STRICTER, STRICTER_RC4).is_empty());
     }
 
     /// What `pinned` adds to the moves of an upgrade from `from` to `running` of the project of `declaration` that

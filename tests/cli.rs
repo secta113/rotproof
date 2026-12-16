@@ -15256,3 +15256,356 @@ fn the_part_of_a_repository_that_imports_a_file_of_its_own_layer_that_git_ignore
         "{said}"
     );
 }
+
+// Links out of the root of the places Rotproof writes
+
+/// A link at `link` to the directory `target`: a symbolic link on Unix, and on Windows a junction, which needs no
+/// privilege there.
+#[cfg(unix)]
+fn link_dir(target: &Path, link: &Path) {
+    std::os::unix::fs::symlink(target, link).unwrap();
+}
+
+#[cfg(windows)]
+fn link_dir(target: &Path, link: &Path) {
+    // cmd reads a `/` as the start of a switch
+    let plain = |path: &Path| path.to_string_lossy().replace('/', "\\");
+    let made = Command::new("cmd")
+        .args(["/c", "mklink", "/J"])
+        .arg(plain(link))
+        .arg(plain(target))
+        .output()
+        .unwrap();
+    assert!(made.status.success(), "{made:?}");
+}
+
+/// A repository of records only, as `rotproof create` makes it, with a knowledge document, in `root` below `top`, and
+/// the directory `outside` beside it, which no command may write in.
+fn records_beside(top: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
+    let root = top.join("root");
+    let outside = top.join("outside");
+    fs::create_dir_all(&outside).unwrap();
+    fs::create_dir_all(&root).unwrap();
+    let r = root_arg(&root);
+    point_at_the_guide(&root);
+    fs::create_dir_all(root.join(".config")).unwrap();
+    fs::write(
+        root.join(".config/rotproof.toml"),
+        up_to_date("stack = \"none\"\nareas = [\"a\"]\n"),
+    )
+    .unwrap();
+    for args in [&["create"][..], &["new", "sample"], &["index"]] {
+        let mut all = vec!["--root", &r];
+        all.extend_from_slice(args);
+        let out = run(&all);
+        assert!(
+            out.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        // Written as a person writes it, so `rotproof follows` takes it
+        if args == ["new", "sample"] {
+            let path = root.join("docs/knowledge/sample.md");
+            let text = fs::read_to_string(&path).unwrap();
+            fs::write(
+                &path,
+                text.replace("description: \"\"", "description: What it tells."),
+            )
+            .unwrap();
+        }
+    }
+    (root, outside)
+}
+
+/// `rotproof` with `args` in the project at `root`.
+fn run_in(root: &Path, args: &[&str]) -> Output {
+    let r = root_arg(root);
+    let mut all = vec!["--root", &r];
+    all.extend_from_slice(args);
+    run(&all)
+}
+
+/// The commands that write, each as a user runs it.
+const WRITING: [&[&str]; 9] = [
+    &["index"],
+    &["create", "--yes"],
+    &["new", "other"],
+    &["follows", "knowledge/sample.md", "docs/log.md"],
+    &[
+        "log",
+        "--title",
+        "T",
+        "--problem",
+        "None",
+        "--lesson",
+        "None",
+    ],
+    &["init"],
+    &["approve", "--prune"],
+    &["baseline"],
+    &["baseline", "--prune"],
+];
+
+#[test]
+fn a_directory_rotproof_writes_in_that_is_a_link_out_of_the_root_is_not_written_through() {
+    // Each directory, and the commands that write behind it: each stops, writes nothing, and says why
+    let cases: [(&str, &[&str]); 4] = [
+        (
+            "docs",
+            &["index", "create", "new", "follows", "log", "init"],
+        ),
+        (
+            "docs/knowledge",
+            &["index", "create", "new", "follows", "init"],
+        ),
+        (".rotproof", &["index", "create", "init"]),
+        (".config", &["create", "init", "approve", "baseline"]),
+    ];
+    for (dir, stopped) in cases {
+        for args in WRITING {
+            let top = tempfile::tempdir().unwrap();
+            let (root, outside) = records_beside(top.path());
+            let away = outside.join(dir.replace('/', "_"));
+            fs::rename(root.join(dir), &away).unwrap();
+            link_dir(&away, &root.join(dir));
+            let before = tree(&outside);
+            let out = run_in(&root, args);
+            let said = String::from_utf8_lossy(&out.stderr).into_owned();
+            assert_eq!(
+                tree(&outside),
+                before,
+                "{dir}: {args:?} wrote outside the root: {said}"
+            );
+            if stopped.contains(&args[0]) {
+                assert_eq!(out.status.code(), Some(2), "{dir}: {args:?}: {said}");
+                assert!(
+                    said.contains(&format!("\n  {dir} leads to "))
+                        || said.contains(&format!("lies behind the link {dir}, which leads to ")),
+                    "{dir}: {args:?}: {said}"
+                );
+            } else {
+                assert!(
+                    !said.contains("outside the root"),
+                    "{dir}: {args:?}: {said}"
+                );
+            }
+        }
+        // The check names the link, under its heading, before any command is run
+        let top = tempfile::tempdir().unwrap();
+        let (root, outside) = records_beside(top.path());
+        let away = outside.join("away");
+        fs::rename(root.join(dir), &away).unwrap();
+        link_dir(&away, &root.join(dir));
+        let out = run_in(&root, &["check"]);
+        let said = stdout(&out);
+        assert_eq!(out.status.code(), Some(1), "{dir}: {said}");
+        assert!(
+            said.contains("no file Rotproof writes lies behind a link out of the root"),
+            "{dir}: {said}"
+        );
+        assert!(
+            said.contains(&format!("  {dir} leads to ")),
+            "{dir}: {said}"
+        );
+    }
+}
+
+#[test]
+fn a_command_that_writes_several_files_writes_none_when_one_lies_behind_a_link_out_of_the_root() {
+    // `rotproof create` writes the log before the guide: the log is inside, the guide behind the link
+    for args in [&["create"][..], &["init"]] {
+        let top = tempfile::tempdir().unwrap();
+        let (root, outside) = records_beside(top.path());
+        fs::remove_file(root.join("docs/log.md")).unwrap();
+        fs::remove_file(root.join("docs/index.md")).unwrap();
+        let away = outside.join("rotproof");
+        fs::rename(root.join(".rotproof"), &away).unwrap();
+        link_dir(&away, &root.join(".rotproof"));
+        let before = tree(&root);
+        let out = run_in(&root, args);
+        let said = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert_eq!(out.status.code(), Some(2), "{args:?}: {said}");
+        assert!(said.contains("Nothing was written."), "{args:?}: {said}");
+        assert_eq!(tree(&root), before, "{args:?}");
+        assert!(!root.join("docs/log.md").exists(), "{args:?}");
+    }
+}
+
+#[test]
+fn create_writes_nothing_when_code_it_makes_lies_behind_a_link_out_of_the_root() {
+    // The layer is there, through a link to a directory outside; its levels are not, and the declaration lacks a
+    // field `rotproof create` adds first
+    let root = declared("stack = \"python\"\nui_design = \"none\"\n");
+    let r = root.path();
+    point_at_the_guide(r);
+    let outside = tempfile::tempdir().unwrap();
+    let away = outside.path().join("infrastructure");
+    fs::create_dir_all(&away).unwrap();
+    link_dir(&away, &r.join("infrastructure"));
+    let before = tree(r);
+    let out = run_in(r, &["create", "--yes"]);
+    let said = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert_eq!(out.status.code(), Some(2), "{said}");
+    assert!(said.contains("\n  infrastructure leads to "), "{said}");
+    assert!(
+        said.contains("infrastructure/inbound/__init__.py"),
+        "{said}"
+    );
+    assert!(said.contains("Nothing was written."), "{said}");
+    assert_eq!(tree(r), before);
+    assert!(fs::read_dir(&away).unwrap().next().is_none());
+}
+
+#[test]
+fn init_writes_nothing_when_a_file_the_refresh_writes_lies_behind_a_link_out_of_the_root() {
+    // A declaration from before ui was renamed: the files written once are known only once it is renamed
+    let root = declared("stack = \"python\"\nareas = []\nui_design = \"none\"\n");
+    let r = root.path();
+    point_at_the_guide(r);
+    let out = run_in(r, &["create", "--yes"]);
+    assert!(out.status.success(), "{}", stdout(&out));
+    fs::write(
+        r.join(".config/rotproof.toml"),
+        "stack = \"python\"\nui = \"none\"\nareas = []\nfiles = \"2.0.0-rc.1\"\n",
+    )
+    .unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let away = outside.path().join("github");
+    fs::rename(r.join(".github"), &away).unwrap();
+    link_dir(&away, &r.join(".github"));
+    let before = tree(r);
+    let out = run_in(r, &["init"]);
+    let said = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert_eq!(out.status.code(), Some(2), "{said}");
+    assert!(said.contains("\n  .github leads to "), "{said}");
+    assert!(said.contains("Nothing was written."), "{said}");
+    assert_eq!(tree(r), before);
+}
+
+#[test]
+fn the_first_init_writes_no_declaration_through_a_link_out_of_the_root() {
+    let top = tempfile::tempdir().unwrap();
+    let root = top.path().join("root");
+    let away = top.path().join("outside/config");
+    fs::create_dir_all(&root).unwrap();
+    fs::create_dir_all(&away).unwrap();
+    link_dir(&away, &root.join(".config"));
+    let out = run_in(&root, &["init", "--stack", "none"]);
+    let said = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert_eq!(out.status.code(), Some(2), "{said}");
+    assert!(
+        said.contains(".config/rotproof.toml: lies behind the link .config, which leads to "),
+        "{said}"
+    );
+    assert!(fs::read_dir(&away).unwrap().next().is_none());
+}
+
+#[test]
+fn a_directory_link_that_lands_inside_the_root_is_written_through_and_passes() {
+    let top = tempfile::tempdir().unwrap();
+    let (root, _outside) = records_beside(top.path());
+    fs::create_dir_all(root.join("records")).unwrap();
+    fs::rename(root.join("docs"), root.join("records/docs")).unwrap();
+    link_dir(&root.join("records/docs"), &root.join("docs"));
+    let out = run_in(&root, WRITING[4]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        fs::read_to_string(root.join("records/docs/log.md"))
+            .unwrap()
+            .contains("**T**")
+    );
+    let out = run_in(&root, &["new", "other"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(root.join("records/docs/knowledge/other.md").is_file());
+    let said = stdout(&run_in(&root, &["check"]));
+    assert!(
+        !said.contains("lies behind a link out of the root"),
+        "{said}"
+    );
+}
+
+/// A link at `link` to the file `target`, which need not be there. Windows makes one only with a privilege a test
+/// cannot count on, so the tests of a link to a file run on Unix.
+#[cfg(unix)]
+fn link_file(target: &Path, link: &Path) {
+    std::os::unix::fs::symlink(target, link).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_rotproof_writes_that_is_a_link_out_of_the_root_is_not_written_through() {
+    // The file, whether what it leads to is there, and a command that writes it. An approvals file that leads to
+    // nothing cannot be read, which stops the check before it names it (the test below)
+    let cases: [(&str, bool, &[&str]); 7] = [
+        (".rotproof/AGENTS.md", true, &["create"]),
+        (".rotproof/running.md", false, &["create"]),
+        ("docs/log.md", true, WRITING[4]),
+        ("docs/knowledge/index.md", true, &["index"]),
+        (
+            ".config/rotproof-approved.toml",
+            true,
+            &["approve", "--prune"],
+        ),
+        (".claude/settings.json", true, &["init"]),
+        ("README.md", false, &["create"]),
+    ];
+    for (path, there, args) in cases {
+        let top = tempfile::tempdir().unwrap();
+        let (root, outside) = records_beside(top.path());
+        let victim = outside.join("victim");
+        if there {
+            fs::write(&victim, "theirs\n").unwrap();
+        }
+        let _ = fs::remove_file(root.join(path));
+        fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
+        link_file(&victim, &root.join(path));
+        let before = tree(&outside);
+        // The check names it, whether or not what it leads to is there, in a directory whose name starts with a dot
+        let out = run_in(&root, &["check"]);
+        let said = stdout(&out);
+        assert_eq!(out.status.code(), Some(1), "{path}: {said}");
+        let lands = fs::canonicalize(&outside).unwrap().join("victim");
+        assert!(
+            said.contains(&format!("  {path} leads to {}", lands.display())),
+            "{path}: {said}"
+        );
+        let out = run_in(&root, args);
+        let said = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert_eq!(out.status.code(), Some(2), "{path}: {args:?}: {said}");
+        assert!(
+            said.contains(&format!("\n  {path} leads to ")),
+            "{path}: {said}"
+        );
+        assert!(said.contains("Nothing was written."), "{path}: {said}");
+        assert_eq!(tree(&outside), before, "{path}: {args:?}");
+        assert_eq!(victim.exists(), there, "{path}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn an_approvals_or_baseline_file_that_is_a_link_to_nothing_inside_the_root_is_named_by_its_path() {
+    for (file, args) in [
+        (
+            ".config/rotproof-approved.toml",
+            &["approve", "--prune"][..],
+        ),
+        (".config/rotproof-baseline.toml", &["baseline", "--prune"]),
+    ] {
+        let top = tempfile::tempdir().unwrap();
+        let (root, _outside) = records_beside(top.path());
+        link_file(Path::new("missing.toml"), &root.join(file));
+        let out = run_in(&root, args);
+        let said = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert_eq!(out.status.code(), Some(2), "{args:?}: {said}");
+        assert!(said.contains(&format!("{file}: ")), "{args:?}: {said}");
+    }
+}

@@ -254,6 +254,14 @@ pub const UNSAFE_SAID: &str = "an unsafe block, an unsafe impl, an unsafe extern
                                in its doc, tests included: write the reason, which no approval or baseline stands in \
                                for";
 
+/// What crossing [`STRICTER_RC4`] says to a project whose tree holds a link: Rotproof writes nothing through one that
+/// leads out of the root, where it wrote what the link leads to.
+pub const LINKS_OUT: &str = "a command that writes a file through a link that leads out of the root (a directory on \
+                             the way, such as docs or .rotproof, the file itself, or a link whose target is not there \
+                             yet) stops now before it writes anything, where it wrote what the link leads to, and \
+                             `rotproof check` fails such a link on every file a Rotproof command writes and names it: \
+                             take the link out, or make it lead inside the root";
+
 /// Whether an upgrade from `files` to `running` crosses the version `at`.
 pub fn crosses(at: &str, files: &str, running: &str) -> bool {
     let at = version(at);

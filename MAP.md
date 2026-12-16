@@ -130,6 +130,7 @@ a longer row (`xtask/src/drift.rs`).
 | `paths.rs` | Paths from the root with `/`: the parent, the name, a join, the path from one directory to another, whether one sits in another, and paths in messages |
 | `text.rs` | The line at a position in a text, for messages, and `Lines`, the line breaks of a text found once for a reader that asks the line of many offsets |
 | `toml_text.rs` | The edits of the text of a TOML file that keep its comments and spacing: a value replaced, and entries of an array of tables taken out (approvals and baseline) |
+| `written.rs` | The places Rotproof writes in every project, with the commands that write each (`places`), and what is said of one a link takes out of the root (`Outside`, `stopped`) |
 
 | Module of `crates/domain/src/dependencies/` | Content |
 |---|---|
@@ -181,6 +182,7 @@ a longer row (`xtask/src/drift.rs`).
 | `records.rs` | The checks of the records, read from the tree: the areas, the floor, the links of `docs/knowledge/` and the log, the log, the knowledge documents and the generated files |
 | `sizes.rs` | The size of the code, read from the tree: files and lines of each layer and level per unit, entry files, `moving` and `unchecked` code, longest files, imports between layers |
 | `structure.rs` | The structure check, read from the tree: the paths the rules name, the code files of the directories they list, less the tests (counted), every manifest for units; per part |
+| `written.rs` | The places Rotproof writes, read from the tree: a writing command checks its own before it writes (`refuse`), and `rotproof check` names a link out of the root (`links_out`) |
 
 | Module of `crates/application/src/init/` | Content |
 |---|---|
