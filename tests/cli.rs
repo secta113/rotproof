@@ -16031,6 +16031,79 @@ fn a_python_import_through_a_directory_above_a_unit_is_judged_where_it_lands() {
 }
 
 #[test]
+fn a_python_module_is_not_looked_up_in_the_directory_of_another_unit() {
+    // `shop/celery.py` is found by `from celery import ...` only by a program that starts in `shop`, which is no
+    // program of billing: for billing, `celery` is the package of PyPI, which its manifest lists
+    let root = declared(&format!(
+        "stack = \"python\"\nareas = [\"a\"]\nui_design = \"none\"\nfiles = \"{}\"\nmoving = [\"shop/celery.py\"]\n\n\
+         [[unit]]\nname = \"billing\"\npath = \"billing\"\nabsent = [\"domain\"]\n\n\
+         [[unit]]\nname = \"shop\"\npath = \"shop\"\n",
+        env!("CARGO_PKG_VERSION")
+    ));
+    let r = root.path();
+    let arg = root_arg(r);
+    let out = create(&["--root", &arg, "create", "--yes"]);
+    assert!(out.status.success(), "{}", stdout(&out));
+    point_at_the_guide(r);
+    let listed = |dependencies: &str| {
+        write_file(
+            r,
+            "billing/pyproject.toml",
+            &format!("[project]\nname = \"billing\"\ndependencies = [{dependencies}]\n"),
+        );
+        write_file(
+            r,
+            "shop/pyproject.toml",
+            "[project]\nname = \"shop\"\ndependencies = []\n",
+        );
+    };
+    write_file(r, "shop/celery.py", "app = 1\n");
+    write_file(
+        r,
+        "billing/infrastructure/inbound/tasks.py",
+        "from celery import shared_task\n\nheld = shared_task\n",
+    );
+    // Listed, it is the package: the check passes, and the file that is moving is still free to go in any layer
+    listed("\"celery\"");
+    let out = run(&["--root", &arg, "check"]);
+    let said = stdout(&out);
+    assert!(out.status.success(), "{said}");
+    assert!(said.contains("shop/celery.py: any layer"), "{said}");
+    // Not listed, it is a package the manifest lacks, not the shop's code outside its layers
+    listed("");
+    let out = run(&["--root", &arg, "check"]);
+    let said = stdout(&out);
+    assert_eq!(out.status.code(), Some(1), "{said}");
+    assert!(
+        said.contains(
+            "billing/infrastructure/inbound/tasks.py:1: imports celery.shared_task, which needs the package celery, \
+             and billing/pyproject.toml does not list it"
+        ),
+        "{said}"
+    );
+    assert!(!said.contains("outside its layers"), "{said}");
+    // A bare name of a layer the unit lacks, which the shop has, is a package of that name, and so asks the manifest
+    listed("\"celery\"");
+    write_file(r, "shop/domain/money.py", "money = 1\n");
+    write_file(
+        r,
+        "billing/infrastructure/inbound/tasks.py",
+        "from celery import shared_task\nfrom domain import money\n\nheld = (shared_task, money)\n",
+    );
+    let out = run(&["--root", &arg, "check"]);
+    let said = stdout(&out);
+    assert_eq!(out.status.code(), Some(1), "{said}");
+    assert!(
+        said.contains(
+            "billing/infrastructure/inbound/tasks.py:2: imports domain.money, which needs the package domain, and \
+             billing/pyproject.toml does not list it"
+        ),
+        "{said}"
+    );
+    assert!(!said.contains("imports celery"), "{said}");
+}
+
+#[test]
 fn a_python_relative_import_that_climbs_to_the_root_is_judged_and_one_out_of_it_is_not() {
     let root = repo_with_ui("python", "");
     let r = root.path();

@@ -2235,9 +2235,12 @@ entry can be told, is one.
   its own code, and the check of the inner layers' packages for no package, so nothing else would say it. Any other
   module is looked up from the root of the project, as Python does when the program starts there: a bare layer name
   lands in the layer of a unit at the root (`path = "."`). Where the root holds no module of its first name, and it is
-  no name of the standard library, it is looked up where else a program may start, in this order: each directory above
-  the importing file, the nearest first, then the `root`, the `path` and the directory above the `path` of each unit.
-  So a bare layer name the root lacks lands in the unit's own layer, and `from src.billing.infrastructure.outbound
+  no name of the standard library, it is looked up where else a program may start: in each directory above the
+  importing file, the nearest first, which takes in the unit's own `path` and `root`. The directory of another unit
+  is not looked in: a program that starts there is no program of this unit, so a name only that directory holds
+  (`celery` for a `shop/celery.py` that `billing` imports as the package of that name) is found nowhere, and is a
+  package to the dependencies check, as is a bare layer name the unit lacks, though another unit has it. So a bare
+  layer name the root lacks lands in the unit's own layer, and `from src.billing.infrastructure.outbound
   import db` in `packages/billing/src/billing/domain/a.py`, with the unit's `root` at `packages/billing`, lands in
   `infrastructure.outbound` and fails, as a program started in `packages/billing` finds it there. A directory holds a
   module of a name when it holds a file `<name>.py`, or a directory `<name>` with a `.py` file in it or below (as the
