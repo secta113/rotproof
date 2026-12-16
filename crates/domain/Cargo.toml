@@ -8,6 +8,7 @@ publish = false
 
 [dependencies]
 chrono.workspace = true
+globset.workspace = true
 percent-encoding.workspace = true
 pulldown-cmark.workspace = true
 regex.workspace = true

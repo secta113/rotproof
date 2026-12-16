@@ -17,6 +17,7 @@ pub mod direction;
 pub mod environment;
 pub mod finding;
 pub mod follows;
+pub mod glob;
 pub mod index;
 pub mod init;
 pub mod inner_io;

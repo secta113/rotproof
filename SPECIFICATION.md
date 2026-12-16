@@ -241,7 +241,10 @@ that has a declaration:
   and a link written `x.md%23how` fails; and, to a project with code, that a file whose code nests more than 50
   levels deep fails, with the ways out, whether or not one is there; and, to a TypeScript project, that an import that
   starts with `#` is resolved through the `imports` of the nearest `package.json` and judged where it lands, so one a
-  layer may not import fails, and so does one the `imports` do not map; and, to a Rust project, that an `unsafe` that
+  layer may not import fails, and so does one the `imports` do not map; and, to a TypeScript project, that each file a
+  call of Vite's `import.meta.glob` matches is an import of the file that calls it, so one a layer may not import
+  fails, and so do a pattern that matches no file, one whose alias no `paths` maps and a call not written in literals,
+  whether or not one is there; and, to a Rust project, that an `unsafe` that
   does not say beside it why it is sound fails, whether or not one is there, and that `core::any::Any` is a raw type
   as `std::any::Any` is and a name `extern crate self as me;` binds is the crate, whether or not either is written; and,
   to a Python project, that the direction check and the dependencies check look a module up the same way, so one found
@@ -1964,6 +1967,59 @@ entry can be told, is one.
   outside every unit's path (`./dist/client.js`) is not judged. Any other import that lands outside every unit is code
   no check reads, which fails until the declaration lists it. The imports of a test (a file named
   `*.test.*` or `*.spec.*`, or in `__tests__/`: see "Tests") are not read: it is no code of a layer.
+- **A glob of Vite imports each file it matches** (TypeScript): a call of `import.meta.glob` (Vite's "Glob Import")
+  in a file of a layer or the entry file (and in the code that is `moving`, for where it may go, with no finding of
+  its own) is an import of each file its patterns match, on
+  the line of the call and by the file's relative path (`./pages/home.tsx`), so every check of the direction judges it
+  as an import of that file written by hand: the table, a test, another part, code no check reads, a file of a layer
+  no check reads, and the list of who reads a shared unit. It takes the names `import` gives (`setup`), `*` for an
+  `eager` call that gives none, `default` for `as: 'raw'` and `as: 'url'` that give none, and the module for a lazy
+  one. The call is read through parentheses and TypeScript's casts (`(import.meta as any).glob(...)`,
+  `import.meta.glob!(...)`), which are gone when Vite reads it. The patterns are read as Vite reads them: a string or
+  an array of them; one that starts with `!` leaves the files it matches out; `/...` starts from the root, `./...` and
+  `../...` from the file's directory, or from `base` when the call gives one (`/...` from the root, `./...` and
+  `../...` from the file's directory); `**...`, which leaves out only, from the directory the patterns that take files
+  share. The file's directory and the path an alias leads to are read as written, as Vite escapes them
+  (`src/[id]/a.ts` matches its neighbours with `./*.ts`); `base` is read as a pattern, as Vite reads it, and an empty
+  one is none. Any other starts with an alias, which Vite resolves through `resolve.alias` of its config: Rotproof does not
+  read it, and resolves the pattern through `compilerOptions.paths` as an import through an alias is (not through a
+  `baseUrl` or the `imports` of a `package.json`). The pattern is matched as Vite matches it: `*` and `?` within one
+  part of a path, `**` as a part of its own for any parts, `[ab]`, `{a,b}` and braces inside them; in the case written
+  unless `caseSensitive` is `false`; never the file that calls it; nothing in `node_modules` unless `exhaustive` is
+  `true`; and, as no check reads them, never a file the project's `.gitignore` files leave out or one under a name that
+  starts with a dot, even with `exhaustive` or a pattern that writes the dot. `query` (`?raw`, `?url`, an object) is no
+  part of the path, as for any import, and a file that is no code (`.svg`, `.css`) is judged as an import of it written
+  by hand is. The dependencies check and the I/O of the inner layers are not asked: a pattern names files of the
+  project, which no manifest lists and which are no module of Node. A call fails, and no approval covers it:
+  - one whose arguments are not literals, the only arguments Rotproof reads, as it reads the call without running it
+    (Vite's dev server refuses them too): the patterns no literal string or array of them (a variable, a template with
+    `${}`, a spread), the options no object literal, an option no literal of its kind (`!0` and `!1` are `true` and
+    `false`, as a minifier writes them), an option Rotproof does not know (it knows Vite's `as`, `base`,
+    `caseSensitive`, `eager`, `exhaustive`, `import` and `query`; another may change what the call imports),
+    a `base` that starts with none of `/`, `./` and `../`, a pattern that takes files and starts with `**` (which Vite
+    reads from the root of the file system), and a pattern Rotproof cannot read as a glob (a `[` left open): `imports
+    through import.meta.glob what cannot be judged, as its patterns are no literal string or array of literal strings,
+    the only patterns Rotproof reads: write them as literals`;
+  - a pattern whose alias no `paths` maps, as an import through it does: `src/ui/app.tsx:3: imports through
+    import.meta.glob @/pages/*.tsx, which no compilerOptions.paths of a tsconfig*.json at the project's root or at the
+    root of the file's unit maps, so its layer cannot be judged: map it in paths, which tsc reads where it does not read
+    the bundler's alias, or write the pattern from the file (./) or from the root (/)`;
+  - each pattern that takes files and matches none once the patterns that leave files out have, such as one left
+    behind when its directory was renamed: `src/ui/app.tsx:3: imports through import.meta.glob ./pages/*.tsx, which
+    matches no file, so it imports nothing: fix a pattern its files moved away from, or take it out (a file git
+    ignores, one under a name that starts with a dot and, unless exhaustive is true, one in node_modules are matched by
+    none)`. A pattern that leaves files out need not match any, and a call with no pattern that takes files (`[]`)
+    imports nothing.
+
+  Limits: a pattern that leads above the root is not read, as an import there lands on nothing a check reads; Vite's
+  `resolve.alias` is not read; a range in braces (`{1..3}`) and the extended forms (`@(a|b)`, which Vite turns off)
+  are not read as picomatch reads them; and a file a glob would match that git ignores, or under a name that starts
+  with a dot, is no import, where an import of it written by hand fails as one no check reads. Where Vite's dev server
+  (tinyglobby) and its build (rolldown's plugin) match a pattern otherwise, Rotproof matches as the build does, the
+  stricter: a pattern that leaves out a directory by its name (`!../outbound/sub`) leaves out none of the files in it,
+  as it matches no file; `(a|b)` is no group but the characters written; `[...]` in a pattern is a class, never a
+  directory of that name (write it `\[id\]`); and a pattern that writes a leading dot (`./.storybook/*.ts`) matches no
+  file, as no check reads one, so it fails as one that matches none.
 - **No code that is not a test imports a test** (TypeScript): a file of a layer or the entry file whose import lands on
   a test fails: `imports ../domain/song.test (src/domain/song.test), a test (*.test.*, *.spec.*, __tests__/); code that
   is not a test imports no test: move what it needs out of the test into a layer`. The import lands on a test when

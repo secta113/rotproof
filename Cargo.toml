@@ -44,6 +44,7 @@ protocol = { path = "crates/protocol" }
 
 chrono = "0.4.45"
 clap = { version = "4.6.7", features = ["derive"] }
+globset = "0.4.20"
 ignore = "0.4.33"
 # Pinned exactly, and together: oxc's API changes between minor versions
 oxc_allocator = "=0.152.0"
