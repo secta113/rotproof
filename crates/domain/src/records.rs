@@ -1,12 +1,13 @@
 //! The rules of the records that `rotproof check` runs on what it has read: the files under `docs/knowledge/` Rotproof
-//! would not read, the knowledge documents that are due, and the floor of the bundle. The rules of the log are in
-//! `log.rs`.
+//! would not read, the knowledge documents that are due, the days of `verified` that have not come, and the floor of
+//! the bundle. The rules of the log are in `log.rs`.
 
 use std::collections::BTreeMap;
 
 use crate::bundle::{KNOWLEDGE, LOG_FILE, in_docs, in_knowledge};
+use crate::log::latest_day;
 use crate::paths::{file_name, parent};
-use crate::schema::{Knowledge, Status, Time};
+use crate::schema::{Knowledge, Stamp, Status, Time};
 
 /// Path -> why, for the files under `docs/knowledge/` (paths relative to `docs/`) that a reader takes for knowledge
 /// and Rotproof would not read.
@@ -85,6 +86,31 @@ pub fn due(documents: &BTreeMap<String, Knowledge>, now: Time) -> Vec<String> {
         .collect()
 }
 
+/// The heading the days of `verified` that have not come are printed under.
+pub const VERIFIED_HEADING: &str = "no day in verified is later than today";
+
+/// Each day of `verified` in `documents` (the name of a document in `docs/knowledge/` and its stamps) that has not come
+/// anywhere at `now`, as a day of the log is judged ([`latest_day`]): who verified a document wrote the day they did,
+/// read from the clock, so a day still to come was guessed. A deprecated document and a guide are judged too: the day
+/// is a record of when someone looked, whatever the document says now. `stale_after` is not judged: it is a day to
+/// come on purpose.
+pub fn verified_to_come(documents: &[(&str, &[Stamp])], now: Time) -> Vec<String> {
+    let today = latest_day(now);
+    let shown = now.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    documents
+        .iter()
+        .flat_map(|(name, stamps)| stamps.iter().map(move |stamp| (name, stamp)))
+        .filter(|(_, stamp)| stamp.at > today)
+        .map(|(name, stamp)| {
+            format!(
+                "{KNOWLEDGE}/{name}: verified by {} at {}, a day that has not come anywhere yet (now {shown}): write \
+                 the day it was verified on, read from the clock",
+                stamp.by, stamp.at
+            )
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use chrono::{FixedOffset, TimeZone};
@@ -136,6 +162,32 @@ mod tests {
         );
         assert_eq!(found.len(), 1, "{found:?}");
         assert!(found[0].starts_with("knowledge/past.md"));
+    }
+
+    #[test]
+    fn a_day_of_verified_fails_once_it_is_later_than_the_latest_day_anywhere() {
+        let stamp = |at: &str| Stamp {
+            by: "human:someone".into(),
+            at: chrono::NaiveDate::parse_from_str(at, "%Y-%m-%d").unwrap(),
+        };
+        let one = [stamp("2026-10-28")];
+        let two = [stamp("2026-10-01"), stamp("2026-10-29")];
+        let documents: [(&str, &[Stamp]); 3] = [("a.md", &one), ("b.md", &two), ("none.md", &[])];
+        let tokyo = FixedOffset::east_opt(9 * 3600).unwrap();
+        // 18:59 in Tokyo on 10-28 is 10-28 in UTC+14 too: the next day has not come anywhere
+        let evening = tokyo.with_ymd_and_hms(2026, 10, 28, 18, 59, 0).unwrap();
+        assert_eq!(
+            verified_to_come(&documents, evening),
+            [
+                "knowledge/b.md: verified by human:someone at 2026-10-29, a day that has not come anywhere yet (now \
+                 2026-10-28T18:59:00+09:00): write the day it was verified on, read from the clock"
+            ]
+        );
+        // 19:00 in Tokyo on 10-28 is 10-29 in UTC+14, as for a heading of the log
+        let later = tokyo.with_ymd_and_hms(2026, 10, 28, 19, 0, 0).unwrap();
+        assert!(verified_to_come(&documents, later).is_empty());
+        let before = tokyo.with_ymd_and_hms(2026, 10, 27, 9, 0, 0).unwrap();
+        assert_eq!(verified_to_come(&documents, before).len(), 2);
     }
 
     #[test]

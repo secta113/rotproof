@@ -104,7 +104,7 @@ presentation.models in TypeScript; a name no manifest lists or no file of its pl
 [dependencies] of the layer's crate are that list, and allowed fails; a package no list allows is approved by its \
 file and the package), that the protocol layer and its levels write no raw type (a type that holds any value: Any, \
 object, a container with no type arguments and a parameter or a return with no annotation in Python; any and a parameter with \
-no type annotation in TypeScript; std::any::Any in Rust; and the names raw_types in the declaration lists, as the code \
+no type annotation in TypeScript; std::any::Any and core::any::Any in Rust; and the names raw_types in the declaration lists, as the code \
 resolves them; not in another layer, the entry file, a test or moving code; approved or frozen as an import is, by its \
 file and the name the finding prints, one finding for each name of a file), that no \
 comment holds {markers}, that no comment switches the type checker off (# type: ignore, # pyright: ignore and the \
@@ -117,8 +117,9 @@ updates, nor newer, which says an older Rotproof than the project's files is run
 (the root's AGENTS.md or CLAUDE.md names its path, or guide-pointer is in declined), that .rotproof/readers.md lists who reads each shared unit as `rotproof index` \
 would write it (there with a shared unit, not there without), that no file a Rotproof command writes lies behind a \
 link that leads out of the root (the commands stop on one), that every knowledge document in docs/knowledge/ keeps its \
-rules (docs/knowledge/rules.md), has one of the areas the declaration lists as its tag and matches the code it \
-follows, that every link in them and in the log resolves, and that the log keeps its structure, with no day later \
+rules (docs/knowledge/rules.md), has one of the areas the declaration lists as its tag, was verified on no day later \
+than today and matches the code it follows (a directory it follows holds code), that every link in them and in the \
+log resolves, and that the log keeps its structure, with no day later \
 than today. The rest of docs/ is the project's, and is not read. \
 Prints every broken rule under the check that found it, and what was not checked and why. Warns of every knowledge \
 document whose stale_after has come, on every run from that day, and fails nothing for it: time alone never turns \

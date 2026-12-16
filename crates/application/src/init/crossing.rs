@@ -13,20 +13,22 @@
 //! that `ignore-errors` after another option of a checker's comment fails; a Rust project, that the comments of the
 //! root package's `src/` are read for markers. From 2.0.0-rc.4 a project that has `docs/` is told that `%23` in a link
 //! is part of a file's name, a TypeScript project that a `#name` is resolved through the `imports` of the nearest
-//! `package.json` and judged, and a Rust project that an `unsafe` that does not say why it is sound fails. A project
+//! `package.json` and judged, and a Rust project that an `unsafe` that does not say why it is sound fails, that
+//! `core::any::Any` is a raw type and that a name `extern crate self` binds is the crate; a project with knowledge
+//! documents, that a day of `verified` to come and a key of `follows` naming a directory with no code fail. A project
 //! that pins Rotproof is told that a pin of another version than the one that runs fails, and that no binary is
 //! released for macOS.
 
 use crate::create::ui_in_tree;
 use crate::declaration::declared;
-use domain::crossing::LINKS_OUT;
 use domain::crossing::{
     ALIASES_READ, DAYS_WRITTEN, ENCODED_HASH, ENTRY_COMMENTS_READ, IGNORE_AFTER_OPTION,
-    INDEX_SPELLED, LINKS_FOLLOWED, LOCKED, LOCKED_MOVES, LOCKED_REQUIREMENTS, MACOS_DROPPED,
-    NESTED_CRATES_READ, NESTING_FAILS, ONION, OWN_NAME_JUDGED, PACKAGE_FILE_JUDGED, PIN_MATCHES,
-    PORTS_MOVED, PRESENTATION, PRESENTATION_ADDED, RAW_TYPES_FAIL, RESOLUTION_FIRST, STRICTER,
-    STRICTER_RC4, SUBPATH_IMPORTS, TEXTS_ON_ONE_LINE, UI_NONE, UI_SPLIT, UNREAD_FAILS, UNSAFE_SAID,
-    UNSEEN_FAILS, WORK_LEFT, WORK_STOPPED, crosses, old_paths, retired,
+    INDEX_SPELLED, KNOWLEDGE_RC4, LINKS_FOLLOWED, LINKS_OUT, LOCKED, LOCKED_MOVES,
+    LOCKED_REQUIREMENTS, MACOS_DROPPED, NESTED_CRATES_READ, NESTING_FAILS, ONION, OWN_NAME_JUDGED,
+    PACKAGE_FILE_JUDGED, PIN_MATCHES, PORTS_MOVED, PRESENTATION, PRESENTATION_ADDED,
+    RAW_TYPES_FAIL, RESOLUTION_FIRST, RUST_RC4, STRICTER, STRICTER_RC4, SUBPATH_IMPORTS,
+    TEXTS_ON_ONE_LINE, UI_NONE, UI_SPLIT, UNREAD_FAILS, UNSAFE_SAID, UNSEEN_FAILS, WORK_LEFT,
+    WORK_STOPPED, crosses, old_paths, retired,
 };
 use domain::declaration_upgrade::Fields;
 use domain::layers::{NO_UI, layout};
@@ -219,6 +221,16 @@ pub(super) fn moves(tree: &dyn Tree, declared: &Fields, from: &str, running: &st
         && projects.iter().any(|project| project.stack == Some("rust"))
     {
         moves.push(format!("unsafe: {UNSAFE_SAID}"));
+    }
+    // Said to a Rust project, whether or not it names either: no code is read here, as `rotproof check` names each
+    if crosses(STRICTER_RC4, from, running)
+        && projects.iter().any(|project| project.stack == Some("rust"))
+    {
+        moves.push(format!("rust: {RUST_RC4}"));
+    }
+    // Said to a project that keeps knowledge documents, of any stack: none is read here, as for the days written
+    if crosses(STRICTER_RC4, from, running) && tree.found(KNOWLEDGE_DIR) == Some(true) {
+        moves.push(format!("{KNOWLEDGE_DIR}/: {KNOWLEDGE_RC4}"));
     }
     // Said to a project whose tree holds a link, as the walk of the files meets it. A tree that cannot be walked is
     // told too: the line is short, and the check says what is wrong with the walk
@@ -602,10 +614,37 @@ mod tests {
         assert!(moves(&with_knowledge, &declared, "2.0.0-rc.1", "2.0.0-rc.2").is_empty());
         assert_eq!(
             moves(&with_knowledge, &declared, STRICTER, "2.0.0"),
-            [format!("docs/: {ENCODED_HASH}")]
+            [
+                format!("docs/knowledge/: {KNOWLEDGE_RC4}"),
+                format!("docs/: {ENCODED_HASH}")
+            ]
         );
         // A release that follows the candidates crosses it too, and the next version that reads them more strictly
-        assert_eq!(moves(&with_knowledge, &declared, "1.0.0", "2.0.0").len(), 5);
+        assert_eq!(moves(&with_knowledge, &declared, "1.0.0", "2.0.0").len(), 6);
+    }
+
+    #[test]
+    fn crossing_the_version_that_fails_a_day_of_verified_to_come_says_so_to_a_project_with_knowledge()
+     {
+        let declared = fields("stack = \"none\"\nareas = []\n").unwrap();
+        let said = |tree: &Fake, from: &str, running: &str| -> Vec<String> {
+            moves(tree, &declared, from, running)
+                .into_iter()
+                .filter(|line| line.starts_with("docs/knowledge/: "))
+                .collect()
+        };
+        let with_knowledge = Fake::new(&[("docs/knowledge/a.md", "")]);
+        assert_eq!(
+            said(&with_knowledge, STRICTER, STRICTER_RC4),
+            [format!("docs/knowledge/: {KNOWLEDGE_RC4}")]
+        );
+        // Records with no knowledge document have neither to fix; and an upgrade that does not cross it says nothing
+        let with_log = Fake::new(&[("docs/log.md", "")]);
+        assert!(said(&with_log, STRICTER, STRICTER_RC4).is_empty());
+        assert!(said(&with_knowledge, STRICTER_RC4, "2.0.0").is_empty());
+        for word in ["verified", "stale_after", "follows", "directory", "clock"] {
+            assert!(KNOWLEDGE_RC4.contains(word), "{word}");
+        }
     }
 
     #[test]
@@ -810,6 +849,7 @@ mod tests {
             }
             if stack == "rust" {
                 next.push(format!("unsafe: {UNSAFE_SAID}"));
+                next.push(format!("rust: {RUST_RC4}"));
             }
             assert_eq!(
                 moves(&Fake::default(), &declared, STRICTER, "2.0.0"),
@@ -913,6 +953,41 @@ mod tests {
                 .is_empty(),
                 "{other}"
             );
+        }
+    }
+
+    #[test]
+    fn crossing_the_version_that_reads_the_any_of_core_and_extern_crate_self_says_so_to_rust_alone()
+    {
+        let said = |declaration: &str, from: &str, running: &str| -> Vec<String> {
+            let declared = fields(declaration).unwrap();
+            moves(&Fake::default(), &declared, from, running)
+                .into_iter()
+                .filter(|said| said.starts_with("rust: "))
+                .collect()
+        };
+        let rust = "stack = \"rust\"\nareas = []\n";
+        assert_eq!(
+            said(rust, STRICTER, STRICTER_RC4),
+            [format!("rust: {RUST_RC4}")]
+        );
+        assert!(said(rust, STRICTER_RC4, "2.0.0").is_empty());
+        // A Rust part beside one of Python is told too, once
+        let parted = "areas = []\n\n[[part]]\nroot = \".\"\nstack = \"python\"\n\n[[part]]\nroot = \"cli\"\nstack = \"rust\"\n";
+        assert_eq!(said(parted, STRICTER, STRICTER_RC4).len(), 1);
+        for other in ["python", "typescript", "none"] {
+            assert!(
+                said(
+                    &format!("stack = \"{other}\"\nareas = []\n"),
+                    STRICTER,
+                    STRICTER_RC4
+                )
+                .is_empty(),
+                "{other}"
+            );
+        }
+        for word in ["core::any::Any", "extern crate self"] {
+            assert!(RUST_RC4.contains(word), "{word}");
         }
     }
 

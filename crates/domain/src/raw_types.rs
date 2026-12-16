@@ -28,8 +28,9 @@
 //!   required. A name of the project is the specifier of the import and the export it takes (`type-fest.JsonValue`,
 //!   `@prisma/client.Prisma.JsonValue`), whichever way the file imports it (a rename, a namespace); a name no import
 //!   binds is never one.
-//! - **Rust:** `std::any::Any`, named by its path, through a `use` or a rename, outside `#[cfg(test)]`. A name of the
-//!   project is a path to an item of a module (`serde_json::Value`).
+//! - **Rust:** `std::any::Any`, and `core::any::Any`, the same trait as the core library names it (a `#![no_std]`
+//!   crate has only this name), each named by its path, through a `use` or a rename, outside `#[cfg(test)]`. A name of
+//!   the project is a path to an item of a module (`serde_json::Value`).
 //!
 //! The readers give the facts ([`crate::code::Typing`] for Python and TypeScript, the text for Rust, which Rotproof's
 //! scanner reads here), and these functions judge them. A declaration that lists a name no code writes is not stale:
@@ -75,7 +76,7 @@ pub fn guide(language: Language) -> String {
              `@prisma/client.Prisma.JsonValue`)",
         ),
         Language::Rust => (
-            "`std::any::Any`, by its path, through a `use` or a rename",
+            "`std::any::Any` and `core::any::Any`, each by its path, through a `use` or a rename",
             "the path of the item (`serde_json::Value`)",
         ),
     };
@@ -153,8 +154,9 @@ pub const CONTAINERS: [&str; 24] = [
     "collections.abc.Collection",
 ];
 
-/// The name of Rust's `Any`.
-pub const RUST_ANY: &str = "std::any::Any";
+/// The names of Rust's `Any`: one trait, which the standard library re-exports from the core library, each name found
+/// and named as it is written.
+pub const RUST_ANY: [&str; 2] = ["std::any::Any", "core::any::Any"];
 
 /// Every raw type in a Python file, from its facts: the line, and what it is (`typing.Any`, `object`, `dict without
 /// type arguments`, `parameter x of f has no annotation`, `f has no return annotation`). `extra` is the names of
@@ -228,17 +230,17 @@ fn unannotated<'a>(
     })
 }
 
-/// Every raw type in a Rust source: the line, and the name it is written with in full (`std::any::Any`). `extra` is the
-/// names of the project's own raw types as its code writes them, each a path to an item of a module
-/// (`serde_json::Value`). A name is found as the scanner finds the items of a module ([`items`]): by its whole path,
-/// through a `use`, through a rename; and by the name a `use` binds to it (`dyn Any` after `use std::any::Any;`),
-/// outside the `use` itself, and by the name a glob of its module brings in. What is under `#[cfg(test)]` is a test and
-/// no contract ([`without_tests`]). In the order of the lines.
+/// Every raw type in a Rust source: the line, and the name it is written with in full (`std::any::Any`,
+/// `core::any::Any`). `extra` is the names of the project's own raw types as its code writes them, each a path to an
+/// item of a module (`serde_json::Value`). A name is found as the scanner finds the items of a module ([`items`]): by
+/// its whole path, through a `use`, through a rename; and by the name a `use` binds to it (`dyn Any` after `use
+/// std::any::Any;`), outside the `use` itself, and by the name a glob of its module brings in. What is under
+/// `#[cfg(test)]` is a test and no contract ([`without_tests`]). In the order of the lines.
 pub fn in_rust(source: &str, extra: &[String]) -> Vec<(usize, String)> {
     let code = without_tests(&code(source));
     let tokens = tokens(&code);
     let mut found = Vec::new();
-    for raw in std::iter::once(RUST_ANY).chain(extra.iter().map(String::as_str)) {
+    for raw in RUST_ANY.into_iter().chain(extra.iter().map(String::as_str)) {
         let path: Vec<&str> = raw.split("::").collect();
         let Some((item, module)) = path.split_last() else {
             continue;
@@ -487,6 +489,51 @@ mod tests {
     }
 
     #[test]
+    fn rust_names_the_any_of_core_as_it_names_the_any_of_std() {
+        assert_eq!(
+            rust("fn f(x: Box<dyn core::any::Any>) {}\n"),
+            ["1:core::any::Any"]
+        );
+        assert_eq!(
+            rust("use core::any::Any;\nfn f(x: &dyn Any) {}\n"),
+            ["1:core::any::Any", "2:core::any::Any"]
+        );
+        assert_eq!(
+            rust("use core::any::Any as A;\nfn f(x: &dyn A) {}\n"),
+            ["1:core::any::Any", "2:core::any::Any"]
+        );
+        assert_eq!(
+            rust("use core as c;\nfn f(x: &dyn c::any::Any) {}\n"),
+            ["2:core::any::Any"]
+        );
+        assert_eq!(
+            rust("use core::any::*;\nfn f(x: &dyn Any) {}\n"),
+            ["2:core::any::Any"]
+        );
+        assert_eq!(
+            rust("fn f(x: &dyn ::core::any::Any) {}\n"),
+            ["1:core::any::Any"]
+        );
+        // Each name is found by its own path, so the two in one file are two findings. A bare `Any` is counted for
+        // each name whose full path the file writes, as the scanner reads a full path as binding its last name: the
+        // `Any` that `use std::any::Any;` binds on line 2 is listed for `core::any::Any` too
+        assert_eq!(
+            rust("use std::any::Any;\nfn f(x: &dyn Any) {}\nfn g(y: &dyn core::any::Any) {}\n"),
+            [
+                "1:std::any::Any",
+                "2:core::any::Any",
+                "2:std::any::Any",
+                "3:core::any::Any"
+            ]
+        );
+        // Not under `#[cfg(test)]`, and not another item of `core::any`
+        assert_eq!(
+            rust("use core::any::TypeId;\n#[cfg(test)]\nmod tests { use core::any::Any; }\n"),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
     fn what_is_not_the_any_of_std_is_not_raw_in_rust() {
         let source = "\
 use std::any::TypeId;
@@ -692,7 +739,11 @@ fn g(m: std::collections::HashMap<String, serde_json::Value>) {}
                 "the type `any`",
                 "type-fest.JsonValue",
             ),
-            (Language::Rust, "`std::any::Any`", "serde_json::Value"),
+            (
+                Language::Rust,
+                "`std::any::Any` and `core::any::Any`",
+                "serde_json::Value",
+            ),
         ] {
             let text = guide(language);
             assert!(text.contains(counts) && text.contains(own), "{text}");

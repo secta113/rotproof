@@ -13,8 +13,8 @@ use domain::declaration::{DECLARATION, area_problems};
 use domain::log::{log_days_to_come, log_problems};
 use domain::markdown;
 use domain::paths::join;
-use domain::records::{DUE_HEADING, floor, unread_paths};
-use domain::schema::Time;
+use domain::records::{DUE_HEADING, VERIFIED_HEADING, floor, unread_paths, verified_to_come};
+use domain::schema::{Stamp, Time};
 use protocol::inbound::{Finding, Warning};
 use protocol::outbound::{Parsers, Tree};
 
@@ -140,19 +140,31 @@ fn knowledge(
         .map(|(name, (doc, _))| (name.clone(), doc.clone()))
         .collect();
     let warnings = warn(DUE_HEADING, domain::records::due(&held, now)).collect();
-    let found = under(
-        "every knowledge document matches the code it follows",
-        crate::follows::drift(tree, parsers, &held),
-    )
-    .chain(under(
-        "every file in docs/knowledge/ is read",
-        pairs(&unread(tree, DOCS)?),
-    ))
-    .chain(under(
-        "every knowledge document keeps the format",
-        pairs(&read.problems),
-    ))
-    .collect();
+    // Every document and guide read, as `verified` says when someone looked, whatever its status
+    let stamps: Vec<(&str, &[Stamp])> = read
+        .documents
+        .iter()
+        .map(|(name, (doc, _))| (name.as_str(), doc.verified.as_slice()))
+        .chain(
+            read.guides
+                .iter()
+                .map(|(name, guide)| (name.as_str(), guide.verified.as_slice())),
+        )
+        .collect();
+    let found = under(VERIFIED_HEADING, verified_to_come(&stamps, now))
+        .chain(under(
+            "every knowledge document matches the code it follows",
+            crate::follows::drift(tree, parsers, &held),
+        ))
+        .chain(under(
+            "every file in docs/knowledge/ is read",
+            pairs(&unread(tree, DOCS)?),
+        ))
+        .chain(under(
+            "every knowledge document keeps the format",
+            pairs(&read.problems),
+        ))
+        .collect();
     Ok(Records { found, warnings })
 }
 

@@ -78,7 +78,7 @@ a longer row (`xtask/src/drift.rs`).
 | `schema.rs` | The frontmatter of a knowledge document and of a guide |
 | `follows.rs` | What a knowledge document follows: the forms of a `follows` key (file, directory, definition, TOML table), its hash and drift (`drifted`), and pinning it in the frontmatter |
 | `definitions.rs` | The outline of a file as `Definition`s (`Kind`, `Shape`, `Impl`), and the one rule that joins a key's pieces into the text `follows` hashes (`pieces`, `selected`) |
-| `records.rs` | The rules of the records `rotproof check` runs: files in `docs/knowledge/` Rotproof would not read (`unread_paths`), documents past `stale_after` (`due`), the floor of the bundle |
+| `records.rs` | The rules of the records `rotproof check` runs: files in `docs/knowledge/` it would not read (`unread_paths`), `stale_after` come (`due`), `verified` to come, the floor |
 | `scaffold.rs` | A new knowledge document as `rotproof new` starts it: the slug (`slug_problem`), the area (`pick_area`), a title from the slug, and the text, with `description` left empty |
 | `log.rs` | The log: its structure and its days not yet come (`log_problems`, `log_days_to_come`), and an entry as `rotproof log` writes it (`entry`, `one_line`) and places in the text (`inserted`) |
 | `tree.rs` | How Rotproof reads a file's text, how it writes the text back as the file was written (its line endings and byte order mark), and how Windows reads a name |

@@ -190,8 +190,9 @@ fn is_keyword(word: &str) -> bool {
 
 /// Every name the code alone ([`code`]) binds to a path with `as`, in a `use` (`use protocol as p;`, `use a::{b as c,
 /// self as d};`) or an `extern crate` (`extern crate protocol as p;`): the offset of the statement, the name, and the
-/// path it renames, with a `self` that ends it dropped (`use a::{self as d}` renames `a`). `as _` binds no name. A path
-/// that starts with `::` is read as if it did not.
+/// path it renames, with a `self` that ends it dropped (`use a::{self as d}` renames `a`). `extern crate self as me;`
+/// renames the crate itself, so its path is `crate`, as that of `use crate as me;` is: `self` there is no module.
+/// `as _` binds no name. A path that starts with `::` is read as if it did not.
 pub fn renames(code: &str) -> Vec<(usize, String, Vec<String>)> {
     let tokens = tokens(code);
     let word = |i: usize, w: &str| matches!(tokens.get(i), Some((_, Token::Word(x))) if x == w);
@@ -200,6 +201,14 @@ pub fn renames(code: &str) -> Vec<(usize, String, Vec<String>)> {
         let mut start = if word(i, "use") {
             i + 1
         } else if word(i, "extern") && word(i + 1, "crate") {
+            if word(i + 2, "self") && word(i + 3, "as") {
+                if let Some((_, Token::Word(name))) = tokens.get(i + 4)
+                    && name != "_"
+                {
+                    out.push((*at, name.clone(), vec!["crate".to_string()]));
+                }
+                continue;
+            }
             i + 2
         } else {
             continue;
@@ -1401,17 +1410,20 @@ let k = '/'; let l = 'é'; let m = '\u{2F}'; // four
     #[test]
     fn a_name_bound_with_as_is_read_from_a_use_or_an_extern_crate_alone() {
         let source = "use a as b;\npub use ::c::{self as d, e::f as _, g::{h as i}};\nextern crate j as k;\n\
-                      use {l::m as n};\nlet x = o::P as u8;\nuse q::r;\n// use s as t;\n";
+                      use {l::m as n};\nlet x = o::P as u8;\nuse q::r;\n// use s as t;\n\
+                      extern crate self as me;\nextern crate self as _;\n";
         let bound: Vec<(String, String)> = renames(&code(source))
             .into_iter()
             .map(|(_, name, target)| (name, target.join("::")))
             .collect();
+        // `extern crate self` renames the crate, as `use crate as` does
         let expected = [
             ("b", "a"),
             ("d", "c"),
             ("i", "c::g::h"),
             ("k", "j"),
             ("n", "l::m"),
+            ("me", "crate"),
         ];
         assert_eq!(
             bound,

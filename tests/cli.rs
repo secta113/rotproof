@@ -353,6 +353,73 @@ fn an_unsafe_that_does_not_say_why_it_is_sound_fails_in_a_layer_and_a_test_and_n
 }
 
 #[test]
+fn the_any_of_core_is_a_raw_type_of_the_protocol_layer_as_the_any_of_std_is() {
+    let project = made("rust", "none");
+    let r = project.path();
+    let path = "crates/protocol/src/outbound/mod.rs";
+    let before = fs::read_to_string(r.join(path)).unwrap();
+    put(
+        r,
+        path,
+        &format!(
+            "{before}pub trait Port {{\n    fn value(&self) -> Box<dyn core::any::Any>;\n}}\n"
+        ),
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(said.contains(RAW_TYPES_HEADING), "{said}");
+    assert!(
+        said.contains(&format!("  {path}:")) && said.contains(": core::any::Any\n"),
+        "{said}"
+    );
+    // A type of the fields the value has passes
+    put(
+        r,
+        path,
+        &format!("{before}pub trait Port {{\n    fn value(&self) -> Box<u8>;\n}}\n"),
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+}
+
+#[test]
+fn a_name_extern_crate_self_binds_is_the_crate_and_a_path_through_it_is_judged_where_it_lands() {
+    let project = made("rust", "none");
+    let r = project.path();
+    let inbound = "crates/protocol/src/inbound/mod.rs";
+    let outbound = "crates/protocol/src/outbound/mod.rs";
+    let before = fs::read_to_string(r.join(inbound)).unwrap();
+    let port = fs::read_to_string(r.join(outbound)).unwrap();
+    put(r, outbound, &format!("{port}pub trait Port {{}}\n"));
+    // Written through the crate's own name, the path fails as one written from `crate` does
+    for (written, through) in [
+        (
+            "extern crate self as me;\nuse me::outbound::Port;\n",
+            " through `me`",
+        ),
+        ("use crate::outbound::Port;\n", ""),
+    ] {
+        put(r, inbound, &format!("{before}{written}"));
+        let (code, said) = checked(r);
+        assert_eq!(code, Some(1), "{written}\n{said}");
+        assert!(
+            said.contains(&format!(
+                "uses crate::outbound::Port{through}, in protocol.outbound;"
+            )),
+            "{written}\n{said}"
+        );
+    }
+    // A path through it to the level's own module passes
+    put(
+        r,
+        inbound,
+        &format!("{before}extern crate self as me;\npub use me::inbound as here;\n"),
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+}
+
+#[test]
 fn a_record_nested_deeper_than_a_person_writes_ends_no_command_with_a_crash() {
     let front =
         "---\ntype: Knowledge\ntitle: Sample\ndescription: A sample.\ntags: [a]\nstatus: stable\n";
@@ -430,6 +497,103 @@ fn a_knowledge_document_past_its_stale_after_is_warned_of_and_fails_nothing() {
         out.status.success() && !said.contains("stale_after"),
         "{said}"
     );
+}
+
+#[test]
+fn a_day_of_verified_that_has_not_come_fails_and_a_stale_after_to_come_does_not() {
+    let root = clean_repo();
+    let r = root.path();
+    let docs = r.join("docs");
+    // A stable document, a deprecated one, which opens with `# Resolution`, and a guide: each is judged
+    let with = |kind: &str, at: &str| {
+        let (kind_written, fields, heading) = match kind {
+            "Knowledge" => ("Knowledge", "tags: [a]\nstatus: stable\n", "Why"),
+            "Deprecated" => ("Knowledge", "tags: [a]\nstatus: deprecated\n", "Resolution"),
+            _ => ("Guide", "", "Why"),
+        };
+        format!(
+            "---\ntype: {kind_written}\ntitle: X\ndescription: Y.\n{fields}verified: {{by: human:someone, at: {at}}}\n\
+             stale_after: 2999-01-01\n---\n\n# {heading}\n\nZ.\n"
+        )
+    };
+    let heading = "no day in verified is later than today";
+    for (kind, name) in [
+        ("Knowledge", "x.md"),
+        ("Deprecated", "old.md"),
+        ("Guide", "ours.md"),
+    ] {
+        fs::write(docs.join("knowledge").join(name), with(kind, "2999-01-01")).unwrap();
+        let out = run(&["--root", &root_arg(r), "index"]);
+        assert!(out.status.success(), "{}", stdout(&out));
+        let (code, said) = checked(r);
+        assert_eq!(code, Some(1), "{kind}: {said}");
+        assert!(said.contains(heading), "{kind}: {said}");
+        assert!(
+            said.contains(&format!(
+                "  knowledge/{name}: verified by human:someone at 2999-01-01, a day that has not come anywhere yet"
+            )),
+            "{kind}: {said}"
+        );
+        // The day it was verified on passes, with its stale_after still to come
+        fs::write(docs.join("knowledge").join(name), with(kind, "2026-10-02")).unwrap();
+        let out = run(&["--root", &root_arg(r), "index"]);
+        assert!(out.status.success(), "{}", stdout(&out));
+        let (code, said) = checked(r);
+        assert_eq!(code, Some(0), "{kind}: {said}");
+    }
+}
+
+#[test]
+fn a_directory_followed_that_holds_no_code_fails_and_is_not_pinned() {
+    let root = clean_repo();
+    let r = root.path();
+    let arg = root_arg(r);
+    put(r, "migrations/001.sql", "create table a (x int);\n");
+    let doc = |follows: &str| {
+        format!(
+            "---\ntype: Knowledge\ntitle: X\ndescription: Y.\ntags: [a]\nstatus: stable\nfollows:\n  {follows}\n---\n\n\
+             # Why\n\nZ.\n"
+        )
+    };
+    let path = r.join("docs/knowledge/x.md");
+    let no_code = "migrations/ holds no file Rotproof reads as code (.py, .rs, TypeScript or JavaScript) outside \
+                   what git ignores and names that start with a dot, so no change to it would ever be seen: follow \
+                   each of its files instead (migrations/<file>)";
+    // Pinned at the hash of nothing, as it was before, the key fails, and stays failing whatever the directory holds
+    fs::write(&path, doc("migrations/: \"e3b0c442\"")).unwrap();
+    let out = run(&["--root", &arg, "index"]);
+    assert!(out.status.success(), "{}", stdout(&out));
+    for sql in ["create table a (x int);\n", "drop table a;\n"] {
+        put(r, "migrations/001.sql", sql);
+        let (code, said) = checked(r);
+        assert_eq!(code, Some(1), "{said}");
+        assert!(
+            said.contains("every knowledge document matches the code it follows")
+                && said.contains(&format!("  knowledge/x.md follows migrations/: {no_code}")),
+            "{said}"
+        );
+    }
+    // It is not pinned, and the document is left as it was
+    let before = fs::read_to_string(&path).unwrap();
+    let out = run(&["--root", &arg, "follows", "knowledge/x.md", "migrations/"]);
+    assert_eq!(out.status.code(), Some(2), "{}", stdout(&out));
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(said.contains(&format!("migrations/: {no_code}")), "{said}");
+    assert_eq!(fs::read_to_string(&path).unwrap(), before);
+    // Its file is followed, in any language, and passes
+    fs::write(&path, doc("migrations/001.sql: \"00000000\"")).unwrap();
+    let out = run(&[
+        "--root",
+        &arg,
+        "follows",
+        "knowledge/x.md",
+        "migrations/001.sql",
+    ]);
+    assert!(out.status.success(), "{}", stdout(&out));
+    let out = run(&["--root", &arg, "index"]);
+    assert!(out.status.success(), "{}", stdout(&out));
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
 }
 
 #[test]
@@ -542,12 +706,20 @@ fn each_broken_rule_fails_under_its_check() {
         )
     };
     // Each case breaks one rule of a clean repository: (the check that must name it, what to write)
-    let cases: [(&str, &str, String); 16] = [
+    let cases: [(&str, &str, String); 17] = [
         // A day guessed rather than read from the clock
         (
             "no day in the log is later than today",
             "docs/log.md",
             "# Log\n\n## 2999-01-01\n\n* Something\n".into(),
+        ),
+        (
+            "no day in verified is later than today",
+            "docs/knowledge/x.md",
+            doc("Z.").replace(
+                "status: stable\n",
+                "status: stable\nverified: {by: human:someone, at: 2999-01-01}\n",
+            ),
         ),
         (
             "the bundle is seen",
