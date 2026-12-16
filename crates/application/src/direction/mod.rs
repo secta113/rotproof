@@ -2,6 +2,7 @@
 //! place, and judged by the rules in `domain`; and, from the imports from a shared unit to another, the cycles among
 //! the shared units.
 
+pub(crate) mod lookup;
 mod moving;
 pub(crate) mod python;
 pub(crate) mod rust;

@@ -1,18 +1,16 @@
 //! The direction check of a Python project, read from the tree.
 //!
-//! A module is placed by its dotted name as a path from the root, but for a unit that sits below the root: Python
-//! imports a unit as the name of its directory (`billing`), from a directory that is on its path, so an import whose
-//! first part is such a name is looked up in the directory that holds the unit (`packages/billing/src`), and lands in
-//! its layers or, `import billing` and the like, in the unit outside them. A bare layer name (`domain`) is looked up
-//! from the root of the project (a part's root, for a part), as Python does when the program starts there: it lands in
-//! the layer of a unit at the root and, where the root has none, nowhere, so what it imports is not judged. The
-//! `__init__.py` directly in a unit's directory is read too, as a place that imports no layer.
+//! A module is placed where the lookup the dependencies check shares finds it (`lookup.rs`): a unit by the name of its
+//! directory (`billing`), in the directory that holds it, landing in its layers or, `import billing` and the like, in
+//! the unit outside them; any other name from the root of the project (a part's root, for a part), as Python does when
+//! the program starts there, so a bare layer name (`domain`) lands in the layer of a unit at the root; and, where the
+//! root holds none, the directories a program may start in, so it lands in the unit's own. The `__init__.py` directly
+//! in a unit's directory is read too, as a place that imports no layer.
 //!
-//! A module whose first name is the name the unit's own manifest gives its package (`[project] name`), where Python
-//! finds no module of that name at the root of the project and no unit is imported by it, is looked up from the unit's
-//! directory with that name taken off: `api.infrastructure.outbound.db`, in a part `api` whose program starts above it,
-//! is the part's `infrastructure/outbound/db`. One that lands in no layer then cannot be judged, which is a problem:
-//! the dependencies check takes the package's own name for its own code, so nothing else would say it.
+//! A module whose first name is the name the unit's own manifest gives its package (`[project] name`) is looked up
+//! from the unit's directory with that name taken off: `api.infrastructure.outbound.db`, in a part `api` whose program
+//! starts above it, is the part's `infrastructure/outbound/db`. One that lands in no layer then cannot be judged, which
+//! is a problem: the dependencies check takes the package's own name for its own code, so nothing else would say it.
 //!
 //! An import by a `protocol.inbound` file of its own unit's `domain` is judged by the names it takes, as the reader
 //! says it was written (`Source::forms`), not by the table: a module and a glob take no name, and a name is judged by
@@ -24,15 +22,14 @@
 use std::collections::BTreeMap;
 use std::io;
 
+use super::lookup::{By, Lookup, has_python};
 use super::moving::{Moving, python_files};
 use super::templates::templates;
 use super::vocabulary::Landings;
 use super::{Direction, layer_files, misread, test_dirs};
-use crate::dependencies::{listing, manifest_of};
 use crate::tree::{Resolver, Seen, entry_files, is_dir, is_file, read_code};
 use domain::code::{Form, module_parts};
 use domain::declaration::{Beside, Declared};
-use domain::dependencies::python::distribution_of;
 use domain::direction::{Landing, Way, imports_part, imports_test, judged_landing, landing_of};
 use domain::file_imports::FileImport;
 use domain::layers::{Language, Layout, Place, Table, table};
@@ -68,12 +65,7 @@ pub(super) fn python<'a>(
     })?;
     // Where each unit is looked up: the directory that holds it, by the name Python imports it as
     let imported: BTreeMap<&str, &str> = units.iter().filter_map(Unit::python_import).collect();
-    let own = OwnNames::read(tree, parsers, declared, layout)?;
-    let lookup = Lookup {
-        imported: &imported,
-        home: &declared.home,
-        own: &own,
-    };
+    let lookup = Lookup::read(tree, parsers, declared, layout)?;
     // The files read are the layers', the entry files' and the packages': none is a test, and no test is read
     let tests = test_dirs(tree, layout, units);
     let resolver = Resolver::new(tree);
@@ -91,8 +83,9 @@ pub(super) fn python<'a>(
                 .push(misread(&path, "Python", line, &why));
         }
         for (index, (line, module)) in read.imports.into_iter().enumerate() {
-            let (target, by_unit, through_own) = lookup.path(&from.unit.name, &module);
-            let at = resolver.of(&target);
+            let relative = read.forms.get(index).is_some_and(|form| form.relative);
+            let found = lookup.find(&path, &from.unit.name, &module, relative);
+            let at = resolver.of(&found.path);
             let dotted = module.join(".");
             // Before the place it lands in, whatever that is: no part imports another, and `unchecked` and `moving`,
             // which leave out what a part checks, leave no import of another part out
@@ -129,7 +122,9 @@ pub(super) fn python<'a>(
                 ));
             }
             let Some(to) = landing_of(&at, places, units) else {
-                if let Some(name) = own.name_of(&from.unit.name).filter(|_| through_own)
+                if let Some(name) = lookup
+                    .own_name(&from.unit.name)
+                    .filter(|_| found.by == By::Own)
                     && listed_in(declared, &lands).is_none()
                 {
                     direction.problems.push(format!(
@@ -161,7 +156,15 @@ pub(super) fn python<'a>(
             // A `protocol.inbound` importing its own unit's `domain` is judged by the names it takes, not by the table
             let named = landings.named(from, to, |place| {
                 let form = read.forms.get(index)?;
-                named_in(tree, &resolver, &lookup, &from.unit.name, place, form)
+                named_in(
+                    tree,
+                    &resolver,
+                    &lookup,
+                    &path,
+                    &from.unit.name,
+                    place,
+                    form,
+                )
             })?;
             if let Some((taken, defined)) = named {
                 direction.forbidden.extend(vocabulary::judged(
@@ -169,7 +172,7 @@ pub(super) fn python<'a>(
                 ));
             } else {
                 // A name that no unit gives, found in a layer of a unit at the root
-                let bare = !by_unit && at_root(to, units);
+                let bare = !matches!(found.by, By::Unit | By::Own) && at_root(to, units);
                 direction.forbidden.extend(judged_landing(
                     &path,
                     line,
@@ -256,9 +259,9 @@ fn read_moving<'a>(
             .filter(|unit| within(&path, &unit.root))
             .max_by_key(|unit| unit.root.len())
             .map_or("", |unit| unit.name.as_str());
-        for (_, module) in parsers.python(&source, declared.in_project(&path)).imports {
-            let (target, _, _) = lookup.path(unit, &module);
-            let at = resolver.of(&target);
+        let read = parsers.python(&source, declared.in_project(&path));
+        for ((_, module), form) in read.imports.iter().zip(&read.forms) {
+            let at = resolver.of(&lookup.find(&path, unit, module, form.relative).path);
             moving.imports(
                 &path,
                 python_files(&at),
@@ -267,144 +270,6 @@ fn read_moving<'a>(
         }
     }
     Ok(())
-}
-
-/// The path a module is looked up at, from the root, and whether a unit named it: a module whose first part is the
-/// name of a unit is in the directory that holds the unit, and any other is a path from the root of the project, which
-/// is `home` (a part's root; "" for a project of one stack).
-pub(crate) fn path_of(
-    module: &[String],
-    imported: &BTreeMap<&str, &str>,
-    home: &str,
-) -> (String, bool) {
-    match module
-        .first()
-        .and_then(|first| imported.get(first.as_str()))
-    {
-        Some(directory) => (join(directory, &module.join("/")), true),
-        None if module.is_empty() => (String::new(), false),
-        None => (join(home, &module.join("/")), false),
-    }
-}
-
-/// The name each unit's own manifest gives its package (`[project] name`, normalized as PEP 503 compares names), and
-/// where a module that starts with it is looked up: the unit's directory. A unit whose manifest is not there, cannot be
-/// read or names no package has none (a manifest that cannot be read is the dependencies check's to say).
-pub(crate) struct OwnNames<'a> {
-    /// By the name of the unit: the name of its package, and the directory of its layers
-    by_unit: BTreeMap<String, (String, String)>,
-    /// What the declaration maps an import to (`imports` under `[dependencies]`)
-    mapped: &'a BTreeMap<String, String>,
-    /// The names Python imports the units by: a module that starts with one is that unit's
-    imported: Vec<String>,
-    tree: &'a dyn Tree,
-    home: &'a str,
-}
-
-impl<'a> OwnNames<'a> {
-    /// The own names of the units of `declared`, each manifest read once.
-    pub(crate) fn read(
-        tree: &'a dyn Tree,
-        parsers: &dyn Parsers,
-        declared: &'a Declared,
-        layout: &Layout,
-    ) -> io::Result<OwnNames<'a>> {
-        let mut read: BTreeMap<String, Option<String>> = BTreeMap::new();
-        let mut by_unit = BTreeMap::new();
-        for unit in &declared.units {
-            let manifest = manifest_of(layout, unit);
-            let name = match read.get(&manifest) {
-                Some(name) => name.clone(),
-                None => {
-                    let name = listing(tree, parsers, layout.language, &manifest, &mut Vec::new())?
-                        .and_then(|listing| listing.name);
-                    read.insert(manifest, name.clone());
-                    name
-                }
-            };
-            if let Some(name) = name {
-                by_unit.insert(unit.name.clone(), (name, unit.path.clone()));
-            }
-        }
-        Ok(OwnNames {
-            by_unit,
-            mapped: &declared.declaration.dependencies.imports,
-            imported: declared
-                .units
-                .iter()
-                .filter_map(Unit::python_import)
-                .map(|(name, _)| name.to_string())
-                .collect(),
-            tree,
-            home: &declared.home,
-        })
-    }
-
-    /// The name of the package of the unit named `unit`.
-    fn name_of(&self, unit: &str) -> Option<&str> {
-        self.by_unit.get(unit).map(|(name, _)| name.as_str())
-    }
-
-    /// The path from the root a file of the unit named `unit` imports `module` at, when the module starts with the
-    /// name of the unit's own package: the rest of it, from the unit's directory. The name is the module's first name
-    /// (`api`), or the import name the declaration maps to the package. `None` for any other module, for one whose
-    /// first name a unit is imported by, and for one whose first name is a directory or a `.py` file at the root of
-    /// the project, which Python finds first.
-    pub(crate) fn path(&self, unit: &str, module: &[String]) -> Option<String> {
-        let (name, directory) = self.by_unit.get(unit)?;
-        let first = module.first()?;
-        if self.imported.contains(first) {
-            return None;
-        }
-        let at_home = join(self.home, first);
-        if self.tree.found(&at_home).is_some()
-            || self.tree.found(&format!("{at_home}.py")).is_some()
-        {
-            return None;
-        }
-        let (package, mapped) = distribution_of(module, self.mapped);
-        if package != *name {
-            return None;
-        }
-        let taken = if mapped {
-            let dotted = module.join(".");
-            self.mapped
-                .keys()
-                .filter(|key| {
-                    dotted == **key
-                        || dotted
-                            .strip_prefix(key.as_str())
-                            .is_some_and(|rest| rest.starts_with('.'))
-                })
-                .map(|key| key.split('.').count())
-                .max()?
-        } else {
-            1
-        };
-        Some(join(directory, &module[taken..].join("/")))
-    }
-}
-
-/// How the files of the project look a module up: the units by the name Python imports them as, the root of the
-/// project, and the own names of the units.
-struct Lookup<'a> {
-    imported: &'a BTreeMap<&'a str, &'a str>,
-    home: &'a str,
-    own: &'a OwnNames<'a>,
-}
-
-impl Lookup<'_> {
-    /// The path from the root a file of the unit named `unit` looks `module` up at, whether a unit's name or its own
-    /// package's named it, and whether its own package's did.
-    fn path(&self, unit: &str, module: &[String]) -> (String, bool, bool) {
-        match self.own.path(unit, module) {
-            Some(path) => (path, true, true),
-            None => {
-                let (path, by_unit) = path_of(module, self.imported, self.home);
-                (path, by_unit, false)
-            }
-        }
-    }
 }
 
 /// The part beside this one that `module` is in, and the path it is at, when it is code of another part. Python looks a
@@ -460,13 +325,28 @@ pub(crate) fn listed_module(declared: &Declared, module: &[String]) -> Option<Ve
     listed_in(declared, &files).map(|_| files)
 }
 
+/// Whether the module at `at`, the path from the root where it is found, is a file of a path `unchecked` or `moving`
+/// lists: code of the repository, no package, in a project of one stack as in a part. A package a build generates and
+/// git ignores is found nowhere, as no `.py` file of it is walked, and is read at its path from the root, so the line
+/// of `unchecked` that lists it holds before the build and after it.
+pub(crate) fn listed_at(declared: &Declared, at: &str) -> bool {
+    !at.is_empty() && listed_in(declared, &python_files(at)).is_some()
+}
+
 /// Whether a part's import whose first name is `name` names a directory or a `.py` file at the root of the repository
 /// that lies in no part and holds none: code of the repository, more likely than a package, which the findings on the
-/// package say. A directory that holds parts (`apps/`, around `apps/web`) is no such code, nor is the part's own root.
+/// package say. A directory that holds parts (`apps/`, around `apps/web`) is no such code, nor is the part's own root,
+/// nor one with no `.py` file in it or below, which is no module ([`has_python`]).
 pub(crate) fn at_the_root(tree: &dyn Tree, declared: &Declared, name: &str) -> bool {
     let file = format!("{name}.py");
+    let module = |dir: &str| {
+        declared
+            .layout
+            .as_ref()
+            .is_some_and(|layout| has_python(tree, layout, dir))
+    };
     !declared.home.is_empty()
-        && ((tree.found(name) == Some(true) && declared.in_no_part(name))
+        && ((tree.found(name) == Some(true) && declared.in_no_part(name) && module(name))
             || (tree.found(&file) == Some(false) && declared.in_no_part(&file)))
 }
 
@@ -483,11 +363,12 @@ fn named_in(
     tree: &dyn Tree,
     resolver: &Resolver,
     lookup: &Lookup,
+    file: &str,
     unit: &str,
     to: &Place,
     form: &Form,
 ) -> Option<(String, Vec<String>)> {
-    let (target, _, _) = lookup.path(unit, &form.module);
+    let target = lookup.find(file, unit, &form.module, form.relative).path;
     if target.is_empty() {
         return None;
     }
@@ -874,9 +755,9 @@ mod tests {
     }
 
     #[test]
-    fn a_bare_layer_name_is_judged_nowhere_when_the_unit_at_the_root_does_not_have_the_layer() {
-        // No unit at the root, so nothing for `domain` to land in: Python would fail on it unless the program started
-        // in the unit's own directory, which Rotproof does not know
+    fn a_bare_layer_name_the_root_lacks_is_found_above_the_file_in_the_units_own_layers() {
+        // No unit at the root, so a program that runs `domain` started in the unit's own directory, which holds it: the
+        // import is judged there, as the dependencies check takes it for code of the project
         let (forbidden, problems) = check(
             &monolith(),
             MONOLITH,
@@ -885,11 +766,16 @@ mod tests {
                 "from domain import money\nimport application\nimport infrastructure.outbound.db\n",
             )],
         );
-        assert!(
-            problems.is_empty() && forbidden.is_empty(),
-            "{forbidden:#?}"
+        assert!(problems.is_empty(), "{problems:#?}");
+        assert_eq!(
+            forbidden,
+            [
+                "billing/application/pay.py:3: imports infrastructure.outbound.db, in infrastructure.outbound; \
+                 application may import `protocol` and `domain`"
+            ]
         );
-        // The unit at the root without a `domain` of its own has nothing to land in either
+        // The unit at the root without a `domain` or an `infrastructure` of its own: the unit's own are found, the
+        // first of which its application may import and the second not
         let units = [
             unit("shop", ".", ""),
             unit("billing", "packages/billing/src/billing", ""),
@@ -902,12 +788,99 @@ mod tests {
             ],
             &[(
                 "packages/billing/src/billing/application/pay.py",
-                "from domain import money\n",
+                "from domain import money\nimport infrastructure.outbound.db\n",
             )],
         );
-        assert!(
-            problems.is_empty() && forbidden.is_empty(),
-            "{forbidden:#?}"
+        assert!(problems.is_empty(), "{problems:#?}");
+        assert_eq!(
+            forbidden,
+            [
+                "packages/billing/src/billing/application/pay.py:2: imports infrastructure.outbound.db, in \
+                 infrastructure.outbound; application may import `protocol` and `domain`"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_relative_import_that_climbs_to_the_root_is_judged_and_one_that_climbs_out_of_it_is_not() {
+        // Python runs the first when the root is a package imported from its parent; the second leaves the project
+        let (forbidden, problems) = check(
+            &[],
+            &[("", ALL)],
+            &[
+                ("infrastructure/outbound/db.py", "db = 1\n"),
+                (
+                    "domain/x.py",
+                    "from ..infrastructure.outbound import db\nfrom .. import application\nfrom ...elsewhere import thing\n",
+                ),
+            ],
+        );
+        assert!(problems.is_empty(), "{problems:#?}");
+        assert_eq!(
+            forbidden,
+            [
+                "domain/x.py:1: imports infrastructure.outbound.db, in infrastructure.outbound; domain imports no \
+                 other layer",
+                "domain/x.py:2: imports application, in application; domain imports no other layer",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_relative_import_of_a_file_at_the_root_starts_at_the_root() {
+        // `__main__.py` is the root package's file: one dot is the root, as Python reads it when the root is a package
+        let (forbidden, problems) = check(
+            &[],
+            &[("", ALL)],
+            &[
+                ("infrastructure/outbound/db.py", "db = 1\n"),
+                (
+                    "__main__.py",
+                    "from .infrastructure.outbound import db\nfrom . import composition\n",
+                ),
+            ],
+        );
+        assert!(problems.is_empty(), "{problems:#?}");
+        assert_eq!(
+            forbidden,
+            [
+                "__main__.py:1: imports infrastructure.outbound.db, in infrastructure.outbound; __main__.py may \
+                 import `composition`"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_module_found_from_a_directory_above_the_unit_is_judged_where_it_lands() {
+        // As a program started in `packages/billing`, where the unit's manifest is, finds it: `src` is no unit's name
+        // and the root holds none, so the directories above the file are looked in
+        let units = [unit(
+            "billing",
+            "packages/billing/src/billing",
+            "root = \"packages/billing\"\n",
+        )];
+        let (forbidden, problems) = check(
+            &units,
+            &[("packages/billing/src/billing", ALL)],
+            &[
+                (
+                    "packages/billing/src/billing/infrastructure/outbound/db.py",
+                    "db = 1\n",
+                ),
+                (
+                    "packages/billing/src/billing/domain/a.py",
+                    "from src.billing.infrastructure.outbound.db import db\nimport src.billing.domain\n",
+                ),
+            ],
+        );
+        assert!(problems.is_empty(), "{problems:#?}");
+        // Its own layer is no finding
+        assert_eq!(
+            forbidden,
+            [
+                "packages/billing/src/billing/domain/a.py:1: imports src.billing.infrastructure.outbound.db.db, in \
+                 infrastructure.outbound; domain imports no other layer"
+            ]
         );
     }
 

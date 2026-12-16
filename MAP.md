@@ -204,7 +204,8 @@ a longer row (`xtask/src/drift.rs`).
 | `mod.rs` | The direction check, read from the tree: `read` hands the declared places to each language's reader and adds cycles among shared units; gathers readers, `outside`, `unseen`, `crates` |
 | `vocabulary.rs` | What the readers share to judge a `protocol.inbound` importing its own unit's `domain` vocabularies: `outline_of`, `Landings` and `domain_crate` |
 | `moving.rs` | The code in the paths `moving` lists, read from the tree: its code files, which import which, which layer places import it, and what each does that the I/O check fails |
-| `python.rs` | The direction check of a Python project: every import of a `.py` file in a layer, the entry file and a unit's `__init__.py`, placed in a layer or outside; parts, `OwnNames` |
+| `python.rs` | The direction check of a Python project: every import of a `.py` file in a layer, the entry file and a unit's `__init__.py`, placed in a layer or outside; parts |
+| `lookup.rs` | Where a Python module is in the project (`Lookup`): the one lookup the direction and dependencies checks share, and what makes a directory a module (`has_python`) |
 | `typescript.rs` | The direction check of a TypeScript project: every import of a source file in a layer or entry file, resolved through aliases and packages, judged by place; an `enum` is one |
 | `rust.rs` | The direction check of a Rust project: each dependency of a crate resolved to its path and judged by place, entry files' packages, levels inside a crate |
 | `templates.rs` | The direction check of the templates of a Python project with screens: each reference in a `ui` template looked up from that `ui` and judged by the level it names, as an import is |

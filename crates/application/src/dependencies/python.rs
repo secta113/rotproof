@@ -10,14 +10,13 @@
 //!   (`[project] name`), or by the name of the unit when that has none;
 //! - **the standard library**: nothing is needed;
 //! - **a module of the project** that is in no layer (a file at the root, `tests/helpers.py`): nothing is needed. It is
-//!   one when a directory or a `.py` file of its name is where Python would find it: in a directory above the importing
-//!   file, in the directory that holds a unit, and in the root and the path of each unit;
+//!   one where the direction check finds it in the project (`direction::lookup`, the one lookup both checks share), and
+//!   a module it lands in a layer by is judged as above;
 //! - **a package**: of the distribution the declaration maps it to (`imports` under `[dependencies]`), or else of the
 //!   one named like its first part.
 //!
 //! A unit whose root holds no `pyproject.toml` is not compared with one.
 
-use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::io;
 
@@ -27,8 +26,9 @@ use super::{
     read_listings, without_import,
 };
 use crate::direction::layer_files;
+use crate::direction::lookup::{By, Lookup};
 use crate::direction::python::{
-    OwnNames, at_the_root, beside_module, listed_module, package_files, path_of,
+    at_the_root, beside_module, listed_at, listed_module, package_files,
 };
 use crate::tree::{Resolver, code_files, entry_files, read_code};
 use domain::code::module_parts;
@@ -44,7 +44,6 @@ use protocol::outbound::{Parsers, Tree};
 
 /// Where an import is looked up, and what it is.
 struct Imports<'a> {
-    tree: &'a dyn Tree,
     declared: &'a Declared,
     units: &'a [Unit],
     places: &'a [&'a Place],
@@ -53,28 +52,20 @@ struct Imports<'a> {
     mapped: &'a BTreeMap<String, String>,
     /// The distribution of each unit, by its name
     distributions: BTreeMap<String, String>,
-    /// The directory the project starts at, which no directory above it is looked in
-    home: String,
-    /// The directories modules of the project are found in, besides those above the importing file
-    bases: Vec<String>,
-    /// What the directories asked about hold, each read once
-    directories: RefCell<BTreeMap<String, Vec<(String, bool)>>>,
     /// Where a path lands, each asked once: the same module is imported by many files
     resolver: Resolver<'a>,
-    /// The name of each unit's own package, which its code may import its own modules by
-    own: OwnNames<'a>,
+    /// Where a module is, as the direction check finds it
+    lookup: Lookup<'a>,
 }
 
 impl Imports<'_> {
     /// What the code of `unit`, in the file at `file`, needs of `module`.
-    fn needs(&self, file: &str, unit: &Unit, module: &[String]) -> Needs {
+    fn needs(&self, file: &str, unit: &Unit, module: &[String], relative: bool) -> Needs {
         let Some(first) = module.first() else {
             return Needs::Nothing;
         };
-        let own = self.own.path(&unit.name, module);
-        let through_own = own.is_some();
-        let target = own.unwrap_or_else(|| path_of(module, &self.imported, &self.home).0);
-        let at = self.resolver.of(&target);
+        let found = self.lookup.find(file, &unit.name, module, relative);
+        let at = self.resolver.of(&found.path);
         // Code of another part is no package, so none is needed for it: the direction check says it is not imported,
         // once. A manifest that lists the distribution named for it (a path dependency on the part) is not left
         // unused by an import that is approved
@@ -93,48 +84,18 @@ impl Imports<'_> {
                 _ => Needs::Nothing,
             };
         }
-        // The unit's own code, by the name of its package, is none where it lands in no layer too: the direction check
-        // says that it cannot be judged. Code of the repository outside the part that the declaration lists is no
-        // package either
-        if through_own
+        // Code of the project that lands in no layer is none, and the unit's own code, by the name of its package, is
+        // none too: the direction check says that it cannot be judged. Code the declaration lists, where it is found
+        // or, outside the part, from the root of the repository, is no package either
+        if found.by != By::Nowhere
             || is_standard_library(first)
-            || self.is_module_of_project(file, first)
+            || listed_at(self.declared, &at)
             || listed_module(self.declared, module).is_some()
         {
             return Needs::Nothing;
         }
         let (package, mapped) = distribution_of(module, self.mapped);
         Needs::Package(package, (!mapped).then(|| first.clone()))
-    }
-
-    /// Whether `name` is a module of the project that the file at `file` imports: a directory or a `.py` file of that
-    /// name in a directory above the file, or in one of the bases.
-    fn is_module_of_project(&self, file: &str, name: &str) -> bool {
-        let mut at = parent(file);
-        let mut directories = vec![at.to_string()];
-        while at != self.home && !at.is_empty() {
-            at = parent(at);
-            directories.push(at.to_string());
-        }
-        directories
-            .iter()
-            .chain(&self.bases)
-            .any(|directory| self.holds(directory, name))
-    }
-
-    /// Whether `directory` holds a directory named `name`, or a file `name.py`.
-    fn holds(&self, directory: &str, name: &str) -> bool {
-        let mut read = self.directories.borrow_mut();
-        let entries = read
-            .entry(directory.to_string())
-            .or_insert_with(|| self.tree.entries(directory).unwrap_or_default());
-        entries.iter().any(|(entry, is_dir)| {
-            if *is_dir {
-                entry == name
-            } else {
-                entry.strip_suffix(".py") == Some(name)
-            }
-        })
     }
 }
 
@@ -158,16 +119,7 @@ pub(super) fn python(
     let units = &declared.units;
     let entries = declared.entries(&table());
     let listings = read_listings(tree, parsers, layout, units, found)?;
-    let mut bases = vec![declared.home.clone()];
-    for unit in units.iter().filter(|unit| unit.declared) {
-        for base in [&unit.root, &unit.path, &parent(&unit.path).to_string()] {
-            if !bases.contains(base) {
-                bases.push(base.clone());
-            }
-        }
-    }
     let imports = Imports {
-        tree,
         declared,
         units,
         places,
@@ -185,11 +137,8 @@ pub(super) fn python(
                 )
             })
             .collect(),
-        home: declared.home.clone(),
-        bases,
-        directories: RefCell::new(BTreeMap::new()),
         resolver: Resolver::new(tree),
-        own: OwnNames::read(tree, parsers, declared, layout)?,
+        lookup: Lookup::read(tree, parsers, declared, layout)?,
     };
     // The files that are moving, for the packages they import alone: no manifest is compared with them, as none is with
     // the code outside the layers
@@ -246,11 +195,9 @@ pub(super) fn python(
         let Some(source) = read_code(tree, &file.path, "imports", &mut Vec::new())? else {
             continue;
         };
-        for (line, module) in parsers
-            .python(&source, declared.in_project(&file.path))
-            .imports
-        {
-            let needed = imports.needs(&file.path, unit, &module);
+        let read = parsers.python(&source, declared.in_project(&file.path));
+        for ((line, module), form) in read.imports.into_iter().zip(&read.forms) {
+            let needed = imports.needs(&file.path, unit, &module, form.relative);
             // Counted with what the code that is moving imports: a use of a dependency the manifest lists, and no
             // package the manifest must list
             if let Some(credit) = needed.credit(&file.path, line, module.join("."), file.test) {
@@ -325,15 +272,14 @@ fn moved(
         let Some(source) = read_code(tree, path, "imports", &mut Vec::new())? else {
             continue;
         };
-        for (line, module) in parsers
-            .python(&source, imports.declared.in_project(path))
-            .imports
-        {
-            if let Some((used, _)) =
-                imports
-                    .needs(path, unit, &module)
-                    .used(path, line, module.join("."), false)
-            {
+        let read = parsers.python(&source, imports.declared.in_project(path));
+        for ((line, module), form) in read.imports.into_iter().zip(&read.forms) {
+            if let Some((used, _)) = imports.needs(path, unit, &module, form.relative).used(
+                path,
+                line,
+                module.join("."),
+                false,
+            ) {
                 moved.push((manifest.clone(), used));
             }
         }
@@ -857,6 +803,86 @@ dependencies = [\"requests\"]
             ],
         );
         // `from google.cloud import storage` names `google.cloud.storage`, which the entry covers
+        assert!(found.is_empty(), "{found:#?}");
+    }
+
+    #[test]
+    fn a_package_a_build_generates_is_code_of_the_project_where_unchecked_lists_it_before_and_after_the_build()
+     {
+        let manifest = "[project]\nname = \"shop\"\ndependencies = []\n";
+        let problems_of = |declaration: &str, built: bool| {
+            let text = format!(
+                "stack = \"python\"\nareas = []\nui_design = \"none\"\nfiles = \"2.0.0\"\n{declaration}"
+            );
+            let declared = Declared::new(parse_declaration(&text).unwrap()).unwrap();
+            let mut all = vec![
+                ("domain/__init__.py", ""),
+                ("application/__init__.py", ""),
+                ("pyproject.toml", manifest),
+                ("application/a.py", "from gen import api_pb2\n"),
+            ];
+            if built {
+                all.extend([("gen/__init__.py", ""), ("gen/api_pb2.py", "")]);
+            }
+            let tree = Fake::new(&all);
+            tree.ignore("gen");
+            problems(&tree, &Readers, &declared).unwrap()
+        };
+        // Git ignores it, so no file of it is walked: not listed, it is the package `gen`, built or not
+        for built in [false, true] {
+            let found = problems_of("", built);
+            assert_eq!(found.len(), 1, "{found:#?}");
+            assert!(
+                found[0].starts_with(
+                    "application/a.py:1: imports gen.api_pb2, which needs the package gen, and pyproject.toml does \
+                     not list it"
+                ),
+                "{found:#?}"
+            );
+        }
+        // Listed in unchecked, it is code of the project the declaration keeps out, before the build and after it
+        for built in [false, true] {
+            let found = problems_of("unchecked = [\"gen\"]\n", built);
+            assert!(found.is_empty(), "{built}: {found:#?}");
+        }
+    }
+
+    #[test]
+    fn a_directory_with_no_python_file_is_no_module_of_the_project() {
+        let manifest = "[project]\nname = \"shop\"\ndependencies = []\n";
+        // `docker/` holds a Dockerfile alone, and `deploy/` its Python below a directory with none: `import docker` is
+        // the package, and `import deploy` code of the project, as a namespace package is
+        let files = [
+            ("pyproject.toml", manifest),
+            ("docker/Dockerfile", "FROM python\n"),
+            ("deploy/scripts/run.py", ""),
+            (
+                "application/a.py",
+                "import docker\nimport deploy.scripts.run\n",
+            ),
+        ];
+        let found = check("", &files);
+        assert_eq!(found.len(), 1, "{found:#?}");
+        assert!(
+            found[0].starts_with(
+                "application/a.py:1: imports docker, which needs the package docker, and pyproject.toml does not \
+                 list it"
+            ),
+            "{found:#?}"
+        );
+        // A `.py` file there makes it one, and so does one of its name
+        let mut files = files.to_vec();
+        files.push(("docker/build.py", ""));
+        assert!(check("", &files).is_empty());
+        let found = check(
+            "",
+            &[
+                ("pyproject.toml", manifest),
+                ("docker/Dockerfile", "FROM python\n"),
+                ("docker.py", ""),
+                ("application/a.py", "import docker\n"),
+            ],
+        );
         assert!(found.is_empty(), "{found:#?}");
     }
 }

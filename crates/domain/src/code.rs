@@ -174,14 +174,17 @@ pub enum Missing {
 /// - `import m.n`, with or without `as`, and a call of `importlib.import_module("m.n")` or `__import__("m.n")`: the
 ///   module `m.n` and no name.
 ///
-/// A relative import is resolved against the file's package as the entry is, and one that climbs above the top package
-/// has no entry.
+/// A relative import is resolved against the file's package as the entry is, to the root at most: one that climbs out
+/// above the root has no entry.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Form {
     /// The module the statement names, as the parts of its path from the root
     pub module: Vec<String>,
     /// The name it takes from that module, `*` for all of them; `None` when it takes none
     pub name: Option<String>,
+    /// Whether it is relative (`from . import x`): a path from the root, which no directory of Python's path is asked
+    /// for and which is never a package
+    pub relative: bool,
 }
 
 /// What the first positional argument of a call is, when it is a literal a rule asks about.

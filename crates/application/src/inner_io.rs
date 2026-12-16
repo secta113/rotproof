@@ -390,9 +390,9 @@ fn defined_in(
     Ok(defined)
 }
 
-/// The name a part's Python import `shown` is imported by, when a directory or a `.py` file of that name sits at the
-/// root of the repository, in no part and holding none: what the finding on its package says may be code of the
-/// repository.
+/// The name a part's Python import `shown` is imported by, when a directory that holds Python or a `.py` file of that
+/// name sits at the root of the repository, in no part and holding none (`at_the_root`): what the finding on its
+/// package says may be code of the repository.
 fn at_root(
     tree: &dyn Tree,
     declared: &Declared,

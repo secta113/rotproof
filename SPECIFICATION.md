@@ -244,11 +244,15 @@ that has a declaration:
   layer may not import fails, and so does one the `imports` do not map; and, to a Rust project, that an `unsafe` that
   does not say beside it why it is sound fails, whether or not one is there, and that `core::any::Any` is a raw type
   as `std::any::Any` is and a name `extern crate self as me;` binds is the crate, whether or not either is written; and,
-  to a project that has `docs/knowledge/`, that a day of `verified` that has not come fails, as a date heading of the log
-  does, and so does a key of `follows` that names a directory holding no code. To a project whose tree holds a link,
-  where the files are read, it says that a command that would write through a link out of the root stops before it
-  writes anything, where it wrote what the link leads to, and that `rotproof check` fails such a link; a project that
-  has one on a place the upgrade writes is stopped by it before anything is said. A declaration that names the field `ui`, as
+  to a Python project, that the direction check and the dependencies check look a module up the same way, so one found
+  from a directory above the file or a unit's root is judged in the layer it lands in, that a directory with no `.py`
+  file is no module of the project, and that a relative import that climbs above the top package to the root, or
+  starts at the root in a file there, is judged, whether or not one is written; and, to a project that has
+  `docs/knowledge/`, that a day of `verified` that has not come fails, as a date heading of the log does, and so does a
+  key of `follows` that names a directory holding no code. To a project whose tree holds a link, where the files are
+  read, it says that a command that would write through a link out of the root stops before it writes anything, where
+  it wrote what the link leads to, and that `rotproof check` fails such a link; a project that has one on a place the
+  upgrade writes is stopped by it before anything is said. A declaration that names the field `ui`, as
   one written before 2.0.0-rc.2 does, has it renamed `ui_design` first, on its line, with its value and comments kept
   (`renamed in .config/rotproof.toml: ui to ui_design`); until then `rotproof check` fails on the field it does not
   know, and says that `rotproof init` renames it. For a project that declares units and has no
@@ -792,7 +796,9 @@ is judged by the name", after TypeScript's (`std::env`, the clocks, the methods 
   where no file is yet (code a build generates, judged by the path the import names, so the answer is the same before
   the build and after it), and never an asset (`.css`, `.svg?react`, `.json`); in Rust every path dependency, which is
   a crate. A file nothing imports (`vite.config.ts`, `scripts/*.ts`) is no finding. In Python, which looks a module
-  up by its name and not by a path, a module outside every unit is read as a package, as before (see "Parts"). In a
+  up by its name and not by a path, a module outside every unit is read as a package, as before (see "Parts"), and a
+  relative import that climbs out above the root (`from ...elsewhere import thing` in `domain/x.py`) is not read at
+  all: what it reaches is outside the project, where the program is imported from, which Rotproof does not read. In a
   project of parts the path is looked up in `unchecked` and `moving` of the whole repository, whichever part it is
   given to, and an import of code in a part of another stack (a TypeScript file in the directory of a Rust part) is
   code no check reads as well.
@@ -1517,8 +1523,8 @@ says. The `[[part]]` tables come last in the file, as `[[unit]]` tables do: a ke
   looks in. A Rust crate's workspace is found as Cargo finds it, from the crate up to the root of the repository.
   The module a Python file is, which a relative import starts from, is its path from the part's root, in every check
   (`apps/web/domain/m.py` of the part `apps/web` is `domain.m`, and, in its unit `svc`, `apps/web/svc/domain/m.py` is
-  `svc.domain.m`): a relative import that climbs above the top package imports nothing there, as in a project of one
-  stack.
+  `svc.domain.m`): a relative import that climbs above the top package to the part's root is judged there, and one
+  that climbs out above it is not read, as in a project of one stack.
 - **A root that is a file:** a part starts at a directory. A `root` that is a file, or that lies in one, fails the
   declaration as the other reasons do (`.config/rotproof.toml: part web: root "web" is a file, not a directory: ...`,
   `rotproof check` under the tree and the other commands that read the parts with exit 2), and the code of no part is
@@ -2109,17 +2115,38 @@ entry can be told, is one.
   the first rule (a module reached through an attribute, `billing.protocol` after `import billing.domain`, is not
   seen). A module whose first name is the name the unit's own `pyproject.toml` gives its package (`[project] name`,
   compared as PEP 503 compares names; or the import name `imports` under `[dependencies]` maps to it), where no unit is
-  imported by that name and the root of the project holds no directory or `.py` file of it, is looked up from the
+  imported by that name and the root of the project holds no module of it (below), is looked up from the
   unit's directory with that name taken off, as the package installed, or a program started above a part (`uvicorn
   api.main:app` at the root of the repository), finds it: in the part `api`, whose package `rotproof create` names for
   its directory, `api.infrastructure.outbound.db` is the part's `infrastructure/outbound/db`, and lands in that layer.
   One that lands in no layer fails as `api/domain/a.py:1: imports api.nothing.x by api, the name of its own package,
   and lands in no layer, so its layer cannot be judged: import a module of a layer, through the name of the package or
   by the layer's name from the root of the project`, which no approval covers: the dependencies check takes the package's own name for
-  its own code, and the check of the inner layers' packages for no package, so nothing else would say it. A bare layer name is looked up from the root of the project, as Python does when the program starts there: it lands in the layer of a
-  unit at the root (`path = "."`) and, where the root has none, nowhere, so what it imports is not judged. The
-  `__init__.py` directly in a unit's directory is read as a place that imports no layer: it may import none, and the
-  code of another unit outside its layers fails there as everywhere. A relative import is a path, and lands where the
+  its own code, and the check of the inner layers' packages for no package, so nothing else would say it. Any other
+  module is looked up from the root of the project, as Python does when the program starts there: a bare layer name
+  lands in the layer of a unit at the root (`path = "."`). Where the root holds no module of its first name, and it is
+  no name of the standard library, it is looked up where else a program may start, in this order: each directory above
+  the importing file, the nearest first, then the `root`, the `path` and the directory above the `path` of each unit.
+  So a bare layer name the root lacks lands in the unit's own layer, and `from src.billing.infrastructure.outbound
+  import db` in `packages/billing/src/billing/domain/a.py`, with the unit's `root` at `packages/billing`, lands in
+  `infrastructure.outbound` and fails, as a program started in `packages/billing` finds it there. A directory holds a
+  module of a name when it holds a file `<name>.py`, or a directory `<name>` with a `.py` file in it or below (as the
+  walk of the checks finds files: not one the project's `.gitignore` files leave out); a directory with no `.py` file
+  at all (`docker/` with a `Dockerfile`) is no module, and Python imports the package installed under the name before
+  it. A module found nowhere is read at its path from the root of the project, so that code a build generates is told
+  the same before the build and after it, and is a package to the dependencies check unless `unchecked` or `moving`
+  lists its path: a package a build generates and git ignores (`gen/` in `.gitignore`) is found nowhere, before the
+  build and after it, and is code of the project where `unchecked` lists it. The dependencies check looks a module up
+  the same way: a module it takes for code of the project is one the direction check judges where it lands. A module
+  whose first name the root holds is the root's, whatever else holds it: in a project whose root has a `src/` of its
+  own, `from src.billing.infrastructure.outbound import db` is read in that `src/` and lands in no layer there, so a
+  unit's own layers reached through a directory above them are not judged then. The `__init__.py` directly in a unit's
+  directory is read as a place that imports no layer: it may import none, and the code of another unit outside its
+  layers fails there as everywhere. A relative import is a path, never looked up elsewhere and never a package, and one
+  that climbs above the top package to the root of the project (`from ..infrastructure.outbound import db` in
+  `domain/x.py`) is the root's, as Python runs it when the root is a package imported from its parent, as is one in a
+  file directly at the root, the root package's own (`from .infrastructure.outbound import db` in `__main__.py`); one
+  that climbs out above the root is not read (see "What the layers import of code no check reads"). It lands where the
   path does; it is named by its full dotted name in a finding and in an approval.
 - **The manifests list the dependencies the code imports, both ways** (Python): the manifest of a package says in the
   tree what its code depends on, and is compared with it as a layer is with the table, from the tree and the declaration
@@ -2142,8 +2169,8 @@ entry can be told, is one.
      be another. An import of another unit needs that unit's package, by the `name` its own `pyproject.toml` gives, or
      by the name of the unit when it has none; an import of a module of the unit itself, of the standard library, or of
      the project outside every layer needs nothing. The standard library is the union of Python 3.10 to 3.14; a module
-     of the project outside the layers is a directory or a `.py` file of its name in a directory above the importing
-     file, in the directory that holds a unit, or in the root and the path of a unit;
+     of the project outside the layers is one the direction check finds in the project, as it looks a module up (a
+     directory with no `.py` file is none);
   2. **the code of a layer uses runtime and optional dependencies only**: an import of one a group of
      `[dependency-groups]` alone lists fails, and says to move it, or to import it in a test; a test uses all of them;
   3. **a runtime dependency that no code imports fails**, and one that only tests import fails too, and says to move it

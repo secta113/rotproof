@@ -12972,6 +12972,23 @@ fn a_python_part_imports_code_at_the_root_of_the_repository_only_where_the_repos
         "{said}"
     );
     fs::remove_file(r.join("server/domain/b.py")).unwrap();
+    // A directory at the root with no Python in it is no code of the repository: its name is the package's, and the
+    // findings do not say it may be code there
+    plant(
+        r,
+        &[
+            ("docker/Dockerfile", "FROM python\n"),
+            ("server/domain/c.py", "import docker\n"),
+        ],
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(said.contains("which needs the package docker"), "{said}");
+    assert!(
+        !said.contains("docker is at the root of the repository"),
+        "{said}"
+    );
+    fs::remove_file(r.join("server/domain/c.py")).unwrap();
     // Listed, it is code of the repository that no check reads: no package, and the import is said
     let declaration = fs::read_to_string(r.join(".config/rotproof.toml")).unwrap();
     fs::write(
@@ -14053,8 +14070,9 @@ fn python_unit_at(home: &str) -> tempfile::TempDir {
 #[test]
 fn a_python_file_of_a_part_is_a_module_from_the_root_of_the_part_as_in_a_project_of_one_stack() {
     let sources = [
-        // Valid Python inside a unit: a relative import from `domain` to `infrastructure`, which the table forbids
-        // and, above the top package of a project, which Python fails on, one that imports nothing
+        // Valid Python inside a unit: a relative import from `domain` to `infrastructure`, which the table forbids,
+        // and one that climbs to the root of the project, where nothing of its name is: code of the project that lands
+        // in no layer, and no package
         (
             "svc/domain/m.py",
             "from ..infrastructure.outbound import z\nfrom ..infrastructure import outbound\nfrom ... import w\n",
@@ -15779,5 +15797,153 @@ fn an_approvals_or_baseline_file_that_is_a_link_to_nothing_inside_the_root_is_na
         let said = String::from_utf8_lossy(&out.stderr).into_owned();
         assert_eq!(out.status.code(), Some(2), "{args:?}: {said}");
         assert!(said.contains(&format!("{file}: ")), "{args:?}: {said}");
+    }
+}
+
+#[test]
+fn a_python_package_a_build_generates_and_git_ignores_passes_where_unchecked_lists_it_before_and_after_the_build()
+ {
+    let root = repo_with_ui("python", "");
+    let r = root.path();
+    let arg = root_arg(r);
+    write_file(r, ".gitignore", "gen/\n");
+    write_file(
+        r,
+        "infrastructure/outbound/client.py",
+        "from gen import api_pb2\n\nheld = api_pb2\n",
+    );
+    let build = || {
+        write_file(r, "gen/__init__.py", "");
+        write_file(r, "gen/api_pb2.py", "X = 1\n");
+    };
+    // Not listed: no file of it is walked, so it is the package `gen`, after the build as before it
+    build();
+    let out = run(&["--root", &arg, "check"]);
+    let said = stdout(&out);
+    assert_eq!(out.status.code(), Some(1), "{said}");
+    assert!(
+        said.contains(
+            "infrastructure/outbound/client.py:1: imports gen.api_pb2, which needs the package gen, and \
+             pyproject.toml does not list it"
+        ),
+        "{said}"
+    );
+    // Listed in unchecked: code of the project kept out of the layers, before the build and after it
+    let declaration = fs::read_to_string(r.join(".config/rotproof.toml")).unwrap();
+    write_file(
+        r,
+        ".config/rotproof.toml",
+        &format!("unchecked = [\"gen\"]\n{declaration}"),
+    );
+    fs::remove_dir_all(r.join("gen")).unwrap();
+    let out = run(&["--root", &arg, "check"]);
+    assert!(out.status.success(), "before the build: {}", stdout(&out));
+    build();
+    let out = run(&["--root", &arg, "check"]);
+    assert!(out.status.success(), "after the build: {}", stdout(&out));
+}
+
+#[test]
+fn a_python_directory_with_no_python_file_is_no_module_of_the_project() {
+    // `docker/` holds a Dockerfile and no Python: `import docker` is the package of PyPI, which the manifest does not
+    // list and domain may not import
+    let root = repo_with_ui("python", "");
+    let r = root.path();
+    let arg = root_arg(r);
+    write_file(r, "docker/Dockerfile", "FROM python\n");
+    write_file(
+        r,
+        "domain/a.py",
+        "import docker\n\nclient = docker.from_env()\n",
+    );
+    let out = run(&["--root", &arg, "check"]);
+    let said = stdout(&out);
+    assert_eq!(out.status.code(), Some(1), "{said}");
+    assert!(
+        said.contains(
+            "domain/a.py:1: imports docker, which needs the package docker, and pyproject.toml does not list it"
+        ),
+        "{said}"
+    );
+    // A `.py` file in it makes it code of the project, which is no package, here code the person keeps out of the
+    // layers
+    write_file(r, "docker/build.py", "");
+    let declaration = fs::read_to_string(r.join(".config/rotproof.toml")).unwrap();
+    write_file(
+        r,
+        ".config/rotproof.toml",
+        &format!("unchecked = [\"docker\"]\n{declaration}"),
+    );
+    let out = run(&["--root", &arg, "check"]);
+    assert!(out.status.success(), "{}", stdout(&out));
+}
+
+#[test]
+fn a_python_import_through_a_directory_above_a_unit_is_judged_where_it_lands() {
+    // As a program started in `packages/billing` imports it: the dependencies check takes `src` for the project's,
+    // and the direction check judges it where it lands
+    let root = declared(&format!(
+        "stack = \"python\"\nareas = [\"a\"]\nui_design = \"none\"\nfiles = \"{}\"\n\n[[unit]]\nname = \"billing\"\n\
+         path = \"packages/billing/src/billing\"\nroot = \"packages/billing\"\n",
+        env!("CARGO_PKG_VERSION")
+    ));
+    let r = root.path();
+    let arg = root_arg(r);
+    let out = create(&["--root", &arg, "create", "--yes"]);
+    assert!(out.status.success(), "{}", stdout(&out));
+    let out = run(&["--root", &arg, "check"]);
+    assert!(out.status.success(), "{}", stdout(&out));
+    write_file(
+        r,
+        "packages/billing/src/billing/infrastructure/outbound/db.py",
+        "db = 1\n",
+    );
+    write_file(
+        r,
+        "packages/billing/src/billing/domain/a.py",
+        "from src.billing.infrastructure.outbound.db import db\n\nheld = db\n",
+    );
+    let out = run(&["--root", &arg, "check"]);
+    let said = stdout(&out);
+    assert_eq!(out.status.code(), Some(1), "{said}");
+    assert!(
+        said.contains(
+            "packages/billing/src/billing/domain/a.py:1: imports src.billing.infrastructure.outbound.db.db, in \
+             infrastructure.outbound; domain imports no other layer"
+        ),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_python_relative_import_that_climbs_to_the_root_is_judged_and_one_out_of_it_is_not() {
+    let root = repo_with_ui("python", "");
+    let r = root.path();
+    let arg = root_arg(r);
+    write_file(r, "infrastructure/outbound/db.py", "db = 1\n");
+    // Out above the root: outside the project, so not read, as a module outside every unit is read as a package
+    write_file(
+        r,
+        "domain/x.py",
+        "from ...elsewhere import thing\n\nheld = thing\n",
+    );
+    let out = run(&["--root", &arg, "check"]);
+    assert!(out.status.success(), "{}", stdout(&out));
+    // To the root, which Python runs when the root is a package imported from its parent: judged as the absolute form
+    for text in [
+        "from ..infrastructure.outbound import db\n\nheld = db\n",
+        "from infrastructure.outbound import db\n\nheld = db\n",
+    ] {
+        write_file(r, "domain/x.py", text);
+        let out = run(&["--root", &arg, "check"]);
+        let said = stdout(&out);
+        assert_eq!(out.status.code(), Some(1), "{said}");
+        assert!(
+            said.contains(
+                "domain/x.py:1: imports infrastructure.outbound.db, in infrastructure.outbound; domain imports no \
+                 other layer"
+            ),
+            "{said}"
+        );
     }
 }
