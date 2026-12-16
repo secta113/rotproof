@@ -27,9 +27,9 @@ use domain::crossing::{
     IGNORE_AFTER_OPTION, INDEX_SPELLED, KNOWLEDGE_RC4, LINKS_FOLLOWED, LINKS_OUT, LOCKED,
     LOCKED_MOVES, LOCKED_REQUIREMENTS, MACOS_DROPPED, NESTED_CRATES_READ, NESTING_FAILS, ONION,
     OWN_NAME_JUDGED, PACKAGE_FILE_JUDGED, PIN_MATCHES, PORTS_MOVED, PRESENTATION,
-    PRESENTATION_ADDED, PYTHON_LOOKUP, RAW_TYPES_FAIL, RESOLUTION_FIRST, RUST_RC4, STRICTER,
-    STRICTER_RC4, SUBPATH_IMPORTS, TEXTS_ON_ONE_LINE, UI_NONE, UI_SPLIT, UNREAD_FAILS, UNSAFE_SAID,
-    UNSEEN_FAILS, WORK_LEFT, WORK_STOPPED, crosses, old_paths, retired,
+    PRESENTATION_ADDED, PYTHON_LOOKUP, PYTHON_OTHER_UNITS, RAW_TYPES_FAIL, RESOLUTION_FIRST,
+    RUST_RC4, STRICTER, STRICTER_RC4, SUBPATH_IMPORTS, TEXTS_ON_ONE_LINE, UI_NONE, UI_SPLIT,
+    UNREAD_FAILS, UNSAFE_SAID, UNSEEN_FAILS, WORK_LEFT, WORK_STOPPED, crosses, old_paths, retired,
 };
 use domain::declaration_upgrade::Fields;
 use domain::layers::{NO_UI, layout};
@@ -258,6 +258,15 @@ pub(super) fn moves(tree: &dyn Tree, declared: &Fields, from: &str, running: &st
             .any(|project| project.stack == Some("python"))
     {
         moves.push(format!("python imports: {PYTHON_LOOKUP}"));
+    }
+    // Said to a Python project that declares units, whether or not one imports such a name: no code is read here, as
+    // `rotproof check` names each. Without units there is no other unit's directory to look in
+    if crosses(STRICTER_RC4, from, running)
+        && projects
+            .iter()
+            .any(|project| project.stack == Some("python") && project.units)
+    {
+        moves.push(format!("python units: {PYTHON_OTHER_UNITS}"));
     }
     // Said to a project whose tree holds a link, as the walk of the files meets it. A tree that cannot be walked is
     // told too: the line is short, and the check says what is wrong with the walk
@@ -1116,6 +1125,49 @@ mod tests {
             );
         }
     }
+    #[test]
+    fn crossing_the_version_that_looks_no_name_up_in_another_units_directory_says_so_to_python_with_units()
+     {
+        let said = |declaration: &str, from: &str, running: &str| -> Vec<String> {
+            let declared = fields(declaration).unwrap();
+            moves(&Fake::default(), &declared, from, running)
+                .into_iter()
+                .filter(|said| said.starts_with("python units: "))
+                .collect()
+        };
+        let units =
+            "stack = \"python\"\nareas = []\n\n[[unit]]\nname = \"billing\"\npath = \"billing\"\n";
+        assert_eq!(
+            said(units, STRICTER, STRICTER_RC4),
+            [format!("python units: {PYTHON_OTHER_UNITS}")]
+        );
+        assert!(said(units, STRICTER_RC4, "2.0.0").is_empty());
+        // A project with no unit has no other unit's directory: it is told what the lookup asks, not this
+        assert!(said("stack = \"python\"\nareas = []\n", STRICTER, STRICTER_RC4).is_empty());
+        // A Python part with units beside one of TypeScript is told once; a part without units is not told
+        let parted = "areas = []\n\n[[part]]\nroot = \".\"\nstack = \"python\"\n\n[[part.unit]]\nname = \"billing\"\n\
+                      path = \"billing\"\n\n[[part]]\nroot = \"ui\"\nstack = \"typescript\"\n";
+        assert_eq!(said(parted, STRICTER, STRICTER_RC4).len(), 1);
+        let bare = "areas = []\n\n[[part]]\nroot = \".\"\nstack = \"python\"\n\n[[part]]\nroot = \"ui\"\nstack = \"typescript\"\n";
+        assert!(said(bare, STRICTER, STRICTER_RC4).is_empty());
+        for other in ["typescript", "rust"] {
+            assert!(
+                said(
+                    &format!(
+                        "stack = \"{other}\"\nareas = []\n\n[[unit]]\nname = \"a\"\npath = \"a\"\n"
+                    ),
+                    STRICTER,
+                    STRICTER_RC4
+                )
+                .is_empty(),
+                "{other}"
+            );
+        }
+        for word in ["celery", "manifest", "rotproof check"] {
+            assert!(PYTHON_OTHER_UNITS.contains(word), "{word}");
+        }
+    }
+
     #[test]
     fn crossing_the_version_that_follows_links_says_so_to_a_tree_that_holds_one_and_to_no_other() {
         let declared = fields("stack = \"none\"\nareas = []\n").unwrap();

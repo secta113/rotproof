@@ -259,15 +259,17 @@ that has a declaration:
   to a Python project, that the direction check and the dependencies check look a module up the same way, so one found
   from a directory above the file or a unit's root is judged in the layer it lands in, that a directory with no `.py`
   file is no module of the project, and that a relative import that climbs above the top package to the root, or
-  starts at the root in a file there, is judged, whether or not one is written; and, to a project that has
-  `docs/knowledge/`, that a day of `verified` that has not come fails, as a date heading of the log does, and so does a
-  key of `follows` that names a directory holding no code. To a project whose tree holds a link, where the files are
-  read, it says that a command that would write through a link out of the root stops before it writes anything, where
-  it wrote what the link leads to, and that `rotproof check` fails such a link; a project that has one on a place the
-  upgrade writes is stopped by it before anything is said. A declaration that names the field `ui`, as
-  one written before 2.0.0-rc.2 does, has it renamed `ui_design` first, on its line, with its value and comments kept
-  (`renamed in .config/rotproof.toml: ui to ui_design`); until then `rotproof check` fails on the field it does not
-  know, and says that `rotproof init` renames it. For a project that declares units and has no
+  starts at the root in a file there, is judged, whether or not one is written; and, to a Python project that declares
+  units, that a bare module name is no longer looked up in the directories of the other units, so one that only
+  another unit's directory holds is a package that the manifest must list, whether or not one is written; and, to a
+  project that has `docs/knowledge/`, that a day of `verified` that has not come fails, as a date heading of the log
+  does, and so does a key of `follows` that names a directory holding no code. To a project whose tree holds a link,
+  where the files are read, it says that a command that would write through a link out of the root stops before it
+  writes anything, where it wrote what the link leads to, and that `rotproof check` fails such a link; a project that
+  has one on a place the upgrade writes is stopped by it before anything is said. A declaration that names the field
+  `ui`, as one written before 2.0.0-rc.2 does, has it renamed `ui_design` first, on its line, with its value and
+  comments kept (`renamed in .config/rotproof.toml: ui to ui_design`); until then `rotproof check` fails on the field
+  it does not know, and says that `rotproof init` renames it. For a project that declares units and has no
   document that follows them, it also drafts one, once ("The document of the units"). It never changes the
   declaration's other values, and once it has set `files`, running it again applies no update and sets nothing: it
   still writes what Rotproof keeps that is not there or has changed, as `rotproof create` does, and drafts that
