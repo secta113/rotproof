@@ -74,7 +74,13 @@ Rotproof, the list of who reads the shared units, the log, the index files, the 
 units and the directory of the knowledge documents), each knowledge document there is, and the project's files
 `rotproof create` writes once (`README.md`, `.gitignore`, `.gitattributes`, the workflow and the manifests at the root
 of the project or of each part); `rotproof check` fails a link out of the root on any of them (see "What `rotproof
-check` checks"). The code of the layers is not one: a link that brings code into a layer is read as the layer's, and
+check` checks"). A file `create` writes once is a place only where it is not there, a link with no target counting as
+not there: Rotproof writes nothing into a file that is there, so a link to one that is (`README.md` or `.gitignore`
+leading to the file of the larger repository the root is a directory of) is no way out of the root, passes `rotproof
+check`, and `create` and `init` go on without writing it. When the link's target goes away, the file is not there, and
+it is judged again. The one file `create` edits when it is there, the manifest of a Rust project's or part's workspace,
+whose `members` it extends, is judged whether or not it is there, as are the places that are the same in every project
+(`.claude/settings.json` among them). The code of the layers is not one: a link that brings code into a layer is read as the layer's, and
 only the files of a layer, an entry file or a manifest of a unit or a package that `rotproof create` would make
 through one stop it, before it writes anything.
 
@@ -1852,8 +1858,10 @@ entry can be told, is one.
   says a circle by an error of its own, so the words are the same on every system. The walk goes on past it: the
   other checks read the rest.
 - **No file Rotproof writes lies behind a link out of the root:** every place a Rotproof command writes (see "Rotproof
-  writes nothing outside the root" under "Usage"), whether it is there or not, is judged as the command judges it, and
-  each link that takes one out of the root fails, once, with where it leads and the paths Rotproof writes through it
+  writes nothing outside the root" under "Usage") is judged as the command judges it: a file `create` writes once only
+  where it is not there (a link to a file that is there passes, a link with no target does not), every other place
+  whether it is there or not, and each link that takes one out of the root fails, once, with where it leads and the
+  paths Rotproof writes through it
   (`.rotproof/AGENTS.md leads to /home/someone/.bashrc, outside the root, and Rotproof writes there`), in a repository of
   records only too, and in a directory whose name starts with a dot, which the walk of the files does not enter. The
   commands that write it stop on it, so CI tells of it before one is run.

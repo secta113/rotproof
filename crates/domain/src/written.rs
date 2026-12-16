@@ -5,7 +5,10 @@
 //!   points) is refused, and a command that writes several files refuses before it writes any: a link checked in
 //!   (`.rotproof/AGENTS.md` leading to a file of the person who runs the command) would otherwise have a command
 //!   overwrite what git does not keep. A link that lands inside the root is written through. Reading is not judged
-//!   here: a link is read as what it leads to.
+//!   here: a link is read as what it leads to. A file `rotproof create` writes once is judged only where it is not
+//!   there (a link with no target is not): it writes nothing into one that is, so a link from it to a file outside
+//!   the root that is there leads no write out. The file it edits when it is there is judged always, as the places
+//!   below are.
 //! - **One list for the commands and for `rotproof check`.** [`places`] names every path Rotproof writes at a place
 //!   fixed in every project, each with the commands that write it; `application` adds the knowledge documents and the
 //!   project's files `rotproof create` writes once, which depend on the tree. Each writing command checks its own

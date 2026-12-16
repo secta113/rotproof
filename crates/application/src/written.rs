@@ -2,9 +2,9 @@
 //! writing command checks its own before it writes anything ([`refuse`]), and `rotproof check` fails a link out of the
 //! root on any of them ([`links_out`]), so the two judge the same paths. The places fixed in every project, and the
 //! words, are `domain::written`'s; this adds the knowledge documents there are and the project's files `rotproof
-//! create` writes once.
+//! create` writes once, those not there (it writes nothing into one that is) and the one it edits when it is.
 
-use crate::create::written_once;
+use crate::create::{edited_when_there, written_once};
 use domain::bundle::{KNOWLEDGE, in_docs};
 use domain::declaration::Declared;
 use domain::written::{By, MADE, Outside, links_out as said, places as fixed, stopped};
@@ -12,8 +12,10 @@ use protocol::outbound::Tree;
 
 /// Every place Rotproof writes in the project `tree` holds, from the root, with the commands that write it: those of
 /// every project, each knowledge document there is (which `rotproof follows` writes) when `documents` asks for them,
-/// and the project's files `rotproof create` writes once where they are not there, for the project `declared` (none
-/// without it: a declaration that cannot be read, or a command that writes none of them and reads no declaration).
+/// and the project's files `rotproof create` writes once, for the project `declared` (none without it: a declaration
+/// that cannot be read, or a command that writes none of them and reads no declaration). A file written once is a
+/// place only while it is not there, a link with no target counting as not there; the one `rotproof create` edits
+/// when it is there (the Rust workspace's manifest) is a place always.
 pub fn places(
     tree: &dyn Tree,
     declared: Option<&Declared>,
@@ -29,7 +31,14 @@ pub fn places(
         }
     }
     if let Some(declared) = declared {
+        let edited = edited_when_there(declared);
         for path in written_once(declared) {
+            // Rotproof writes nothing into a file that is there, so a link to one cannot make it overwrite a file
+            // outside the root; and once the link's target goes away, the path is judged again as one not there. A
+            // dangling link is not there. The file it edits when it is there is a place either way.
+            if tree.found(&path).is_some() && !edited.contains(&path) {
+                continue;
+            }
             if !places.iter().any(|(place, _)| *place == path) {
                 places.push((path, MADE));
             }
@@ -89,6 +98,7 @@ mod tests {
     use crate::tree::fake::Fake;
     use domain::declaration::DECLARATION;
     use domain::guide::GUIDE;
+    use protocol::outbound::Writer;
 
     fn project() -> Fake {
         Fake::new(&[
@@ -151,6 +161,61 @@ mod tests {
             .collect();
         assert!(!without.contains(&"README.md".to_string()));
         assert!(without.contains(&"docs/knowledge/one.md".to_string()));
+    }
+
+    #[test]
+    fn a_file_written_once_is_a_place_only_where_it_is_not_there() {
+        let tree = project();
+        tree.write("README.md", "mine\n").unwrap();
+        tree.link_out("README.md", "/elsewhere/README.md");
+        let declared = crate::declaration::declared(&tree).unwrap().unwrap();
+        // There, it is never written, so the link leads nowhere Rotproof writes
+        assert!(!places_of(&tree).contains(&"README.md".to_string()));
+        assert_eq!(refuse(&tree, By::Create, Some(&declared), &[]), Ok(()));
+        assert_eq!(refuse(&tree, By::Init, Some(&declared), &[]), Ok(()));
+        assert!(links_out(&tree, Some(&declared)).is_empty());
+        // A link whose target is not there is not there: Rotproof would write through it
+        let dangling = project();
+        dangling.link_out("README.md", "/elsewhere/README.md");
+        assert!(places_of(&dangling).contains(&"README.md".to_string()));
+        let said = refuse(&dangling, By::Create, Some(&declared), &[]).unwrap_err();
+        assert!(
+            said.contains("README.md leads to /elsewhere/README.md"),
+            "{said}"
+        );
+        assert_eq!(
+            links_out(&dangling, Some(&declared)),
+            [
+                "README.md leads to /elsewhere/README.md, outside the root, and Rotproof writes there"
+            ]
+        );
+        // A fixed place is judged where it is there
+        let fixed = project();
+        fixed.link_out("docs/log.md", "/elsewhere/log.md");
+        assert!(refuse(&fixed, By::Log, Some(&declared), &[]).is_err());
+    }
+
+    #[test]
+    fn the_file_create_edits_when_it_is_there_is_a_place_where_it_is_there() {
+        let rust = Fake::new(&[
+            (
+                DECLARATION,
+                "stack = \"rust\"\nareas = []\nui_design = \"none\"\n",
+            ),
+            ("Cargo.toml", "[workspace]\nmembers = []\n"),
+            ("README.md", "mine\n"),
+        ]);
+        let places = places_of(&rust);
+        assert!(places.contains(&"Cargo.toml".to_string()), "{places:?}");
+        assert!(!places.contains(&"README.md".to_string()), "{places:?}");
+        rust.link_out("Cargo.toml", "/elsewhere/Cargo.toml");
+        let declared = crate::declaration::declared(&rust).unwrap().unwrap();
+        let said = refuse(&rust, By::Create, Some(&declared), &[]).unwrap_err();
+        assert!(
+            said.contains("Cargo.toml leads to /elsewhere/Cargo.toml"),
+            "{said}"
+        );
+        assert!(!links_out(&rust, Some(&declared)).is_empty());
     }
 
     #[test]

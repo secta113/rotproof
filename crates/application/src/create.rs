@@ -420,6 +420,20 @@ pub fn written_once(declared: &Declared) -> Vec<String> {
     paths
 }
 
+/// The files among [`written_once`] that `rotproof create` changes when they are there, which no other file of them
+/// is: the manifest of a Rust project's or part's workspace, whose `members` it edits (`write_members`). Such a file is
+/// a place Rotproof writes whether or not it is there.
+pub fn edited_when_there(declared: &Declared) -> Vec<String> {
+    declared
+        .views()
+        .into_iter()
+        .filter_map(|view| {
+            let layout = view.layout.as_ref()?;
+            (layout.language == Language::Rust).then(|| join(&view.home, &layout.code))
+        })
+        .collect()
+}
+
 /// [`written_once`], the entry files included.
 fn all_written_once(declared: &Declared) -> Vec<String> {
     if !declared.is_parted() {

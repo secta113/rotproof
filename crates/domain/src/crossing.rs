@@ -268,8 +268,10 @@ pub const UNSAFE_SAID: &str = "an unsafe block, an unsafe impl, an unsafe extern
 pub const LINKS_OUT: &str = "a command that writes a file through a link that leads out of the root (a directory on \
                              the way, such as docs or .rotproof, the file itself, or a link whose target is not there \
                              yet) stops now before it writes anything, where it wrote what the link leads to, and \
-                             `rotproof check` fails such a link on every file a Rotproof command writes and names it: \
-                             take the link out, or make it lead inside the root";
+                             `rotproof check` fails such a link on every file a Rotproof command writes and names it \
+                             (a file `rotproof create` writes only where it is not there, such as README.md, is \
+                             judged only while it is not, so a link to a file that is there passes): take the link \
+                             out, or make it lead inside the root";
 
 /// What crossing [`STRICTER_RC4`] asks of a project that keeps knowledge documents: a day of `verified` that has not
 /// come, in a document or a guide, and a key of `follows` that names a directory with no code, fail.
