@@ -76,7 +76,7 @@ impl Update {
     pub fn file(self) -> &'static str {
         match self {
             Update::RemoveStopHook | Update::RemoveTimeHook | Update::RemoveDenyApprovals => {
-                ".claude/settings.json"
+                settings::SETTINGS
             }
         }
     }

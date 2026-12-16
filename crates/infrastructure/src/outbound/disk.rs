@@ -1,7 +1,8 @@
 //! The tree on the file system: [`Tree`], [`Writer`] and [`Files`] for a project's root directory. `Tree::files`
 //! gives the paths in the byte order of the whole path, which a check does not sort again, and leaves out what the
 //! project's own `.gitignore` files exclude; `Tree::ignored` and `Tree::ignores` say whether they exclude a path, the
-//! second whether it is there or not. `Files::name` is the name of the root directory.
+//! second whether it is there or not. `Tree::outside` says where a link takes a path Rotproof would write out of the
+//! root, and the writer refuses such a path. `Files::name` is the name of the root directory.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -10,21 +11,37 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use domain::paths::{miswritten, relative_path, within};
+use domain::written::{Outside, refused};
 use ignore::gitignore::GitignoreBuilder;
 use protocol::outbound::{Files, Tree, Writer};
 
 /// A project's files, from its root directory.
 ///
-/// It remembers each directory it listed and each walk it made, and gives them again when asked again, until it
-/// writes, makes or removes anything, when it forgets them all. The checks of one run ask for the same directories
-/// over and over: the links of the records look up each part of each path, and several checks walk the whole tree,
-/// so without this a run lists a directory once for every link that passes through it. A command opens one `Disk`
-/// for its project and writes only through it.
+/// It remembers each directory it listed, each walk it made and where each path it judged for a write lands, and gives
+/// them again when asked again, until it writes, makes or removes anything, when it forgets them all. The checks of
+/// one run ask for the same directories over and over: the links of the records look up each part of each path, and
+/// several checks walk the whole tree, so without this a run lists a directory once for every link that passes through
+/// it; and `rotproof check` judges every knowledge document, each below the same directories. A command opens one
+/// `Disk` for its project and writes only through it.
 #[derive(Debug, Clone)]
 pub struct Disk {
     root: PathBuf,
     listed: RefCell<HashMap<String, Vec<(String, bool)>>>,
     walked: RefCell<HashMap<String, Walked>>,
+    /// Where each path `outside` judged lands, from the root, and the root as the system resolves it
+    judged: RefCell<HashMap<String, Lands>>,
+    real_root: RefCell<Option<Option<PathBuf>>>,
+}
+
+/// Where a path lands, as `Tree::outside` judges it.
+#[derive(Debug, Clone)]
+enum Lands {
+    /// Inside the root: no link on the way to it leads out
+    Inside,
+    /// Not there, or past what can be told: a write makes it, or fails, where the directory above it is
+    Unknown,
+    /// Out of the root, through a link on the way or the path itself
+    Outside(Outside),
 }
 
 impl Disk {
@@ -33,6 +50,8 @@ impl Disk {
             root: root.to_path_buf(),
             listed: RefCell::default(),
             walked: RefCell::default(),
+            judged: RefCell::default(),
+            real_root: RefCell::default(),
         }
     }
 
@@ -40,6 +59,61 @@ impl Disk {
     fn forget(&self) {
         self.listed.borrow_mut().clear();
         self.walked.borrow_mut().clear();
+        self.judged.borrow_mut().clear();
+        *self.real_root.borrow_mut() = None;
+    }
+
+    /// The root as the system resolves it, once until the next write.
+    fn real_root(&self) -> Option<PathBuf> {
+        if let Some(real) = &*self.real_root.borrow() {
+            return real.clone();
+        }
+        let real = fs::canonicalize(&self.root).ok();
+        *self.real_root.borrow_mut() = Some(real.clone());
+        real
+    }
+
+    /// Where the path `rel` (from the root, its names joined with `/`) lands, judged once until the next write: from
+    /// where the directory above it lands, so each path costs one look at its last name.
+    fn lands(&self, rel: &str) -> Lands {
+        if let Some(lands) = self.judged.borrow().get(rel) {
+            return lands.clone();
+        }
+        let lands = match rel.rsplit_once('/') {
+            _ if rel.is_empty() => match self.real_root() {
+                Some(_) => Lands::Inside,
+                None => Lands::Unknown,
+            },
+            Some((above, _)) => self.below(self.lands(above), rel),
+            None => self.below(self.lands(""), rel),
+        };
+        self.judged
+            .borrow_mut()
+            .insert(rel.to_string(), lands.clone());
+        lands
+    }
+
+    /// Where `rel` lands, whose directory lands at `above`.
+    fn below(&self, above: Lands, rel: &str) -> Lands {
+        if !matches!(above, Lands::Inside) {
+            return above;
+        }
+        let at = self.root.join(rel);
+        // Nothing there: what a write makes from here on is made in the directory above, which is inside
+        let Ok(meta) = fs::symlink_metadata(&at) else {
+            return Lands::Unknown;
+        };
+        if !meta.file_type().is_symlink() {
+            return Lands::Inside;
+        }
+        match (leads_to(&at), self.real_root()) {
+            (Some(to), Some(root)) if !to.starts_with(&root) => Lands::Outside(Outside {
+                link: rel.to_string(),
+                to: shown(&to),
+            }),
+            (Some(_), Some(_)) => Lands::Inside,
+            _ => Lands::Unknown,
+        }
     }
 
     /// The walk of `dir`, made once until the next write.
@@ -345,10 +419,80 @@ impl Tree for Disk {
             full.exists().then_some(false)
         }
     }
+
+    fn outside(&self, path: &str) -> Option<Outside> {
+        let names: Vec<&str> = path.split('/').filter(|name| !name.is_empty()).collect();
+        match self.lands(&names.join("/")) {
+            Lands::Outside(outside) => Some(outside),
+            Lands::Inside | Lands::Unknown => None,
+        }
+    }
+}
+
+/// Where the link at `link` leads, from the root of the disk: where the system resolves it, or, when what it leads to
+/// is not there, where a write through it would make it: the links read one by one as the system follows them, and the
+/// last target, which is not there, placed below the nearest directory above it that is. `None` when that cannot be
+/// told (more links than the system follows, or a target that ends in `..`): a write fails there anyway.
+fn leads_to(link: &Path) -> Option<PathBuf> {
+    if let Ok(real) = fs::canonicalize(link) {
+        return Some(real);
+    }
+    let mut next = link.to_path_buf();
+    for _ in 0..=MOST_LINKS {
+        let target = match fs::read_link(&next) {
+            Ok(target) => target,
+            // Not a link: the end of the chain, which is not there
+            Err(_) => return made_at(&next),
+        };
+        // A target from the root of the disk is taken as it is by the join
+        next = next.parent()?.join(target);
+        if let Ok(real) = fs::canonicalize(&next) {
+            return Some(real);
+        }
+    }
+    None
+}
+
+/// Where the path `missing`, which is not there, would be made: below the nearest directory above it that is there,
+/// as the system resolves that one.
+fn made_at(missing: &Path) -> Option<PathBuf> {
+    let mut names = Vec::new();
+    let mut above = missing;
+    loop {
+        names.push(above.file_name()?);
+        above = above.parent()?;
+        if let Ok(real) = fs::canonicalize(above) {
+            return Some(names.iter().rev().fold(real, |path, name| path.join(name)));
+        }
+    }
+}
+
+/// A path of the disk as a person reads it: on Windows without the prefix of a verbatim path, which resolving a path
+/// puts before it.
+fn shown(path: &Path) -> String {
+    let shown = path.display().to_string();
+    match shown.strip_prefix(r"\\?\") {
+        Some(rest) if !rest.starts_with("UNC") => rest.to_string(),
+        _ => shown,
+    }
+}
+
+impl Disk {
+    /// `Err` when `path` is one a link takes out of the root: nothing is written there.
+    fn inside(&self, path: &str) -> io::Result<()> {
+        match self.outside(path) {
+            Some(outside) => Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                refused(path, &outside),
+            )),
+            None => Ok(()),
+        }
+    }
 }
 
 impl Writer for Disk {
     fn write(&self, path: &str, text: &str) -> io::Result<()> {
+        self.inside(path)?;
         self.forget();
         let full = self.root.join(path);
         if let Some(dir) = full.parent() {
@@ -358,11 +502,14 @@ impl Writer for Disk {
     }
 
     fn make_dir(&self, dir: &str) -> io::Result<()> {
+        self.inside(dir)?;
         self.forget();
         fs::create_dir_all(self.root.join(dir))
     }
 
     fn remove(&self, path: &str) -> io::Result<()> {
+        // The link itself is removed, not what it leads to: only the directory it is in can take the removal elsewhere
+        self.inside(domain::paths::parent(path))?;
         self.forget();
         fs::remove_file(self.root.join(path))
     }
@@ -628,6 +775,136 @@ mod tests {
                 ("domain/to_gone.py".to_string(), nothing()),
             ]
         );
+    }
+
+    /// What the disk says of writing `path` once it is refused: the link it names and where that leads.
+    fn refused_at(disk: &Disk, path: &str) -> (String, String) {
+        let outside = disk.outside(path).unwrap_or_else(|| panic!("{path}"));
+        let error = disk.write(path, "written\n").unwrap_err();
+        assert_eq!(error.to_string(), refused(path, &outside), "{path}");
+        (outside.link, outside.to)
+    }
+
+    // Windows makes a file link only with a privilege a test cannot count on: the other links are made on Unix
+    #[cfg(unix)]
+    #[test]
+    fn nothing_is_written_through_a_link_that_leads_out_of_the_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let away = fs::canonicalize(outside.path()).unwrap();
+        fs::create_dir_all(away.join("docs")).unwrap();
+        fs::write(away.join("docs/log.md"), "theirs\n").unwrap();
+        fs::write(away.join("victim"), "theirs\n").unwrap();
+        let disk = Disk::new(dir.path());
+        disk.write("records/docs/log.md", "ours\n").unwrap();
+        disk.make_dir(".rotproof").unwrap();
+        link(&disk, away.join("docs").to_str().unwrap(), "docs");
+        link(
+            &disk,
+            away.join("victim").to_str().unwrap(),
+            ".rotproof/AGENTS.md",
+        );
+        // A link whose target is not there yet, to a file and through a directory that is not there either
+        link(&disk, away.join("new.md").to_str().unwrap(), "README.md");
+        link(
+            &disk,
+            away.join("gone/knowledge").to_str().unwrap(),
+            "knowledge",
+        );
+        let shown = |path: &str| away.join(path).display().to_string();
+        // A directory on the way, the file itself, and a link that leads to nothing yet, judged by where it points
+        assert_eq!(
+            refused_at(&disk, "docs/log.md"),
+            ("docs".to_string(), shown("docs"))
+        );
+        assert_eq!(
+            refused_at(&disk, "docs/knowledge/new.md"),
+            ("docs".to_string(), shown("docs"))
+        );
+        assert_eq!(
+            refused_at(&disk, ".rotproof/AGENTS.md"),
+            (".rotproof/AGENTS.md".to_string(), shown("victim"))
+        );
+        assert_eq!(
+            refused_at(&disk, "README.md"),
+            ("README.md".to_string(), shown("new.md"))
+        );
+        assert_eq!(
+            refused_at(&disk, "knowledge/x.md"),
+            ("knowledge".to_string(), shown("gone/knowledge"))
+        );
+        assert!(disk.make_dir("docs/knowledge").is_err());
+        assert!(disk.remove("docs/log.md").is_err());
+        // Nothing outside was written, made or removed
+        assert_eq!(
+            fs::read_to_string(away.join("docs/log.md")).unwrap(),
+            "theirs\n"
+        );
+        assert_eq!(fs::read_to_string(away.join("victim")).unwrap(), "theirs\n");
+        assert!(!away.join("new.md").exists() && !away.join("docs/knowledge").exists());
+        assert!(!away.join("gone").exists());
+        // A link removed is the link, not what it leads to
+        disk.remove(".rotproof/AGENTS.md").unwrap();
+        assert_eq!(fs::read_to_string(away.join("victim")).unwrap(), "theirs\n");
+        // A link that lands inside the root is written through, and so is a path no link is on
+        fs::remove_file(dir.path().join("docs")).unwrap();
+        link(&disk, "records/docs", "docs");
+        assert_eq!(disk.outside("docs/log.md"), None);
+        disk.write("docs/log.md", "written\n").unwrap();
+        assert_eq!(disk.read("records/docs/log.md").unwrap(), "written\n");
+        link(&disk, "records/missing.md", "inside.md");
+        disk.write("inside.md", "made\n").unwrap();
+        assert_eq!(disk.read("records/missing.md").unwrap(), "made\n");
+        assert_eq!(disk.outside(".config/rotproof.toml"), None);
+    }
+
+    // A junction is the link Windows makes without a privilege, to a directory: it is judged as a link is
+    #[cfg(windows)]
+    #[test]
+    fn nothing_is_written_through_a_junction_that_leads_out_of_the_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let away = fs::canonicalize(outside.path()).unwrap();
+        fs::create_dir_all(away.join("docs")).unwrap();
+        fs::write(away.join("docs/log.md"), "theirs\n").unwrap();
+        fs::create_dir_all(away.join("gone")).unwrap();
+        let disk = Disk::new(dir.path());
+        disk.write("records/docs/log.md", "ours\n").unwrap();
+        let junction = |target: &Path, link: &str| {
+            let made = std::process::Command::new("cmd")
+                .args(["/c", "mklink", "/J"])
+                .arg(dir.path().join(link))
+                .arg(target)
+                .output()
+                .unwrap();
+            assert!(made.status.success(), "{made:?}");
+        };
+        junction(&away.join("docs"), "docs");
+        junction(&away.join("gone"), "knowledge");
+        junction(&dir.path().join("records"), "inside");
+        // What it leads to is taken away: a junction that leads to nothing is judged by where it points
+        fs::remove_dir(away.join("gone")).unwrap();
+        let shown = |path: &str| shown(&away.join(path));
+        assert_eq!(
+            refused_at(&disk, "docs/log.md"),
+            ("docs".to_string(), shown("docs"))
+        );
+        assert_eq!(
+            refused_at(&disk, "knowledge/x.md"),
+            ("knowledge".to_string(), shown("gone"))
+        );
+        assert!(disk.make_dir("docs/knowledge").is_err());
+        assert!(disk.remove("docs/log.md").is_err());
+        assert_eq!(
+            fs::read_to_string(away.join("docs/log.md")).unwrap(),
+            "theirs\n"
+        );
+        assert!(!away.join("docs/knowledge").exists() && !away.join("gone").exists());
+        assert!(!shown("docs").starts_with(r"\\"), "{}", shown("docs"));
+        // A junction that lands inside the root is written through
+        assert_eq!(disk.outside("inside/docs/log.md"), None);
+        disk.write("inside/docs/log.md", "written\n").unwrap();
+        assert_eq!(disk.read("records/docs/log.md").unwrap(), "written\n");
     }
 
     #[test]

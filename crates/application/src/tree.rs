@@ -10,6 +10,7 @@ use domain::layers::{Language, Layout, Place};
 use domain::outside::{Why, hidden_below};
 use domain::paths::{file_name, join, parent, within};
 use domain::tree::{Written, as_windows_reads, with_lf};
+use domain::written::Outside;
 use protocol::outbound::Tree;
 
 /// The text of the file at `path`, as Rotproof reads it ([`with_lf`]).
@@ -173,7 +174,9 @@ pub fn named_file(tree: &dyn Tree, path: &str, noun: &str) -> io::Result<Named> 
         }
         Lookup::Missing => return Ok(Named::Missing),
     };
-    let (text, was) = read_written(tree, &found)?;
+    // Said with its path: a link there that leads to nothing is named, and would say only that nothing was found
+    let (text, was) = read_written(tree, &found)
+        .map_err(|e| io::Error::new(e.kind(), format!("{found}: {e}")))?;
     Ok(Named::Text { text, was })
 }
 
@@ -298,6 +301,10 @@ impl Tree for Masked<'_> {
 
     fn found(&self, path: &str) -> Option<bool> {
         self.tree.found(path)
+    }
+
+    fn outside(&self, path: &str) -> Option<Outside> {
+        self.tree.outside(path)
     }
 }
 
@@ -548,6 +555,7 @@ pub mod fake {
     use std::collections::{BTreeMap, BTreeSet};
     use std::io;
 
+    use domain::written::{Outside, refused};
     use protocol::outbound::{Tree, Writer};
 
     #[derive(Debug, Default)]
@@ -562,6 +570,8 @@ pub mod fake {
         not_text: RefCell<BTreeSet<String>>,
         /// The links the walk meets, each with why it is not followed when it is not
         links: RefCell<Vec<(String, Option<String>)>>,
+        /// The links that lead out of the root, each with where it leads
+        out: RefCell<BTreeMap<String, String>>,
     }
 
     impl Fake {
@@ -573,6 +583,22 @@ pub mod fake {
         /// Exclude `path`, and what is below it, as a `.gitignore` of the project does: `files` leaves it out
         pub fn ignore(&self, path: &str) {
             self.ignored.borrow_mut().insert(path.to_string());
+        }
+
+        /// Make `path` a link that leads out of the root, to `to`: what is written at it or below it lands there, and
+        /// the fake's writer refuses it as the disk's does
+        pub fn link_out(&self, path: &str, to: &str) {
+            self.out
+                .borrow_mut()
+                .insert(path.to_string(), to.to_string());
+        }
+
+        /// What the writer refuses at `path`, as the disk's says it
+        fn refused(&self, path: &str) -> io::Result<()> {
+            match self.outside(path) {
+                Some(outside) => Err(io::Error::other(refused(path, &outside))),
+                None => Ok(()),
+            }
         }
 
         /// Make `path` a link the walk meets: one it follows, or with `why`, one it leaves out
@@ -685,10 +711,22 @@ pub mod fake {
                 self.dirs.borrow().contains(path).then_some(true)
             }
         }
+
+        fn outside(&self, path: &str) -> Option<Outside> {
+            self.out
+                .borrow()
+                .iter()
+                .find(|(link, _)| domain::paths::within(path, link))
+                .map(|(link, to)| Outside {
+                    link: link.clone(),
+                    to: to.clone(),
+                })
+        }
     }
 
     impl Writer for Fake {
         fn write(&self, path: &str, text: &str) -> io::Result<()> {
+            self.refused(path)?;
             if let Some((dir, _)) = path.rsplit_once('/') {
                 self.make_dir(dir)?;
             }
@@ -699,6 +737,7 @@ pub mod fake {
         }
 
         fn make_dir(&self, dir: &str) -> io::Result<()> {
+            self.refused(dir)?;
             let mut at = String::new();
             for part in dir.split('/') {
                 if !at.is_empty() {
@@ -711,6 +750,7 @@ pub mod fake {
         }
 
         fn remove(&self, path: &str) -> io::Result<()> {
+            self.refused(domain::paths::parent(path))?;
             self.files
                 .borrow_mut()
                 .remove(path)

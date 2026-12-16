@@ -31,6 +31,7 @@ use domain::project::{
 };
 use domain::running::{PATH as RUNNING_PATH, RUNNING};
 use domain::tree::{Written, with_lf};
+use domain::written::By;
 use protocol::inbound::Made;
 use protocol::outbound::{Tree, Writer};
 
@@ -102,16 +103,28 @@ fn make(
     } else {
         entry_packages(tree, &declared)?
     };
+    // The code this run makes, each file once, known before anything is written
+    let mut code: Vec<(String, String)> = layers
+        .iter()
+        .flatten()
+        .flat_map(|place| place.files.iter().cloned())
+        .collect();
+    if mode != Layers::Leave {
+        plan_entries(tree, &declared, &mut code);
+        plan_unit_manifests(tree, &declared, &mut code);
+    }
+    let new_packages = plan_packages(tree, &packages, &mut code);
+    // Before anything is written: a place behind a link out of the root stops the run whole, and so does a file of
+    // code it makes there, which is no place `rotproof check` reads
+    let making: Vec<String> = code.iter().map(|(path, _)| path.clone()).collect();
+    crate::written::refuse(tree, By::Create, Some(&declared), &making)?;
     if let Some((text, added)) = completed {
         write(out, DECLARATION, &text, &mut made)?;
         made.added = added;
     }
-    write_layers(out, &layers, &mut made)?;
-    if mode != Layers::Leave {
-        write_entries(tree, out, &declared, &mut made)?;
-        write_unit_manifests(tree, out, &declared, &mut made)?;
+    for (path, text) in &code {
+        write(out, path, text, &mut made)?;
     }
-    let new_packages = write_packages(tree, out, &packages, &mut made)?;
     write_records(tree, out, &mut made)?;
     write_guide(tree, out, &declared, &mut made)?;
     write_running(tree, out, &mut made)?;
@@ -228,25 +241,15 @@ fn to_make<'a>(
     Ok(layers)
 }
 
-/// The files of each layer in `layers`, as the layout writes them.
-fn write_layers(out: &dyn Writer, layers: &[Vec<&Place>], made: &mut Made) -> Result<(), String> {
-    for place in layers.iter().flatten() {
-        for (path, text) in &place.files {
-            write(out, path, text, made)?;
-        }
-    }
-    Ok(())
+/// Whether `path` is there, or this run makes it already (in `code`).
+fn taken(tree: &dyn Tree, code: &[(String, String)], path: &str) -> bool {
+    tree.found(path).is_some() || code.iter().any(|(made, _)| made == path)
 }
 
-/// The entry files the declared units name that are not there, each with the layout's text for an entry file: an
-/// upgrade, which makes no layer, makes no code either. The implicit unit's entry is not made here: it is the root
-/// package's file in Rust, and optional elsewhere.
-fn write_entries(
-    tree: &dyn Tree,
-    out: &dyn Writer,
-    declared: &Declared,
-    made: &mut Made,
-) -> Result<(), String> {
+/// The entry files the declared units name that are not there, each with the layout's text for an entry file, added to
+/// `code`: an upgrade, which makes no layer, makes no code either. The implicit unit's entry is not made here: it is
+/// the root package's file in Rust, and optional elsewhere.
+fn plan_entries(tree: &dyn Tree, declared: &Declared, code: &mut Vec<(String, String)>) {
     for view in declared.views() {
         let Some(text) = view.layout.as_ref().and_then(|layout| layout.entry_file()) else {
             continue;
@@ -256,34 +259,26 @@ fn write_entries(
             .iter()
             .filter(|unit| unit.declared)
             .flat_map(|unit| &unit.entries);
-        for entry in entries.filter(|entry| tree.found(entry).is_none()) {
-            write(out, entry, text, made)?;
+        for entry in entries {
+            if !taken(tree, code, entry) {
+                code.push((entry.clone(), text.to_string()));
+            }
         }
     }
-    Ok(())
 }
 
 /// The manifest at the root of each declared unit that has none, in a stack whose units have one of their own, as the
-/// layout writes it with the unit's name: never over one that is there, and once for a root two units share (named
-/// for the first). An upgrade, which makes no layer, writes none either.
-fn write_unit_manifests(
-    tree: &dyn Tree,
-    out: &dyn Writer,
-    declared: &Declared,
-    made: &mut Made,
-) -> Result<(), String> {
-    let mut written: Vec<String> = Vec::new();
+/// layout writes it with the unit's name, added to `code`: never over one that is there, and once for a root two units
+/// share (named for the first). An upgrade, which makes no layer, writes none either.
+fn plan_unit_manifests(tree: &dyn Tree, declared: &Declared, code: &mut Vec<(String, String)>) {
     for view in declared.views() {
         let Some(layout) = &view.layout else { continue };
         for (path, text) in view.units.iter().filter_map(|unit| unit.manifest(layout)) {
-            if written.contains(&path) || tree.found(&path).is_some() {
-                continue;
+            if !taken(tree, code, &path) {
+                code.push((path, text));
             }
-            write(out, &path, &text, made)?;
-            written.push(path);
         }
     }
-    Ok(())
 }
 
 /// The crates a run makes or has in one part: the layers it makes, and the packages that hold the entry files of its
@@ -328,24 +323,25 @@ fn entry_packages(tree: &dyn Tree, declared: &Declared) -> Result<Vec<Vec<Packag
     Ok(all)
 }
 
-/// The manifest of each package in `packages` that is not there, which the entry file needs to be a crate: never
-/// over one that is. The packages written, for the workspace to name.
-fn write_packages(
+/// The manifest of each package in `packages` that is not there, which the entry file needs to be a crate, added to
+/// `code`: never over one that is. The packages made, for the workspace to name.
+fn plan_packages(
     tree: &dyn Tree,
-    out: &dyn Writer,
     packages: &[Vec<Package>],
-    made: &mut Made,
-) -> Result<Vec<Vec<Package>>, String> {
+    code: &mut Vec<(String, String)>,
+) -> Vec<Vec<Package>> {
     let mut all = Vec::new();
     for view in packages {
-        let mut written = Vec::new();
-        for package in view.iter().filter(|p| tree.found(&p.manifest).is_none()) {
-            write(out, &package.manifest, &package.text, made)?;
-            written.push(package.clone());
+        let mut made = Vec::new();
+        for package in view {
+            if !taken(tree, code, &package.manifest) {
+                code.push((package.manifest.clone(), package.text.clone()));
+                made.push(package.clone());
+            }
         }
-        all.push(written);
+        all.push(made);
     }
-    Ok(all)
+    all
 }
 
 /// The records skeleton: the directory of the knowledge documents, and the log when there is none.
@@ -407,6 +403,48 @@ fn write_project(
     }
     made.not_written = not_written;
     Ok(())
+}
+
+/// The paths of the project's files `rotproof create` writes once, from the root, for the project `declared`: those of
+/// [`write_project`], whatever the tree holds and wherever Rotproof is installed from, for `rotproof check` and the
+/// writing commands to know every place Rotproof writes (`crate::written`). An entry file among them (Rust's
+/// `src/main.rs`) is code, which a link may bring into the project, and is left out.
+pub fn written_once(declared: &Declared) -> Vec<String> {
+    let entries: Vec<String> = declared
+        .views()
+        .into_iter()
+        .filter_map(|view| view.layout.as_ref()?.entry.clone())
+        .collect();
+    let mut paths = all_written_once(declared);
+    paths.retain(|path| !entries.contains(path));
+    paths
+}
+
+/// [`written_once`], the entry files included.
+fn all_written_once(declared: &Declared) -> Vec<String> {
+    if !declared.is_parted() {
+        let (files, _) = project_files(declared, "", &[], &PythonTree::default());
+        return files
+            .into_iter()
+            .map(|(path, _)| path.to_string())
+            .collect();
+    }
+    let trees: Vec<PartTree> = declared
+        .views()
+        .iter()
+        .map(|_| PartTree {
+            crates: Vec::new(),
+            python: PythonTree::default(),
+        })
+        .collect();
+    // Without a channel, the README and the workflow, which say where Rotproof is installed from, are left out
+    let mut paths: Vec<String> = parted_files(declared, "", &trees, None)
+        .files
+        .into_iter()
+        .map(|(path, _)| path)
+        .collect();
+    paths.extend([README.to_string(), WORKFLOW.to_string()]);
+    paths
 }
 
 /// The entry files the root files of a layout hold (Rust's `src/main.rs`) that are not written, in each part: such an
@@ -618,6 +656,17 @@ fn write_indexes(
     }
     made.left_out = problems.into_iter().collect();
     Ok(())
+}
+
+/// The project the declaration `raw` declares once `rotproof create` has completed it with the fields it lacks, as
+/// [`refresh`] reads it after an upgrade has written it: `None` when it does not read, as the refresh then writes
+/// nothing either.
+pub fn as_refreshed(tree: &dyn Tree, raw: &str) -> Option<Declared> {
+    let text = match complete(tree, raw).ok()? {
+        Some((text, _)) => text,
+        None => raw.to_string(),
+    };
+    Declared::new(parse_declaration(&text).ok()?).ok()
 }
 
 /// The declaration with every field of [`ADDED`](domain::declaration_text::ADDED) it lacks, each under its comment, and
