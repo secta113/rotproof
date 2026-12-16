@@ -1991,7 +1991,12 @@ entry can be told, is one.
   (`src/[id]/a.ts` matches its neighbours with `./*.ts`); `base` is read as a pattern, as Vite reads it, and an empty
   one is none. Any other starts with an alias, which Vite resolves through `resolve.alias` of its config: Rotproof does not
   read it, and resolves the pattern through `compilerOptions.paths` as an import through an alias is (not through a
-  `baseUrl` or the `imports` of a `package.json`). The pattern is matched as Vite matches it: `*` and `?` within one
+  `baseUrl`). One that starts with `#`, which Vite resolves through the `imports` of `package.json` as well, is
+  resolved through them when `paths` does not map it, as an import of a `#name` is: the nearest `package.json` above
+  the file among those at the roots of the units and the project, an exact key or the pattern with the longest prefix,
+  and the path it leads to read as written, the `*` of the key being the text that follows its prefix in the pattern
+  (`#infra/*.ts` through `"#infra/*": "./src/infrastructure/outbound/*"` is `src/infrastructure/outbound/*.ts`);
+  unlike for an import, a `?` is a wildcard there and no query. The pattern is matched as Vite matches it: `*` and `?` within one
   part of a path, `**` as a part of its own for any parts, `[ab]`, `{a,b}` and braces inside them; in the case written
   unless `caseSensitive` is `false`; never the file that calls it; nothing in `node_modules` unless `exhaustive` is
   `true`; and, as no check reads them, never a file the project's `.gitignore` files leave out or one under a name that
@@ -2034,6 +2039,12 @@ entry can be told, is one.
     import.meta.glob @/pages/*.tsx, which no compilerOptions.paths of a tsconfig*.json at the project's root or at the
     root of the file's unit maps, so its layer cannot be judged: map it in paths, which tsc reads where it does not read
     the bundler's alias, or write the pattern from the file (./) or from the root (/)`;
+  - a pattern that starts with `#` that the `imports` of `package.json` do not map to a path of the project (absent,
+    `null`, no condition of the three, a path Node refuses, a package's specifier such as `"#dep": "lodash"`, or no
+    `package.json` above the file), as an import of it fails: `src/ui/app.tsx:3: imports through import.meta.glob
+    #gone/*.ts, which the imports of package.json do not map to a path written ./... or to a package, so its layer
+    cannot be judged: map it in the imports of the package.json, or write the pattern from the file (./) or from the
+    root (/)`;
   - each pattern that takes files and matches none once the patterns that leave files out have, such as one left
     behind when its directory was renamed, unless it starts in what git ignores (above):
     `src/ui/app.tsx:3: imports through import.meta.glob ./pages/*.tsx, which

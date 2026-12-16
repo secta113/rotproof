@@ -554,6 +554,10 @@ pub enum Target {
 /// takes, and `default` what is left. Any other (`node`, `require`, `browser`) is passed over.
 const CONDITIONS: [&str; 3] = ["types", "import", "default"];
 
+/// What stands for the `*` of an entry while its target is read, so that the path it leads to can be written as a
+/// pattern around what the `*` matched; no path holds it.
+const STAR_MARK: &str = "\u{1}";
+
 /// What an entry of `exports` or `imports` leads to, once its conditions are chosen.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Lead {
@@ -862,7 +866,21 @@ impl Aliases {
     /// `import` and `default`). A path that holds an empty part, `.`, `..` or `node_modules` once the `*` is put in is
     /// one Node refuses. It is asked after `paths` and a `baseUrl`, which tsc tries first.
     pub fn through_imports(&self, file: &str, specifier: &str) -> Option<Through> {
-        let specifier = without_query(specifier);
+        self.subpath(file, without_query(specifier), false)
+    }
+
+    /// What the pattern of `import.meta.glob` `pattern`, written in the file at `file` (from the root), stands for
+    /// through the `imports` of the nearest `package.json`, as [`Aliases::through_imports`] says of a specifier, but
+    /// for the pattern: it is taken as written, a `?` is a wildcard and no query, and a path it leads to is a pattern
+    /// that matches that path alone but for what the `*` of the entry matched, which is the text of the pattern (as
+    /// [`Alias::mapped_pattern`] makes one of `paths`). `None` when it does not start with `#`.
+    pub fn through_imports_pattern(&self, file: &str, pattern: &str) -> Option<Through> {
+        self.subpath(file, pattern, true)
+    }
+
+    /// [`Aliases::through_imports`] for the text `specifier` as it stands, with the path it leads to written as a
+    /// pattern when `pattern` is true.
+    fn subpath(&self, file: &str, specifier: &str, pattern: bool) -> Option<Through> {
         if !specifier.starts_with('#') {
             return None;
         }
@@ -887,24 +905,36 @@ impl Aliases {
                 "the imports of {config} do not map to a path written ./... or to a package"
             ))
         };
+        // What the `*` of the entry matched goes where the target has its `*`, as it is, and the rest of a path is
+        // written as a pattern reads it when it is one
+        let (target, star) = match export_for(entries, specifier) {
+            Some((target, star)) => (Some(target), star),
+            None => (None, String::new()),
+        };
+        let put = |text: &str| text.replace(STAR_MARK, &star);
         Some(
-            match export_for(entries, specifier).and_then(|(target, star)| target.lead(&star, true))
-            {
+            match target.and_then(|target| target.lead(STAR_MARK, true)) {
                 Some(Lead::Path(path)) => {
-                    let refused = path.split('/').any(|part| {
+                    let path_put = put(&path);
+                    let refused = path_put.split('/').any(|part| {
                         matches!(part, "" | "." | "..") || part.eq_ignore_ascii_case("node_modules")
                     });
                     if refused {
                         Through::Unmapped(format!(
-                            "the imports of {config} map to {path:?}, a path Node refuses (an empty part, ., .. or \
-                             node_modules)"
+                            "the imports of {config} map to {path_put:?}, a path Node refuses (an empty part, ., .. \
+                             or node_modules)"
                         ))
+                    } else if pattern {
+                        let written: Vec<String> = path.split(STAR_MARK).map(escaped).collect();
+                        Through::Path(join(&escaped(&scope.root), &written.join(&star)))
                     } else {
-                        Through::Path(join(&scope.root, &path))
+                        Through::Path(join(&scope.root, &path_put))
                     }
                 }
                 // Node does not resolve a subpath import through another
-                Some(Lead::Package(other)) if !other.starts_with('#') => Through::Specifier(other),
+                Some(Lead::Package(other)) if !other.starts_with('#') => {
+                    Through::Specifier(put(&other))
+                }
                 Some(Lead::Package(_)) | None => unmapped(),
             },
         )

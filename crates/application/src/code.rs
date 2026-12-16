@@ -30,7 +30,8 @@ pub struct Globbed {
     /// (`domain::import_glob::specifier`), so that it is judged as an import of that file written by hand is; and one
     /// of the place a pattern that matches no file starts from, when git ignores it
     pub imports: Vec<(usize, Import)>,
-    /// A call that cannot be read, a pattern whose alias no `paths` maps, and a pattern that matches no file
+    /// A call that cannot be read, a pattern whose alias no `paths` maps (a `#name` also needs the `imports` of a
+    /// `package.json` to), and a pattern that matches no file
     pub problems: Vec<String>,
 }
 
@@ -64,6 +65,14 @@ pub fn globbed(
             Ok(expanding) => expanding,
             Err(Unresolved::Unreadable(why)) => {
                 globbed.problems.push(unreadable(&why));
+                continue;
+            }
+            Err(Unresolved::Subpath { pattern, why }) => {
+                globbed.problems.push(format!(
+                    "{path}:{line}: imports through import.meta.glob {pattern}, which {why}, so its layer cannot be \
+                     judged: map it in the imports of the package.json, or write the pattern from the file (./) or \
+                     from the root (/)"
+                ));
                 continue;
             }
             Err(Unresolved::Unmapped(pattern)) => {

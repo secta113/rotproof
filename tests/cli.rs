@@ -16170,6 +16170,102 @@ fn each_file_a_glob_of_vite_matches_is_judged_as_an_import_and_a_glob_that_canno
 }
 
 #[test]
+fn a_glob_of_vite_that_starts_with_a_hash_is_resolved_through_the_imports_of_package_json() {
+    let project = made("typescript", "none");
+    let r = project.path();
+    plant(
+        r,
+        &[
+            (
+                "package.json",
+                "{ \"name\": \"app\", \"imports\": { \"#infra/*\": \"./src/infrastructure/outbound/*\", \
+                 \"#dep\": \"lodash\", \"#gone\": null } }\n",
+            ),
+            (
+                "src/infrastructure/outbound/db.ts",
+                "export const db = 1;\n",
+            ),
+            (
+                "src/infrastructure/outbound/db.test.ts",
+                "export const t = 1;\n",
+            ),
+            (
+                "src/domain/x.ts",
+                "export const stores = import.meta.glob(['#infra/d?.ts', '!#infra/*.test.ts']);\n",
+            ),
+        ],
+    );
+    // Each file it matches is an import of it, as `import '#infra/db'` is, and `?` is a wildcard
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains(
+            "  src/domain/x.ts:1: imports ../infrastructure/outbound/db.ts (src/infrastructure/outbound/db.ts), in \
+             infrastructure.outbound; domain imports no other layer"
+        ),
+        "{said}"
+    );
+    assert!(!said.contains("db.test.ts"), "{said}");
+    // What `imports` map to a path that holds no file matches none, as any pattern does
+    plant(
+        r,
+        &[(
+            "src/domain/x.ts",
+            "export const a = import.meta.glob('#infra/none/*.ts');\n",
+        )],
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains(
+            "  src/domain/x.ts:1: imports through import.meta.glob #infra/none/*.ts, which matches no file"
+        ),
+        "{said}"
+    );
+    // What `imports` do not map, or map to a package, fails as an import of it does, and no approval covers it
+    plant(
+        r,
+        &[(
+            "src/domain/x.ts",
+            "export const a = import.meta.glob('#gone/*.ts');\n\
+             export const b = import.meta.glob('#dep');\n\
+             export const c = import.meta.glob('#nothing/*.ts');\n",
+        )],
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    for line in [
+        "  src/domain/x.ts:1: imports through import.meta.glob #gone/*.ts, which the imports of package.json do not map \
+         to a path written ./... or to a package, so its layer cannot be judged: map it in the imports of the \
+         package.json, or write the pattern from the file (./) or from the root (/)",
+        "  src/domain/x.ts:2: imports through import.meta.glob #dep, which the imports of the nearest package.json map \
+         to the package lodash, which is no file of the project, so its layer cannot be judged",
+        "  src/domain/x.ts:3: imports through import.meta.glob #nothing/*.ts, which the imports of package.json do not \
+         map to a path written ./... or to a package, so its layer cannot be judged",
+    ] {
+        assert!(said.contains(line), "{line}\n{said}");
+    }
+    // With no package.json, nothing maps it
+    fs::remove_file(r.join("package.json")).unwrap();
+    plant(
+        r,
+        &[(
+            "src/domain/x.ts",
+            "export const a = import.meta.glob('#infra/*.ts');\n",
+        )],
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains(
+            "  src/domain/x.ts:1: imports through import.meta.glob #infra/*.ts, which no package.json at the root of the \
+             file's unit or of the project maps in its imports, so its layer cannot be judged"
+        ),
+        "{said}"
+    );
+}
+
+#[test]
 fn a_glob_of_vite_that_starts_in_code_git_ignores_is_an_import_of_that_directory_written_by_hand() {
     let project = made("typescript", "none");
     let r = project.path();

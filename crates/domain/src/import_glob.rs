@@ -9,7 +9,9 @@
 //! directory and the path an alias leads to read as written (`[id]` is no class), and `base` as a pattern; one that
 //! starts with `**` from the directory that the patterns that take files share. Any other is an alias, which Vite
 //! resolves through `resolve.alias`; Rotproof does not read Vite's config, so it resolves the alias through
-//! `compilerOptions.paths`, as an import through an alias is, and one no entry maps cannot be judged. Matched as Vite
+//! `compilerOptions.paths`, as an import through an alias is, and one no entry maps cannot be judged. One that starts
+//! with `#` Vite resolves through the `imports` of `package.json` too, and so is it here when `paths` does not map it,
+//! as an import is, and one `imports` do not map cannot be judged either. Matched as Vite
 //! matches it: in the case written unless `caseSensitive` is `false`, never a name that starts with
 //! a dot, nothing in `node_modules` unless `exhaustive` is `true`, and never the file that calls it.
 //!
@@ -20,7 +22,7 @@
 //! What it imports of each file is what `import` names, or the whole module (`*` when `eager`, as `import * as`). The
 //! `query` (`?raw`, `?url`) is no part of the path, as for any import, so it changes nothing here.
 
-use crate::code::{Aliases, GlobImport, is_source};
+use crate::code::{Aliases, GlobImport, Through, is_source};
 use crate::glob::{Dialect, Globs, escaped, written_base, written_whole};
 use crate::paths::{file_name, join, normalize, parent, relative};
 
@@ -52,6 +54,10 @@ pub struct Start {
 pub enum Unresolved {
     /// This pattern, as written, starts with an alias that no entry of `compilerOptions.paths` maps
     Unmapped(String),
+    /// This pattern, as written, starts with `#` and the `imports` of the nearest `package.json` do not map it to a
+    /// path of the project (it is absent, `null`, a package's specifier, a path Node refuses): why, as words that
+    /// follow "which"
+    Subpath { pattern: String, why: String },
     /// The call cannot be read: why, as words that follow "whose" or stand alone after a colon, with how to fix it
     Unreadable(String),
 }
@@ -107,6 +113,25 @@ pub fn resolved(call: &GlobImport, file: &str, aliases: &Aliases) -> Result<Expa
         } else {
             match aliases.through_paths(file, pattern) {
                 Some(at) => at,
+                // A `#name`, as Vite resolves it (`isSubImportsPattern`): through `imports`, which tsc tries after
+                // `paths`
+                None if pattern.starts_with('#') => {
+                    let subpath = |why: String| Unresolved::Subpath {
+                        pattern: written.clone(),
+                        why,
+                    };
+                    match aliases.through_imports_pattern(file, pattern) {
+                        Some(Through::Path(at)) => normalize(&at),
+                        Some(Through::Specifier(package)) => {
+                            return Err(subpath(format!(
+                                "the imports of the nearest package.json map to the package {package}, which is no \
+                                 file of the project"
+                            )));
+                        }
+                        Some(Through::Unmapped(why)) => return Err(subpath(why)),
+                        None => return Err(Unresolved::Unmapped(written.clone())),
+                    }
+                }
                 None => return Err(Unresolved::Unmapped(written.clone())),
             }
         };
@@ -291,7 +316,7 @@ pub fn specifier(file: &str, matched: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::code::Alias;
+    use crate::code::{Alias, SubpathImports, Target};
 
     fn call(patterns: &[&str]) -> GlobImport {
         GlobImport {
@@ -395,6 +420,107 @@ mod tests {
         assert_eq!(
             resolved(&call(&["~/domain/*.ts"]), "src/ui/app.tsx", &aliases).unwrap_err(),
             Unresolved::Unmapped("~/domain/*.ts".to_string())
+        );
+    }
+
+    #[test]
+    fn a_hash_pattern_is_resolved_through_paths_then_through_imports_or_named() {
+        let path = |p: &str| Target::Path(p.to_string());
+        let aliases = Aliases {
+            paths: vec![Alias::from_entry("#mapped/*", "./lib/*", "", "tsconfig.json").unwrap()],
+            imports: vec![SubpathImports {
+                root: "apps/web".into(),
+                config: "apps/web/package.json".into(),
+                entries: Some(vec![
+                    ("#infra/*".into(), path("./src/infrastructure/*")),
+                    ("#mapped/*".into(), path("./src/elsewhere/*")),
+                    ("#ids/*".into(), path("./src/[id]/*")),
+                    ("#helper".into(), path("./libs/helper.ts")),
+                    ("#dep".into(), path("lodash")),
+                    ("#off".into(), Target::Nothing),
+                    ("#bad/*".into(), path("./src/*/..")),
+                ]),
+            }],
+            ..Aliases::default()
+        };
+        let tree = [
+            "apps/web/libs/helper.ts",
+            "apps/web/src/infrastructure/db.ts",
+            "apps/web/src/infrastructure/net.ts",
+            "apps/web/src/infrastructure/sub/deep.ts",
+            "apps/web/src/[id]/a.ts",
+            "apps/web/src/i/a.ts",
+            "lib/m.ts",
+        ];
+        let file = "apps/web/src/ui/app.tsx";
+        let found = |pattern: &str| matched(&call(&[pattern]), file, &aliases, &tree);
+        assert_eq!(
+            found("#infra/*.ts"),
+            [
+                "apps/web/src/infrastructure/db.ts",
+                "apps/web/src/infrastructure/net.ts"
+            ]
+        );
+        // The `*` of the entry is whatever the pattern writes after the prefix: classes, braces and `**` stay patterns,
+        // and `?` is a wildcard, no query
+        assert_eq!(
+            found("#infra/**/d?*.ts"),
+            [
+                "apps/web/src/infrastructure/db.ts",
+                "apps/web/src/infrastructure/sub/deep.ts"
+            ]
+        );
+        assert_eq!(
+            found("#infra/{db,net}.ts"),
+            [
+                "apps/web/src/infrastructure/db.ts",
+                "apps/web/src/infrastructure/net.ts"
+            ]
+        );
+        // What the entry writes as a path is read as written (`[id]` is no class), and an exact key is the file
+        assert_eq!(found("#ids/*.ts"), ["apps/web/src/[id]/a.ts"]);
+        assert_eq!(found("#helper"), ["apps/web/libs/helper.ts"]);
+        // `paths` first, as tsc tries it
+        assert_eq!(found("#mapped/*.ts"), ["lib/m.ts"]);
+        // A pattern that leaves files out is read the same way
+        assert_eq!(
+            matched(
+                &call(&["#infra/*.ts", "!#infra/net.ts"]),
+                file,
+                &aliases,
+                &tree
+            ),
+            ["apps/web/src/infrastructure/db.ts"]
+        );
+        // What `imports` do not map is named, with why, as an import of it is
+        let why = |pattern: &str| match resolved(&call(&[pattern]), file, &aliases) {
+            Err(Unresolved::Subpath {
+                pattern: named,
+                why,
+            }) => {
+                assert_eq!(named, pattern);
+                why
+            }
+            other => panic!("{pattern}: {other:?}"),
+        };
+        assert!(
+            why("#gone/*.ts").contains("do not map"),
+            "{}",
+            why("#gone/*.ts")
+        );
+        assert!(why("#off").contains("do not map"));
+        assert!(why("#bad/x").contains("a path Node refuses"));
+        assert!(why("#dep").contains("the package lodash"));
+        // None above the file's package.json at all
+        let none = Aliases::default();
+        assert!(matches!(
+            resolved(&call(&["#infra/*.ts"]), file, &none),
+            Err(Unresolved::Subpath { .. })
+        ));
+        // And an alias that is no `#name` is named as before
+        assert_eq!(
+            resolved(&call(&["~/x/*.ts"]), file, &aliases).unwrap_err(),
+            Unresolved::Unmapped("~/x/*.ts".to_string())
         );
     }
 
