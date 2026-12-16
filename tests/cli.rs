@@ -15662,6 +15662,8 @@ fn init_writes_nothing_when_a_file_the_refresh_writes_lies_behind_a_link_out_of_
     let outside = tempfile::tempdir().unwrap();
     let away = outside.path().join("github");
     fs::rename(r.join(".github"), &away).unwrap();
+    // The workflow is not there, so the refresh writes it, through the link
+    fs::remove_file(away.join("workflows/ci.yml")).unwrap();
     link_dir(&away, &r.join(".github"));
     let before = tree(r);
     let out = run_in(r, &["init"]);
@@ -15778,6 +15780,119 @@ fn a_file_rotproof_writes_that_is_a_link_out_of_the_root_is_not_written_through(
         assert_eq!(tree(&outside), before, "{path}: {args:?}");
         assert_eq!(victim.exists(), there, "{path}");
     }
+}
+
+/// The files `rotproof create` writes once that a project of records only has after `records_beside`.
+#[cfg(unix)]
+const WRITTEN_ONCE: [&str; 3] = ["README.md", ".gitignore", ".gitattributes"];
+
+#[cfg(unix)]
+#[test]
+fn a_file_written_once_that_is_a_link_to_a_file_outside_the_root_passes_and_is_left_as_it_is() {
+    // A root that is a directory of a larger repository, which keeps these files at its own root: Rotproof writes
+    // nothing into a file that is there, so the link is no way out of the root
+    for path in WRITTEN_ONCE {
+        let top = tempfile::tempdir().unwrap();
+        let (root, outside) = records_beside(top.path());
+        let victim = outside.join("victim");
+        fs::write(&victim, "theirs\n").unwrap();
+        fs::remove_file(root.join(path)).unwrap();
+        link_file(&victim, &root.join(path));
+        let before = tree(&outside);
+        let out = run_in(&root, &["check"]);
+        let said = stdout(&out);
+        assert!(out.status.success(), "{path}: {said}");
+        assert!(!said.contains("link out of the root"), "{path}: {said}");
+        for args in [&["create", "--yes"][..], &["init"], &["index"]] {
+            let out = run_in(&root, args);
+            let said = String::from_utf8_lossy(&out.stderr).into_owned();
+            assert!(out.status.success(), "{path}: {args:?}: {said}");
+            assert_eq!(tree(&outside), before, "{path}: {args:?}");
+            assert_eq!(fs::read_to_string(&victim).unwrap(), "theirs\n");
+            assert!(root.join(path).is_symlink(), "{path}: {args:?}");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_written_once_that_is_a_link_to_nothing_outside_the_root_still_fails_and_stops_the_commands()
+ {
+    // What the link leads to is not there, so a write through it would make the file outside the root
+    for path in WRITTEN_ONCE {
+        let top = tempfile::tempdir().unwrap();
+        let (root, outside) = records_beside(top.path());
+        let victim = outside.join("victim");
+        fs::remove_file(root.join(path)).unwrap();
+        link_file(&victim, &root.join(path));
+        let out = run_in(&root, &["check"]);
+        let said = stdout(&out);
+        assert_eq!(out.status.code(), Some(1), "{path}: {said}");
+        assert!(
+            said.contains(&format!("  {path} leads to ")),
+            "{path}: {said}"
+        );
+        for args in [&["create", "--yes"][..], &["init"]] {
+            let out = run_in(&root, args);
+            let said = String::from_utf8_lossy(&out.stderr).into_owned();
+            assert_eq!(out.status.code(), Some(2), "{path}: {args:?}: {said}");
+            assert!(said.contains("Nothing was written."), "{path}: {said}");
+            assert!(!victim.exists(), "{path}: {args:?}");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn the_manifest_of_a_rust_workspace_that_is_a_link_to_a_file_outside_the_root_still_fails() {
+    // `rotproof create` edits its `members` when it is there, so a link to a file that is there is a way out
+    let root = declared("stack = \"rust\"\nareas = []\nui_design = \"none\"\n");
+    let r = root.path();
+    point_at_the_guide(r);
+    let out = run_in(r, &["create", "--yes"]);
+    assert!(out.status.success(), "{}", stdout(&out));
+    let outside = tempfile::tempdir().unwrap();
+    let victim = outside.path().join("Cargo.toml");
+    fs::write(&victim, "[workspace]\nmembers = []\n").unwrap();
+    fs::remove_file(r.join("Cargo.toml")).unwrap();
+    link_file(&victim, &r.join("Cargo.toml"));
+    let out = run_in(r, &["check"]);
+    let said = stdout(&out);
+    assert_eq!(out.status.code(), Some(1), "{said}");
+    assert!(said.contains("  Cargo.toml leads to "), "{said}");
+    let before = tree(outside.path());
+    for args in [&["create", "--yes"][..], &["init"]] {
+        let out = run_in(r, args);
+        let said = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert_eq!(out.status.code(), Some(2), "{args:?}: {said}");
+        assert!(
+            said.contains("\n  Cargo.toml leads to "),
+            "{args:?}: {said}"
+        );
+        assert_eq!(tree(outside.path()), before, "{args:?}");
+    }
+}
+
+#[test]
+fn a_claude_directory_that_is_a_link_out_of_the_root_still_fails_and_stops_init() {
+    // `.claude/settings.json` is a place Rotproof writes in every project, there or not
+    let top = tempfile::tempdir().unwrap();
+    let (root, outside) = records_beside(top.path());
+    let away = outside.join("claude");
+    fs::create_dir_all(&away).unwrap();
+    fs::write(away.join("settings.json"), "{}\n").unwrap();
+    let _ = fs::remove_dir_all(root.join(".claude"));
+    link_dir(&away, &root.join(".claude"));
+    let out = run_in(&root, &["check"]);
+    let said = stdout(&out);
+    assert_eq!(out.status.code(), Some(1), "{said}");
+    assert!(said.contains("  .claude leads to "), "{said}");
+    let before = tree(&outside);
+    let out = run_in(&root, &["init"]);
+    let said = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert_eq!(out.status.code(), Some(2), "{said}");
+    assert!(said.contains("\n  .claude leads to "), "{said}");
+    assert_eq!(tree(&outside), before);
 }
 
 #[cfg(unix)]
