@@ -12,8 +12,10 @@
 //!    `[dependencies]` maps to it), where the root holds nothing of that name: from the unit's directory, with the name
 //!    taken off, as the package installed finds it;
 //! 4. **from any other directory a program may start in**, where the name is none of the standard library: each
-//!    directory above the importing file, the nearest first, then the `root`, the `path` and the directory above the
-//!    `path` of each unit, as a program started in `packages/billing` finds `src.billing.domain`.
+//!    directory above the importing file, the nearest first, which takes in the `root` of its own unit, as a program
+//!    started in `packages/billing` finds `src.billing.domain`. The directories of other units are not looked in: a
+//!    program that starts in another unit's directory is no program of this one, and a name that only that directory
+//!    holds is a package to this one.
 //!
 //! A relative import is none of these: the reader resolved it to a path from the root, which is code of the project
 //! wherever it lands, and never a package.
@@ -67,8 +69,6 @@ pub(crate) struct Lookup<'a> {
     imported: BTreeMap<&'a str, &'a str>,
     /// The directory the project starts at, which no directory above it is looked in
     home: &'a str,
-    /// The directories of the units a program may start in, after those above the importing file
-    bases: Vec<String>,
     own: OwnNames<'a>,
     /// Whether each directory holds each name asked, asked once: the same module is imported by many files
     holds: RefCell<BTreeMap<(String, String), bool>>,
@@ -84,14 +84,6 @@ impl<'a> Lookup<'a> {
         declared: &'a Declared,
         layout: &'a Layout,
     ) -> io::Result<Lookup<'a>> {
-        let mut bases = Vec::new();
-        for unit in declared.units.iter().filter(|unit| unit.declared) {
-            for base in [&unit.root, &unit.path, &parent(&unit.path).to_string()] {
-                if !bases.contains(base) {
-                    bases.push(base.clone());
-                }
-            }
-        }
         Ok(Lookup {
             tree,
             layout,
@@ -101,7 +93,6 @@ impl<'a> Lookup<'a> {
                 .filter_map(Unit::python_import)
                 .collect(),
             home: &declared.home,
-            bases,
             own: OwnNames::read(tree, parsers, declared, layout)?,
             holds: RefCell::new(BTreeMap::new()),
             entries: RefCell::new(BTreeMap::new()),
@@ -154,7 +145,6 @@ impl<'a> Lookup<'a> {
         }
         above
             .into_iter()
-            .chain(self.bases.iter().map(String::as_str))
             .find(|directory| self.holds(directory, first))
             .map_or(at_home, |directory| Found {
                 path: join(directory, &from_root),
@@ -328,6 +318,98 @@ mod tests {
         assert_eq!(
             found(&tree, "helpers.x"),
             at("packages/billing/src/billing/helpers/x", By::Project)
+        );
+    }
+
+    /// A project of the unit `billing` as above and a unit `shop` beside it, at `shop`, which a program that starts in
+    /// `packages/billing` does not start in.
+    fn with_shop() -> Declared {
+        let text = "stack = \"python\"\nareas = []\nui_design = \"none\"\nfiles = \"2.0.0\"\n\n[[unit]]\n\
+                    name = \"billing\"\npath = \"packages/billing/src/billing\"\nroot = \"packages/billing\"\n\n\
+                    [[unit]]\nname = \"shop\"\npath = \"shop\"\n";
+        Declared::new(parse_declaration(text).unwrap()).unwrap_or_else(|e| panic!("{e:#?}"))
+    }
+
+    /// Where the file `from` of the unit `billing` finds the absolute module `dotted` in `tree`, in the project of the
+    /// two units.
+    fn found_beside_shop(tree: &Fake, from: &str, dotted: &str) -> Found {
+        let declared = with_shop();
+        let layout = declared.layout.as_ref().unwrap();
+        let lookup = Lookup::read(tree, &Readers, &declared, layout).unwrap();
+        let module: Vec<String> = dotted.split('.').map(String::from).collect();
+        lookup.find(from, "billing", &module, false)
+    }
+
+    #[test]
+    fn the_directory_of_another_unit_is_not_looked_in() {
+        // `shop/celery.py` and `shop/application` are found only by a program that starts in `shop`, which is no
+        // program of billing: the names are packages to it, read at the root where no directory holds them
+        let tree = Fake::new(&[
+            (FILE, ""),
+            ("shop/celery.py", ""),
+            ("shop/application/__init__.py", ""),
+            ("shop/__init__.py", ""),
+        ]);
+        assert_eq!(
+            found_beside_shop(&tree, FILE, "celery"),
+            at("celery", By::Nowhere)
+        );
+        assert_eq!(
+            found_beside_shop(&tree, FILE, "application.pay"),
+            at("application/pay", By::Nowhere)
+        );
+        // The name shop is imported as is another thing: it is the unit's, found where the unit is
+        assert_eq!(
+            found_beside_shop(&tree, FILE, "shop.celery"),
+            at("shop/celery", By::Unit)
+        );
+    }
+
+    #[test]
+    fn the_directories_above_the_file_hold_the_units_own_root_and_its_layers() {
+        let tree = Fake::new(&[
+            (FILE, ""),
+            (
+                "packages/billing/src/billing/infrastructure/outbound/db.py",
+                "",
+            ),
+            ("shop/domain/__init__.py", ""),
+        ]);
+        // As a program started in `packages/billing`, the unit's `root`, finds `src.billing.infrastructure`
+        assert_eq!(
+            found_beside_shop(&tree, FILE, "src.billing.infrastructure.outbound.db"),
+            at(
+                "packages/billing/src/billing/infrastructure/outbound/db",
+                By::Project
+            )
+        );
+        // A bare name of a layer the unit has is found in the unit's directory, above the file
+        assert_eq!(
+            found_beside_shop(&tree, FILE, "infrastructure.outbound.db"),
+            at(
+                "packages/billing/src/billing/infrastructure/outbound/db",
+                By::Project
+            )
+        );
+        assert_eq!(
+            found_beside_shop(&tree, FILE, "domain.money"),
+            at("packages/billing/src/billing/domain/money", By::Project)
+        );
+        // One of a layer the unit lacks is found nowhere, though the shop has it: a package to the dependencies check
+        let lacking = Fake::new(&[
+            (
+                "packages/billing/src/billing/infrastructure/outbound/a.py",
+                "",
+            ),
+            ("shop/domain/__init__.py", ""),
+        ]);
+        assert_eq!(
+            found_beside_shop(
+                &lacking,
+                "packages/billing/src/billing/infrastructure/outbound/a.py",
+                "domain.money"
+            ),
+            at("domain/money", By::Nowhere)
         );
     }
 

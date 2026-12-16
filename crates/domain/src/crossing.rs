@@ -313,6 +313,14 @@ pub const PYTHON_LOOKUP: &str = "the direction check and the dependencies check 
                                  db in domain/x.py), or starts at the root in a file there (from .infrastructure \
                                  import db in __main__.py), is judged where it lands, as the absolute form is";
 
+/// What crossing [`STRICTER_RC4`] asks of a Python project that declares units: a bare module name is no longer looked
+/// up in the directory of another unit, which a program of this unit does not start in.
+pub const PYTHON_OTHER_UNITS: &str = "a bare module name is no longer looked up in the directories of the other units: \
+                                      one that only another unit's directory holds (celery for a shop/celery.py, or \
+                                      domain for a layer the unit lacks) is the package of that name to this unit, \
+                                      so a package of that name must be listed in the manifest; `rotproof check` \
+                                      names each import that fails";
+
 /// Whether an upgrade from `files` to `running` crosses the version `at`.
 pub fn crosses(at: &str, files: &str, running: &str) -> bool {
     let at = version(at);

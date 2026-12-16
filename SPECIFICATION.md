@@ -259,15 +259,17 @@ that has a declaration:
   to a Python project, that the direction check and the dependencies check look a module up the same way, so one found
   from a directory above the file or a unit's root is judged in the layer it lands in, that a directory with no `.py`
   file is no module of the project, and that a relative import that climbs above the top package to the root, or
-  starts at the root in a file there, is judged, whether or not one is written; and, to a project that has
-  `docs/knowledge/`, that a day of `verified` that has not come fails, as a date heading of the log does, and so does a
-  key of `follows` that names a directory holding no code. To a project whose tree holds a link, where the files are
-  read, it says that a command that would write through a link out of the root stops before it writes anything, where
-  it wrote what the link leads to, and that `rotproof check` fails such a link; a project that has one on a place the
-  upgrade writes is stopped by it before anything is said. A declaration that names the field `ui`, as
-  one written before 2.0.0-rc.2 does, has it renamed `ui_design` first, on its line, with its value and comments kept
-  (`renamed in .config/rotproof.toml: ui to ui_design`); until then `rotproof check` fails on the field it does not
-  know, and says that `rotproof init` renames it. For a project that declares units and has no
+  starts at the root in a file there, is judged, whether or not one is written; and, to a Python project that declares
+  units, that a bare module name is no longer looked up in the directories of the other units, so one that only
+  another unit's directory holds is a package that the manifest must list, whether or not one is written; and, to a
+  project that has `docs/knowledge/`, that a day of `verified` that has not come fails, as a date heading of the log
+  does, and so does a key of `follows` that names a directory holding no code. To a project whose tree holds a link,
+  where the files are read, it says that a command that would write through a link out of the root stops before it
+  writes anything, where it wrote what the link leads to, and that `rotproof check` fails such a link; a project that
+  has one on a place the upgrade writes is stopped by it before anything is said. A declaration that names the field
+  `ui`, as one written before 2.0.0-rc.2 does, has it renamed `ui_design` first, on its line, with its value and
+  comments kept (`renamed in .config/rotproof.toml: ui to ui_design`); until then `rotproof check` fails on the field
+  it does not know, and says that `rotproof init` renames it. For a project that declares units and has no
   document that follows them, it also drafts one, once ("The document of the units"). It never changes the
   declaration's other values, and once it has set `files`, running it again applies no update and sets nothing: it
   still writes what Rotproof keeps that is not there or has changed, as `rotproof create` does, and drafts that
@@ -2235,9 +2237,12 @@ entry can be told, is one.
   its own code, and the check of the inner layers' packages for no package, so nothing else would say it. Any other
   module is looked up from the root of the project, as Python does when the program starts there: a bare layer name
   lands in the layer of a unit at the root (`path = "."`). Where the root holds no module of its first name, and it is
-  no name of the standard library, it is looked up where else a program may start, in this order: each directory above
-  the importing file, the nearest first, then the `root`, the `path` and the directory above the `path` of each unit.
-  So a bare layer name the root lacks lands in the unit's own layer, and `from src.billing.infrastructure.outbound
+  no name of the standard library, it is looked up where else a program may start: in each directory above the
+  importing file, the nearest first, which takes in the unit's own `path` and `root`. The directory of another unit
+  is not looked in: a program that starts there is no program of this unit, so a name only that directory holds
+  (`celery` for a `shop/celery.py` that `billing` imports as the package of that name) is found nowhere, and is a
+  package to the dependencies check, as is a bare layer name the unit lacks, though another unit has it. So a bare
+  layer name the root lacks lands in the unit's own layer, and `from src.billing.infrastructure.outbound
   import db` in `packages/billing/src/billing/domain/a.py`, with the unit's `root` at `packages/billing`, lands in
   `infrastructure.outbound` and fails, as a program started in `packages/billing` finds it there. A directory holds a
   module of a name when it holds a file `<name>.py`, or a directory `<name>` with a `.py` file in it or below (as the
