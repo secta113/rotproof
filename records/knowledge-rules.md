@@ -36,7 +36,7 @@ value with a `#` after a space in it (`title: 'PR #1 is merged'`).
 | `tags` | Exactly one area, one of the `areas` declared in `.config/rotproof.toml`. The index groups documents by it, in that order |
 | `status` | `stable` (holds) or `deprecated` (no longer holds) |
 | `match` | Only for an alarm, and optional: a list of short strings, each as it appears in what is observed. See "Alarms" |
-| `verified` | Optional: who reviewed the document and on which day, `{by: human:<name>, at: YYYY-MM-DD}`, read from the clock |
+| `verified` | Optional: who reviewed the document and on which day, `{by: human:<name>, at: YYYY-MM-DD}`, read from the clock. `rotproof check` fails on a day that has not come |
 | `stale_after` | Optional: the day to look at it again, for what it says of outside the code, which `follows` cannot watch (a service's promise, data in production). From that day `rotproof check` warns of it on every run and fails nothing: measure again, then write the day in `verified` and the next one here |
 
 The body is free, except that a deprecated document opens with `# Resolution`: what replaced it, and that an alarm has
@@ -64,7 +64,8 @@ The body is free, except that a deprecated document opens with `# Resolution`: w
   written `<file>::<Name>.<Name>` in all of them (`::create_user`, a method `::Router.add`, `cli.rs::Command.Before`);
   a table of a `.toml` file (`.config/rotproof.toml::unit`: every `[[unit]]` in it, and not its `areas` or `files`);
   or a directory, for every file under it that Rotproof reads as code (`.py`, `.rs`, `.ts`, `.tsx`, `.js` and the other
-  TypeScript and JavaScript extensions), whatever the stack (`src/api/`). Every definition counts, exported or not: in
+  TypeScript and JavaScript extensions), whatever the stack (`src/api/`); a directory with none fails, as its hash
+  would never change (follow its files one by one: `migrations/001.sql`). Every definition counts, exported or not: in
   Python a function or class and its methods; in TypeScript and JavaScript a function, class, interface, type, enum,
   namespace or variable (`export const f = () => ...`), the members of a class, interface and enum, and `default` for
   an `export default` with no name; in Rust a `fn`, `struct`, `enum` and its variants, `union`, `trait` and its items,

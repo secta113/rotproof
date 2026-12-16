@@ -9,8 +9,8 @@ use domain::bundle::{KNOWLEDGE, in_knowledge};
 use domain::definitions::selected;
 use domain::follows::content_hash;
 use domain::follows::{
-    Followed, added, directory_hash, document_name, drifted, followed, language_of, repinned,
-    table_text,
+    Followed, added, directory_hash, document_name, drifted, followed, language_of, no_code,
+    repinned, table_text,
 };
 use domain::schema::{Knowledge, KnowledgeDoc, Status, knowledge_doc};
 use protocol::inbound::{Drift, Pinned};
@@ -75,6 +75,10 @@ pub fn hash_now(
                 let text =
                     read_text(tree, &path).map_err(|e| format!("{path} cannot be read: {e}"))?;
                 files.push((path, text));
+            }
+            // With no file to hash, the hash is that of nothing, and no change to the directory would ever move it
+            if files.is_empty() {
+                return Err(no_code(&dir));
             }
             Ok(Some(directory_hash(&files)))
         }
@@ -247,6 +251,18 @@ mod tests {
         Ok(drifts(tree, parsers, &documents))
     }
 
+    /// The knowledge documents of the project `tree` holds, as `rotproof check` reads them.
+    fn documents(tree: &dyn Tree) -> BTreeMap<String, Knowledge> {
+        let areas = crate::declaration::areas(tree).unwrap().unwrap();
+        Bundle::new(tree, areas)
+            .read_knowledge()
+            .unwrap()
+            .documents
+            .into_iter()
+            .map(|(name, (doc, _))| (name, doc))
+            .collect()
+    }
+
     fn project(pins: &[(&str, &str)]) -> Fake {
         let follows: String = pins
             .iter()
@@ -383,6 +399,57 @@ mod tests {
             }
             assert_eq!(now(&tree), before, "{path}");
         }
+    }
+
+    #[test]
+    fn a_directory_with_no_code_is_not_followed_as_it_could_never_change() {
+        let tree = project(&[("migrations/", "e3b0c442")]);
+        tree.write("migrations/001.sql", "create table a (x int);\n")
+            .unwrap();
+        tree.write("migrations/notes.md", "notes\n").unwrap();
+        let why = no_code("migrations");
+        // The hash of no file at all is the one pinned, and the key still fails, with what to follow instead
+        assert_eq!(directory_hash(&[]), "e3b0c442");
+        assert_eq!(hash_now(&tree, &Readers, "migrations/"), Err(why.clone()));
+        let drifts = changed(&tree, &Readers).unwrap();
+        assert_eq!(drifts.len(), 1, "{drifts:?}");
+        assert_eq!(drifts[0].now, Err(why.clone()));
+        let found = drift(&tree, &Readers, &documents(&tree));
+        assert_eq!(
+            found,
+            [format!("knowledge/model.md follows migrations/: {why}")]
+        );
+        // It is not pinned either, and its files are, one by one
+        let before = tree.text(DOC).unwrap();
+        let refused = pin(
+            &tree,
+            &tree,
+            &Readers,
+            "knowledge/model.md",
+            &["migrations/".to_string()],
+        )
+        .unwrap_err();
+        assert!(
+            refused.contains(&format!("migrations/: {why}")),
+            "{refused}"
+        );
+        assert_eq!(tree.text(DOC).unwrap(), before);
+        assert!(why.contains("(migrations/<file>)"), "{why}");
+        let done = pin(
+            &tree,
+            &tree,
+            &Readers,
+            "knowledge/model.md",
+            &["migrations/001.sql".to_string()],
+        )
+        .unwrap();
+        assert!(done.written);
+        // A directory with a file of code under it, however deep, is followed
+        tree.write("migrations/tool/run.py", "x = 1\n").unwrap();
+        assert!(matches!(
+            hash_now(&tree, &Readers, "migrations/"),
+            Ok(Some(_))
+        ));
     }
 
     #[test]

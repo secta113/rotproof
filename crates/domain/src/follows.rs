@@ -37,7 +37,8 @@
 //!   unit changes, not when `areas` or `files` does. A directory's hash still reads no `.toml` file: [`language_of`]
 //!   decides that, and it names none.
 //! - **What a document follows must exist.** A file, directory, definition or table that is gone fails, as a dangling
-//!   link does.
+//!   link does, and so does a directory that holds no code: its hash is that of nothing, which no change there moves
+//!   ([`no_code`]), so it would pass forever.
 //!
 //! The hash is [`content_hash`]: the first 8 hex digits of SHA-256 of the text, with every line ending as `\n`.
 
@@ -347,6 +348,16 @@ pub fn directory_hash(files: &[(String, String)]) -> String {
         .map(|(path, text)| format!("{path}\0{text}\0"))
         .collect();
     content_hash(&joined)
+}
+
+/// Why the directory `dir`, which holds no file Rotproof reads as code, cannot be followed: its hash would be that of
+/// nothing, the same whatever it holds, so the document would pass whatever changed there.
+pub fn no_code(dir: &str) -> String {
+    format!(
+        "{dir}/ holds no file Rotproof reads as code (.py, .rs, TypeScript or JavaScript) outside what git ignores \
+         and names that start with a dot, so no change to it would ever be seen: follow each of its files instead \
+         ({dir}/<file>), which is followed in any language"
+    )
 }
 
 /// The finding for a document `doc` that follows `key`, pinned at `pinned`, which is now `now` (`None` when it is

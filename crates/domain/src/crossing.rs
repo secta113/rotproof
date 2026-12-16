@@ -262,6 +262,24 @@ pub const LINKS_OUT: &str = "a command that writes a file through a link that le
                              `rotproof check` fails such a link on every file a Rotproof command writes and names it: \
                              take the link out, or make it lead inside the root";
 
+/// What crossing [`STRICTER_RC4`] asks of a project that keeps knowledge documents: a day of `verified` that has not
+/// come, in a document or a guide, and a key of `follows` that names a directory with no code, fail.
+pub const KNOWLEDGE_RC4: &str = "two things in docs/knowledge/ fail now that passed: a day in the at of verified that \
+                                 has not come anywhere, in a knowledge document or a guide, deprecated or not, as a \
+                                 date heading of the log does (write the day it was verified on, read from the \
+                                 clock; stale_after, the day to look again, is a day to come as before), and a key \
+                                 of follows that names a directory holding no code (.py, \
+                                 .rs, TypeScript or JavaScript), whose hash was that of nothing and passed whatever \
+                                 changed there (follow its files one by one instead): `rotproof check` names each";
+
+/// What crossing [`STRICTER_RC4`] asks of a Rust project: `core::any::Any` is a raw type, and a name
+/// `extern crate self` binds is the crate.
+pub const RUST_RC4: &str = "two readings of Rust are closer to the compiler now: core::any::Any is a raw type of the \
+                            protocol layer, as std::any::Any is, and a name extern crate self as me; binds is the \
+                            crate, as use crate as me; makes it, so a path through it (me::outbound::Port) is judged \
+                            by the level it lands in, where it was read as the module it was written in: `rotproof \
+                            check` names each that fails";
+
 /// Whether an upgrade from `files` to `running` crosses the version `at`.
 pub fn crosses(at: &str, files: &str, running: &str) -> bool {
     let at = version(at);

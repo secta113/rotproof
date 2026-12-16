@@ -91,6 +91,8 @@ pub struct Guide {
     pub title: String,
     pub description: String,
     pub status: Status,
+    /// Who checked it and on which day, as a knowledge document's
+    pub verified: Vec<Stamp>,
 }
 
 /// A document of how things are now, or why: it never closes while it holds, and is edited in place.
@@ -105,6 +107,9 @@ pub struct Knowledge {
     /// The day from which to look at it again, for what it says of outside the code, which `follows` cannot watch.
     /// `rotproof check` warns from that day and fails nothing ([`crate::records::due`])
     pub stale_after: Option<NaiveDate>,
+    /// Who checked what it says, and on which day: a day that has not come was guessed, and `rotproof check` fails it
+    /// ([`crate::records::verified_to_come`])
+    pub verified: Vec<Stamp>,
     /// What it follows, each key with its hash when the document was last reviewed (`follows.rs`), in the order written
     pub follows: Vec<(String, String)>,
     /// For an alarm (a document with `# When`): short strings, each as it appears in what is observed, so a search for
@@ -228,7 +233,7 @@ fn knowledge_fields(fields: &mut Fields) -> Option<Knowledge> {
     let description = fields.required("description", one_line);
     let tag = fields.required("tags", one_tag);
     let status = fields.required("status", status(&[Status::Stable, Status::Deprecated]));
-    fields.optional("verified", stamps);
+    let verified = fields.optional("verified", stamps);
     let stale_after = fields.optional("stale_after", day);
     let follows = fields.optional("follows", followed_hashes);
     let matches = fields.optional("match", match_strings);
@@ -239,6 +244,7 @@ fn knowledge_fields(fields: &mut Fields) -> Option<Knowledge> {
         tag: tag?,
         status: status?,
         stale_after: stale_after?,
+        verified: verified?.unwrap_or_default(),
         follows: follows?.unwrap_or_default(),
         matches: matches?.unwrap_or_default(),
     })
@@ -336,13 +342,14 @@ fn guide(fields: &mut Fields) -> Option<Guide> {
         )
         .map(|status| status.unwrap_or(Status::Stable));
     fields.optional("tags", text_list);
-    fields.optional("verified", stamps);
+    let verified = fields.optional("verified", stamps);
     fields.optional("stale_after", day);
     okf_optional(fields);
     Some(Guide {
         title: title?,
         description: description?,
         status: status?,
+        verified: verified?.unwrap_or_default(),
     })
 }
 

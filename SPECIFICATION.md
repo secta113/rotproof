@@ -242,7 +242,10 @@ that has a declaration:
   levels deep fails, with the ways out, whether or not one is there; and, to a TypeScript project, that an import that
   starts with `#` is resolved through the `imports` of the nearest `package.json` and judged where it lands, so one a
   layer may not import fails, and so does one the `imports` do not map; and, to a Rust project, that an `unsafe` that
-  does not say beside it why it is sound fails, whether or not one is there. To a project whose tree holds a link,
+  does not say beside it why it is sound fails, whether or not one is there, and that `core::any::Any` is a raw type
+  as `std::any::Any` is and a name `extern crate self as me;` binds is the crate, whether or not either is written; and,
+  to a project that has `docs/knowledge/`, that a day of `verified` that has not come fails, as a date heading of the log
+  does, and so does a key of `follows` that names a directory holding no code. To a project whose tree holds a link,
   where the files are read, it says that a command that would write through a link out of the root stops before it
   writes anything, where it wrote what the link leads to, and that `rotproof check` fails such a link; a project that
   has one on a place the upgrade writes is stopped by it before anything is said. A declaration that names the field `ui`, as
@@ -2000,7 +2003,8 @@ entry can be told, is one.
   level, and `#[path]` fails. A path that starts with `::` (`::protocol::outbound::Port`) is the path without them.
   A name bound with `as` is the path it renames (`use protocol as p;`,
   `extern crate protocol as p;` or `use crate as c;`, then `p::outbound::Port` from `src/inbound/` fails as
-  `protocol::outbound::Port` does), and so is a name bound to such a name; the file is read as one scope, so a name
+  `protocol::outbound::Port` does; `extern crate self as me;` binds `me` to the crate, as `use crate as me;` does, and
+  not to the module it is written in), and so is a name bound to such a name; the file is read as one scope, so a name
   bound twice stands for both. Not seen: a path a macro builds from pieces, and a name bound in one file and used
   through another.
 - **`protocol.inbound` imports of its own unit's `domain` only the vocabularies, by name, from the file that defines
@@ -2432,8 +2436,9 @@ entry can be told, is one.
     function type; not in an arrow function, a function expression or the method of an object literal, which may be
     typed from where it is written. `unknown` is not raw, no return is asked of, and nothing is read inside a function
     body, a `static {}` block or a cast (`as`, `satisfies`, `<T>x`). A `.js` file has none.
-  - **Rust:** `std::any::Any`, named by its path, through a `use`, a rename or a glob of `std::any`, outside
-    `#[cfg(test)]`.
+  - **Rust:** `std::any::Any`, and `core::any::Any`, the same trait as the core library names it (all a `#![no_std]`
+    crate has), each named by its path, through a `use`, a rename or a glob of its module (`std::any`, `core::any`),
+    outside `#[cfg(test)]`, and named as it is written: a file that writes both is two findings.
   - **The project's own raw types** (`raw_types` in the declaration, see "The layers"): each name is raw wherever it is
     written, and is resolved as the code of the language resolves it. In Python the dotted name an import gives the
     name, in a type position (`from pydantic import JsonValue` then `JsonValue`, `p.JsonValue` after `import pydantic
@@ -2449,8 +2454,8 @@ entry can be told, is one.
   the way out: give the value a type of the fields it has, approve what cannot be fixed now, or freeze it. It is a
   forbidden import as the I/O of the inner layers is (see "Approving a forbidden import"): its key is the name the
   finding prints, with no line (`typing.Any`, `object`, `dict without type arguments`, `parameter x of f has no
-  annotation`, `f has no return annotation`, `any`, `parameter x of f has no type annotation`, `std::any::Any`, or a
-  name of `raw_types`), so `rotproof approve <file> typing.Any --reason "..."` approves every `Any` of that file, an
+  annotation`, `f has no return annotation`, `any`, `parameter x of f has no type annotation`, `std::any::Any`,
+  `core::any::Any`, or a name of `raw_types`), so `rotproof approve <file> typing.Any --reason "..."` approves every `Any` of that file, an
   approval that matches nothing fails, and `rotproof baseline` freezes it. Two functions of one name that both lack the
   same parameter are one key. A name bound through another module is not followed (`from .types import Json`, where
   `Json` is an alias of `Any` written elsewhere): the alias is judged where it is written, and only if that is in the
@@ -2563,7 +2568,9 @@ entry can be told, is one.
   headings, each to the next heading in the file, joined in the same way; or every file read
   as code under the directory (`.py`, `.rs` and the TypeScript and JavaScript extensions, in any case, whatever the
   stack; outside what the project's `.gitignore` files exclude, and hidden ones), each with its path. What is not
-  there fails. A deprecated document no longer holds, so what it follows is not read.
+  there fails, and so does a directory that holds no such file (`migrations/` of `.sql` files alone): its hash would
+  be that of nothing, which no change there moves, so it would pass forever; `rotproof follows` refuses to pin it, and
+  the message says to follow its files one by one, which are followed in any language. A deprecated document no longer holds, so what it follows is not read.
 - **Every link in `docs/knowledge/` and the log resolves:** each read from the document's own directory, with heading
   anchors computed as GitHub computes them, a link from the log into the `docs/work/` of an older project included. A
   link that is an anchor alone (`#how`) names a heading of the document itself, and fails when it has none. A query
@@ -2597,6 +2604,10 @@ entry can be told, is one.
 - **No day in the log is later than today:** its date headings are read from the clock when written, and one that
   has not come was guessed. Each is compared with the latest day anywhere (the day in UTC+14), so CI in UTC passes a
   day written in Tokyo before 09:00. Time alone only makes one pass, so this never turns CI red with no change.
+- **No day in verified is later than today:** the `at` of each entry of `verified`, in a knowledge document and in a
+  guide of `docs/knowledge/`, deprecated or not, says when someone looked, and is compared as a date heading of the
+  log is. `stale_after` is not: it is the day to look again, which is to come. A document that breaks the format is
+  not read for it until it is fixed.
 - **Every markdown file under `docs/knowledge/` is a document Rotproof reads:** it sits in `docs/knowledge/` itself (a
   markdown file in a directory under it fails, as Rotproof would not read it; a picture there passes), is named `.md`
   in lowercase (GitHub shows a `.MD` file, but Rotproof would not read it), is not `log.md`, a name OKF reserves for

@@ -265,7 +265,8 @@ enum Command {
     /// (src/api/routes.py::create_user, src/api.ts::Router.add, src/cli.rs::Command.Before: Name, or Name.Name; a Rust
     /// type covers its impl blocks), a table of a .toml file (.config/rotproof.toml::unit: every [[unit]] in it, and
     /// not the fields above them; a table in another is Name.Name, and a name holds the tables below it), or every file
-    /// read as code under a directory (src/api/: .py, .rs and the TypeScript and JavaScript extensions). A name defined
+    /// read as code under a directory (src/api/: .py, .rs and the TypeScript and JavaScript extensions; a directory
+    /// with none is no key, as its hash would never change). A name defined
     /// more than once in a file is hashed on all its pieces. A key in follows gets its new hash, and a key not in it is
     /// added at its end, with the hash quoted (follows is made at the end of the frontmatter when the document has
     /// none); nothing else in the document changes, and it keeps a byte order mark and its line endings (CRLF on every
@@ -274,7 +275,7 @@ enum Command {
     /// git records. A key gone from the code is left to edit by hand. Exits 2, writing nothing, when the first
     /// argument is not a knowledge document (as before 0.4.0, when follows took the keys alone), the document is not
     /// there, cannot be read, is a guide or is deprecated, or a key is not a form follows takes, names what is not
-    /// there, or cannot be read.
+    /// there or a directory with no code, or cannot be read.
     Follows {
         /// The knowledge document: knowledge/<slug>.md, or docs/knowledge/<slug>.md
         document: String,

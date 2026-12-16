@@ -13,10 +13,11 @@
 //!   that starts with `::` names the crate as the bare path does (edition 2018 and later), and is judged as it.
 //! - **A name bound with `as` is the path it renames.** `use protocol as p;`, `use protocol::{self as p};` and `extern
 //!   crate protocol as p;` bind `p` to the dependency, `use p::outbound as o;` binds `o` to a level of it, and `use
-//!   crate as c;` binds `c` to the crate: a path from such a name (`p::outbound::Port`) is judged as the path it stands
-//!   for, and its message names the alias. The file is one scope, so a name bound twice stands for both, and a binding
-//!   counts wherever in the file it sits. The binding alone is judged as the path it is (`use protocol::outbound as
-//!   o;` is an import of `protocol.outbound`), and `use protocol as p;` as none, since it takes nothing in.
+//!   crate as c;` and `extern crate self as c;` bind `c` to the crate: a path from such a name (`p::outbound::Port`)
+//!   is judged as the path it stands for, and its message names the alias. The file is one scope, so a name bound
+//!   twice stands for both, and a binding counts wherever in the file it sits. The binding alone is judged as the
+//!   path it is (`use protocol::outbound as o;` is an import of `protocol.outbound`), and `use protocol as p;` as
+//!   none, since it takes nothing in.
 //! - **The crate's root (`src/lib.rs`) only declares the modules of its levels** (`pub mod inbound;`), with its inner
 //!   attributes (`#![...]`). Anything else there, a re-export (`pub use outbound::*`) above all, would let a level
 //!   reach another by a name of the root, and sits beside the levels.
@@ -528,6 +529,23 @@ mod tests {
         // Nothing else: the paths through `p::inbound`, `o` and `w` stay in what the level may import, and a name
         // bound in a comment, or not bound at all, stands for nothing
         assert_eq!(said.len(), 10, "{said:#?}");
+    }
+
+    #[test]
+    fn a_name_extern_crate_self_binds_is_the_crate_and_not_the_module_it_is_written_in() {
+        let said = details(&found(&[(
+            "src/inbound/mod.rs",
+            "extern crate self as me;\nuse me::outbound::Db;\nuse me::inbound::Cli;\n",
+        )]));
+        assert!(
+            said.iter().any(|s| s.starts_with(
+                "crates/infrastructure/src/inbound/mod.rs:2: uses crate::outbound::Db through `me`, in \
+                 infrastructure.outbound; infrastructure.inbound may import `protocol.inbound`"
+            )),
+            "{said:#?}"
+        );
+        // Nothing else: the level's own path through the name passes
+        assert_eq!(said.len(), 1, "{said:#?}");
     }
 
     #[test]
