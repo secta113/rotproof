@@ -4,7 +4,9 @@
 //! - **What a file imports:** every module an `import` or `from ... import` names, inside functions, classes and
 //!   `if TYPE_CHECKING:` too. `from m import n` names `m.n`, which is the module `n` when there is one and `m`
 //!   otherwise; both sit in the place of `m` unless `m.n` is a place itself (`from ui import atoms`). A relative import
-//!   is resolved against the file's package, and one that climbs above the top package is left out: Python fails on it.
+//!   is resolved against the file's package, as a path from the root: one that climbs above the top package to the
+//!   root is the root's (Python runs it when the root is a package imported from its parent), and one that climbs out
+//!   above the root is left out, as code outside the project.
 //!   A call that resolves to `importlib.import_module` or to the builtin `__import__` (`builtins.__import__`, or a name
 //!   bound to either by `from importlib import import_module`) with a string literal as its module is an import of
 //!   that module, as `import` of it is. A name that is not a literal (a variable, an f-string, a concatenation), and a
@@ -54,6 +56,7 @@ pub fn read(source: &str, path: &str) -> Source<Vec<String>> {
         let form = Form {
             module: module.clone(),
             name: None,
+            relative: false,
         };
         (line, module, form)
     }));
@@ -148,13 +151,15 @@ impl<'a> StatementVisitor<'a> for Docstrings {
     }
 }
 
-/// The package a relative import of `level` dots starts from, followed by the module it names: `None` when it climbs
-/// above the top package, which Python fails on.
+/// The package a relative import of `level` dots starts from, followed by the module it names, as a path from the
+/// root: one that climbs above the top package to the root itself is resolved there, as Python does when the root is
+/// a package imported from its parent (`from ..infrastructure import db` in `domain/x.py` is
+/// `infrastructure.db`). `None` when it climbs out above the root, which is outside the project.
 fn base_of(package: &[String], level: u32, module: Option<&str>) -> Option<Vec<String>> {
     let level = level as usize;
     let mut base: Vec<String> = if level == 0 {
         Vec::new()
-    } else if level - 1 < package.len() {
+    } else if level - 1 <= package.len() {
         package[..package.len() - (level - 1)].to_vec()
     } else {
         return None;
@@ -186,13 +191,14 @@ impl<'a> StatementVisitor<'a> for Imports<'_> {
                     let form = Form {
                         module: module.clone(),
                         name: None,
+                        relative: false,
                     };
                     self.found
                         .push((self.line(alias.range.start().to_usize()), module, form));
                 }
             }
             Stmt::ImportFrom(import) => {
-                // Above the top package: Python fails on it, so it imports nothing
+                // Out above the root: what it imports is outside the project, and nothing is read of it
                 if let Some(base) = base_of(self.package, import.level, import.module.as_deref()) {
                     for alias in &import.names {
                         let mut module = base.clone();
@@ -202,6 +208,7 @@ impl<'a> StatementVisitor<'a> for Imports<'_> {
                         let form = Form {
                             module: base.clone(),
                             name: Some(alias.name.to_string()),
+                            relative: import.level > 0,
                         };
                         self.found
                             .push((self.line(alias.range.start().to_usize()), module, form));
@@ -278,7 +285,9 @@ from ui import *
             (8, "ui.atoms.theme"),
             (9, "ui.organisms"),
             (10, "ui.molecules.row.Row"),
-            // Lines 11 and 12 climb above the top package `ui`, which Python fails on: they import nothing
+            // Line 11 climbs above the top package `ui` to the root, as a package imported from its parent; line 12
+            // climbs out above the root and imports nothing
+            (11, "beyond"),
             (13, "ui"),
         ];
         let expected: Vec<(usize, String)> =
@@ -340,7 +349,8 @@ except ImportError:
             (10, "ui", Some("organisms")),
             (11, "ui.molecules.row", Some("Row")),
             (11, "ui.molecules.row", Some("Cell")),
-            // Line 12 climbs above the top package `ui`, which Python fails on: it imports nothing
+            // Line 12 climbs above the top package `ui` to the root, which takes a name from no module
+            (12, "", Some("beyond")),
             (13, "ui", Some("*")),
             (14, "ui.atoms.x", Some("*")),
             (15, "importlib", None),

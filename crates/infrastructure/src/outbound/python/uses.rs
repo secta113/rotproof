@@ -13,7 +13,8 @@
 //! - **A name resolves** from the scope of its use outwards, class bodies skipped but the one the use is in, to the
 //!   first scope that binds it. When that scope binds it by `import` (any of its bindings), the name is the module or
 //!   the name the import takes: `import a.b as c` binds `c` to `a.b`, `import a.b` binds `a` to `a`, `from a import b
-//!   as c` binds `c` to `a.b`, a relative import is resolved against the file's package. When it binds it by anything
+//!   as c` binds `c` to `a.b`, a relative import is resolved against the file's package (to the root at most, as the
+//!   reader of imports resolves it). When it binds it by anything
 //!   else the name is the file's own and is no use, and when two bindings of a scope import two different things
 //!   (`try: import a as m` and `except: import b as m`), the use is of each. A name no scope binds is `builtins.<name>`
 //!   when it is a builtin ([`domain::python_builtins`]) and nothing otherwise.
@@ -519,7 +520,7 @@ impl Reader<'_> {
                 for alias in &import.names {
                     let line = self.line(alias.range.start().to_usize());
                     let Some(base) = &base else {
-                        // Above the top package: Python fails on it, so what it names is nothing of the file's
+                        // Out above the root: what it names is outside the project, and nothing of the file's
                         if alias.name.as_str() != "*" {
                             let local = alias.asname.as_ref().unwrap_or(&alias.name);
                             self.bind(local.as_str(), Binding::Local);
@@ -1040,7 +1041,10 @@ from . import theme
 from ..molecules.row import Row
 from ... import beyond
 from typing import *
+from .... import further
 ";
+        // Line 4 climbs above the top package `ui` to the root, and line 6 out above the root, which binds a name of
+        // nothing the file can tell
         let imported: Vec<String> = read(source, "ui/atoms/button.py")
             .uses
             .iter()
@@ -1053,6 +1057,7 @@ from typing import *
                 "1:os.getenv:import",
                 "2:ui.atoms.theme:import",
                 "3:ui.molecules.row.Row:import",
+                "4:beyond:import",
                 "5:typing:star",
             ]
         );

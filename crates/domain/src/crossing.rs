@@ -280,6 +280,19 @@ pub const RUST_RC4: &str = "two readings of Rust are closer to the compiler now:
                             by the level it lands in, where it was read as the module it was written in: `rotproof \
                             check` names each that fails";
 
+/// What crossing [`STRICTER_RC4`] asks of a Python project: the direction check and the dependencies check look a
+/// module up the same way, a directory with no `.py` file is no module, and a relative import that climbs to the root
+/// is judged.
+pub const PYTHON_LOOKUP: &str = "the direction check and the dependencies check look a module up the same way now: \
+                                 one found from a directory above the file or a unit's root (src.billing.domain from \
+                                 packages/billing, a bare domain inside a unit) is judged in the layer it lands in, \
+                                 where it passed unjudged; a directory with no .py file in it or below (docker/ \
+                                 with a Dockerfile) is no module of the project, so import docker is the package, \
+                                 which the manifest must list and an inner layer must be allowed; and a relative \
+                                 import that climbs above the top package to the root (from ..infrastructure import \
+                                 db in domain/x.py), or starts at the root in a file there (from .infrastructure \
+                                 import db in __main__.py), is judged where it lands, as the absolute form is";
+
 /// Whether an upgrade from `files` to `running` crosses the version `at`.
 pub fn crosses(at: &str, files: &str, running: &str) -> bool {
     let at = version(at);

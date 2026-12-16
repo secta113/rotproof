@@ -1,0 +1,353 @@
+//! Where a Python module is in the project: the one lookup the direction check and the dependencies check share, so
+//! that a module the dependencies check takes for code of the project is judged by the direction check where it lands,
+//! and one the direction check finds nowhere is a package to the dependencies check.
+//!
+//! Python finds a module by its first name, in the directories of its path, which are set where the program starts and
+//! which Rotproof does not read. So a module of a file is looked up, in this order:
+//!
+//! 1. **by the name Python imports a unit as**: in the directory that holds the unit (`packages/billing/src` for
+//!    `billing`);
+//! 2. **from the root of the project** (a part's root, for a part), as Python does when the program starts there;
+//! 3. **by the name of the unit's own package** (`[project] name` of its manifest, or the import name `imports` under
+//!    `[dependencies]` maps to it), where the root holds nothing of that name: from the unit's directory, with the name
+//!    taken off, as the package installed finds it;
+//! 4. **from any other directory a program may start in**, where the name is none of the standard library: each
+//!    directory above the importing file, the nearest first, then the `root`, the `path` and the directory above the
+//!    `path` of each unit, as a program started in `packages/billing` finds `src.billing.domain`.
+//!
+//! A relative import is none of these: the reader resolved it to a path from the root, which is code of the project
+//! wherever it lands, and never a package.
+//!
+//! A directory holds a name when it holds a file `<name>.py`, or a directory `<name>` with a `.py` file in it or below
+//! (as the walk of the checks finds files: not one the project's `.gitignore` files leave out). A directory with no
+//! `.py` file at all (`docker/` with a `Dockerfile`) is no module: Python imports the package installed under that
+//! name before it. The first directory that holds the first name is where the module is; a module no directory holds
+//! is read at its path from the root, as code a build generates, and is a package (or the standard library) to the
+//! dependencies check.
+
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::io;
+
+use crate::dependencies::{listing, manifest_of};
+use crate::tree::is_dir;
+use domain::declaration::Declared;
+use domain::dependencies::python::distribution_of;
+use domain::layers::Layout;
+use domain::paths::{file_name, join, parent};
+use domain::python_stdlib::is_standard_library;
+use domain::units::Unit;
+use protocol::outbound::{Parsers, Tree};
+
+/// How a module was found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum By {
+    /// The name Python imports a unit as
+    Unit,
+    /// The name of the importing unit's own package
+    Own,
+    /// A directory of the project that holds its first name
+    Project,
+    /// No directory of the project holds it: a package, or the standard library
+    Nowhere,
+}
+
+/// Where a module is: its path from the root, and how it was found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Found {
+    pub(crate) path: String,
+    pub(crate) by: By,
+}
+
+/// How the files of a Python project look a module up.
+pub(crate) struct Lookup<'a> {
+    tree: &'a dyn Tree,
+    layout: &'a Layout,
+    /// Each unit that has a directory to name it, by the name Python imports it as, and the directory that holds it
+    imported: BTreeMap<&'a str, &'a str>,
+    /// The directory the project starts at, which no directory above it is looked in
+    home: &'a str,
+    /// The directories of the units a program may start in, after those above the importing file
+    bases: Vec<String>,
+    own: OwnNames<'a>,
+    /// Whether each directory holds each name asked, asked once: the same module is imported by many files
+    holds: RefCell<BTreeMap<(String, String), bool>>,
+    /// The entries of each directory asked about, each read once
+    entries: RefCell<BTreeMap<String, Vec<(String, bool)>>>,
+}
+
+impl<'a> Lookup<'a> {
+    /// The lookup of the project `declared`, each unit's manifest read once.
+    pub(crate) fn read(
+        tree: &'a dyn Tree,
+        parsers: &dyn Parsers,
+        declared: &'a Declared,
+        layout: &'a Layout,
+    ) -> io::Result<Lookup<'a>> {
+        let mut bases = Vec::new();
+        for unit in declared.units.iter().filter(|unit| unit.declared) {
+            for base in [&unit.root, &unit.path, &parent(&unit.path).to_string()] {
+                if !bases.contains(base) {
+                    bases.push(base.clone());
+                }
+            }
+        }
+        Ok(Lookup {
+            tree,
+            layout,
+            imported: declared
+                .units
+                .iter()
+                .filter_map(Unit::python_import)
+                .collect(),
+            home: &declared.home,
+            bases,
+            own: OwnNames::read(tree, parsers, declared, layout)?,
+            holds: RefCell::new(BTreeMap::new()),
+            entries: RefCell::new(BTreeMap::new()),
+        })
+    }
+
+    /// Where the file at `file`, of the unit named `unit`, finds `module`. A `relative` one is the path from the root
+    /// the reader resolved it to, and code of the project wherever it lands.
+    pub(crate) fn find(&self, file: &str, unit: &str, module: &[String], relative: bool) -> Found {
+        let from_root = module.join("/");
+        if relative {
+            return Found {
+                path: join(self.home, &from_root),
+                by: By::Project,
+            };
+        }
+        let Some(first) = module.first() else {
+            return Found {
+                path: String::new(),
+                by: By::Nowhere,
+            };
+        };
+        if let Some(directory) = self.imported.get(first.as_str()) {
+            return Found {
+                path: join(directory, &from_root),
+                by: By::Unit,
+            };
+        }
+        if self.holds(self.home, first) {
+            return Found {
+                path: join(self.home, &from_root),
+                by: By::Project,
+            };
+        }
+        if let Some(path) = self.own.path(unit, module) {
+            return Found { path, by: By::Own };
+        }
+        let at_home = Found {
+            path: join(self.home, &from_root),
+            by: By::Nowhere,
+        };
+        if is_standard_library(first) {
+            return at_home;
+        }
+        let mut above = Vec::new();
+        let mut at = parent(file);
+        while at != self.home && !at.is_empty() {
+            above.push(at);
+            at = parent(at);
+        }
+        above
+            .into_iter()
+            .chain(self.bases.iter().map(String::as_str))
+            .find(|directory| self.holds(directory, first))
+            .map_or(at_home, |directory| Found {
+                path: join(directory, &from_root),
+                by: By::Project,
+            })
+    }
+
+    /// The name of the package of the unit named `unit`.
+    pub(crate) fn own_name(&self, unit: &str) -> Option<&str> {
+        self.own.name_of(unit)
+    }
+
+    /// Whether `directory` holds the module `name`, each asked once: a file `name.py`, or a directory `name` that
+    /// holds a `.py` file ([`has_python`]).
+    fn holds(&self, directory: &str, name: &str) -> bool {
+        let key = (directory.to_string(), name.to_string());
+        if let Some(holds) = self.holds.borrow().get(&key) {
+            return *holds;
+        }
+        let holds = self
+            .entries
+            .borrow_mut()
+            .entry(directory.to_string())
+            .or_insert_with(|| self.tree.entries(directory).unwrap_or_default())
+            .iter()
+            .any(|(entry, is_dir)| {
+                if *is_dir {
+                    entry == name && has_python(self.tree, self.layout, &join(directory, name))
+                } else {
+                    entry.strip_suffix(".py") == Some(name)
+                }
+            });
+        self.holds.borrow_mut().insert(key, holds);
+        holds
+    }
+}
+
+/// Whether the directory `dir` holds a `.py` file, in it or below, as the walk of the checks finds files: what makes a
+/// directory a module of the project. Asked of the directory first, which most packages answer with their
+/// `__init__.py`, and then of the walk.
+pub(crate) fn has_python(tree: &dyn Tree, layout: &Layout, dir: &str) -> bool {
+    let entries = tree.entries(dir).unwrap_or_default();
+    if entries
+        .iter()
+        .any(|(name, is_dir)| !is_dir && layout.is_code(name) && !tree.ignored(&join(dir, name)))
+    {
+        return true;
+    }
+    is_dir(tree, dir)
+        && tree
+            .files(dir)
+            .unwrap_or_default()
+            .iter()
+            .any(|path| layout.is_code(file_name(path)))
+}
+
+/// The name each unit's own manifest gives its package (`[project] name`, normalized as PEP 503 compares names), and
+/// where a module that starts with it is looked up: the unit's directory. A unit whose manifest is not there, cannot be
+/// read or names no package has none (a manifest that cannot be read is the dependencies check's to say).
+struct OwnNames<'a> {
+    /// By the name of the unit: the name of its package, and the directory of its layers
+    by_unit: BTreeMap<String, (String, String)>,
+    /// What the declaration maps an import to (`imports` under `[dependencies]`)
+    mapped: &'a BTreeMap<String, String>,
+}
+
+impl<'a> OwnNames<'a> {
+    /// The own names of the units of `declared`, each manifest read once.
+    fn read(
+        tree: &'a dyn Tree,
+        parsers: &dyn Parsers,
+        declared: &'a Declared,
+        layout: &Layout,
+    ) -> io::Result<OwnNames<'a>> {
+        let mut read: BTreeMap<String, Option<String>> = BTreeMap::new();
+        let mut by_unit = BTreeMap::new();
+        for unit in &declared.units {
+            let manifest = manifest_of(layout, unit);
+            let name = match read.get(&manifest) {
+                Some(name) => name.clone(),
+                None => {
+                    let name = listing(tree, parsers, layout.language, &manifest, &mut Vec::new())?
+                        .and_then(|listing| listing.name);
+                    read.insert(manifest, name.clone());
+                    name
+                }
+            };
+            if let Some(name) = name {
+                by_unit.insert(unit.name.clone(), (name, unit.path.clone()));
+            }
+        }
+        Ok(OwnNames {
+            by_unit,
+            mapped: &declared.declaration.dependencies.imports,
+        })
+    }
+
+    /// The name of the package of the unit named `unit`.
+    fn name_of(&self, unit: &str) -> Option<&str> {
+        self.by_unit.get(unit).map(|(name, _)| name.as_str())
+    }
+
+    /// The path from the root a file of the unit named `unit` imports `module` at, when the module starts with the
+    /// name of the unit's own package: the rest of it, from the unit's directory. The name is the module's first name
+    /// (`api`), or the import name the declaration maps to the package. `None` for any other module.
+    fn path(&self, unit: &str, module: &[String]) -> Option<String> {
+        let (name, directory) = self.by_unit.get(unit)?;
+        let (package, mapped) = distribution_of(module, self.mapped);
+        if package != *name {
+            return None;
+        }
+        let taken = if mapped {
+            let dotted = module.join(".");
+            self.mapped
+                .keys()
+                .filter(|key| {
+                    dotted == **key
+                        || dotted
+                            .strip_prefix(key.as_str())
+                            .is_some_and(|rest| rest.starts_with('.'))
+                })
+                .map(|key| key.split('.').count())
+                .max()?
+        } else {
+            1
+        };
+        Some(join(directory, &module[taken..].join("/")))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{By, Found, Lookup};
+    use crate::tree::fake::Fake;
+    use domain::declaration::{Declared, parse_declaration};
+    use infrastructure::outbound::readers::Readers;
+
+    /// A Python project of one unit, `billing` at `packages/billing/src/billing` with its manifest in
+    /// `packages/billing`.
+    fn declared() -> Declared {
+        let text = "stack = \"python\"\nareas = []\nui_design = \"none\"\nfiles = \"2.0.0\"\n\n[[unit]]\n\
+                    name = \"billing\"\npath = \"packages/billing/src/billing\"\nroot = \"packages/billing\"\n";
+        Declared::new(parse_declaration(text).unwrap()).unwrap_or_else(|e| panic!("{e:#?}"))
+    }
+
+    const FILE: &str = "packages/billing/src/billing/domain/a.py";
+
+    /// Where `FILE` finds the absolute module `dotted` in `tree`.
+    fn found(tree: &Fake, dotted: &str) -> Found {
+        let declared = declared();
+        let layout = declared.layout.as_ref().unwrap();
+        let lookup = Lookup::read(tree, &Readers, &declared, layout).unwrap();
+        let module: Vec<String> = dotted.split('.').map(String::from).collect();
+        lookup.find(FILE, "billing", &module, false)
+    }
+
+    fn at(path: &str, by: By) -> Found {
+        Found {
+            path: path.to_string(),
+            by,
+        }
+    }
+
+    #[test]
+    fn the_directories_above_the_file_are_asked_nearest_first() {
+        let tree = Fake::new(&[
+            (FILE, ""),
+            ("packages/billing/src/billing/helpers.py", ""),
+            ("packages/billing/helpers/__init__.py", ""),
+        ]);
+        assert_eq!(
+            found(&tree, "helpers.x"),
+            at("packages/billing/src/billing/helpers/x", By::Project)
+        );
+    }
+
+    #[test]
+    fn a_name_of_the_standard_library_is_not_looked_for_past_the_root() {
+        // A file of its name above the importing file is not taken for it: the standard library's, read at the root
+        let tree = Fake::new(&[(FILE, ""), ("packages/billing/json.py", "")]);
+        assert_eq!(found(&tree, "json"), at("json", By::Nowhere));
+        // At the root it is the project's, as Python finds it there first
+        let tree = Fake::new(&[(FILE, ""), ("json.py", "")]);
+        assert_eq!(found(&tree, "json"), at("json", By::Project));
+    }
+
+    #[test]
+    fn a_directory_whose_python_git_ignores_is_no_module() {
+        let files = [(FILE, ""), ("gen/__init__.py", ""), ("gen/api_pb2.py", "")];
+        let tree = Fake::new(&files);
+        assert_eq!(found(&tree, "gen.api_pb2"), at("gen/api_pb2", By::Project));
+        // Its files are left out of the walk, and its `__init__.py` is not counted either
+        tree.ignore("gen");
+        assert_eq!(found(&tree, "gen.api_pb2"), at("gen/api_pb2", By::Nowhere));
+    }
+}

@@ -25,7 +25,7 @@ use domain::crossing::{
     ALIASES_READ, DAYS_WRITTEN, ENCODED_HASH, ENTRY_COMMENTS_READ, IGNORE_AFTER_OPTION,
     INDEX_SPELLED, KNOWLEDGE_RC4, LINKS_FOLLOWED, LINKS_OUT, LOCKED, LOCKED_MOVES,
     LOCKED_REQUIREMENTS, MACOS_DROPPED, NESTED_CRATES_READ, NESTING_FAILS, ONION, OWN_NAME_JUDGED,
-    PACKAGE_FILE_JUDGED, PIN_MATCHES, PORTS_MOVED, PRESENTATION, PRESENTATION_ADDED,
+    PACKAGE_FILE_JUDGED, PIN_MATCHES, PORTS_MOVED, PRESENTATION, PRESENTATION_ADDED, PYTHON_LOOKUP,
     RAW_TYPES_FAIL, RESOLUTION_FIRST, RUST_RC4, STRICTER, STRICTER_RC4, SUBPATH_IMPORTS,
     TEXTS_ON_ONE_LINE, UI_NONE, UI_SPLIT, UNREAD_FAILS, UNSAFE_SAID, UNSEEN_FAILS, WORK_LEFT,
     WORK_STOPPED, crosses, old_paths, retired,
@@ -231,6 +231,14 @@ pub(super) fn moves(tree: &dyn Tree, declared: &Fields, from: &str, running: &st
     // Said to a project that keeps knowledge documents, of any stack: none is read here, as for the days written
     if crosses(STRICTER_RC4, from, running) && tree.found(KNOWLEDGE_DIR) == Some(true) {
         moves.push(format!("{KNOWLEDGE_DIR}/: {KNOWLEDGE_RC4}"));
+    }
+    // Said to a Python project, whether or not it writes such an import, as for the own name
+    if crosses(STRICTER_RC4, from, running)
+        && projects
+            .iter()
+            .any(|project| project.stack == Some("python"))
+    {
+        moves.push(format!("python imports: {PYTHON_LOOKUP}"));
     }
     // Said to a project whose tree holds a link, as the walk of the files meets it. A tree that cannot be walked is
     // told too: the line is short, and the check says what is wrong with the walk
@@ -851,6 +859,9 @@ mod tests {
                 next.push(format!("unsafe: {UNSAFE_SAID}"));
                 next.push(format!("rust: {RUST_RC4}"));
             }
+            if stack == "python" {
+                next.push(format!("python imports: {PYTHON_LOOKUP}"));
+            }
             assert_eq!(
                 moves(&Fake::default(), &declared, STRICTER, "2.0.0"),
                 next,
@@ -991,6 +1002,36 @@ mod tests {
         }
     }
 
+    #[test]
+    fn crossing_the_version_that_looks_python_modules_up_one_way_says_so_to_python_alone() {
+        let said = |declaration: &str, from: &str, running: &str| -> Vec<String> {
+            let declared = fields(declaration).unwrap();
+            moves(&Fake::default(), &declared, from, running)
+                .into_iter()
+                .filter(|said| said.starts_with("python imports: "))
+                .collect()
+        };
+        let python = "stack = \"python\"\nareas = []\n";
+        assert_eq!(
+            said(python, STRICTER, STRICTER_RC4),
+            [format!("python imports: {PYTHON_LOOKUP}")]
+        );
+        assert!(said(python, STRICTER_RC4, "2.0.0").is_empty());
+        // A Python part beside one of TypeScript is told too, once
+        let parted = "areas = []\n\n[[part]]\nroot = \".\"\nstack = \"python\"\n\n[[part]]\nroot = \"ui\"\nstack = \"typescript\"\n";
+        assert_eq!(said(parted, STRICTER, STRICTER_RC4).len(), 1);
+        for other in ["typescript", "rust", "none"] {
+            assert!(
+                said(
+                    &format!("stack = \"{other}\"\nareas = []\n"),
+                    STRICTER,
+                    STRICTER_RC4
+                )
+                .is_empty(),
+                "{other}"
+            );
+        }
+    }
     #[test]
     fn crossing_the_version_that_follows_links_says_so_to_a_tree_that_holds_one_and_to_no_other() {
         let declared = fields("stack = \"none\"\nareas = []\n").unwrap();
