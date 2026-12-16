@@ -16170,6 +16170,369 @@ fn each_file_a_glob_of_vite_matches_is_judged_as_an_import_and_a_glob_that_canno
 }
 
 #[test]
+fn in_a_part_a_glob_of_vite_that_starts_with_a_slash_starts_from_the_root_of_the_part() {
+    let project = made("typescript", "none");
+    let repository = as_part(project.path(), &["src"], "ui", "typescript", "none");
+    let r = repository.path();
+    plant(
+        r,
+        &[
+            (
+                "ui/src/infrastructure/outbound/db.ts",
+                "export const db = 1;\n",
+            ),
+            // The file of the same path from the root of the repository, which Vite's root in the part is not
+            (
+                "src/infrastructure/outbound/other.ts",
+                "export const other = 1;\n",
+            ),
+            (
+                "ui/src/domain/x.ts",
+                "export const stores = import.meta.glob('/src/infrastructure/outbound/*.ts');\n\
+                 export const based = import.meta.glob('./*.ts', { base: '/src/infrastructure/outbound' });\n",
+            ),
+        ],
+    );
+    // Each is read from `ui/`, as Vite reads it, and judged as an import of that file
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    for line in 1..=2 {
+        let found = format!(
+            "  part ui: ui/src/domain/x.ts:{line}: imports ../infrastructure/outbound/db.ts \
+             (ui/src/infrastructure/outbound/db.ts), in infrastructure.outbound; domain imports no other layer"
+        );
+        assert!(said.contains(&found), "{found}\n{said}");
+    }
+    assert!(!said.contains("other.ts"), "{said}");
+    // Written from the root of the repository, it matches nothing in the part
+    plant(
+        r,
+        &[(
+            "ui/src/domain/x.ts",
+            "export const stores = import.meta.glob('/ui/src/infrastructure/outbound/*.ts');\n\
+             export const based = import.meta.glob('./*.ts', { base: '/ui/src/infrastructure/outbound' });\n",
+        )],
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    for (line, pattern) in [(1, "/ui/src/infrastructure/outbound/*.ts"), (2, "./*.ts")] {
+        let found = format!(
+            "  part ui: ui/src/domain/x.ts:{line}: imports through import.meta.glob {pattern}, which matches no file"
+        );
+        assert!(said.contains(&found), "{found}\n{said}");
+    }
+    assert!(!said.contains("db.ts"), "{said}");
+    // What starts from the file does not change
+    plant(
+        r,
+        &[(
+            "ui/src/domain/x.ts",
+            "export const stores = import.meta.glob('../infrastructure/outbound/*.ts');\n",
+        )],
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains("  part ui: ui/src/domain/x.ts:1: imports ../infrastructure/outbound/db.ts"),
+        "{said}"
+    );
+    // Code that is moving in the part is read the same way: what it imports says where it may go
+    fs::write(
+        r.join(".config/rotproof.toml"),
+        parts_declaration(
+            "moving = [\"ui/legacy\"]\n\n[[part]]\nroot = \"ui\"\nstack = \"typescript\"\nui_design = \"none\"\n",
+        ),
+    )
+    .unwrap();
+    plant(
+        r,
+        &[
+            ("ui/src/domain/x.ts", "export const x = 1;\n"),
+            (
+                "ui/legacy/stores.ts",
+                "export const stores = import.meta.glob('/src/infrastructure/outbound/*.ts');\n",
+            ),
+        ],
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+    let stores = said
+        .lines()
+        .find(|line| line.trim_start().starts_with("ui/legacy/stores.ts: "))
+        .unwrap_or_else(|| panic!("{said}"));
+    assert!(!stores.contains("any layer"), "{said}");
+    assert!(!stores.contains("domain"), "{said}");
+}
+
+#[test]
+fn a_glob_of_vite_that_starts_with_a_hash_is_resolved_through_the_imports_of_package_json() {
+    let project = made("typescript", "none");
+    let r = project.path();
+    plant(
+        r,
+        &[
+            (
+                "package.json",
+                "{ \"name\": \"app\", \"imports\": { \"#infra/*\": \"./src/infrastructure/outbound/*\", \
+                 \"#dep\": \"lodash\", \"#gone\": null } }\n",
+            ),
+            (
+                "src/infrastructure/outbound/db.ts",
+                "export const db = 1;\n",
+            ),
+            (
+                "src/infrastructure/outbound/db.test.ts",
+                "export const t = 1;\n",
+            ),
+            (
+                "src/domain/x.ts",
+                "export const stores = import.meta.glob(['#infra/d?.ts', '!#infra/*.test.ts']);\n",
+            ),
+        ],
+    );
+    // Each file it matches is an import of it, as `import '#infra/db'` is, and `?` is a wildcard
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains(
+            "  src/domain/x.ts:1: imports ../infrastructure/outbound/db.ts (src/infrastructure/outbound/db.ts), in \
+             infrastructure.outbound; domain imports no other layer"
+        ),
+        "{said}"
+    );
+    assert!(!said.contains("db.test.ts"), "{said}");
+    // What `imports` map to a path that holds no file matches none, as any pattern does
+    plant(
+        r,
+        &[(
+            "src/domain/x.ts",
+            "export const a = import.meta.glob('#infra/none/*.ts');\n",
+        )],
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains(
+            "  src/domain/x.ts:1: imports through import.meta.glob #infra/none/*.ts, which matches no file"
+        ),
+        "{said}"
+    );
+    // What `imports` do not map, or map to a package, fails as an import of it does, and no approval covers it
+    plant(
+        r,
+        &[(
+            "src/domain/x.ts",
+            "export const a = import.meta.glob('#gone/*.ts');\n\
+             export const b = import.meta.glob('#dep');\n\
+             export const c = import.meta.glob('#nothing/*.ts');\n",
+        )],
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    for line in [
+        "  src/domain/x.ts:1: imports through import.meta.glob #gone/*.ts, which the imports of package.json do not map \
+         to a path written ./... or to a package, so its layer cannot be judged: map it in the imports of the \
+         package.json, or write the pattern from the file (./) or from the root (/)",
+        "  src/domain/x.ts:2: imports through import.meta.glob #dep, which the imports of the nearest package.json map \
+         to the package lodash, which is no file of the project, so its layer cannot be judged",
+        "  src/domain/x.ts:3: imports through import.meta.glob #nothing/*.ts, which the imports of package.json do not \
+         map to a path written ./... or to a package, so its layer cannot be judged",
+    ] {
+        assert!(said.contains(line), "{line}\n{said}");
+    }
+    // With no package.json, nothing maps it
+    fs::remove_file(r.join("package.json")).unwrap();
+    plant(
+        r,
+        &[(
+            "src/domain/x.ts",
+            "export const a = import.meta.glob('#infra/*.ts');\n",
+        )],
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains(
+            "  src/domain/x.ts:1: imports through import.meta.glob #infra/*.ts, which no package.json at the root of the \
+             file's unit or of the project maps in its imports, so its layer cannot be judged"
+        ),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_glob_of_vite_that_starts_in_code_git_ignores_is_an_import_of_that_directory_written_by_hand() {
+    let project = made("typescript", "none");
+    let r = project.path();
+    let declaration = fs::read_to_string(r.join(".config/rotproof.toml")).unwrap();
+    let list = |paths: &str| {
+        fs::write(
+            r.join(".config/rotproof.toml"),
+            declaration.replace("\nunchecked = []\n", &format!("\nunchecked = [{paths}]\n")),
+        )
+        .unwrap()
+    };
+    plant(
+        r,
+        &[
+            ("generated/a.ts", "export const a = 1;\n"),
+            (
+                "src/domain/x.ts",
+                "export const all = import.meta.glob('../../generated/*.ts', { import: 'a' });\n",
+            ),
+        ],
+    );
+    // Not ignored, the directory is there and its files are matched: what the glob imports is code no check reads
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains("  generated: src/domain/x.ts:1 imports ../../generated/a.ts"),
+        "{said}"
+    );
+    // Ignored, no file is matched, as on a fresh checkout whose build has not run: the glob is an import of the
+    // directory, as `import '../../generated'` is, and fails as that does until the declaration lists it
+    gitignore(r, "generated/\n");
+    let there = |there: bool| {
+        if !there {
+            let _ = fs::remove_dir_all(r.join("generated"));
+        }
+    };
+    for is_there in [true, false] {
+        there(is_there);
+        let (code, said) = checked(r);
+        assert_eq!(code, Some(1), "{said}");
+        assert!(
+            said.contains("  generated: src/domain/x.ts:1 imports ../../generated"),
+            "{said}"
+        );
+        assert!(!said.contains("matches no file"), "{said}");
+        // Listed, it passes, as the same import written by hand does, whether the build has run or not
+        list("\"generated\"");
+        let (code, said) = checked(r);
+        assert_eq!(code, Some(0), "{said}");
+        assert!(
+            said.contains("src/domain/x.ts:1 imports ../../generated, in a path of unchecked"),
+            "{said}"
+        );
+        fs::write(r.join(".config/rotproof.toml"), &declaration).unwrap();
+    }
+    // A directory that git does not ignore, and is not there, matches no file as before
+    plant(
+        r,
+        &[(
+            "src/domain/x.ts",
+            "export const all = import.meta.glob('../../elsewhere/*.ts');\n",
+        )],
+    );
+    list("\"generated\", \"elsewhere\"");
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains(
+            "  src/domain/x.ts:1: imports through import.meta.glob ../../elsewhere/*.ts, which matches no file"
+        ),
+        "{said}"
+    );
+    // Ignored inside a layer, it is code no check reads, and unchecked does not take a layer's path
+    plant(
+        r,
+        &[(
+            "src/domain/x.ts",
+            "export const all = import.meta.glob('./gen/*.ts');\n",
+        )],
+    );
+    gitignore(r, "gen/\n");
+    fs::write(r.join(".config/rotproof.toml"), &declaration).unwrap();
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains(
+            "no check reads it, though it sits in the layer domain (src/domain/), because git ignores it"
+        ),
+        "{said}"
+    );
+    assert!(!said.contains("matches no file"), "{said}");
+}
+
+#[test]
+fn a_glob_over_what_git_ignores_names_code_by_its_last_part_and_not_by_the_name_of_the_place() {
+    let project = made("typescript", "none");
+    let r = project.path();
+    gitignore(r, "gen.v2/\nicons/\nmixed/\n");
+    let declaration = fs::read_to_string(r.join(".config/rotproof.toml")).unwrap();
+    let list = |paths: &str| {
+        fs::write(
+            r.join(".config/rotproof.toml"),
+            declaration.replace("\nunchecked = []\n", &format!("\nunchecked = [{paths}]\n")),
+        )
+        .unwrap()
+    };
+    let glob = |pattern: &str| {
+        plant(
+            r,
+            &[(
+                "src/domain/x.ts",
+                &format!("export const all = import.meta.glob('{pattern}');\n"),
+            )],
+        )
+    };
+    // A source extension makes it code, though the directory's name holds a dot, as a fresh checkout reads it: it fails
+    // until the declaration lists the directory, as for any directory git ignores
+    for there in [true, false] {
+        if there {
+            plant(r, &[("gen.v2/a.ts", "export const a = 1;\n")]);
+        } else {
+            fs::remove_dir_all(r.join("gen.v2")).unwrap();
+        }
+        glob("../../gen.v2/*.ts");
+        let (code, said) = checked(r);
+        assert_eq!(code, Some(1), "{said}");
+        assert!(
+            said.contains("  gen.v2: src/domain/x.ts:1 imports ../../gen.v2/index"),
+            "{said}"
+        );
+        list("\"gen.v2\"");
+        let (code, said) = checked(r);
+        assert_eq!(code, Some(0), "{said}");
+        assert!(
+            said.contains("src/domain/x.ts:1 imports ../../gen.v2/index, in a path of unchecked"),
+            "{said}"
+        );
+        list("");
+    }
+    // In a layer it is code no check reads, and so is a mixed or an untold tail
+    for (pattern, directory) in [
+        ("./gen.v2/*.ts", "gen.v2"),
+        ("./gen.v2/**/*.{ts,tsx}", "gen.v2"),
+        ("./mixed/*.{ts,svg}", "mixed"),
+        ("./mixed/*", "mixed"),
+    ] {
+        glob(pattern);
+        let (code, said) = checked(r);
+        assert_eq!(code, Some(1), "{pattern}\n{said}");
+        assert!(
+            said.contains("no check reads it, though it sits in the layer domain (src/domain/), because git ignores it"),
+            "{pattern}\n{said}"
+        );
+        assert!(
+            said.contains(&format!("src/domain/{directory}")),
+            "{pattern}\n{said}"
+        );
+        assert!(!said.contains("matches no file"), "{pattern}\n{said}");
+    }
+    // No extension that is code: judged as an import of such a file is, not at all, in a layer or out of it
+    for pattern in ["./icons/*.svg", "../../icons/*.{png,svg}", "./gen.v2/*.css"] {
+        glob(pattern);
+        let (code, said) = checked(r);
+        assert_eq!(code, Some(0), "{pattern}\n{said}");
+        assert!(
+            !said.contains("icons") && !said.contains("gen.v2"),
+            "{pattern}\n{said}"
+        );
+    }
+}
+
+#[test]
 fn a_glob_of_vite_is_read_in_javascript_through_casts_and_beside_a_directory_named_as_a_pattern() {
     let project = made("typescript", "none");
     let r = project.path();

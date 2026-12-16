@@ -113,7 +113,7 @@ a longer row (`xtask/src/drift.rs`).
 | `raw_types.rs` | The raw types that say "anything goes" (`typing.Any`, `any`, `std::any::Any`, a missing annotation) in the `protocol` layer: `in_python`, `in_typescript`, `in_rust`, `findings` |
 | `templates.rs` | The templates of a Python project with screens: the references one makes to another by a literal name, the template languages and versions read, and which a manifest leaves out |
 | `hook.rs` | The commands of the stop hook and the time hook Rotproof wrote into Claude Code's settings before, which `rotproof init` takes out |
-| `import_glob.rs` | Vite's `import.meta.glob`: where each pattern starts (`./`, `/`, `base`, `**`, an alias through `paths`), its dialect, and the import each file it matches makes |
+| `import_glob.rs` | Vite's `import.meta.glob`: where each pattern starts (`./`, `/`, `base`, `**`, an alias through `paths` or `imports`), its dialect, and the import each file it matches makes |
 | `guide.rs` | The guide `.rotproof/AGENTS.md`, which `rotproof create` rewrites: the line to the running page, the layers and their table, the rules of units, the records; `guide_of` for parts |
 | `running.rs` | The page on running Rotproof, `.rotproof/running.md`, which `rotproof create` rewrites: how to upgrade and when to run which command, the same text for every project |
 | `pointer.rs` | Whether the project points its agent at the guide (`guide-pointer`): answered when `AGENTS.md` or `CLAUDE.md` names the guide's path, or `declined` does; the line to add |

@@ -13,7 +13,8 @@
 //! that `ignore-errors` after another option of a checker's comment fails; a Rust project, that the comments of the
 //! root package's `src/` are read for markers. From 2.0.0-rc.4 a project that has `docs/` is told that `%23` in a link
 //! is part of a file's name, a TypeScript project that a `#name` is resolved through the `imports` of the nearest
-//! `package.json` and judged and that each file a call of `import.meta.glob` matches is an import, and a Rust project
+//! `package.json` and judged and that each file a call of `import.meta.glob` matches is an import (and, to one that
+//! declares a part below the root, that a `/` of the call is read from the part's root), and a Rust project
 //! that an `unsafe` that does not say why it is sound fails, that `core::any::Any` is a raw type and that a name
 //! `extern crate self` binds is the crate; a project with knowledge documents, that a day of `verified` to come and a
 //! key of `follows` naming a directory with no code fail. A project that pins Rotproof is told that a pin of another
@@ -22,7 +23,7 @@
 use crate::create::ui_in_tree;
 use crate::declaration::declared;
 use domain::crossing::{
-    ALIASES_READ, DAYS_WRITTEN, ENCODED_HASH, ENTRY_COMMENTS_READ, GLOB_IMPORTS,
+    ALIASES_READ, DAYS_WRITTEN, ENCODED_HASH, ENTRY_COMMENTS_READ, GLOB_IMPORTS, GLOB_PART_ROOT,
     IGNORE_AFTER_OPTION, INDEX_SPELLED, KNOWLEDGE_RC4, LINKS_FOLLOWED, LINKS_OUT, LOCKED,
     LOCKED_MOVES, LOCKED_REQUIREMENTS, MACOS_DROPPED, NESTED_CRATES_READ, NESTING_FAILS, ONION,
     OWN_NAME_JUDGED, PACKAGE_FILE_JUDGED, PIN_MATCHES, PORTS_MOVED, PRESENTATION,
@@ -224,6 +225,15 @@ pub(super) fn moves(tree: &dyn Tree, declared: &Fields, from: &str, running: &st
             .any(|project| project.stack == Some("typescript"))
     {
         moves.push(format!("import.meta.glob: {GLOB_IMPORTS}"));
+    }
+    // Said to a TypeScript project that declares a part below the root, whether or not a glob starts with `/` there: a
+    // part at the root, and a project of one stack, are read from the root of the repository as before
+    if crosses(STRICTER_RC4, from, running)
+        && projects
+            .iter()
+            .any(|project| project.stack == Some("typescript") && !project.home.is_empty())
+    {
+        moves.push(format!("import.meta.glob in a part: {GLOB_PART_ROOT}"));
     }
     // Said to a Rust project, whether or not it writes `unsafe`: no code is read here, as `rotproof check` names each
     if crosses(STRICTER_RC4, from, running)
@@ -967,6 +977,46 @@ mod tests {
                 said(&declaration, STRICTER, STRICTER_RC4).is_empty(),
                 "{other}"
             );
+        }
+    }
+
+    #[test]
+    fn crossing_the_version_that_reads_a_slash_of_a_glob_from_the_root_of_the_part_says_so_to_a_typescript_part()
+     {
+        let said = |declaration: &str, from: &str, running: &str| -> Vec<String> {
+            let declared = fields(declaration).unwrap();
+            moves(&Fake::default(), &declared, from, running)
+                .into_iter()
+                .filter(|said| said.starts_with("import.meta.glob in a part: "))
+                .collect()
+        };
+        let line = [format!("import.meta.glob in a part: {GLOB_PART_ROOT}")];
+        // A TypeScript part below the root, beside one of Python or not, is told once
+        let parted = |first: &str, second: &str| {
+            format!(
+                "areas = []\n\n[[part]]\nroot = \"{first}\"\nstack = \"typescript\"\n\n\
+                 [[part]]\nroot = \"{second}\"\nstack = \"typescript\"\n"
+            )
+        };
+        assert_eq!(said(&parted("ui", "web"), STRICTER, STRICTER_RC4), line);
+        assert_eq!(said(&parted(".", "web"), STRICTER, STRICTER_RC4), line);
+        let beside = "areas = []\n\n[[part]]\nroot = \".\"\nstack = \"python\"\n\n\
+                      [[part]]\nroot = \"ui\"\nstack = \"typescript\"\n";
+        assert_eq!(said(beside, STRICTER, STRICTER_RC4), line);
+        // Said once, not by an upgrade that starts at the version or after it
+        assert!(said(&parted("ui", "web"), STRICTER_RC4, "2.0.0").is_empty());
+        // A project of one stack and a part at the root read `/` from the root of the repository, as before; a part
+        // of another stack is no TypeScript
+        let one = "stack = \"typescript\"\nareas = []\n";
+        assert!(said(one, STRICTER, STRICTER_RC4).is_empty());
+        let at_root = "areas = []\n\n[[part]]\nroot = \".\"\nstack = \"typescript\"\n";
+        assert!(said(at_root, STRICTER, STRICTER_RC4).is_empty());
+        let others = "areas = []\n\n[[part]]\nroot = \"ui\"\nstack = \"python\"\n\n\
+                      [[part]]\nroot = \"web\"\nstack = \"rust\"\n";
+        assert!(said(others, STRICTER, STRICTER_RC4).is_empty());
+        // It names what changes and how to write it
+        for word in ["part", "root of the repository", "(./ or ../)"] {
+            assert!(GLOB_PART_ROOT.contains(word), "{word}");
         }
     }
 

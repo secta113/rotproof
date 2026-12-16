@@ -256,6 +256,15 @@ pub const GLOB_IMPORTS: &str = "each file a call of Vite's import.meta.glob matc
                                 call whose patterns or options are not literals, which Rotproof cannot read. Fix the \
                                 pattern, map the alias in paths, or write the call in literals";
 
+/// What crossing [`STRICTER_RC4`] asks of a TypeScript project that declares a part below the root: a pattern or a
+/// `base` of Vite's `import.meta.glob` that starts with `/` is read from the root of the part, not of the repository.
+pub const GLOB_PART_ROOT: &str = "a pattern or a base of Vite's import.meta.glob that starts with / is read from the \
+                                  root of the part now, as Vite reads it from its root (in the part ui, \
+                                  /src/domain/*.ts is ui/src/domain/*.ts), where it was read from the root of the \
+                                  repository: `rotproof check` fails one written from the root of the repository \
+                                  (/ui/src/domain/*.ts), which matches no file in the part. Write it from the root of \
+                                  the part, or from the file (./ or ../)";
+
 /// What crossing [`STRICTER_RC4`] asks of a Rust project: every `unsafe` says beside it why it is sound.
 pub const UNSAFE_SAID: &str = "an unsafe block, an unsafe impl, an unsafe extern block or an unsafe attribute \
                                (#[unsafe(no_mangle)]) fails now without a `// SAFETY:` comment and the reason on the \
