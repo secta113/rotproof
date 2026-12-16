@@ -40,10 +40,12 @@ pub struct Globbed {
 /// matches no file imports the place it starts from when the project's `.gitignore` files leave that out
 /// (`Tree::ignores`, which answers whether the place is there or not) and its last part names code
 /// (`domain::import_glob::names_code`: not `*.svg`, which is judged as an import of such a file is, not at all), and
-/// fails when they do not leave it out.
+/// fails when they do not leave it out. `root` is where a pattern that starts with `/` starts from
+/// (`domain::import_glob::resolved`): the root of the file's part, "" for none.
 pub fn globbed(
     tree: &dyn Tree,
     aliases: &Aliases,
+    root: &str,
     path: &str,
     globs: &[(usize, Result<GlobImport, String>)],
 ) -> io::Result<Globbed> {
@@ -61,7 +63,7 @@ pub fn globbed(
                 continue;
             }
         };
-        let expanding = match resolved(call, path, aliases) {
+        let expanding = match resolved(call, path, root, aliases) {
             Ok(expanding) => expanding,
             Err(Unresolved::Unreadable(why)) => {
                 globbed.problems.push(unreadable(&why));
@@ -481,7 +483,7 @@ mod tests {
         tree.ignore("later");
         let aliases = Aliases::default();
         let imports = |patterns: &[&str]| {
-            let found = globbed(&tree, &aliases, "src/domain/x.ts", &glob(patterns)).unwrap();
+            let found = globbed(&tree, &aliases, "", "src/domain/x.ts", &glob(patterns)).unwrap();
             let imports: Vec<String> = found
                 .imports
                 .iter()
@@ -536,7 +538,7 @@ mod tests {
         }
         let aliases = Aliases::default();
         let imports = |patterns: &[&str]| {
-            let found = globbed(&tree, &aliases, "src/domain/x.ts", &glob(patterns)).unwrap();
+            let found = globbed(&tree, &aliases, "", "src/domain/x.ts", &glob(patterns)).unwrap();
             assert!(found.problems.is_empty(), "{:?}", found.problems);
             found
                 .imports

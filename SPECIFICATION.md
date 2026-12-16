@@ -1984,10 +1984,16 @@ entry can be told, is one.
   `eager` call that gives none, `default` for `as: 'raw'` and `as: 'url'` that give none, and the module for a lazy
   one. The call is read through parentheses and TypeScript's casts (`(import.meta as any).glob(...)`,
   `import.meta.glob!(...)`), which are gone when Vite reads it. The patterns are read as Vite reads them: a string or
-  an array of them; one that starts with `!` leaves the files it matches out; `/...` starts from the root, `./...` and
-  `../...` from the file's directory, or from `base` when the call gives one (`/...` from the root, `./...` and
+  an array of them; one that starts with `!` leaves the files it matches out; `/...` starts from Vite's root, `./...`
+  and `../...` from the file's directory, or from `base` when the call gives one (`/...` from Vite's root, `./...` and
   `../...` from the file's directory); `**...`, which leaves out only, from the directory the patterns that take files
-  share. The file's directory and the path an alias leads to are read as written, as Vite escapes them
+  share. Rotproof does not read Vite's config, so Vite's root is taken to be the root of the part the file is in (a
+  part is read as a project of its stack that starts at its root: in a part `ui`, `/src/domain/*.ts` is
+  `ui/src/domain/*.ts`, and written `/ui/src/domain/*.ts` it matches nothing), and the root of the repository where
+  there is no part. Of a unit the Vite root is not known, and its own root is not taken for it: a file in a unit reads
+  `/` from the root of its part or of the repository, and a unit whose Vite root is its own root writes the pattern
+  with `./` or `../`. A pattern, or a `base`, that leads above the part's root is not read. In a part this `/` is not
+  the `/` of an import written by hand, which is read from the root of the repository (above). The file's directory and the path an alias leads to are read as written, as Vite escapes them
   (`src/[id]/a.ts` matches its neighbours with `./*.ts`); `base` is read as a pattern, as Vite reads it, and an empty
   one is none. Any other starts with an alias, which Vite resolves through `resolve.alias` of its config: Rotproof does not
   read it, and resolves the pattern through `compilerOptions.paths` as an import through an alias is (not through a
@@ -2054,7 +2060,7 @@ entry can be told, is one.
     imports nothing.
 
   Limits: a pattern that leads above the root is not read, as an import there lands on nothing a check reads; Vite's
-  `resolve.alias` is not read; a range in braces (`{1..3}`) and the extended forms (`@(a|b)`, which Vite turns off)
+  `resolve.alias` and `root` are not read (the root of the part stands for the second, above); a range in braces (`{1..3}`) and the extended forms (`@(a|b)`, which Vite turns off)
   are not read as picomatch reads them; and a file a glob would match that git ignores, or under a name that starts
   with a dot, is no import of its own, where an import of it written by hand fails as one no check reads (a pattern
   that matches nothing but such files is an import of the place it starts in, when git ignores that and the pattern

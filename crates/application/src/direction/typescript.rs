@@ -104,7 +104,7 @@ pub(super) fn typescript<'a>(
             }
         }
         // Each file a call of `import.meta.glob` matches is an import of it, on the line of the call
-        let globbed = globbed(tree, &aliases, &path, &read.globs)?;
+        let globbed = globbed(tree, &aliases, &declared.home, &path, &read.globs)?;
         direction.problems.extend(globbed.problems);
         let mut imports = read.imports;
         imports.extend(globbed.imports);
@@ -275,7 +275,15 @@ pub(super) fn typescript<'a>(
             }
         }
     }
-    read_moving(tree, parsers, &aliases, places, units, moving)?;
+    read_moving(
+        tree,
+        parsers,
+        &aliases,
+        &declared.home,
+        places,
+        units,
+        moving,
+    )?;
     Ok(direction)
 }
 
@@ -316,6 +324,7 @@ fn read_moving<'a>(
     tree: &dyn Tree,
     parsers: &dyn Parsers,
     aliases: &Aliases,
+    home: &str,
     places: &[&'a Place],
     units: &'a [Unit],
     moving: &mut Moving<'a>,
@@ -327,7 +336,7 @@ fn read_moving<'a>(
         let read = parsers.typescript(&source, &path);
         // What cannot be read of a call of `import.meta.glob` is no finding here, as no import here that cannot be
         // resolved is
-        let globbed = globbed(tree, aliases, &path, &read.globs)?.imports;
+        let globbed = globbed(tree, aliases, home, &path, &read.globs)?.imports;
         for (_, import) in read.imports.into_iter().chain(globbed) {
             if let Reach::At(Some(target)) = lands(tree, aliases, &path, &import.specifier) {
                 let at = resolved(tree, &target);
@@ -1421,6 +1430,26 @@ mod tests {
         )]);
         assert!(found.problems.is_empty(), "{:?}", found.problems);
         assert!(found.forbidden.is_empty());
+        // In a unit, `/` stays the root of the repository: the Vite root of a unit is not known, and the root of the
+        // unit is not taken for it
+        let found = read(&[(
+            &a,
+            "export const one = import.meta.glob('/packages/billing/src/application/*.ts');\n\
+             export const two = import.meta.glob('/src/application/*.ts');\n",
+        )]);
+        assert_eq!(
+            details(&found),
+            [format!(
+                "{a}:1: imports ../application/index.ts ({APPLICATION}/index.ts), {NOT_APPLICATION}"
+            )]
+        );
+        assert_eq!(found.problems.len(), 1, "{:?}", found.problems);
+        assert!(
+            found.problems[0]
+                .contains("import.meta.glob /src/application/*.ts, which matches no file"),
+            "{:?}",
+            found.problems
+        );
     }
 
     #[test]

@@ -4,9 +4,12 @@
 //! it matches makes. The tree is walked by `application`, and the patterns matched by `crate::glob`.
 //!
 //! As Vite reads a pattern (vite.dev, "Glob Import", and its plugin `importMetaGlob`): `!` first leaves the files it
-//! matches out; one written `/...` starts from the root, `./...` and `../...` from the file's directory, or from
-//! `base` when the call gives it (`/...` from the root, `./...` and `../...` from the file's directory), the file's
-//! directory and the path an alias leads to read as written (`[id]` is no class), and `base` as a pattern; one that
+//! matches out; one written `/...` starts from Vite's root, `./...` and `../...` from the file's directory, or from
+//! `base` when the call gives it (`/...` from Vite's root, `./...` and `../...` from the file's directory), the
+//! file's directory and the path an alias leads to read as written (`[id]` is no class), and `base` as a pattern.
+//! Rotproof does not read Vite's config either, so Vite's root is the root of the part the file is in (a part is read
+//! as a project of its stack that starts at its root), or the root of the repository where there is no part, and a
+//! unit's own root is not taken for it, as Rotproof cannot know it. One that
 //! starts with `**` from the directory that the patterns that take files share. Any other is an alias, which Vite
 //! resolves through `resolve.alias`; Rotproof does not read Vite's config, so it resolves the alias through
 //! `compilerOptions.paths`, as an import through an alias is, and one no entry maps cannot be judged. One that starts
@@ -75,16 +78,32 @@ pub fn dialect(call: &GlobImport) -> Dialect {
 }
 
 /// The patterns of `call`, made in the file at `file` (from the root), read from the root, with `aliases` for those
-/// that start with an alias. A pattern that leads above the root is left out, as an import there lands on nothing a
-/// check reads.
-pub fn resolved(call: &GlobImport, file: &str, aliases: &Aliases) -> Result<Expanding, Unresolved> {
+/// that start with an alias. `root` is the directory, from the root of the repository, that Vite reads a pattern or a
+/// `base` that starts with `/` from: the root of the part the file is in, "" in a project of one stack and in a unit
+/// of one. A pattern that leads above that directory, or above the root, is left out, as an import there lands on
+/// nothing a check reads.
+pub fn resolved(
+    call: &GlobImport,
+    file: &str,
+    root: &str,
+    aliases: &Aliases,
+) -> Result<Expanding, Unresolved> {
     // The directory of the file is a path of the tree, escaped so that `[id]` is no class, as Vite does; `base` is
     // taken as written, as Vite takes it
     let dir = escaped(parent(file));
+    // A path that starts with `/`, `rest` without it, from the root of the repository
+    let from_root = |rest: &str| -> Option<String> {
+        let rest = normalize(rest)?;
+        Some(match (root.is_empty(), rest.is_empty()) {
+            (true, _) => rest,
+            (false, true) => escaped(root),
+            (false, false) => join(&escaped(root), &rest),
+        })
+    };
     let from = match call.base.as_deref() {
         None => Some(dir),
         Some(base) => match base.strip_prefix('/') {
-            Some(from_root) => normalize(from_root),
+            Some(rest) => from_root(rest),
             None => normalize(&join(&dir, base)),
         },
     };
@@ -96,8 +115,8 @@ pub fn resolved(call: &GlobImport, file: &str, aliases: &Aliases) -> Result<Expa
             Some(pattern) => (true, pattern),
             None => (false, written.as_str()),
         };
-        let at = if let Some(from_root) = pattern.strip_prefix('/') {
-            normalize(from_root)
+        let at = if let Some(rest) = pattern.strip_prefix('/') {
+            from_root(rest)
         } else if pattern.starts_with("./") || pattern.starts_with("../") {
             from.as_deref()
                 .and_then(|from| normalize(&join(from, pattern)))
@@ -330,7 +349,7 @@ mod tests {
 
     fn matched(call: &GlobImport, file: &str, aliases: &Aliases, tree: &[&str]) -> Vec<String> {
         let tree: Vec<String> = tree.iter().map(|p| p.to_string()).collect();
-        resolved(call, file, aliases)
+        resolved(call, file, "", aliases)
             .unwrap()
             .globs
             .expanded(&tree)
@@ -386,6 +405,55 @@ mod tests {
     }
 
     #[test]
+    fn in_a_part_a_pattern_and_a_base_that_start_with_a_slash_start_from_the_root_of_the_part() {
+        let none = Aliases::default();
+        let tree: Vec<String> = [
+            "src/infrastructure/outbound/other.ts",
+            "ui/src/domain/x.ts",
+            "ui/src/infrastructure/outbound/db.ts",
+            "ui[1]/src/a.ts",
+            "ui[1]/src/b.ts",
+        ]
+        .iter()
+        .map(|p| p.to_string())
+        .collect();
+        let found = |call: &GlobImport, file: &str, root: &str| {
+            resolved(call, file, root, &none)
+                .unwrap()
+                .globs
+                .expanded(&tree)
+                .matched
+        };
+        let file = "ui/src/domain/x.ts";
+        let pattern = "/src/infrastructure/outbound/*.ts";
+        let db = ["ui/src/infrastructure/outbound/db.ts"];
+        // From the part's root, and from the root of the repository where the file is in no part
+        assert_eq!(found(&call(&[pattern]), file, "ui"), db);
+        assert_eq!(
+            found(&call(&[pattern]), file, ""),
+            ["src/infrastructure/outbound/other.ts"]
+        );
+        // What the repository's root names does not exist from the part's
+        let from_repository = "/ui/src/infrastructure/outbound/*.ts";
+        assert!(found(&call(&[from_repository]), file, "ui").is_empty());
+        assert_eq!(found(&call(&[from_repository]), file, ""), db);
+        // `base` too, for the patterns that start from it, and a pattern from the root stays from the root of the part
+        let mut based = call(&["./*.ts"]);
+        based.base = Some("/src/infrastructure/outbound".to_string());
+        assert_eq!(found(&based, file, "ui"), db);
+        based.patterns = vec![pattern.to_string()];
+        assert_eq!(found(&based, file, "ui"), db);
+        // The part's root is a path of the tree, read as written, and a pattern does not climb out of it
+        assert_eq!(
+            found(&call(&["/src/[ab].ts"]), "ui[1]/src/x.ts", "ui[1]"),
+            ["ui[1]/src/a.ts", "ui[1]/src/b.ts"]
+        );
+        let above = resolved(&call(&["/../src/*.ts", "/*.ts"]), file, "ui", &none).unwrap();
+        assert_eq!(above.written, ["/*.ts"]);
+        assert_eq!(above.starts[0].at, "ui");
+    }
+
+    #[test]
     fn node_modules_is_matched_only_when_exhaustive() {
         let none = Aliases::default();
         let mut all = call(&["/**/index.ts"]);
@@ -418,7 +486,7 @@ mod tests {
             ["src/domain/song.ts"]
         );
         assert_eq!(
-            resolved(&call(&["~/domain/*.ts"]), "src/ui/app.tsx", &aliases).unwrap_err(),
+            resolved(&call(&["~/domain/*.ts"]), "src/ui/app.tsx", "", &aliases).unwrap_err(),
             Unresolved::Unmapped("~/domain/*.ts".to_string())
         );
     }
@@ -493,7 +561,7 @@ mod tests {
             ["apps/web/src/infrastructure/db.ts"]
         );
         // What `imports` do not map is named, with why, as an import of it is
-        let why = |pattern: &str| match resolved(&call(&[pattern]), file, &aliases) {
+        let why = |pattern: &str| match resolved(&call(&[pattern]), file, "", &aliases) {
             Err(Unresolved::Subpath {
                 pattern: named,
                 why,
@@ -514,12 +582,12 @@ mod tests {
         // None above the file's package.json at all
         let none = Aliases::default();
         assert!(matches!(
-            resolved(&call(&["#infra/*.ts"]), file, &none),
+            resolved(&call(&["#infra/*.ts"]), file, "", &none),
             Err(Unresolved::Subpath { .. })
         ));
         // And an alias that is no `#name` is named as before
         assert_eq!(
-            resolved(&call(&["~/x/*.ts"]), file, &aliases).unwrap_err(),
+            resolved(&call(&["~/x/*.ts"]), file, "", &aliases).unwrap_err(),
             Unresolved::Unmapped("~/x/*.ts".to_string())
         );
     }
@@ -527,7 +595,7 @@ mod tests {
     #[test]
     fn a_pattern_that_starts_with_two_stars_leaves_out_or_cannot_be_read() {
         let none = Aliases::default();
-        let Err(Unresolved::Unreadable(why)) = resolved(&call(&["**/*.ts"]), "src/a.ts", &none)
+        let Err(Unresolved::Unreadable(why)) = resolved(&call(&["**/*.ts"]), "src/a.ts", "", &none)
         else {
             panic!("read");
         };
@@ -546,6 +614,7 @@ mod tests {
         let found = resolved(
             &call(&["../../../x/*.ts", "./*.tsx"]),
             "src/ui/app.tsx",
+            "",
             &Aliases::default(),
         )
         .unwrap();
@@ -594,7 +663,7 @@ mod tests {
         let starts = |patterns: &[&str], base: Option<&str>| {
             let mut call = call(patterns);
             call.base = base.map(str::to_string);
-            resolved(&call, "src/ui/app.tsx", &aliases)
+            resolved(&call, "src/ui/app.tsx", "", &aliases)
                 .unwrap()
                 .starts
                 .into_iter()
@@ -621,7 +690,8 @@ mod tests {
     #[test]
     fn a_pattern_names_code_by_its_last_part_alone() {
         let code = |pattern: &str, whole: bool| {
-            let found = resolved(&call(&[pattern]), "src/ui/app.tsx", &Aliases::default()).unwrap();
+            let found =
+                resolved(&call(&[pattern]), "src/ui/app.tsx", "", &Aliases::default()).unwrap();
             assert_eq!(found.starts[0].whole, whole, "{pattern}");
             found.starts[0].code
         };

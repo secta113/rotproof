@@ -16170,6 +16170,101 @@ fn each_file_a_glob_of_vite_matches_is_judged_as_an_import_and_a_glob_that_canno
 }
 
 #[test]
+fn in_a_part_a_glob_of_vite_that_starts_with_a_slash_starts_from_the_root_of_the_part() {
+    let project = made("typescript", "none");
+    let repository = as_part(project.path(), &["src"], "ui", "typescript", "none");
+    let r = repository.path();
+    plant(
+        r,
+        &[
+            (
+                "ui/src/infrastructure/outbound/db.ts",
+                "export const db = 1;\n",
+            ),
+            // The file of the same path from the root of the repository, which Vite's root in the part is not
+            (
+                "src/infrastructure/outbound/other.ts",
+                "export const other = 1;\n",
+            ),
+            (
+                "ui/src/domain/x.ts",
+                "export const stores = import.meta.glob('/src/infrastructure/outbound/*.ts');\n\
+                 export const based = import.meta.glob('./*.ts', { base: '/src/infrastructure/outbound' });\n",
+            ),
+        ],
+    );
+    // Each is read from `ui/`, as Vite reads it, and judged as an import of that file
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    for line in 1..=2 {
+        let found = format!(
+            "  part ui: ui/src/domain/x.ts:{line}: imports ../infrastructure/outbound/db.ts \
+             (ui/src/infrastructure/outbound/db.ts), in infrastructure.outbound; domain imports no other layer"
+        );
+        assert!(said.contains(&found), "{found}\n{said}");
+    }
+    assert!(!said.contains("other.ts"), "{said}");
+    // Written from the root of the repository, it matches nothing in the part
+    plant(
+        r,
+        &[(
+            "ui/src/domain/x.ts",
+            "export const stores = import.meta.glob('/ui/src/infrastructure/outbound/*.ts');\n\
+             export const based = import.meta.glob('./*.ts', { base: '/ui/src/infrastructure/outbound' });\n",
+        )],
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    for (line, pattern) in [(1, "/ui/src/infrastructure/outbound/*.ts"), (2, "./*.ts")] {
+        let found = format!(
+            "  part ui: ui/src/domain/x.ts:{line}: imports through import.meta.glob {pattern}, which matches no file"
+        );
+        assert!(said.contains(&found), "{found}\n{said}");
+    }
+    assert!(!said.contains("db.ts"), "{said}");
+    // What starts from the file does not change
+    plant(
+        r,
+        &[(
+            "ui/src/domain/x.ts",
+            "export const stores = import.meta.glob('../infrastructure/outbound/*.ts');\n",
+        )],
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains("  part ui: ui/src/domain/x.ts:1: imports ../infrastructure/outbound/db.ts"),
+        "{said}"
+    );
+    // Code that is moving in the part is read the same way: what it imports says where it may go
+    fs::write(
+        r.join(".config/rotproof.toml"),
+        parts_declaration(
+            "moving = [\"ui/legacy\"]\n\n[[part]]\nroot = \"ui\"\nstack = \"typescript\"\nui_design = \"none\"\n",
+        ),
+    )
+    .unwrap();
+    plant(
+        r,
+        &[
+            ("ui/src/domain/x.ts", "export const x = 1;\n"),
+            (
+                "ui/legacy/stores.ts",
+                "export const stores = import.meta.glob('/src/infrastructure/outbound/*.ts');\n",
+            ),
+        ],
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+    let stores = said
+        .lines()
+        .find(|line| line.trim_start().starts_with("ui/legacy/stores.ts: "))
+        .unwrap_or_else(|| panic!("{said}"));
+    assert!(!stores.contains("any layer"), "{said}");
+    assert!(!stores.contains("domain"), "{said}");
+}
+
+#[test]
 fn a_glob_of_vite_that_starts_with_a_hash_is_resolved_through_the_imports_of_package_json() {
     let project = made("typescript", "none");
     let r = project.path();
