@@ -314,7 +314,8 @@ read `.rotproof/running.md`. It names
 the Rotproof version that wrote it, so after an upgrade `rotproof check` fails until `rotproof init` (or
 `rotproof create`) has rewritten it. Edited by hand, it fails too: a project's own rules go in its own `AGENTS.md`.
 Its size is bounded by Rotproof's own tests: 12 KiB for a project of one stack, with every UI and with units or none,
-and 5 KiB for its section on the layers of one stack, which bounds the guide of a project of parts.
+5 KiB for its section on the layers of one stack, and 20 KiB for a project of parts, in every combination of the three
+stacks with every UI and with units or none.
 
 `.rotproof/layers.md` is generated beside it for a project that has layers: each rule of the layers in full, of which
 the guide says the first sentence, cut from this text so that the two cannot differ: what each rule allows, how to fix

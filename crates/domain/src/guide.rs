@@ -932,9 +932,11 @@ mod tests {
     /// The most bytes the guide of a project of one stack may hold, with every UI and with units or none. An agent
     /// loads it into every session.
     const GUIDE_MAX: usize = 12 * 1024;
-    /// The most bytes the guide's section on the layers of one stack may hold: a project of parts has one for each
-    /// stack, so this bounds its guide.
+    /// The most bytes the guide's section on the layers of one stack may hold.
     const SECTION_MAX: usize = 5 * 1024;
+    /// The most bytes the guide of a project of parts may hold, in every combination of the three stacks: the largest
+    /// when it was set plus about 10%, to stop it growing.
+    const PARTS_GUIDE_MAX: usize = 20 * 1024;
     /// The most bytes the page on the layers may hold: it is read only when needed, so this stops it growing.
     const PAGE_MAX: usize = 38 * 1024;
     /// The most bytes the page on running Rotproof may hold, read only when needed as the page on the layers is.
@@ -973,6 +975,50 @@ mod tests {
                 }
                 let what = format!("the page on the layers of {stack}, ui {ui}");
                 over.extend(within(&what, &layers_page(stack, &layout), PAGE_MAX).err());
+            }
+        }
+        assert!(over.is_empty(), "{}", over.join("\n"));
+    }
+
+    /// The project whose parts are `parts` (each `root stack ui_design`, and whether the part declares a unit).
+    fn parted_with_units(parts: &[(&str, &str, &str, bool)]) -> Declared {
+        let tables: String = parts
+            .iter()
+            .map(|(root, stack, ui, units)| {
+                let unit =
+                    format!("[[part.unit]]\nname = \"{root}core\"\npath = \"{root}/{root}core\"\n");
+                format!(
+                    "[[part]]\nroot = \"{root}\"\nstack = \"{stack}\"\nui_design = \"{ui}\"\n{}",
+                    if *units { unit } else { String::new() }
+                )
+            })
+            .collect();
+        let declaration = crate::declaration::parse_declaration(&format!("areas = []\n{tables}"));
+        Declared::new(declaration.unwrap()).unwrap()
+    }
+
+    #[test]
+    fn the_guide_of_parts_in_all_three_stacks_stays_within_its_size_in_every_ui_and_units() {
+        let mut over = Vec::new();
+        for python_ui in uis("python").unwrap() {
+            for typescript_ui in uis("typescript").unwrap() {
+                for rust_ui in uis("rust").unwrap() {
+                    for flags in 0..8 {
+                        let (python, typescript, rust) =
+                            (flags & 1 != 0, flags & 2 != 0, flags & 4 != 0);
+                        let declared = parted_with_units(&[
+                            ("py", "python", &python_ui, python),
+                            ("ts", "typescript", &typescript_ui, typescript),
+                            ("rs", "rust", &rust_ui, rust),
+                        ]);
+                        let text = guide_of(&declared);
+                        let what = format!(
+                            "the guide of parts in python (ui {python_ui}, units {python}), typescript \
+                             (ui {typescript_ui}, units {typescript}) and rust (ui {rust_ui}, units {rust})"
+                        );
+                        over.extend(within(&what, &text, PARTS_GUIDE_MAX).err());
+                    }
+                }
             }
         }
         assert!(over.is_empty(), "{}", over.join("\n"));
