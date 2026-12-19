@@ -26,7 +26,8 @@ pub struct Names {
 pub struct Made {
     /// The files written, from the root, with `/`: made new or rewritten with a change
     pub written: Vec<String>,
-    /// The files taken away, from the root: the list of who reads the shared units, once no unit is shared
+    /// The files taken away, from the root: the list of who reads the shared units, once no unit is shared, and the
+    /// page on the layers, once the project has no layers
     pub removed: Vec<String>,
     /// Documents left out of the index files: name -> why
     pub left_out: Vec<(String, String)>,
