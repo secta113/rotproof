@@ -321,6 +321,13 @@ pub const PYTHON_OTHER_UNITS: &str = "a bare module name is no longer looked up 
                                       so a package of that name must be listed in the manifest; `rotproof check` \
                                       names each import that fails";
 
+/// What crossing [`STRICTER_RC4`] says to a repository of records only (stack none) that still has the page on the
+/// layers `.rotproof/layers.md`: it has no layers, so the page is left over, and `rotproof check` fails it while it
+/// is there. The upgrade removes it, as `rotproof create` does.
+pub const LAYERS_PAGE_LEFT: &str = "a project with no layers has no page on the layers: `rotproof check` fails \
+                                    .rotproof/layers.md while it is there, left from when the project had layers, \
+                                    and `rotproof create` removes it. This upgrade has removed it";
+
 /// Whether an upgrade from `files` to `running` crosses the version `at`.
 pub fn crosses(at: &str, files: &str, running: &str) -> bool {
     let at = version(at);

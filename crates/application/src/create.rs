@@ -15,7 +15,7 @@
 
 use crate::bundle::Bundle;
 use crate::declaration::{Source, source};
-use crate::tree::{read_text, read_written};
+use crate::tree::{exactly, read_text, read_written};
 use domain::bundle::{KNOWLEDGE, LOG, in_docs, log_path, record_tags as tags_in};
 use domain::declaration::{DECLARATION, Declared, MISSING, parse_declaration, unreadable};
 use domain::declaration_text::{First, completed, lacking};
@@ -356,7 +356,8 @@ fn write_records(tree: &dyn Tree, out: &dyn Writer, made: &mut Made) -> Result<(
 }
 
 /// The guide and the page on the layers beside it, each when it is not what Rotproof writes for the project: for the
-/// stack, or for the stacks of its parts. A repository of records only has no page on the layers.
+/// stack, or for the stacks of its parts. A repository of records only has no page on the layers, and one that is
+/// there, left from when the project had layers, is taken away, as the list of who reads the shared units is.
 fn write_guide(
     tree: &dyn Tree,
     out: &dyn Writer,
@@ -367,10 +368,17 @@ fn write_guide(
     if read_text(tree, GUIDE).ok().as_ref() != Some(&guide) {
         write(out, GUIDE, &guide, made)?;
     }
-    if let Some(page) = layers_page_of(declared)
-        && read_text(tree, LAYERS).ok().as_ref() != Some(&page)
-    {
-        write(out, LAYERS, &page, made)?;
+    match layers_page_of(declared) {
+        Some(page) => {
+            if read_text(tree, LAYERS).ok().as_ref() != Some(&page) {
+                write(out, LAYERS, &page, made)?;
+            }
+        }
+        None if exactly(tree, LAYERS).is_ok() => {
+            out.remove(LAYERS).map_err(|e| format!("{LAYERS}: {e}"))?;
+            made.removed.push(LAYERS.to_string());
+        }
+        None => {}
     }
     Ok(())
 }
@@ -1068,5 +1076,54 @@ mod tests {
         ]);
         create(&tree, &tree, "project", true, None).unwrap();
         assert!(tree.text("apps/cli/Cargo.toml").is_none());
+    }
+
+    #[test]
+    fn the_page_on_the_layers_is_taken_away_from_a_project_with_no_layers_and_kept_in_one_with_layers()
+     {
+        let records = "stack = \"none\"\nareas = [\"a\"]\n";
+        // Left from when the project had layers: taken away, and said, by create and by an upgrade alike
+        for run in [false, true] {
+            let tree = Fake::new(&[(DECLARATION, records), (LAYERS, "old page\n")]);
+            let made = if run {
+                create(&tree, &tree, "project", true, None).unwrap()
+            } else {
+                refresh(&tree, &tree, "project").unwrap()
+            };
+            assert_eq!(made.removed, [LAYERS], "{run}");
+            assert!(!made.written.iter().any(|path| path == LAYERS), "{run}");
+            assert_eq!(tree.found(LAYERS), None, "{run}");
+            // Nothing is left to take away the next time
+            let again = create(&tree, &tree, "project", true, None).unwrap();
+            assert!(again.removed.is_empty(), "{again:?}");
+        }
+        // No page, no removal, and none is written
+        let tree = Fake::new(&[(DECLARATION, records)]);
+        let made = create(&tree, &tree, "project", true, None).unwrap();
+        assert!(made.removed.is_empty(), "{made:?}");
+        assert_eq!(tree.found(LAYERS), None);
+        // A project with layers has its page written, and rewritten when it differs, and none is taken away
+        let python = "stack = \"python\"\nareas = [\"a\"]\nui_design = \"none\"\n";
+        let tree = Fake::new(&[(DECLARATION, python), (LAYERS, "old page\n")]);
+        let made = create(&tree, &tree, "project", true, None).unwrap();
+        assert!(made.removed.is_empty(), "{made:?}");
+        assert!(made.written.iter().any(|path| path == LAYERS), "{made:?}");
+        let declared = crate::declaration::declared(&tree).unwrap().unwrap();
+        assert_eq!(tree.text(LAYERS), layers_page_of(&declared));
+    }
+
+    #[test]
+    fn the_page_on_the_layers_behind_a_link_out_of_the_root_is_not_taken_away() {
+        let tree = Fake::new(&[
+            (DECLARATION, "stack = \"none\"\nareas = [\"a\"]\n"),
+            (LAYERS, "old page\n"),
+        ]);
+        tree.link_out(LAYERS, "/elsewhere/layers.md");
+        let why = create(&tree, &tree, "project", true, None).unwrap_err();
+        assert!(
+            why.contains(LAYERS) && why.ends_with("Nothing was written."),
+            "{why}"
+        );
+        assert_eq!(tree.text(LAYERS).as_deref(), Some("old page\n"));
     }
 }

@@ -68,7 +68,9 @@ code it makes too, before it writes the first (`init`, `create`, `index`, `log`,
 that writes several files writes none of them; a path no place names and that is not known before (a new knowledge
 document, the one `follows` pins, the declaration the first `init` writes) is refused when it comes to it. The list of who reads the shared units, `.rotproof/readers.md`, is a place `index`,
 `create` and `init` write, so a link there out of the root stops them before they write or remove anything, even on a
-run that would only remove it; removed by itself, a link is the link, not what it leads to. A link that lands inside
+run that would only remove it; removed by itself, a link is the link, not what it leads to. So is the page on the
+layers, `.rotproof/layers.md`, which `create` and `init` write for a project that has layers and remove from one that
+has none. A link that lands inside
 the root is written through, and reading is not judged: a link is read as what it leads to. The places are the files Rotproof writes in
 every project (the declaration, the approvals and the baseline, `.claude/settings.json`, the guide, the page on running
 Rotproof, the list of who reads the shared units, the log, the index files, the knowledge rules, the document of the
@@ -127,7 +129,9 @@ person has done what `create` prints as left: answered whether its agent reads t
 project, committed a lock file, which a tool makes. It never
 overwrites a file it does not generate, apart from adding the fields the declaration lacks (below) and, in a Rust
 project, adding the crates it makes to the workspace's `members` when none names them (see "Units"), and never moves
-or deletes one. Nothing runs it on its own, so a layer removed by mistake fails `rotproof check` instead of coming back.
+or deletes one, but for two it generated and the project has no more use for: `.rotproof/layers.md` in a project with no
+layers (a stack changed to `none` leaves it), and `.rotproof/readers.md` when no unit is shared; each is removed, and
+`create` says `removed` and the path. Nothing runs it on its own, so a layer removed by mistake fails `rotproof check` instead of coming back.
 A project that declares units (see "Units") also gets each entry file its units declare that is missing, made from
 one text for the stack (the entry file's docstring or doc comment, and in Rust `fn main() {}`), whatever the file is
 named, and in Rust the package that holds it (`Cargo.toml` beside its `src/`), and, in Python and TypeScript, the
@@ -193,8 +197,8 @@ that has a declaration:
   or not an update applies, so every upgrade runs `rotproof init` once.
 - **`rotproof init` applies every update between `files` and the running version,** except those `declined` lists,
   does what `rotproof create` does after an upgrade without making a layer (the fields the declaration lacks,
-  `.rotproof/AGENTS.md`, `.rotproof/layers.md`, `.rotproof/running.md`, `.rotproof/readers.md` when a unit is shared, the
-  generated files in `docs/`, and
+  `.rotproof/AGENTS.md`, `.rotproof/layers.md` (removed when the project has no layers), `.rotproof/running.md`,
+  `.rotproof/readers.md` when a unit is shared, the generated files in `docs/`, and
   `docs/knowledge/`, the log and the project's files where they are missing), and sets `files` to the running version, adding `declined = []` when the declaration lacks it; it
   names every field it adds to the declaration, as `rotproof create` does. A project that declares parts is upgraded
   the same way, each part as a project of its stack that starts at the part's root (see "Parts"). Crossing 0.4.0, which builds the layer table
@@ -264,7 +268,9 @@ that has a declaration:
   units, that a bare module name is no longer looked up in the directories of the other units, so one that only
   another unit's directory holds is a package that the manifest must list, whether or not one is written; and, to a
   project that has `docs/knowledge/`, that a day of `verified` that has not come fails, as a date heading of the log
-  does, and so does a key of `follows` that names a directory holding no code. To a project whose tree holds a link,
+  does, and so does a key of `follows` that names a directory holding no code; and, to a repository of records only
+  that still has `.rotproof/layers.md`, that `rotproof check` fails the page, which describes layers the project does
+  not have, and that the upgrade removes it. To a project whose tree holds a link,
   where the files are read, it says that a command that would write through a link out of the root stops before it
   writes anything, where it wrote what the link leads to, and that `rotproof check` fails such a link; a project that
   has one on a place the upgrade writes is stopped by it before anything is said. A declaration that names the field
@@ -315,7 +321,10 @@ the guide says the first sentence, cut from this text so that the two cannot dif
 a finding, and what is the person's decision, with the rules of units whether the project declares any or not. An
 agent reads it when it changes the layers or a check fails on one of their rules. It names the version that wrote it
 and fails `rotproof check` when missing, out of date or edited, as the guide does, and `rotproof guide --layers`
-prints it. Rotproof's tests bound it at 38 KiB, `.rotproof/running.md` at 12 KiB and `docs/knowledge/rules.md` at
+prints it. A project with no layers (a repository of records only, `stack = "none"`) has no such page: one left from
+when the project had layers describes layers it does not have, so `rotproof check` fails it while it is there and
+`rotproof create` (and `rotproof init`, on an upgrade) removes it, as `.rotproof/readers.md` is removed once no unit is
+shared. Rotproof's tests bound it at 38 KiB, `.rotproof/running.md` at 12 KiB and `docs/knowledge/rules.md` at
 9.5 KiB, a little over their size when the bounds were set, to stop them growing.
 
 `.rotproof/running.md` is generated too, the same text whatever the stack. It holds what an agent needs only when it
@@ -2553,7 +2562,10 @@ entry can be told, is one.
   hand. The finding names the command that applies: `rotproof create` when `files` names the running version (the
   guide changed under it, as in a development build, or by hand), `rotproof init` otherwise.
 - **`.rotproof/layers.md` is up to date,** in a project that has layers: it equals what `rotproof create` writes, and
-  fails when missing or edited, with the command that applies as for the guide.
+  fails when missing or edited, with the command that applies as for the guide. **In a project with no layers it is not
+  there:** it fails as ``left over, run `rotproof create`: .rotproof/layers.md`` (`rotproof init` when `files` is older)
+  while the file is there, under the heading "Rotproof's page on the layers is there only in a project that has
+  layers", and `rotproof create` removes it.
 - **`.rotproof/running.md` is up to date:** it equals what `rotproof create` writes, and fails when missing or edited,
   with the command that applies as for the guide.
 - **The project answered whether its agent reads the guide:** the root's `AGENTS.md` or `CLAUDE.md` names
