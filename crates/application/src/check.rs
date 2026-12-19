@@ -422,8 +422,8 @@ fn code(
 }
 
 /// Every broken rule of the files Rotproof writes into the project of `declared`: they are up to this version
-/// (`files` in the declaration), the guide and the page on running Rotproof are the ones this version writes, and the
-/// project has answered whether its agent reads the guide.
+/// (`files` in the declaration), the guide and the pages on the layers and on running Rotproof are the ones this
+/// version writes, and the project has answered whether its agent reads the guide.
 fn rotproof_files(tree: &dyn Tree, declared: &Declared) -> Vec<Finding> {
     let mut found: Vec<Finding> = under(
         "the project's files are up to this version of Rotproof",
@@ -440,6 +440,12 @@ fn rotproof_files(tree: &dyn Tree, declared: &Declared) -> Vec<Finding> {
         "Rotproof's guide is up to date",
         generated(tree, GUIDE, &guide, files),
     ));
+    if let Some(page) = domain::guide::layers_page_of(declared) {
+        found.extend(under(
+            "Rotproof's page on the layers is up to date",
+            generated(tree, domain::guide::LAYERS, &page, files),
+        ));
+    }
     found.extend(under(
         "Rotproof's page on running it is up to date",
         generated(tree, RUNNING_PATH, RUNNING, files),

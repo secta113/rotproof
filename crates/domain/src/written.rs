@@ -21,7 +21,7 @@ use crate::approvals::APPROVALS;
 use crate::baseline::BASELINE;
 use crate::bundle::{KNOWLEDGE, in_docs, in_knowledge, log_path};
 use crate::declaration::DECLARATION;
-use crate::guide::GUIDE;
+use crate::guide::{GUIDE, LAYERS};
 use crate::paths::within;
 use crate::readers::FILE as READERS;
 use crate::running::PATH as RUNNING;
@@ -75,6 +75,7 @@ pub fn places() -> Vec<(String, &'static [By])> {
         (BASELINE.to_string(), &[By::Baseline]),
         (SETTINGS.to_string(), &[By::Init]),
         (GUIDE.to_string(), MADE),
+        (LAYERS.to_string(), MADE),
         (RUNNING.to_string(), MADE),
         (READERS.to_string(), &[By::Init, By::Create, By::Index]),
         (log_path(), &[By::Init, By::Create, By::Log]),

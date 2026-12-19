@@ -162,10 +162,12 @@ enum Command {
     ///
     /// Prints the guide of the stack and the UI the project declares (of all its parts, when it declares some), or of
     /// the stack named with --stack, which needs no project: the layers of the stack with where each lives and what it
-    /// may import, the rules of the records and where the page on running Rotproof is. The same text `rotproof create`
-    /// writes to .rotproof/AGENTS.md. With --stack, --ui-design picks the UI, as for `rotproof init` (with python and
-    /// typescript, atomic or none; the layers of the fullest UI the stack offers without it). Exits 2 for an unknown
-    /// stack or UI, or when no stack is named and the declaration cannot be read.
+    /// may import, each rule of the layers in one sentence, the rules of the records and where the pages on the layers
+    /// and on running Rotproof are. The same text `rotproof create` writes to .rotproof/AGENTS.md (with --stack, for a
+    /// project that declares no unit). With --stack, --ui-design picks the UI, as for `rotproof init` (with python and
+    /// typescript, atomic or none; the layers of the fullest UI the stack offers without it). With --layers, prints
+    /// the page on the layers instead, each rule in full, the text of .rotproof/layers.md. Exits 2 for an unknown stack
+    /// or UI, when no stack is named and the declaration cannot be read, or with --layers for a stack of no layers.
     Guide {
         /// python, typescript, rust, or none (records only). Without it, the stack in .config/rotproof.toml
         #[arg(long)]
@@ -179,6 +181,10 @@ enum Command {
             requires = "stack"
         )]
         ui: Option<String>,
+        /// Print the page on the layers instead, the text of .rotproof/layers.md: each rule of the layers in full,
+        /// of which the guide says the first sentence
+        #[arg(long)]
+        layers: bool,
     },
     /// Keep a forbidden import for a reason (--reason), or remove the approvals that match nothing (--prune)
     ///
@@ -376,8 +382,8 @@ pub fn run(commands: &dyn Commands) -> ExitCode {
         Command::Create { yes, install } => create(commands, &names, root, yes, install.as_deref()),
         Command::Check => check(commands, &names, root).map(|all| kept = all),
         Command::Sizes => measured(commands, &names, root),
-        Command::Guide { stack, ui } => commands
-            .guide(root, stack.as_deref(), ui.as_deref())
+        Command::Guide { stack, ui, layers } => commands
+            .guide(root, stack.as_deref(), ui.as_deref(), layers)
             .map(|text| out::text(format_args!("{text}"))),
         Command::Index => index(commands, root),
         Command::Approve {
