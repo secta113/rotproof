@@ -425,8 +425,15 @@ pub trait Commands {
     /// How many lines of code each layer, level and unit holds, and the files with the most. Empty for a repository of
     /// records only.
     fn sizes(&self, root: &Path) -> Result<Sizes, String>;
-    /// The guide of `stack`, with the layers of `ui` when it is named too, or of the stack the project declares.
-    fn guide(&self, root: &Path, stack: Option<&str>, ui: Option<&str>) -> Result<String, String>;
+    /// The guide of `stack`, with the layers of `ui` when it is named too, or of the stack the project declares; the
+    /// page on the layers in its place when `layers`.
+    fn guide(
+        &self,
+        root: &Path,
+        stack: Option<&str>,
+        ui: Option<&str>,
+        layers: bool,
+    ) -> Result<String, String>;
     /// Write every index file, and find the items to measure again now.
     fn index(&self, root: &Path) -> Result<Indexed, String>;
     /// The findings an approval of `import` by `file` would keep, as `rotproof check` says them. `Err` when the import

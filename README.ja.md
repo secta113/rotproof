@@ -2,7 +2,7 @@
 
 [English](https://github.com/secta113/rotproof/blob/main/README.md) | 日本語
 
-<!-- Translated from README.md at 0283b969. `cargo xtask ci` fails when README.md is another text: bring this file to
+<!-- Translated from README.md at 832ddfae. `cargo xtask ci` fails when README.md is another text: bring this file to
 it, then write the hash the failure names here. -->
 
 Rotproof は、LLM と人がコードを変えていくあいだにプロジェクトの構造がずれて腐っていくのを防ぎます。言語のランタイムを
@@ -56,8 +56,9 @@ Rotproof は、LLM と人がコードを変えていくあいだにプロジェ�
 - **バイナリしか持たないエージェントも、迷いません。** `rotproof --help` が始める順番を示します。規則はプロジェクトの
   スタックに合わせて `.rotproof/AGENTS.md` に書かれます。エージェントにそれを読ませるかは、あなたが決めます。
   `rotproof create` が問いを出し、エージェントが最初に読むファイルに足す 1 行を示します。足すか断るまで
-  `rotproof check` は失敗します。Rotproof の上げ方と、コマンドをいつ走らせるかは `.rotproof/running.md` にあり、
-  ガイドがそれを名指します。
+  `rotproof check` は失敗します。エージェントは毎回のセッションでガイドを読むので、ガイドは短くしてあります。層の
+  規則はガイドでは 1 文ずつで、全文は `.rotproof/layers.md` にあります。Rotproof の上げ方と、コマンドをいつ走らせ
+  るかは `.rotproof/running.md` にあります。どちらもガイドが名指します。
 - **規則は、固定した版のものです。** プロジェクトは Rotproof の版を 1 つ、厳密に固定します。規則が変わるのは、
   プロジェクト自身のコミットの中だけです（「互換性」を参照）。
 

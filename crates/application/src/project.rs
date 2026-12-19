@@ -6,7 +6,7 @@
 use crate::declaration::parsed;
 use crate::tree::{exactly, read_exact, read_text};
 use domain::declaration::{DECLARATION, Declared, unreadable};
-use domain::guide::{guide_named, guide_of};
+use domain::guide::{guide_named, guide_of, layers_page_named, layers_page_of};
 use domain::layers::known_stacks;
 use domain::pointer;
 use domain::project::stale_map;
@@ -15,17 +15,26 @@ use protocol::outbound::Tree;
 /// The guide `rotproof guide` prints: for `stack` when it is named, with the layers of `ui` when that is named too,
 /// otherwise for the stack and the UI the project in `tree` declares, which is the text `rotproof create` writes for
 /// it (a declaration with no `ui`, written before there was one, has the fullest the stack offers; one with parts, the
-/// guide written for all of them). `Err` when the stack is unknown, the UI is one `rotproof init` would refuse for it,
-/// or no stack is named and the declaration cannot be read.
-pub fn guide_for(tree: &dyn Tree, stack: Option<&str>, ui: Option<&str>) -> Result<String, String> {
-    let (stack, ui) = match stack {
-        Some(stack) => (stack.to_string(), ui.map(str::to_string)),
+/// guide written for all of them). When `layers`, the page on the layers in its place, which `rotproof create` writes
+/// beside the guide. `Err` when the stack is unknown, the UI is one `rotproof init` would refuse for it, no stack is
+/// named and the declaration cannot be read, or the page is asked of a stack that has no layers.
+pub fn guide_for(
+    tree: &dyn Tree,
+    stack: Option<&str>,
+    ui: Option<&str>,
+    layers: bool,
+) -> Result<String, String> {
+    // Whether the project declares units: a stack named is a project's that declares none, as `rotproof init` writes it
+    let (stack, ui, units) = match stack {
+        Some(stack) => (stack.to_string(), ui.map(str::to_string), false),
         None => {
             let stacks = known_stacks().join(", ");
             match parsed(tree).map_err(|e| e.to_string())? {
                 // A project that declares parts has the guide `rotproof create` writes for all of them
                 Some(Ok(declaration)) if !declaration.parts.is_empty() => {
                     return match Declared::new(declaration) {
+                        Ok(declared) if layers => layers_page_of(&declared)
+                            .ok_or_else(|| "the parts have no layers".to_string()),
                         Ok(declared) => Ok(guide_of(&declared)),
                         Err(found) => Err(format!(
                             "{}; or name a stack with --stack ({stacks})",
@@ -33,7 +42,11 @@ pub fn guide_for(tree: &dyn Tree, stack: Option<&str>, ui: Option<&str>) -> Resu
                         )),
                     };
                 }
-                Some(Ok(declaration)) => (declaration.stack, declaration.ui),
+                Some(Ok(declaration)) => (
+                    declaration.stack,
+                    declaration.ui,
+                    !declaration.units.is_empty(),
+                ),
                 None => {
                     return Err(format!(
                         "no {DECLARATION} here: name a stack with --stack ({stacks})"
@@ -48,7 +61,11 @@ pub fn guide_for(tree: &dyn Tree, stack: Option<&str>, ui: Option<&str>) -> Resu
             }
         }
     };
-    guide_named(&stack, ui.as_deref())
+    if layers {
+        layers_page_named(&stack, ui.as_deref())
+    } else {
+        guide_named(&stack, ui.as_deref(), units)
+    }
 }
 
 /// Where the project's own map is, from the root

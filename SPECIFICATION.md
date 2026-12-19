@@ -50,6 +50,7 @@ rotproof --root <repository> log --title <task> [--issue <owner/repo#n>] --probl
 rotproof guide                       # print the guide `rotproof create` writes for the stack and the UI the declaration has (for its parts, if it declares some)
 rotproof guide --stack python        # print the rules Rotproof keeps for a stack, with or without a project
 rotproof guide --stack typescript --ui-design none  # the same for the layers of that UI (the values of init's --ui-design), with no project
+rotproof guide --layers              # print the page on the layers instead, `.rotproof/layers.md`, with or without --stack
 ```
 
 `--root` defaults to the current directory. The declaration is read from `<repository>/.config/rotproof.toml`, and the
@@ -119,8 +120,8 @@ names the rest of the starter (`App.tsx`, the styles, `assets/`) as code outside
 
 Run `rotproof create` when a project starts, and again after you change `.config/rotproof.toml` on purpose. It makes
 only what is missing: a layer that is neither present nor declared absent, the project's files when they do not exist
-(below), `docs/knowledge/`, and the files Rotproof generates (`.rotproof/AGENTS.md`, `.rotproof/running.md`,
-`.rotproof/readers.md` when a unit
+(below), `docs/knowledge/`, and the files Rotproof generates (`.rotproof/AGENTS.md`, `.rotproof/layers.md` when the
+stack has layers, `.rotproof/running.md`, `.rotproof/readers.md` when a unit
 is shared, and the index files and the knowledge rules in `docs/`), so a new project passes its first check once a
 person has done what `create` prints as left: answered whether its agent reads the guide (below) and, in a Python
 project, committed a lock file, which a tool makes. It never
@@ -192,7 +193,7 @@ that has a declaration:
   or not an update applies, so every upgrade runs `rotproof init` once.
 - **`rotproof init` applies every update between `files` and the running version,** except those `declined` lists,
   does what `rotproof create` does after an upgrade without making a layer (the fields the declaration lacks,
-  `.rotproof/AGENTS.md`, `.rotproof/running.md`, `.rotproof/readers.md` when a unit is shared, the
+  `.rotproof/AGENTS.md`, `.rotproof/layers.md`, `.rotproof/running.md`, `.rotproof/readers.md` when a unit is shared, the
   generated files in `docs/`, and
   `docs/knowledge/`, the log and the project's files where they are missing), and sets `files` to the running version, adding `declined = []` when the declaration lacks it; it
   names every field it adds to the declaration, as `rotproof create` does. A project that declares parts is upgraded
@@ -296,12 +297,26 @@ the rule the last one takes out. A declaration that still names one of them in `
 check` as naming no update: take the name out. `rotproof create` writes no `.claude/settings.json` any more.
 
 Among the files Rotproof generates is `.rotproof/AGENTS.md`: the rules Rotproof keeps, written for the project's
-stack (for a project that declares parts of several stacks, a section of the layers for each: see "Parts"). It lists the layers with where each lives and what it may import (from `layers/table.toml`), gives the rules of
-units, and gives the rules of the records, starting with reading the knowledge index before work, and where open work
-is kept (an issue); the rules every session needs are in it. For how to run Rotproof it says one thing, to read
-`.rotproof/running.md`. It names
+stack (for a project that declares parts of several stacks, a section of the layers for each: see "Parts"). An agent
+loads it into every session, so it holds what every session needs and no more. It lists the layers with where each
+lives and what it may import (from `layers/table.toml`), says each rule of the layers in its first sentence alone,
+the sentence in bold, and says to read `.rotproof/layers.md` for the rest; it says the rules of units only to a project
+that declares `[[unit]]` (in a project of parts, in the section of a stack one of whose parts declares
+`[[part.unit]]`), so declaring the first unit rewrites it. It gives the rules of the records, starting with reading the
+knowledge index before work, and where open work is kept (an issue). For how to run Rotproof it says one thing, to
+read `.rotproof/running.md`. It names
 the Rotproof version that wrote it, so after an upgrade `rotproof check` fails until `rotproof init` (or
 `rotproof create`) has rewritten it. Edited by hand, it fails too: a project's own rules go in its own `AGENTS.md`.
+Its size is bounded by Rotproof's own tests: 12 KiB for a project of one stack, with every UI and with units or none,
+and 5 KiB for its section on the layers of one stack, which bounds the guide of a project of parts.
+
+`.rotproof/layers.md` is generated beside it for a project that has layers: each rule of the layers in full, of which
+the guide says the first sentence, cut from this text so that the two cannot differ: what each rule allows, how to fix
+a finding, and what is the person's decision, with the rules of units whether the project declares any or not. An
+agent reads it when it changes the layers or a check fails on one of their rules. It names the version that wrote it
+and fails `rotproof check` when missing, out of date or edited, as the guide does, and `rotproof guide --layers`
+prints it. Rotproof's tests bound it at 38 KiB, `.rotproof/running.md` at 12 KiB and `docs/knowledge/rules.md` at
+9.5 KiB, a little over their size when the bounds were set, to stop them growing.
 
 `.rotproof/running.md` is generated too, the same text whatever the stack. It holds what an agent needs only when it
 upgrades Rotproof or runs a command: when to run each command, and how to upgrade (in a commit of its own,
@@ -1565,8 +1580,8 @@ says. The `[[part]]` tables come last in the file, as `[[unit]]` tables do: a ke
   - the approvals file and the baseline: each is one file, and an entry names a file and an import, so it is matched
     against what every part found together; a finding it makes is about the file, and `approved_max` counts its
     entries;
-  - `.rotproof/AGENTS.md` (the guide), `.rotproof/running.md` and the question whether the agent reads the guide. The
-    guide is the one text for the stacks of the parts, below;
+  - `.rotproof/AGENTS.md` (the guide), `.rotproof/layers.md`, `.rotproof/running.md` and the question whether the
+    agent reads the guide. The guide and the page on the layers are each one text for the stacks of the parts, below;
   - the list of who reads the shared units, `.rotproof/readers.md`, from the units of every part;
   - the pin of Rotproof in `.github/workflows/ci.yml`, read whenever the workflow is there, as in every project; the
     pin in a part's manifest is the part's.
@@ -1655,7 +1670,8 @@ says. The `[[part]]` tables come last in the file, as `[[unit]]` tables do: a ke
   header names the stacks (`stack "python"`, or `stacks "rust" and "typescript"`), the sections are
   `## The layers of the rust parts` and the like (parts of one stack have the one section), and `rotproof check`
   compares the file with that text. `rotproof guide` without `--stack` prints it for a project that declares parts. A
-  project that declares no part has the guide of its stack, which says nothing of parts.
+  project that declares no part has the guide of its stack, which says nothing of parts. `.rotproof/layers.md` is put
+  together the same way, each section in full, and `rotproof guide --layers` prints it.
 - **`.gitignore` is the lines of the file of each stack the parts use,** each line once, in the order of the parts and of
   the lines (`target/`, `.env`, `node_modules/` and `dist/` for a Rust part and a TypeScript part); for parts of one
   stack it is the file of the stack. Written once, as the project's files are.
@@ -2536,6 +2552,8 @@ entry can be told, is one.
   Rotproof (see "Upgrading Rotproof"), so it fails after an upgrade until `rotproof init` has run, and when edited by
   hand. The finding names the command that applies: `rotproof create` when `files` names the running version (the
   guide changed under it, as in a development build, or by hand), `rotproof init` otherwise.
+- **`.rotproof/layers.md` is up to date,** in a project that has layers: it equals what `rotproof create` writes, and
+  fails when missing or edited, with the command that applies as for the guide.
 - **`.rotproof/running.md` is up to date:** it equals what `rotproof create` writes, and fails when missing or edited,
   with the command that applies as for the guide.
 - **The project answered whether its agent reads the guide:** the root's `AGENTS.md` or `CLAUDE.md` names

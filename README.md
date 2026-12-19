@@ -53,8 +53,9 @@ If LLM agents write the code of a repository, these are the things nobody has to
 - **An agent that has only the binary finds its way.** `rotproof --help` gives the order to start in, and the rules
   are written for the project's stack in `.rotproof/AGENTS.md`. Whether the agent reads them is yours to decide:
   `rotproof create` asks, gives the one line to add to the file the agent reads first, and `rotproof check` fails until
-  you add it or decline it. How to upgrade Rotproof and when to run each command is in `.rotproof/running.md`, which
-  the guide names.
+  you add it or decline it. The guide is short, since the agent reads it in every session: each rule of the layers
+  is said there in one sentence, and in full in `.rotproof/layers.md`. How to upgrade Rotproof and when to run each
+  command is in `.rotproof/running.md`. The guide names both.
 - **The rules are the ones you pinned.** A project pins one exact version of Rotproof, so the rules change only in a
   commit of the project's own (see "Compatibility").
 

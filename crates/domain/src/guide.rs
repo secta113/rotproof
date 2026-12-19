@@ -1,8 +1,14 @@
 //! Rotproof's guide, `.rotproof/AGENTS.md`, which every `rotproof create` rewrites and `rotproof check` compares, as it
-//! does the generated files in `docs/`. It says the rules Rotproof keeps in the project's stack: the layers (their
-//! table is written from `layers/table.toml`, so the two cannot disagree) and the records, which every session needs,
-//! and where the page is that says how to run Rotproof (`running.rs`). It names the version that wrote it, so an
-//! upgrade fails `rotproof check` until `rotproof init` has run.
+//! does the generated files in `docs/`, and the page beside it that says the rules of the layers in full,
+//! `.rotproof/layers.md`. The guide says the rules Rotproof keeps in the project's stack: the layers (their table is
+//! written from `layers/table.toml`, so the two cannot disagree) and the records, which every session needs, and where
+//! the page is that says how to run Rotproof (`running.rs`). It names the version that wrote it, so an upgrade fails
+//! `rotproof check` until `rotproof init` has run.
+//!
+//! An agent loads the guide into every session, so the guide says each rule of the layers in its first sentence alone,
+//! the sentence in bold, and the page says it in full, read when the agent changes the layers or a check fails on one.
+//! The guide's section is cut from the page's text, never written apart, so the two cannot say different things. The
+//! rules of the units are said in the guide only to a project that declares `[[unit]]`, and on the page to every one.
 //!
 //! The texts are in `project/rotproof/`, built into the binary. A rule that says something of its own in the section on
 //! the layers keeps its text beside it, and gives it for a language (`environment::guide`, `suppressions::guide`): this
@@ -18,7 +24,13 @@ use crate::version::VERSION;
 /// Rotproof's guide, from the root
 pub const GUIDE: &str = ".rotproof/AGENTS.md";
 
+/// The page that says the rules of the layers in full, from the root
+pub const LAYERS: &str = ".rotproof/layers.md";
+
 const GUIDE_TEXT: &str = include_str!("../../../project/rotproof/AGENTS.md.in");
+const LAYERS_PAGE_TEXT: &str = include_str!("../../../project/rotproof/layers-page.md.in");
+/// What the guide says of the page, after the first heading of its section on the layers
+const LAYERS_POINTER: &str = include_str!("../../../project/rotproof/layers-pointer.md.in");
 const LAYERS_TEXT: &str = include_str!("../../../project/rotproof/layers.md.in");
 const UNITS_TEXT: &str = include_str!("../../../project/rotproof/units.md.in");
 /// What a project that declares parts is told once, before the section of each stack
@@ -31,8 +43,25 @@ const DIRECTION_IMPORTS: &str = include_str!("../../../project/rotproof/directio
 const DIRECTION_CARGO: &str = include_str!("../../../project/rotproof/direction-cargo.md.in");
 
 /// The guide for the stack named `stack`, with the layers of the UI `ui` when it is named, and of the fullest one the
-/// stack offers when it is not. `Err` when the stack is unknown, or the UI is one `rotproof init` would refuse for it.
-pub fn guide_named(stack: &str, ui: Option<&str>) -> Result<String, String> {
+/// stack offers when it is not, as `rotproof create` writes it for a project that declares units when `units` and for
+/// one that declares none when not. `Err` when the stack is unknown, or the UI is one `rotproof init` would refuse for
+/// it.
+pub fn guide_named(stack: &str, ui: Option<&str>, units: bool) -> Result<String, String> {
+    let layout = named_layout(stack, ui)?;
+    Ok(guide(stack, layout.as_ref(), units))
+}
+
+/// The page on the layers for the stack named `stack`, with the layers of the UI `ui` as [`guide_named`] has them.
+/// `Err` where [`guide_named`] has one, and for a stack of no layers.
+pub fn layers_page_named(stack: &str, ui: Option<&str>) -> Result<String, String> {
+    named_layout(stack, ui)?
+        .map(|layout| layers_page(stack, &layout))
+        .ok_or_else(|| format!("stack \"{stack}\" has no layers, so no page on them"))
+}
+
+/// The layout of the stack named `stack` with the UI `ui`, or with the fullest the stack offers; `None` for a
+/// repository of records only. `Err` when the stack is unknown, or the UI is one `rotproof init` would refuse for it.
+fn named_layout(stack: &str, ui: Option<&str>) -> Result<Option<Layout>, String> {
     if !known_stacks().contains(&stack) {
         return Err(format!(
             "unknown stack {stack:?} (known: {})",
@@ -44,11 +73,44 @@ pub fn guide_named(stack: &str, ui: Option<&str>) -> Result<String, String> {
         None => fullest_ui(stack),
     };
     if stack == RECORDS_ONLY {
-        return Ok(guide(stack, None));
+        return Ok(None);
     }
     // The stack is known, and the UI is one it offers: chosen_ui or fullest_ui gave it
     let layout = layout(stack, &ui).expect("a known stack has a layout for a UI it offers");
-    Ok(guide(stack, Some(&layout)))
+    Ok(Some(layout))
+}
+
+/// A stack the code of a project is in: its name, the layout of its first part (of the project, when it declares no
+/// part), and whether a part of it (the project) declares units.
+struct Stack<'a> {
+    name: &'a str,
+    layout: Layout,
+    units: bool,
+}
+
+/// The stacks of the project `declared` that has layers, in the order of its parts; `None` for a project of no part.
+fn stacks_of(declared: &Declared) -> Option<Vec<Stack<'_>>> {
+    if !declared.is_parted() {
+        return None;
+    }
+    let mut stacks: Vec<Stack> = Vec::new();
+    for view in declared.views() {
+        let name = view.declaration.stack.as_str();
+        let units = !view.declaration.units.is_empty();
+        if let Some(seen) = stacks.iter_mut().find(|seen| seen.name == name) {
+            seen.units |= units;
+            continue;
+        }
+        let ui = view.declaration.ui.as_deref().unwrap_or(NO_UI);
+        if let Some(layout) = layout(name, ui) {
+            stacks.push(Stack {
+                name,
+                layout,
+                units,
+            });
+        }
+    }
+    Some(stacks)
 }
 
 /// The guide of the project `declared`, which is the text `rotproof create` writes and `rotproof check` compares: the
@@ -57,52 +119,84 @@ pub fn guide_named(stack: &str, ui: Option<&str>) -> Result<String, String> {
 /// are told what a part is as parts of several are, with one section. The layers of a stack are those of the first part
 /// of it, with the UI that part declares.
 pub fn guide_of(declared: &Declared) -> String {
-    if !declared.is_parted() {
-        return guide(&declared.declaration.stack, declared.layout.as_ref());
-    }
-    let mut stacks: Vec<(&str, Layout)> = Vec::new();
-    for view in declared.views() {
-        let stack = view.declaration.stack.as_str();
-        let ui = view.declaration.ui.as_deref().unwrap_or(NO_UI);
-        if let Some(layout) = layout(stack, ui)
-            && !stacks.iter().any(|(seen, _)| *seen == stack)
-        {
-            stacks.push((stack, layout));
+    match stacks_of(declared) {
+        None => guide(
+            &declared.declaration.stack,
+            declared.layout.as_ref(),
+            !declared.declaration.units.is_empty(),
+        ),
+        Some(stacks) => {
+            let full = parted_layers(&stacks, |stack| stack.units);
+            filled(GUIDE_TEXT, &said_stacks(&stacks))
+                .replace("{kept}", KEPT)
+                .replace("{layers}", &headlines(&full))
         }
     }
-    parted_guide(&stacks)
 }
 
-/// The guide of a project that declares parts of the stacks `stacks` (one or more), each with the layout of its first
-/// part.
-fn parted_guide(stacks: &[(&str, Layout)]) -> String {
+/// The page on the layers of the project `declared`, which `rotproof create` writes beside the guide and `rotproof
+/// check` compares; `None` for a repository of records only, which has no layers.
+pub fn layers_page_of(declared: &Declared) -> Option<String> {
+    match stacks_of(declared) {
+        None => declared
+            .layout
+            .as_ref()
+            .map(|layout| layers_page(&declared.declaration.stack, layout)),
+        Some(stacks) => Some(
+            filled(LAYERS_PAGE_TEXT, &said_stacks(&stacks))
+                .replace("{layers}", &parted_layers(&stacks, |_| true)),
+        ),
+    }
+}
+
+/// The page on the layers of a project of `stack`, whose layout is `layout`.
+pub fn layers_page(stack: &str, layout: &Layout) -> String {
+    filled(LAYERS_PAGE_TEXT, &format!("stack \"{stack}\""))
+        .replace("{layers}", &layers_section(layout, "", true))
+}
+
+/// `text` with the version and the stacks `said` filled in.
+fn filled(text: &str, said: &str) -> String {
+    text.replace("{version}", VERSION).replace("{stacks}", said)
+}
+
+/// The stacks of the parts, as the first line of the guide names them.
+fn said_stacks(stacks: &[Stack]) -> String {
     let names: Vec<String> = stacks
         .iter()
-        .map(|(stack, _)| format!("\"{stack}\""))
+        .map(|stack| format!("\"{}\"", stack.name))
         .collect();
-    let said = match names.split_last() {
+    match names.split_last() {
         Some((last, first)) if !first.is_empty() => {
             format!("stacks {} and {last}", first.join(", "))
         }
         _ => format!("stack {}", names.join(", ")),
-    };
+    }
+}
+
+/// What is said of the layers of a project that declares parts of the stacks `stacks` (one or more): what a part is,
+/// then one section for each stack, with the rules of the units where `units` says so.
+fn parted_layers(stacks: &[Stack], units: impl Fn(&Stack) -> bool) -> String {
     let sections: String = stacks
         .iter()
-        .map(|(stack, layout)| layers_section(layout, &format!(" of the {stack} parts")))
+        .map(|stack| {
+            layers_section(
+                &stack.layout,
+                &format!(" of the {} parts", stack.name),
+                units(stack),
+            )
+        })
         .collect();
-    GUIDE_TEXT
-        .replace("{version}", VERSION)
-        .replace("{stacks}", &said)
-        .replace("{kept}", KEPT)
-        .replace("{layers}", &format!("{PARTS_TEXT}{sections}"))
+    format!("{PARTS_TEXT}{sections}")
 }
 
 /// What the guide of a project with layers says it keeps.
 const KEPT: &str = "Rotproof keeps two things in this project: the layers (where code lives and what it may import) and the\n\
                     records in `docs/`.";
 
-/// The guide for a project of `stack`, whose layout is `layout` (`None` for a repository of records only).
-pub fn guide(stack: &str, layout: Option<&Layout>) -> String {
+/// The guide for a project of `stack`, whose layout is `layout` (`None` for a repository of records only), with the
+/// rules of the units when `units`.
+pub fn guide(stack: &str, layout: Option<&Layout>, units: bool) -> String {
     let (kept, layers) = match layout {
         None => (
             format!(
@@ -110,19 +204,65 @@ pub fn guide(stack: &str, layout: Option<&Layout>) -> String {
             ),
             String::new(),
         ),
-        Some(layout) => (KEPT.to_string(), layers_section(layout, "")),
+        Some(layout) => (
+            KEPT.to_string(),
+            headlines(&layers_section(layout, "", units)),
+        ),
     };
-    GUIDE_TEXT
-        .replace("{version}", VERSION)
-        .replace("{stacks}", &format!("stack \"{stack}\""))
+    filled(GUIDE_TEXT, &format!("stack \"{stack}\""))
         .replace("{kept}", &kept)
         .replace("{layers}", &layers)
 }
 
+/// The guide's text of the layers `full`, which the page says in full: its headings and tables as they are, and of each
+/// rule, a list item that starts with a sentence in bold, that sentence alone; after the first heading, where the rest
+/// is. `full` holds nothing else at the top level, as the texts in `project/rotproof/` are written; what is indented
+/// under an item is the item's.
+fn headlines(full: &str) -> String {
+    let mut text = String::new();
+    let mut pointed = false;
+    let mut lines = full.lines();
+    while let Some(line) = lines.next() {
+        if line.starts_with('#') {
+            text.push_str(&format!("\n{line}\n\n"));
+            if !pointed {
+                text.push_str(LAYERS_POINTER);
+                text.push('\n');
+                pointed = true;
+            }
+        } else if line.starts_with('|') {
+            if !text.ends_with("|\n") && !text.ends_with("\n\n") {
+                text.push('\n');
+            }
+            text.push_str(&format!("{line}\n"));
+        } else if let Some(rest) = line.strip_prefix("- **") {
+            if text.ends_with("|\n") {
+                text.push('\n');
+            }
+            // The sentence in bold may run over the lines that follow
+            let mut item = String::from("- **");
+            let mut rest = rest.to_string();
+            loop {
+                if let Some(end) = rest.find("**") {
+                    item.push_str(&rest[..end + 2]);
+                    break;
+                }
+                item.push_str(&rest);
+                match lines.next() {
+                    Some(next) => rest = format!("\n{next}"),
+                    None => break,
+                }
+            }
+            text.push_str(&format!("{item}\n"));
+        }
+    }
+    text
+}
+
 /// The section on the layers: the rules, the table of where each layer lives in this stack and what it may import, and
-/// what each rule of the code says in this stack's language. `which` says whose it is in the heading, for the guide
-/// that holds one section for each stack.
-fn layers_section(layout: &Layout, which: &str) -> String {
+/// what each rule of the code says in this stack's language, with the rules of the units when `with_units`. `which`
+/// says whose it is in the heading, for the guide that holds one section for each stack.
+fn layers_section(layout: &Layout, which: &str, with_units: bool) -> String {
     let direction = match layout.language {
         Language::Python | Language::TypeScript => DIRECTION_IMPORTS,
         Language::Rust => DIRECTION_CARGO,
@@ -137,10 +277,15 @@ fn layers_section(layout: &Layout, which: &str) -> String {
         crate::dependencies::guide(layout.language).to_string(),
     ]
     .concat();
+    let units = if with_units {
+        units(layout)
+    } else {
+        String::new()
+    };
     LAYERS_TEXT
         .replace("{which}", which)
         .replace("{direction}\n", direction)
-        .replace("{units}", &units(layout))
+        .replace("{units}", &units)
         .replace("{rules}", &rules)
         .replace("{not_layers}", &not_layers(layout))
         .replace("{table}", &rows(layout))
@@ -328,13 +473,16 @@ mod tests {
         let mut guides: Vec<String> = STACKS
             .iter()
             .flat_map(|(stack, _)| {
-                uis(stack)
-                    .unwrap()
-                    .into_iter()
-                    .map(move |ui| guide(stack, layout(stack, &ui).as_ref()))
+                uis(stack).unwrap().into_iter().flat_map(move |ui| {
+                    let layout = layout(stack, &ui).unwrap();
+                    [
+                        guide(stack, Some(&layout), true),
+                        layers_page(stack, &layout),
+                    ]
+                })
             })
             .collect();
-        guides.push(guide(RECORDS_ONLY, None));
+        guides.push(guide(RECORDS_ONLY, None, false));
         for text in &guides {
             for placeholder in [
                 "{version}",
@@ -367,25 +515,37 @@ mod tests {
     #[test]
     fn a_named_stack_gets_the_guide_of_the_ui_named_or_of_the_fullest_and_the_ui_is_judged_as_init_does()
      {
-        let of = |ui: &str| guide("typescript", layout("typescript", ui).as_ref());
-        assert_eq!(guide_named("typescript", Some("none")), Ok(of("none")));
-        assert_eq!(guide_named("typescript", Some("atomic")), Ok(of("atomic")));
-        assert_eq!(guide_named("typescript", None), Ok(of("atomic")));
+        let of = |ui: &str| guide("typescript", layout("typescript", ui).as_ref(), false);
+        assert_eq!(
+            guide_named("typescript", Some("none"), false),
+            Ok(of("none"))
+        );
+        assert_eq!(
+            guide_named("typescript", Some("atomic"), false),
+            Ok(of("atomic"))
+        );
+        assert_eq!(guide_named("typescript", None, false), Ok(of("atomic")));
         assert_ne!(of("none"), of("atomic"));
-        assert_eq!(guide_named("rust", Some("none")), guide_named("rust", None));
-        assert_eq!(guide_named("none", None), Ok(guide(RECORDS_ONLY, None)));
+        assert_eq!(
+            guide_named("rust", Some("none"), false),
+            guide_named("rust", None, false)
+        );
+        assert_eq!(
+            guide_named("none", None, false),
+            Ok(guide(RECORDS_ONLY, None, false))
+        );
         // The checks of `rotproof init --ui-design`, in its words
         for (stack, ui) in [("typescript", "x"), ("python", ""), ("rust", "atomic")] {
-            let said = guide_named(stack, Some(ui)).unwrap_err();
+            let said = guide_named(stack, Some(ui), false).unwrap_err();
             assert!(said.starts_with("unknown UI"), "{stack} {ui}: {said}");
         }
         assert!(
-            guide_named("none", Some("none"))
+            guide_named("none", Some("none"), false)
                 .unwrap_err()
                 .contains("has no layers")
         );
         assert!(
-            guide_named("cobol", Some("none"))
+            guide_named("cobol", Some("none"), false)
                 .unwrap_err()
                 .starts_with("unknown stack")
         );
@@ -393,7 +553,7 @@ mod tests {
 
     #[test]
     fn each_rule_of_the_code_is_said_in_the_language_of_the_stack() {
-        let text = |stack: &str| guide(stack, layout(stack, NO_UI).as_ref());
+        let text = |stack: &str| layers_page(stack, &layout(stack, NO_UI).unwrap());
         let (python, typescript, rust) = (text("python"), text("typescript"), text("rust"));
         assert!(python.contains("`os.environ`") && python.contains("# type: ignore"));
         assert!(typescript.contains("`process.env`") && typescript.contains("@ts-ignore"));
@@ -404,12 +564,25 @@ mod tests {
     #[test]
     fn the_guide_says_where_a_view_is_not_allowed_only_in_the_stack_that_checks_it() {
         let said = "`presentation` holds no view, and `rotproof check` fails on a `.tsx` or `.jsx` file there";
-        let ts = |ui: &str| guide("typescript", layout("typescript", ui).as_ref());
+        let ts = |ui: &str| layers_page("typescript", &layout("typescript", ui).unwrap());
         assert!(ts("atomic").contains(said));
         assert!(ts("atomic").contains("move the component into src/ui"));
         assert!(!ts(NO_UI).contains("holds no view"));
-        assert!(!guide("python", layout("python", "atomic").as_ref()).contains("holds no view"));
-        assert!(!guide("rust", layout("rust", NO_UI).as_ref()).contains("holds no view"));
+        assert!(
+            !layers_page("python", &layout("python", "atomic").unwrap()).contains("holds no view")
+        );
+        assert!(!layers_page("rust", &layout("rust", NO_UI).unwrap()).contains("holds no view"));
+        // The guide says the sentence in bold, and not how to fix a finding
+        assert!(
+            guide_named("typescript", None, false)
+                .unwrap()
+                .contains(said)
+        );
+        assert!(
+            !guide_named("typescript", None, false)
+                .unwrap()
+                .contains("move the component")
+        );
     }
 
     #[test]
@@ -421,11 +594,19 @@ mod tests {
             ("typescript", "the type `any`"),
             ("rust", "`std::any::Any`"),
         ] {
-            let text = guide_named(stack, None).unwrap();
-            assert!(text.contains(said) && text.contains(counts), "{stack}");
+            let page = layers_page(stack, &layout(stack, &fullest_ui(stack)).unwrap());
+            assert!(page.contains(said) && page.contains(counts), "{stack}");
+            assert!(
+                guide_named(stack, None, false).unwrap().contains(said),
+                "{stack}"
+            );
         }
         // A repository of records only has no layer to judge
-        assert!(!guide_named("none", None).unwrap().contains("raw type"));
+        assert!(
+            !guide_named("none", None, false)
+                .unwrap()
+                .contains("raw type")
+        );
     }
 
     #[test]
@@ -437,15 +618,17 @@ mod tests {
                 .map(move |ui| (*stack, layout(stack, &ui).unwrap()))
         });
         for (stack, layout) in every {
-            let text = guide(stack, Some(&layout));
+            let text = guide(stack, Some(&layout), false);
+            let page = layers_page(stack, &layout);
             let places = layout.places(&table());
             assert!(!places.is_empty());
             for place in places {
                 let row = format!("| `{}` | `{}/` |", place.name, place.path);
                 assert!(text.contains(&row), "{stack}: no row {row}");
+                assert!(page.contains(&row), "{stack}: no row {row} on the page");
             }
             assert_eq!(
-                text.contains("atomic design"),
+                page.contains("atomic design"),
                 !layout.leaves_out("ui"),
                 "{stack}: the rule on ui goes with the layer"
             );
@@ -471,14 +654,16 @@ mod tests {
             ("typescript", "atomic"),
             ("rust", "none"),
         ] {
-            let of_stack = guide(stack, layout(stack, ui).as_ref());
+            let of_stack = layers_page(stack, &layout(stack, ui).unwrap());
             let section = format!("## The layers of the {stack} parts");
             for parts in [
                 vec![(".", stack, ui)],
                 vec![("apps/a", stack, ui)],
                 vec![("a", stack, ui), ("b", stack, ui)],
             ] {
-                let text = guide_of(&parted(&parts));
+                let declared = parted(&parts);
+                let text = guide_of(&declared);
+                let page = layers_page_of(&declared).unwrap();
                 // The parts are said once, the layers of the stack once, and nothing differs with the roots
                 for once in [
                     "## The parts",
@@ -488,18 +673,21 @@ mod tests {
                 ] {
                     assert_eq!(text.matches(once).count(), 1, "{stack} {parts:?}: {once}");
                 }
+                for once in ["## The parts", section.as_str()] {
+                    assert_eq!(page.matches(once).count(), 1, "{stack} {parts:?}: {once}");
+                }
                 assert!(text.contains(&format!("(Rotproof {VERSION}, stack \"{stack}\")")));
-                assert!(text.contains("every path in them is from the root of the part"));
-                // What the section says is what the guide of the stack says of the layers
-                let layers = &of_stack[of_stack.find("## The layers").unwrap()
-                    ..of_stack.find("## The records").unwrap()];
+                assert!(page.contains(&format!("(Rotproof {VERSION}, stack \"{stack}\")")));
+                assert!(page.contains("every path in them is from the root of the part"));
+                // What the section says is what the page of the stack says of the layers
+                let layers = &of_stack[of_stack.find("## The layers").unwrap()..];
                 assert!(
-                    text.contains(&layers.replacen("## The layers", &section, 1)),
+                    page.contains(&layers.replacen("## The layers", &section, 1)),
                     "{stack} {parts:?}"
                 );
             }
         }
-        // A project of no part: the guide of its own stack
+        // A project of no part: the guide and the page of its own stack
         let one = Declared::new(
             crate::declaration::parse_declaration(
                 "stack = \"rust\"\nareas = []\nui_design = \"none\"\n",
@@ -507,37 +695,94 @@ mod tests {
             .unwrap(),
         )
         .unwrap();
-        assert_eq!(
-            guide_of(&one),
-            guide("rust", layout("rust", NO_UI).as_ref())
-        );
+        let rust = layout("rust", NO_UI).unwrap();
+        assert_eq!(guide_of(&one), guide("rust", Some(&rust), false));
+        assert_eq!(layers_page_of(&one), Some(layers_page("rust", &rust)));
     }
 
     #[test]
     fn the_guide_of_parts_of_several_stacks_says_the_parts_once_and_the_layers_of_each_stack_in_order()
      {
-        let text = guide_of(&parted(&[
+        let declared = parted(&[
             ("api", "python", "none"),
             ("ui", "typescript", "atomic"),
             ("tools", "python", "atomic"),
-        ]));
-        // Each stack once, with the layers of its first part, in the order of the parts
-        let python = text.find("## The layers of the python parts").unwrap();
-        let typescript = text.find("## The layers of the typescript parts").unwrap();
-        assert!(text.find("## The parts").unwrap() < python && python < typescript);
-        assert_eq!(text.matches("## The layers of the python parts").count(), 1);
-        assert!(text.contains("stacks \"python\" and \"typescript\""));
-        // The UI is the first part's: none for Python (so no atoms there), and the fullest for TypeScript
-        assert!(!text[python..typescript].contains("| `ui.atoms` |"));
-        assert!(text[typescript..].contains("| `ui.atoms` |"));
-        assert_eq!(text.matches("## The records").count(), 1);
-        assert!(!text.contains("{which}") && !text.contains("{stacks}"));
+        ]);
+        for text in [guide_of(&declared), layers_page_of(&declared).unwrap()] {
+            // Each stack once, with the layers of its first part, in the order of the parts
+            let python = text.find("## The layers of the python parts").unwrap();
+            let typescript = text.find("## The layers of the typescript parts").unwrap();
+            assert!(text.find("## The parts").unwrap() < python && python < typescript);
+            assert_eq!(text.matches("## The layers of the python parts").count(), 1);
+            assert!(text.contains("stacks \"python\" and \"typescript\""));
+            // The UI is the first part's: none for Python (so no atoms there), and the fullest for TypeScript
+            assert!(!text[python..typescript].contains("| `ui.atoms` |"));
+            assert!(text[typescript..].contains("| `ui.atoms` |"));
+            assert!(!text.contains("{which}") && !text.contains("{stacks}"));
+        }
+        assert_eq!(guide_of(&declared).matches("## The records").count(), 1);
+    }
+
+    #[test]
+    fn the_guide_says_the_rules_of_the_units_only_to_a_project_that_declares_units_and_the_page_to_every_one()
+     {
+        let said = "declares them as units";
+        let declared = |units: &str| {
+            let text = format!("stack = \"rust\"\nareas = []\nui_design = \"none\"\n{units}");
+            Declared::new(crate::declaration::parse_declaration(&text).unwrap()).unwrap()
+        };
+        let one = declared("");
+        let two = declared(
+            "[[unit]]\nname = \"a\"\npath = \"crates/a\"\n[[unit]]\nname = \"b\"\npath = \"crates/b\"\n",
+        );
+        assert!(!guide_of(&one).contains(said));
+        assert!(guide_of(&two).contains(said));
+        assert_eq!(layers_page_of(&one), layers_page_of(&two));
+        assert!(layers_page_of(&one).unwrap().contains(said));
+        // In a project of parts, by the parts of each stack
+        let parts = |units: &str| {
+            let text = format!(
+                "areas = []\n[[part]]\nroot = \"api\"\nstack = \"python\"\nui_design = \"none\"\n\
+                 [[part]]\nroot = \"web\"\nstack = \"typescript\"\nui_design = \"none\"\n{units}"
+            );
+            guide_of(&Declared::new(crate::declaration::parse_declaration(&text).unwrap()).unwrap())
+        };
+        assert!(!parts("").contains(said));
+        let with = parts(
+            "[[part.unit]]\nname = \"a\"\npath = \"web/packages/a/src\"\nroot = \"web/packages/a\"\n",
+        );
+        let typescript = with.find("## The layers of the typescript parts").unwrap();
+        assert!(!with[..typescript].contains(said) && with[typescript..].contains(said));
+    }
+
+    #[test]
+    fn the_guide_says_each_rule_of_the_layers_in_its_sentence_in_bold_and_sends_to_the_page() {
+        for stack in known_stacks().iter().filter(|s| **s != RECORDS_ONLY) {
+            let layout = layout(stack, &fullest_ui(stack)).unwrap();
+            let text = guide(stack, Some(&layout), true);
+            let page = layers_page(stack, &layout);
+            assert!(text.contains(&format!("Read `{LAYERS}`")), "{stack}");
+            // Every sentence in bold that starts a rule on the page is in the guide, and nothing of the page past it
+            let bold: Vec<&str> = page
+                .split("\n- **")
+                .skip(1)
+                .map(|item| &item[..item.find("**").unwrap()])
+                .collect();
+            assert!(bold.len() > 10, "{stack}");
+            for sentence in bold {
+                assert!(text.contains(sentence), "{stack}: {sentence}");
+            }
+            let layers =
+                &text[text.find("## The layers").unwrap()..text.find("## The records").unwrap()];
+            assert!(!layers.contains("rotproof approve --prune"), "{stack}");
+            assert!(!layers.contains("```"), "{stack}");
+        }
     }
 
     #[test]
     fn the_table_says_what_each_place_may_import_as_its_documentation_does() {
         let layout = layout("python", "atomic").unwrap();
-        let text = guide("python", Some(&layout));
+        let text = guide("python", Some(&layout), false);
         for row in [
             "| `ui` | `ui/` | Nothing: it holds only its levels |",
             "| `ui.pages` | `ui/pages/` | The levels below it, and `presentation.models`, `presentation.display` and \
@@ -583,7 +828,7 @@ mod tests {
                 "`billing_domain`",
             ),
         ] {
-            let text = guide(stack, layout(stack, ui).as_ref());
+            let text = layers_page(stack, &layout(stack, ui).unwrap());
             // The text is wrapped
             let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
             assert!(text.contains(section), "{stack}");
@@ -615,10 +860,10 @@ mod tests {
                 );
             }
         }
-        assert!(!guide(RECORDS_ONLY, None).contains("[[unit]]"));
+        assert!(!guide(RECORDS_ONLY, None, false).contains("[[unit]]"));
         // The ui makes no difference to the section
         let unit_section = |ui: &str| {
-            let text = guide("python", layout("python", ui).as_ref());
+            let text = layers_page("python", &layout("python", ui).unwrap());
             let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
             let start = text.find(section).unwrap();
             text[start..start + 400].to_string()
@@ -631,9 +876,9 @@ mod tests {
         let mut guides: Vec<String> = known_stacks()
             .iter()
             .filter(|stack| **stack != RECORDS_ONLY)
-            .map(|stack| guide(stack, layout(stack, &fullest_ui(stack)).as_ref()))
+            .map(|stack| guide(stack, layout(stack, &fullest_ui(stack)).as_ref(), true))
             .collect();
-        guides.push(guide(RECORDS_ONLY, None));
+        guides.push(guide(RECORDS_ONLY, None, false));
         for text in guides {
             let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
             let says = format!("Read `{}`", running::PATH);
@@ -656,7 +901,7 @@ mod tests {
             ("rust", "`domain::song::Kind`"),
         ];
         for stack in known_stacks().iter().filter(|s| **s != RECORDS_ONLY) {
-            let text = guide(stack, layout(stack, &fullest_ui(stack)).as_ref());
+            let text = layers_page(stack, &layout(stack, &fullest_ui(stack)).unwrap());
             let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
             for rule in [
                 "is written once, in the unit's own `domain`, and `protocol.inbound` re-exports it",
@@ -674,13 +919,78 @@ mod tests {
             }
             assert!(!text.contains("{vocabulary}"), "{stack}");
         }
-        assert!(!guide(RECORDS_ONLY, None).contains("vocabulary"));
+        assert!(!guide(RECORDS_ONLY, None, false).contains("vocabulary"));
     }
 
     #[test]
     fn a_repository_of_records_only_has_no_section_on_layers() {
-        let text = guide(RECORDS_ONLY, None);
+        let text = guide(RECORDS_ONLY, None, false);
         assert!(!text.contains("## The layers"));
         assert!(text.contains("## The records"));
+    }
+
+    /// The most bytes the guide of a project of one stack may hold, with every UI and with units or none. An agent
+    /// loads it into every session.
+    const GUIDE_MAX: usize = 12 * 1024;
+    /// The most bytes the guide's section on the layers of one stack may hold: a project of parts has one for each
+    /// stack, so this bounds its guide.
+    const SECTION_MAX: usize = 5 * 1024;
+    /// The most bytes the page on the layers may hold: it is read only when needed, so this stops it growing.
+    const PAGE_MAX: usize = 38 * 1024;
+    /// The most bytes the page on running Rotproof may hold, read only when needed as the page on the layers is.
+    const RUNNING_MAX: usize = 12 * 1024;
+    /// The most bytes the rules of `docs/knowledge/` may hold, read only when a document is written.
+    const RULES_MAX: usize = 9 * 1024 + 512;
+
+    /// `text` within `max` bytes, or what is over, said for `what`.
+    fn within(what: &str, text: &str, max: usize) -> Result<(), String> {
+        match text.len() {
+            len if len <= max => Ok(()),
+            len => Err(format!(
+                "{what} is {len} bytes, {} over the most it may hold, {max}",
+                len - max
+            )),
+        }
+    }
+
+    #[test]
+    fn the_guide_and_the_page_on_the_layers_stay_within_their_size_in_every_stack_ui_and_units() {
+        let mut over = Vec::new();
+        let none = guide(RECORDS_ONLY, None, false);
+        over.extend(within("the guide of none", &none, GUIDE_MAX).err());
+        for (stack, _) in STACKS {
+            for ui in uis(stack).unwrap() {
+                let layout = layout(stack, &ui).unwrap();
+                for units in [false, true] {
+                    let what = format!("the guide of {stack}, ui {ui}, units {units}");
+                    over.extend(
+                        within(&what, &guide(stack, Some(&layout), units), GUIDE_MAX).err(),
+                    );
+                    let section = headlines(&layers_section(&layout, "", units));
+                    let what =
+                        format!("the section on the layers of {stack}, ui {ui}, units {units}");
+                    over.extend(within(&what, &section, SECTION_MAX).err());
+                }
+                let what = format!("the page on the layers of {stack}, ui {ui}");
+                over.extend(within(&what, &layers_page(stack, &layout), PAGE_MAX).err());
+            }
+        }
+        assert!(over.is_empty(), "{}", over.join("\n"));
+    }
+
+    #[test]
+    fn the_pages_on_running_rotproof_and_on_knowledge_stay_within_their_size() {
+        assert_eq!(within(running::PATH, running::RUNNING, RUNNING_MAX), Ok(()));
+        let rules = crate::bundle::KNOWLEDGE_RULES;
+        assert_eq!(within("docs/knowledge/rules.md", rules, RULES_MAX), Ok(()));
+    }
+
+    #[test]
+    fn a_text_over_its_size_is_said_with_how_many_bytes_it_is_over() {
+        assert_eq!(within("x", "abc", 3), Ok(()));
+        assert_eq!(
+            within("the guide", "abcd", 3),
+            Err("the guide is 4 bytes, 1 over the most it may hold, 3".to_string())
+        );
     }
 }

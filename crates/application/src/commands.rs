@@ -120,8 +120,14 @@ impl Commands for Rotproof<'_> {
         })
     }
 
-    fn guide(&self, root: &Path, stack: Option<&str>, ui: Option<&str>) -> Result<String, String> {
-        crate::project::guide_for(&*self.machine.files(root), stack, ui)
+    fn guide(
+        &self,
+        root: &Path,
+        stack: Option<&str>,
+        ui: Option<&str>,
+        layers: bool,
+    ) -> Result<String, String> {
+        crate::project::guide_for(&*self.machine.files(root), stack, ui, layers)
     }
 
     fn index(&self, root: &Path) -> Result<Indexed, String> {

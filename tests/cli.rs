@@ -3020,7 +3020,7 @@ fn the_inner_layers_do_no_io_in_python_and_each_form_planted_fails() {
     assert!(!said.contains("does I/O"), "{said}");
     assert!(code == Some(0) || code == Some(1));
     // The heading and the way out are the guide's too: the whole table, and what is no fix
-    let guide = stdout(&run(&["guide", "--stack", "python"]));
+    let guide = stdout(&run(&["guide", "--stack", "python", "--layers"]));
     for name in [
         "`shutil`",
         "`urllib.request`",
@@ -3592,7 +3592,7 @@ fn open_with_no_argument_is_judged_everywhere_unless_the_project_defines_one() {
 
 #[test]
 fn the_guide_of_a_python_project_lists_the_allowlists_in_full_and_the_way_out() {
-    let guide = stdout(&run(&["guide", "--stack", "python"]));
+    let guide = stdout(&run(&["guide", "--stack", "python", "--layers"]));
     for name in [
         // os, os.path, sys, time, logging: what is pure
         "`fspath`",
@@ -3634,7 +3634,7 @@ fn the_guide_of_a_python_project_lists_the_allowlists_in_full_and_the_way_out() 
     );
     // The other stacks do not claim what is not checked for them yet, or what is another stack's
     for stack in ["typescript", "rust"] {
-        let guide = stdout(&run(&["guide", "--stack", stack]));
+        let guide = stdout(&run(&["guide", "--stack", stack, "--layers"]));
         assert!(
             !guide.contains("`Clock = Callable[[], datetime]`"),
             "{stack}"
@@ -3642,7 +3642,7 @@ fn the_guide_of_a_python_project_lists_the_allowlists_in_full_and_the_way_out() 
         assert!(!guide.contains("`fspath`"), "{stack}");
         assert!(!guide.contains("`os.getcwd` or `sys.platform`"), "{stack}");
     }
-    let guide = stdout(&run(&["guide", "--stack", "rust"]));
+    let guide = stdout(&run(&["guide", "--stack", "rust", "--layers"]));
     assert!(!guide.contains("`() => Date`"));
     assert!(!guide.contains("`Math.random`"));
 }
@@ -3739,7 +3739,7 @@ fn the_inner_layers_do_no_io_in_typescript_and_the_table_comes_before_the_manife
     put(r, "src/domain/x.ts", "");
     let (_, said) = checked(r);
     assert!(!said.contains(IO_HEADING), "{said}");
-    let guide = stdout(&run(&["guide", "--stack", "typescript"]));
+    let guide = stdout(&run(&["guide", "--stack", "typescript", "--layers"]));
     for name in [
         "`fs`",
         "`child_process`",
@@ -4262,7 +4262,7 @@ fn an_approved_typescript_global_is_an_entry_by_its_name_and_a_group_is_one_entr
 
 #[test]
 fn the_guide_of_a_typescript_project_lists_the_allowlist_in_full_and_the_way_out() {
-    let guide = stdout(&run(&["guide", "--stack", "typescript"]));
+    let guide = stdout(&run(&["guide", "--stack", "typescript", "--layers"]));
     for name in [
         // the allowlist of globals
         "`Object`",
@@ -4430,7 +4430,7 @@ fn the_inner_crates_do_no_io_in_rust_and_a_test_is_free() {
     let (code, said) = checked(r);
     assert_eq!(code, Some(1), "{said}");
     assert!(said.contains("  crates/domain/src/checks.rs:1: "), "{said}");
-    let guide = stdout(&run(&["guide", "--stack", "rust"]));
+    let guide = stdout(&run(&["guide", "--stack", "rust", "--layers"]));
     for name in [
         "`std::fs`",
         "`Command`",
@@ -4893,7 +4893,7 @@ fn an_approved_rust_name_is_an_entry_by_its_name_and_a_group_is_one_entry() {
 
 #[test]
 fn the_guide_of_a_rust_project_lists_the_allowlist_in_full_and_the_way_out() {
-    let guide = stdout(&run(&["guide", "--stack", "rust"]));
+    let guide = stdout(&run(&["guide", "--stack", "rust", "--layers"]));
     for name in [
         // std::env: what is pure, and what is not
         "`consts`",
@@ -4938,7 +4938,7 @@ fn the_guide_of_a_rust_project_lists_the_allowlist_in_full_and_the_way_out() {
     );
     // The other stacks do not claim what is Rust's
     for stack in ["python", "typescript"] {
-        let guide = stdout(&run(&["guide", "--stack", stack]));
+        let guide = stdout(&run(&["guide", "--stack", stack, "--layers"]));
         assert!(!guide.contains("`Box<dyn Fn() -> SystemTime>`"), "{stack}");
         assert!(!guide.contains("`UNIX_EPOCH.elapsed()`"), "{stack}");
     }
@@ -8241,7 +8241,7 @@ fn approve_with_git(root: &Path, config: Option<&str>, args: &[&str]) -> Output 
 fn the_guide_and_the_help_say_the_baseline_is_written_once_by_the_users_ask_and_never_raised() {
     let flat = |text: String| text.split_whitespace().collect::<Vec<_>>().join(" ");
     for stack in ["python", "typescript", "rust"] {
-        let guide = flat(stdout(&run(&["guide", "--stack", stack])));
+        let guide = flat(stdout(&run(&["guide", "--stack", stack, "--layers"])));
         assert!(
             guide.contains("**A baseline is written once, when the user asks, and only shrinks.**")
                 && guide.contains("Never run `rotproof baseline` again, never add an entry, and never raise `count`"),
@@ -11866,7 +11866,7 @@ fn an_approved_package_prints_the_imports_the_file_makes_of_it_and_a_stale_appro
 fn the_guide_says_what_is_allowed_in_an_inner_layer_and_that_the_list_is_the_persons() {
     for stack in ["python", "typescript"] {
         // The guide is wrapped: its words are read as one line
-        let guide = stdout(&run(&["guide", "--stack", stack]))
+        let guide = stdout(&run(&["guide", "--stack", stack, "--layers"]))
             .split_whitespace()
             .collect::<Vec<_>>()
             .join(" ");
@@ -11884,7 +11884,7 @@ fn the_guide_says_what_is_allowed_in_an_inner_layer_and_that_the_list_is_the_per
             stack == "typescript"
         );
     }
-    let guide = stdout(&run(&["guide", "--stack", "rust"]))
+    let guide = stdout(&run(&["guide", "--stack", "rust", "--layers"]))
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ");
@@ -12821,12 +12821,17 @@ fn parts_declaration(parts: &str) -> String {
     )
 }
 
-/// The guide of the project at `root` as `rotproof create` writes it for the parts it declares, for a fixture that
-/// is made without running `rotproof create`.
+/// The guide of the project at `root` and the page on its layers, as `rotproof create` writes them for the parts it
+/// declares, for a fixture that is made without running `rotproof create`.
 fn write_the_guide(root: &Path) {
-    let out = run(&["--root", &root_arg(root), "guide"]);
-    assert!(out.status.success(), "{}", stdout(&out));
-    fs::write(root.join(".rotproof/AGENTS.md"), stdout(&out)).unwrap();
+    for (path, args) in [
+        (".rotproof/AGENTS.md", &["guide"][..]),
+        (".rotproof/layers.md", &["guide", "--layers"][..]),
+    ] {
+        let out = run(&[&["--root", &root_arg(root)][..], args].concat());
+        assert!(out.status.success(), "{}", stdout(&out));
+        fs::write(root.join(path), stdout(&out)).unwrap();
+    }
 }
 
 /// `project`, a project of one stack, moved into the part `root` of a repository that declares it as a part: its
@@ -13793,6 +13798,7 @@ fn a_typescript_dependency_on_the_package_of_a_unit_of_another_part_is_used_by_a
         ),
     )
     .unwrap();
+    write_the_guide(r);
     let manifest = |name: &str, dependencies: &str| {
         format!(
             "{{ \"name\": \"{name}\", \"private\": true, \"dependencies\": {{ {dependencies} }} }}\n"
@@ -14060,10 +14066,8 @@ fn python_unit_at(home: &str) -> tempfile::TempDir {
         )
     };
     fs::write(r.join(".config/rotproof.toml"), declaration).unwrap();
-    if !home.is_empty() {
-        // The guide of a project that declares parts says them
-        write_the_guide(r);
-    }
+    // The guide of a project that declares units says their rules, and that of one that declares parts says them
+    write_the_guide(r);
     repository
 }
 
@@ -14523,13 +14527,15 @@ fn parts_of_one_stack_need_no_channel_and_a_part_at_the_root_makes_what_a_projec
             let (code, said, why) = made_in(root, &["--yes"]);
             assert_eq!(code, Some(0), "{stack}: {said}{why}");
         }
-        // Everything it made is what it makes for a project of the stack, the workflow included, but for the guide,
-        // which says what the parts are too
+        // Everything it made is what it makes for a project of the stack, the workflow included, but for the guide
+        // and the page on the layers, which say what the parts are too
         let without = |root: &Path| -> Vec<(String, String)> {
             tree(root)
                 .into_iter()
                 .filter(|(path, _)| {
-                    path != ".config/rotproof.toml" && path != ".rotproof/AGENTS.md"
+                    path != ".config/rotproof.toml"
+                        && path != ".rotproof/AGENTS.md"
+                        && path != ".rotproof/layers.md"
                 })
                 .collect()
         };
@@ -14573,11 +14579,19 @@ fn the_guide_of_parts_of_one_stack_says_the_parts_once_and_has_one_section_of_th
         assert_eq!(guide.matches("## The parts").count(), 1, "{stack}");
         let section = format!("## The layers of the {stack} parts");
         assert_eq!(guide.matches(&section).count(), 1, "{stack}");
-        // The one section is the layers of the guide of the stack, under its own heading
-        let layers = &of_stack
-            [of_stack.find("## The layers").unwrap()..of_stack.find("## The records").unwrap()];
+        // The page's one section is the layers of the page of the stack, under its own heading
+        let page = fs::read_to_string(root.join(".rotproof/layers.md")).unwrap();
+        let of_stack_page = stdout(&run(&[
+            "guide",
+            "--stack",
+            stack,
+            "--ui-design",
+            ui,
+            "--layers",
+        ]));
+        let layers = &of_stack_page[of_stack_page.find("## The layers").unwrap()..];
         assert!(
-            guide.contains(&layers.replacen("## The layers", &section, 1)),
+            page.contains(&layers.replacen("## The layers", &section, 1)),
             "{stack}"
         );
         // A project that declares no part has the guide of its stack, which says no parts
@@ -14624,9 +14638,10 @@ fn the_guide_of_parts_of_several_stacks_has_one_section_for_each_in_the_order_of
         guide.contains("`crates/domain/`") && guide.contains("`src/domain/`"),
         "{guide}"
     );
+    let page = fs::read_to_string(root.join(".rotproof/layers.md")).unwrap();
     assert!(
-        guide.contains("`std::env::var`") && guide.contains("`process.env`"),
-        "{guide}"
+        page.contains("`std::env::var`") && page.contains("`process.env`"),
+        "{page}"
     );
     // `rotproof guide` prints what `create` wrote, and `check` compares it
     assert_eq!(stdout(&run(&["--root", &root_arg(&root), "guide"])), guide);

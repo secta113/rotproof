@@ -20,7 +20,7 @@ use domain::bundle::{KNOWLEDGE, LOG, in_docs, log_path, record_tags as tags_in};
 use domain::declaration::{DECLARATION, Declared, MISSING, parse_declaration, unreadable};
 use domain::declaration_text::{First, completed, lacking};
 use domain::declaration_upgrade::fields;
-use domain::guide::{GUIDE, guide_of};
+use domain::guide::{GUIDE, LAYERS, guide_of, layers_page_of};
 use domain::layers::{Language, NO_UI, Place, layout, table, uis};
 use domain::locked::{Locked, is_lock};
 use domain::members::{Package, entry_package, extended};
@@ -355,7 +355,8 @@ fn write_records(tree: &dyn Tree, out: &dyn Writer, made: &mut Made) -> Result<(
     Ok(())
 }
 
-/// The guide, when it is not what Rotproof writes for the project: for the stack, or for the stacks of its parts.
+/// The guide and the page on the layers beside it, each when it is not what Rotproof writes for the project: for the
+/// stack, or for the stacks of its parts. A repository of records only has no page on the layers.
 fn write_guide(
     tree: &dyn Tree,
     out: &dyn Writer,
@@ -365,6 +366,11 @@ fn write_guide(
     let guide = guide_of(declared);
     if read_text(tree, GUIDE).ok().as_ref() != Some(&guide) {
         write(out, GUIDE, &guide, made)?;
+    }
+    if let Some(page) = layers_page_of(declared)
+        && read_text(tree, LAYERS).ok().as_ref() != Some(&page)
+    {
+        write(out, LAYERS, &page, made)?;
     }
     Ok(())
 }
