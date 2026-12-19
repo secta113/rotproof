@@ -928,4 +928,69 @@ mod tests {
         assert!(!text.contains("## The layers"));
         assert!(text.contains("## The records"));
     }
+
+    /// The most bytes the guide of a project of one stack may hold, with every UI and with units or none. An agent
+    /// loads it into every session.
+    const GUIDE_MAX: usize = 12 * 1024;
+    /// The most bytes the guide's section on the layers of one stack may hold: a project of parts has one for each
+    /// stack, so this bounds its guide.
+    const SECTION_MAX: usize = 5 * 1024;
+    /// The most bytes the page on the layers may hold: it is read only when needed, so this stops it growing.
+    const PAGE_MAX: usize = 38 * 1024;
+    /// The most bytes the page on running Rotproof may hold, read only when needed as the page on the layers is.
+    const RUNNING_MAX: usize = 12 * 1024;
+    /// The most bytes the rules of `docs/knowledge/` may hold, read only when a document is written.
+    const RULES_MAX: usize = 9 * 1024 + 512;
+
+    /// `text` within `max` bytes, or what is over, said for `what`.
+    fn within(what: &str, text: &str, max: usize) -> Result<(), String> {
+        match text.len() {
+            len if len <= max => Ok(()),
+            len => Err(format!(
+                "{what} is {len} bytes, {} over the most it may hold, {max}",
+                len - max
+            )),
+        }
+    }
+
+    #[test]
+    fn the_guide_and_the_page_on_the_layers_stay_within_their_size_in_every_stack_ui_and_units() {
+        let mut over = Vec::new();
+        let none = guide(RECORDS_ONLY, None, false);
+        over.extend(within("the guide of none", &none, GUIDE_MAX).err());
+        for (stack, _) in STACKS {
+            for ui in uis(stack).unwrap() {
+                let layout = layout(stack, &ui).unwrap();
+                for units in [false, true] {
+                    let what = format!("the guide of {stack}, ui {ui}, units {units}");
+                    over.extend(
+                        within(&what, &guide(stack, Some(&layout), units), GUIDE_MAX).err(),
+                    );
+                    let section = headlines(&layers_section(&layout, "", units));
+                    let what =
+                        format!("the section on the layers of {stack}, ui {ui}, units {units}");
+                    over.extend(within(&what, &section, SECTION_MAX).err());
+                }
+                let what = format!("the page on the layers of {stack}, ui {ui}");
+                over.extend(within(&what, &layers_page(stack, &layout), PAGE_MAX).err());
+            }
+        }
+        assert!(over.is_empty(), "{}", over.join("\n"));
+    }
+
+    #[test]
+    fn the_pages_on_running_rotproof_and_on_knowledge_stay_within_their_size() {
+        assert_eq!(within(running::PATH, running::RUNNING, RUNNING_MAX), Ok(()));
+        let rules = crate::bundle::KNOWLEDGE_RULES;
+        assert_eq!(within("docs/knowledge/rules.md", rules, RULES_MAX), Ok(()));
+    }
+
+    #[test]
+    fn a_text_over_its_size_is_said_with_how_many_bytes_it_is_over() {
+        assert_eq!(within("x", "abc", 3), Ok(()));
+        assert_eq!(
+            within("the guide", "abcd", 3),
+            Err("the guide is 4 bytes, 1 over the most it may hold, 3".to_string())
+        );
+    }
 }

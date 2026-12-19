@@ -307,13 +307,16 @@ knowledge index before work, and where open work is kept (an issue). For how to 
 read `.rotproof/running.md`. It names
 the Rotproof version that wrote it, so after an upgrade `rotproof check` fails until `rotproof init` (or
 `rotproof create`) has rewritten it. Edited by hand, it fails too: a project's own rules go in its own `AGENTS.md`.
+Its size is bounded by Rotproof's own tests: 12 KiB for a project of one stack, with every UI and with units or none,
+and 5 KiB for its section on the layers of one stack, which bounds the guide of a project of parts.
 
 `.rotproof/layers.md` is generated beside it for a project that has layers: each rule of the layers in full, of which
 the guide says the first sentence, cut from this text so that the two cannot differ: what each rule allows, how to fix
 a finding, and what is the person's decision, with the rules of units whether the project declares any or not. An
 agent reads it when it changes the layers or a check fails on one of their rules. It names the version that wrote it
 and fails `rotproof check` when missing, out of date or edited, as the guide does, and `rotproof guide --layers`
-prints it.
+prints it. Rotproof's tests bound it at 38 KiB, `.rotproof/running.md` at 12 KiB and `docs/knowledge/rules.md` at
+9.5 KiB, a little over their size when the bounds were set, to stop them growing.
 
 `.rotproof/running.md` is generated too, the same text whatever the stack. It holds what an agent needs only when it
 upgrades Rotproof or runs a command: when to run each command, and how to upgrade (in a commit of its own,
