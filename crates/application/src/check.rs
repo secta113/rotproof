@@ -30,7 +30,7 @@ use crate::inner_io::Judged;
 use crate::markers::Comments;
 use crate::raw_html::RawHtml;
 use crate::raw_types::RawTypes;
-use crate::tree::{per_view, read_exact};
+use crate::tree::{exactly, per_view, read_exact};
 use domain::approvals::{over_limit, shown_all, sort, stale};
 use domain::baseline;
 use domain::declaration::Declared;
@@ -423,7 +423,8 @@ fn code(
 
 /// Every broken rule of the files Rotproof writes into the project of `declared`: they are up to this version
 /// (`files` in the declaration), the guide and the pages on the layers and on running Rotproof are the ones this
-/// version writes, and the project has answered whether its agent reads the guide.
+/// version writes (the page on the layers only in a project that has layers), and the project has answered whether
+/// its agent reads the guide.
 fn rotproof_files(tree: &dyn Tree, declared: &Declared) -> Vec<Finding> {
     let mut found: Vec<Finding> = under(
         "the project's files are up to this version of Rotproof",
@@ -440,11 +441,22 @@ fn rotproof_files(tree: &dyn Tree, declared: &Declared) -> Vec<Finding> {
         "Rotproof's guide is up to date",
         generated(tree, GUIDE, &guide, files),
     ));
-    if let Some(page) = domain::guide::layers_page_of(declared) {
-        found.extend(under(
+    match domain::guide::layers_page_of(declared) {
+        Some(page) => found.extend(under(
             "Rotproof's page on the layers is up to date",
             generated(tree, domain::guide::LAYERS, &page, files),
-        ));
+        )),
+        // The page of a project that had layers, left when its stack became none: it describes layers it no longer has
+        None => found.extend(under(
+            "Rotproof's page on the layers is there only in a project that has layers",
+            exactly(tree, domain::guide::LAYERS).ok().map(|_| {
+                format!(
+                    "left over, {}: {}",
+                    guide_command(files, VERSION),
+                    domain::guide::LAYERS
+                )
+            }),
+        )),
     }
     found.extend(under(
         "Rotproof's page on running it is up to date",
@@ -732,7 +744,13 @@ mod tests {
         declaration: &str,
         files: &[(&str, &str)],
     ) -> Vec<String> {
-        let text = format!("stack = \"{stack}\"\nareas = []\nui_design = \"none\"\n{declaration}");
+        // A repository of records only has no screens to declare
+        let ui = if stack == "none" {
+            ""
+        } else {
+            "ui_design = \"none\"\n"
+        };
+        let text = format!("stack = \"{stack}\"\nareas = []\n{ui}{declaration}");
         let mut all = vec![(".config/rotproof.toml", text.as_str())];
         all.extend_from_slice(files);
         let tree = Fake::new(&all);
@@ -823,5 +841,37 @@ mod tests {
         );
         let said = found_under(heading, "rust", &format!("files = \"{VERSION}\"\n"), &[]);
         assert!(said.is_empty(), "{said:?}");
+    }
+
+    #[test]
+    fn the_page_on_the_layers_is_left_over_in_a_project_with_no_layers_and_expected_in_one_with_layers()
+     {
+        let page = "Rotproof's page on the layers is there only in a project that has layers";
+        let up_to_date = "Rotproof's page on the layers is up to date";
+        let files = format!("files = \"{VERSION}\"\n");
+        let old = [(".rotproof/layers.md", "old\n")];
+        // Records only, with the page left from when the project had layers: named, with the command that removes it
+        assert_eq!(
+            found_under(page, "none", &files, &old),
+            ["left over, run `rotproof create`: .rotproof/layers.md"]
+        );
+        // An older version of the files is told to run `rotproof init`, as for every file Rotproof writes
+        assert_eq!(
+            found_under(page, "none", "files = \"2.0.0-rc.1\"\n", &old),
+            ["left over, run `rotproof init`: .rotproof/layers.md"]
+        );
+        // No page, nothing to name; and the page is never asked for there
+        assert!(found_under(page, "none", &files, &[]).is_empty());
+        assert!(found_under(up_to_date, "none", &files, &[]).is_empty());
+        // A project with layers is judged as before, and its page is not left over
+        assert!(found_under(page, "rust", &files, &old).is_empty());
+        assert_eq!(
+            found_under(up_to_date, "rust", &files, &old),
+            ["out of date, run `rotproof create`: .rotproof/layers.md"]
+        );
+        assert_eq!(
+            found_under(up_to_date, "rust", &files, &[]),
+            ["missing, run `rotproof create`: .rotproof/layers.md"]
+        );
     }
 }

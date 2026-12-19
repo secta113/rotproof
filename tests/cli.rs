@@ -15751,8 +15751,10 @@ fn link_file(target: &Path, link: &Path) {
 fn a_file_rotproof_writes_that_is_a_link_out_of_the_root_is_not_written_through() {
     // The file, whether what it leads to is there, and a command that writes it. An approvals file that leads to
     // nothing cannot be read, which stops the check before it names it (the test below)
-    let cases: [(&str, bool, &[&str]); 7] = [
+    let cases: [(&str, bool, &[&str]); 8] = [
         (".rotproof/AGENTS.md", true, &["create"]),
+        // The page on the layers, which a records-only project has no more and `create` removes
+        (".rotproof/layers.md", true, &["create"]),
         (".rotproof/running.md", false, &["create"]),
         ("docs/log.md", true, WRITING[4]),
         ("docs/knowledge/index.md", true, &["index"]),
@@ -16771,4 +16773,45 @@ fn a_glob_of_vite_in_code_that_is_moving_says_where_it_may_go_and_one_into_anoth
          (apps/admin/src/domain/x.ts), in part apps/admin: {NOT_OF_ANOTHER}"
     );
     assert!(said.contains(&line), "{said}");
+}
+
+#[test]
+fn a_project_whose_stack_became_none_fails_on_the_page_on_the_layers_it_left_until_create_removes_it()
+ {
+    let root = made("rust", "none");
+    let r = root_arg(root.path());
+    let page = root.path().join(".rotproof/layers.md");
+    assert!(page.is_file());
+    assert!(run(&["--root", &r, "check"]).status.success());
+    // The stack is changed to none, as a person would: the page describes layers the project no longer has
+    fs::write(
+        root.path().join(".config/rotproof.toml"),
+        up_to_date("stack = \"none\"\nareas = [\"a\"]\n"),
+    )
+    .unwrap();
+    let (code, said) = checked(root.path());
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains(
+            "Rotproof's page on the layers is there only in a project that has layers:\n  \
+             left over, run `rotproof create`: .rotproof/layers.md"
+        ),
+        "{said}"
+    );
+    // Nothing else of the page's neighbours is touched, and create removes it and says so
+    let out = create(&["--root", &r, "create"]);
+    assert!(out.status.success(), "{}", stdout(&out));
+    assert!(
+        stdout(&out).contains("removed .rotproof/layers.md"),
+        "{}",
+        stdout(&out)
+    );
+    assert!(!page.exists());
+    assert!(root.path().join(".rotproof/AGENTS.md").is_file());
+    let (code, said) = checked(root.path());
+    assert_eq!(code, Some(0), "{said}");
+    // Run again, it has nothing to remove
+    let out = create(&["--root", &r, "create"]);
+    assert!(!stdout(&out).contains("removed"), "{}", stdout(&out));
+    assert!(stdout(&out).contains("nothing to make"), "{}", stdout(&out));
 }

@@ -17,22 +17,25 @@
 //! declares a part below the root, that a `/` of the call is read from the part's root), and a Rust project
 //! that an `unsafe` that does not say why it is sound fails, that `core::any::Any` is a raw type and that a name
 //! `extern crate self` binds is the crate; a project with knowledge documents, that a day of `verified` to come and a
-//! key of `follows` naming a directory with no code fail. A project that pins Rotproof is told that a pin of another
-//! version than the one that runs fails, and that no binary is released for macOS.
+//! key of `follows` naming a directory with no code fail; a repository of records only that still has the page on the
+//! layers, that `rotproof check` fails it and the upgrade removes it. A project that pins Rotproof is told that a pin
+//! of another version than the one that runs fails, and that no binary is released for macOS.
 
 use crate::create::ui_in_tree;
 use crate::declaration::declared;
+use crate::tree::exactly;
 use domain::crossing::{
     ALIASES_READ, DAYS_WRITTEN, ENCODED_HASH, ENTRY_COMMENTS_READ, GLOB_IMPORTS, GLOB_PART_ROOT,
-    IGNORE_AFTER_OPTION, INDEX_SPELLED, KNOWLEDGE_RC4, LINKS_FOLLOWED, LINKS_OUT, LOCKED,
-    LOCKED_MOVES, LOCKED_REQUIREMENTS, MACOS_DROPPED, NESTED_CRATES_READ, NESTING_FAILS, ONION,
-    OWN_NAME_JUDGED, PACKAGE_FILE_JUDGED, PIN_MATCHES, PORTS_MOVED, PRESENTATION,
+    IGNORE_AFTER_OPTION, INDEX_SPELLED, KNOWLEDGE_RC4, LAYERS_PAGE_LEFT, LINKS_FOLLOWED, LINKS_OUT,
+    LOCKED, LOCKED_MOVES, LOCKED_REQUIREMENTS, MACOS_DROPPED, NESTED_CRATES_READ, NESTING_FAILS,
+    ONION, OWN_NAME_JUDGED, PACKAGE_FILE_JUDGED, PIN_MATCHES, PORTS_MOVED, PRESENTATION,
     PRESENTATION_ADDED, PYTHON_LOOKUP, PYTHON_OTHER_UNITS, RAW_TYPES_FAIL, RESOLUTION_FIRST,
     RUST_RC4, STRICTER, STRICTER_RC4, SUBPATH_IMPORTS, TEXTS_ON_ONE_LINE, UI_NONE, UI_SPLIT,
     UNREAD_FAILS, UNSAFE_SAID, UNSEEN_FAILS, WORK_LEFT, WORK_STOPPED, crosses, old_paths, retired,
 };
 use domain::declaration_upgrade::Fields;
-use domain::layers::{NO_UI, layout};
+use domain::guide::LAYERS;
+use domain::layers::{NO_UI, RECORDS_ONLY, layout};
 use domain::paths::join;
 use protocol::inbound::Upgraded;
 use protocol::outbound::{Parsers, Tree};
@@ -267,6 +270,16 @@ pub(super) fn moves(tree: &dyn Tree, declared: &Fields, from: &str, running: &st
             .any(|project| project.stack == Some("python") && project.units)
     {
         moves.push(format!("python units: {PYTHON_OTHER_UNITS}"));
+    }
+    // Said to a repository of records only that still has the page on the layers, which the refresh after this removes:
+    // read before it runs, so that a project that has no page is told nothing
+    if crosses(STRICTER_RC4, from, running)
+        && projects
+            .iter()
+            .all(|project| project.stack == Some(RECORDS_ONLY))
+        && exactly(tree, LAYERS).is_ok()
+    {
+        moves.push(format!("{LAYERS}: {LAYERS_PAGE_LEFT}"));
     }
     // Said to a project whose tree holds a link, as the walk of the files meets it. A tree that cannot be walked is
     // told too: the line is short, and the check says what is wrong with the walk
@@ -1203,6 +1216,66 @@ mod tests {
         // Once, and not to a tree with no link
         assert!(said(&linked, STRICTER_RC4, "2.0.0").is_empty());
         assert!(said(&Fake::default(), STRICTER, STRICTER_RC4).is_empty());
+    }
+
+    #[test]
+    fn crossing_the_version_that_fails_a_left_over_page_on_the_layers_says_so_to_records_only_that_hold_it()
+     {
+        let said =
+            |declaration: &str, planted: &[&str], from: &str, running: &str| -> Vec<String> {
+                let declared = fields(declaration).unwrap();
+                let tree = Fake::default();
+                for path in planted {
+                    tree.write(path, "old\n").unwrap();
+                }
+                moves(&tree, &declared, from, running)
+                    .into_iter()
+                    .filter(|line| line.starts_with(".rotproof/layers.md: "))
+                    .collect()
+            };
+        let records = "stack = \"none\"\nareas = []\n";
+        let page = [".rotproof/layers.md"];
+        assert_eq!(
+            said(records, &page, STRICTER, STRICTER_RC4),
+            [format!(".rotproof/layers.md: {LAYERS_PAGE_LEFT}")]
+        );
+        // Said once, and not to a project that has no page to take away
+        assert!(said(records, &page, STRICTER_RC4, "2.0.0").is_empty());
+        assert!(said(records, &[], STRICTER, STRICTER_RC4).is_empty());
+        // A project with layers keeps its page
+        for stack in ["python", "typescript", "rust"] {
+            let declaration = format!("stack = \"{stack}\"\nareas = []\n");
+            assert!(
+                said(&declaration, &page, STRICTER, STRICTER_RC4).is_empty(),
+                "{stack}"
+            );
+        }
+        let parted = "areas = []\n\n[[part]]\nroot = \".\"\nstack = \"rust\"\n";
+        assert!(said(parted, &page, STRICTER, STRICTER_RC4).is_empty());
+        for word in ["rotproof check", "rotproof create", "removed"] {
+            assert!(LAYERS_PAGE_LEFT.contains(word), "{word}");
+        }
+    }
+
+    #[test]
+    fn an_upgrade_across_that_version_removes_the_page_that_is_left_over_in_records_only() {
+        let tree = Fake::new(&[
+            (
+                DECLARATION,
+                "stack = \"none\"\nareas = []\nfiles = \"2.0.0-rc.3\"\n",
+            ),
+            (".rotproof/layers.md", "old\n"),
+        ]);
+        let Ok(Initialized::Upgraded(upgraded)) = init(&tree, &tree, None, None, "x", STRICTER_RC4)
+        else {
+            panic!("upgraded");
+        };
+        assert_eq!(
+            upgraded.moves,
+            [format!(".rotproof/layers.md: {LAYERS_PAGE_LEFT}")]
+        );
+        assert_eq!(upgraded.made.removed, [".rotproof/layers.md"]);
+        assert_eq!(tree.found(".rotproof/layers.md"), None);
     }
 
     /// What `pinned` adds to the moves of an upgrade from `from` to `running` of the project of `declaration` that

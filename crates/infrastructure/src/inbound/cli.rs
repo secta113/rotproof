@@ -104,11 +104,13 @@ enum Command {
     /// Makes, too, each entry file that a [[unit]] declares and the tree lacks, and in python and typescript the
     /// manifest at each unit's root that is not there (a pyproject.toml or a package.json named for the unit, with no
     /// dependencies), never over one that is.
-    /// Rewrites the files Rotproof generates: .rotproof/AGENTS.md (the rules it keeps), .rotproof/running.md (how to
+    /// Rewrites the files Rotproof generates: .rotproof/AGENTS.md (the rules it keeps), .rotproof/layers.md (each rule
+    /// of the layers in full, when the project has layers), .rotproof/running.md (how to
     /// upgrade Rotproof and when to run each command), .rotproof/readers.md (who reads
     /// each shared unit, when a unit is shared), and docs/index.md and the
-    /// index and the rules of docs/knowledge/. Adds the fields the declaration lacks, keeping its comments and values.
-    /// Never overwrites another file, and never moves or deletes one, except that in a rust project it adds the
+    /// index and the rules of docs/knowledge/. Takes away .rotproof/layers.md once the project has no layers, and
+    /// .rotproof/readers.md once no unit is shared. Adds the fields the declaration lacks, keeping its comments and
+    /// values. Never overwrites another file, and never moves or deletes one, except that in a rust project it adds the
     /// crates it makes to the members of the workspace in Cargo.toml when none names them, and replaces the member
     /// `crates/*` with the crates it matched when it would match a directory that has no Cargo.toml, as a unit's
     /// does, and says each change. Run it when a project starts, and after editing
