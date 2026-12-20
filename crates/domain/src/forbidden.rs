@@ -4,7 +4,8 @@
 /// `m.n` for `from m import n`; a TypeScript specifier; a crate's dependency), and the finding. The file and the
 /// import are what an approval is keyed by (`approvals.rs`). An entry of the table of I/O the inner layers do none of
 /// ([`crate::inner_io`]) is kept the same way, as the `import`: `shutil`, `std::fs`, `fs`; and so is a raw type of the
-/// `protocol` layer ([`crate::raw_types`]), as what the finding names: `typing.Any`, `any`.
+/// `protocol` layer ([`crate::raw_types`]), as what the finding names: `typing.Any`, `any`; and a parameter of a port
+/// that takes a type of no kind that checks ([`crate::validated_types`]), as the parameter.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Forbidden {
     pub file: String,
@@ -29,4 +30,7 @@ pub enum Rule {
     /// (`typing.Any`, `any`, `parameter x of f has no annotation`), and covers every line of the file that writes it
     /// ([`crate::raw_types::findings`])
     RawType,
+    /// A port of `protocol.inbound` takes only types that check their fields: the import is the parameter
+    /// (`parameter limit of Search.run`) ([`crate::validated_types::findings`])
+    ValidatedType,
 }

@@ -257,6 +257,7 @@ enum PendingAnnotation {
     Subscript(PendingName, Vec<PendingAnnotation>),
     Union(Vec<PendingAnnotation>),
     None,
+    Ellipsis,
     Other(String),
 }
 
@@ -623,6 +624,7 @@ impl Reader<'_> {
                 PendingAnnotation::Union(all)
             }
             Expr::NoneLiteral(_) => PendingAnnotation::None,
+            Expr::EllipsisLiteral(_) => PendingAnnotation::Ellipsis,
             Expr::StringLiteral(string) => {
                 PendingAnnotation::Other(format!("{:?}", string.value.to_str()))
             }
@@ -655,6 +657,7 @@ impl Reader<'_> {
                 Annotation::Union(alternatives.iter().map(|a| self.resolved(a)).collect())
             }
             PendingAnnotation::None => Annotation::None,
+            PendingAnnotation::Ellipsis => Annotation::Ellipsis,
             PendingAnnotation::Other(written) => Annotation::Other(written.clone()),
         }
     }
@@ -2047,6 +2050,7 @@ def g():
                 .collect::<Vec<_>>()
                 .join(" | "),
             Annotation::None => "None".to_string(),
+            Annotation::Ellipsis => "...".to_string(),
             Annotation::Other(written) => format!("<{written}>"),
         }
     }

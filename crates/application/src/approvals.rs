@@ -88,6 +88,8 @@ pub(crate) fn project(
         found.extend(crate::inner_io::problems(tree, parsers, view)?.forbidden);
         // So is a raw type of the protocol layer, by its file and what it is
         found.extend(crate::raw_types::problems(tree, parsers, view)?.forbidden);
+        // And a parameter of a port that takes a type of no kind that checks, by its file and the parameter
+        found.extend(crate::validated_types::problems(tree, parsers, view)?.forbidden);
         // So is the one file that writes HTML as a string, by its file and the key of its text
         found.extend(crate::raw_html::problems(tree, parsers, view)?.forbidden);
         Ok(found)
@@ -278,6 +280,36 @@ mod tests {
             .unwrap();
         let why = pending(&tree, &Readers, "src/domain/a.ts", "any").unwrap_err();
         assert!(why.contains("no forbidden import of any"), "{why}");
+    }
+
+    #[test]
+    fn a_parameter_of_a_port_is_approved_by_the_key_the_check_prints() {
+        let tree = Fake::new(&[
+            (
+                ".config/rotproof.toml",
+                "stack = \"python\"\nareas = []\nui_design = \"none\"\n",
+            ),
+            (
+                "protocol/inbound/a.py",
+                "from typing import Protocol\nclass P(Protocol):\n    def f(self, limit: int) -> None: ...\n",
+            ),
+        ]);
+        let found = pending(
+            &tree,
+            &Readers,
+            "protocol/inbound/a.py",
+            "parameter limit of P.f",
+        )
+        .unwrap();
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].rule, domain::forbidden::Rule::ValidatedType);
+        assert!(
+            found[0].detail.starts_with(
+                "protocol/inbound/a.py:3: parameter limit of P.f takes int, which is of no kind validated_types names\n"
+            ),
+            "{}",
+            found[0].detail
+        );
     }
 
     #[test]

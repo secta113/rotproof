@@ -272,7 +272,9 @@ that has a declaration:
   that still has `.rotproof/layers.md`, that `rotproof check` fails the page, which describes layers the project does
   not have, and that the upgrade removes it. Crossing 2.0.0-rc.5 it says, to a TypeScript project, that
   `setAttribute("srcdoc", x)` and `execCommand("insertHTML", false, x)` put a string into the page as HTML and fail,
-  whether or not either is written. To a project whose tree holds a link,
+  whether or not either is written; and, to a Python project, that a port of `protocol.inbound` takes only types of a
+  kind `validated_types` names, so every other type of data a port takes fails, with the ways out, whether or not a
+  port is there. To a project whose tree holds a link,
   where the files are read, it says that a command that would write through a link out of the root stops before it
   writes anything, where it wrote what the link leads to, and that `rotproof check` fails such a link; a project that
   has one on a place the upgrade writes is stopped by it before anything is said. A declaration that names the field
@@ -409,7 +411,9 @@ the same as when it is approved alone, and when any of them is not forbidden, is
 none is written, and every reason is said. A raw type of the protocol layer (see "What `rotproof check` checks") is
 approved the same way, and the import is what the finding names (`typing.Any`, `object`, `any`, `std::any::Any`,
 `parameter x of f has no annotation`, a name of `raw_types`): `rotproof approve protocol/inbound/order.py typing.Any
---reason "..."` covers every line of the file that writes it.
+--reason "..."` covers every line of the file that writes it. So is a parameter of a port that takes a type of no kind
+`validated_types` names, and the import is the parameter: `rotproof approve protocol/inbound/ports.py "parameter limit
+of Search.run" --reason "..."`.
 `rotproof approve` shows the forbidden import, signs with git's `user.name`, and adds the entry (the file keeps a byte
 order mark and its line endings, CRLF on every line when one line had it, and so it does when `--prune` removes
 entries). It asks nothing, so an agent's shell can run it, but it takes no approval without `--reason` (an empty one
@@ -537,6 +541,7 @@ todo_link = "number"     # optional, number | key: a TODO may stay when it names
 approved_max = 3         # optional, a count: the most approvals the project holds (see "Approving a forbidden import")
 raw_html = "src/ui/atoms/RawHtml.tsx"  # optional, typescript: the one file that may write a string as HTML, once approved
 raw_types = ["pydantic.JsonValue"]      # optional: the project's own raw types, by the full name its code writes (see below)
+validated_types = ["pydantic.BaseModel"]  # optional, python: kinds of type that check their fields (see below)
 
 [dependencies]           # optional: what the manifests and the tree cannot say (see "What `rotproof check` checks")
 imports = { dotenv = "python-dotenv" }  # Python only: the distribution an import is of
@@ -544,7 +549,8 @@ without_import = ["openpyxl"]           # dependencies the code uses without imp
 allowed = { domain = ["pydantic"], "presentation.models" = ["zustand"] }  # Python and TypeScript: the packages an inner layer may import
 ```
 
-`todo_link`, `approved_max`, `raw_html`, `raw_types` and `allowed` (under `[dependencies]`, below) are the keys of the
+`todo_link`, `approved_max`, `raw_html`, `raw_types`, `validated_types` and `allowed` (under `[dependencies]`, below)
+are the keys of the
 declaration that `rotproof init` and `rotproof create` never write: a project that wants one adds it by hand, and
 everything else is as without it. Without `todo_link` the marker
 check below fails on every `TODO`; without `approved_max` the number of approvals has no limit; without `raw_html` no
@@ -554,8 +560,18 @@ in Python the dotted name its import resolves to (`pydantic.JsonValue`), in Type
 the export (`type-fest.JsonValue`, `@prisma/client.Prisma.JsonValue`), in Rust the path of the item
 (`serde_json::Value`). The declaration fails on a name that is empty, holds a space, or is not written so (Python: at
 least two dotted parts, none empty; TypeScript: a dot in it, and not at its start or end; Rust: at least two parts
-joined by `::`, none empty), and with `stack = "none"`, which has no code to read. A name that no code writes passes: the
-list says what the project holds raw, and is no list of what exists. `todo_link` is `"number"` for `TODO(#123): what is left`, or `"key"`
+joined by `::`, none empty), and with `stack = "none"`, which has no code to read, whether the list holds names or is
+empty. A name that no code writes passes: the
+list says what the project holds raw, and is no list of what exists. `validated_types` (Python only) lists the kinds of
+type that check their fields when a value is made, which a port of `protocol.inbound` takes: each a base class or a
+decorator, by the dotted name its import resolves to (`pydantic.BaseModel`, `pydantic.dataclasses.dataclass`, or a base
+class of the project's own that checks the fields); without it no class is of such a kind, so every type of data a port
+takes fails ("What `rotproof check` checks"). Which kind checks is the user's to say, and Rotproof never reads whether
+it does. The declaration fails on a name that holds a space or is not two dotted parts or more, none empty; on a kind of
+the standard library that checks nothing (`dataclasses.dataclass`, `typing.TypedDict`, `typing_extensions.TypedDict`,
+`typing.NamedTuple`, `typing_extensions.NamedTuple`, `collections.namedtuple`); in a project that is not Python; and
+with `stack = "none"`, whether the list holds names or is empty. `todo_link` is `"number"` for `TODO(#123): what is
+left`, or `"key"`
 for `TODO(ABC-123): what is left`; any other value fails, naming
 the two, and so does the key with `stack = "none"`, which has no code to read. The declaration is read strictly, with
 a field Rotproof does not know failing it, so a Rotproof older than the one that brought `todo_link` cannot read a
@@ -1548,7 +1564,8 @@ part at the root, written at the top: it declares no part, and nothing changes f
 says. The `[[part]]` tables come last in the file, as `[[unit]]` tables do: a key written after one belongs to it.
 
 - **What moves into a part:** once a project declares parts, every field that names a layer or belongs to one stack is
-  a part's, and the top no longer holds it: `stack`, `ui_design`, `absent`, `raw_html`, `raw_types`, the units
+  a part's, and the top no longer holds it: `stack`, `ui_design`, `absent`, `raw_html`, `raw_types`, `validated_types`,
+  the units
   (`[[part.unit]]`) and `[dependencies]` (as `[part.dependencies]`, with the keys it has at the top). The top keeps what
   is the repository's alone or is written by path: `areas`, `files`, `declined`, `unchecked`, `moving`, `todo_link` and
   `approved_max`. A part has no `entry` of its own: a part that declares no unit is one implicit unit, whose entry file
@@ -1726,7 +1743,8 @@ says. The `[[part]]` tables come last in the file, as `[[unit]]` tables do: a ke
 
 A declaration fails, from the declaration and the layouts alone, with:
 
-- `[[part]]` beside `stack`, `ui_design`, `absent`, `raw_html`, `raw_types`, `[dependencies]` or `[[unit]]` at the top;
+- `[[part]]` beside `stack`, `ui_design`, `absent`, `raw_html`, `raw_types`, `validated_types`, `[dependencies]` or
+  `[[unit]]` at the top;
 - a `root` not written from the root as `unchecked` is, and two parts with one `root`;
 - a part with no `stack`, with `stack = "none"`, or with a `ui_design` its stack does not offer or with none;
 - a unit whose `path`, `root` or `entry` is outside its part's `root`, and two units with one name in two parts;
@@ -2635,6 +2653,32 @@ entry can be told, is one.
   same parameter are one key. A name bound through another module is not followed (`from .types import Json`, where
   `Json` is an alias of `Any` written elsewhere): the alias is judged where it is written, and only if that is in the
   protocol layer. Aliasing a raw type is no fix: it is the type that crosses.
+- **A port of `protocol.inbound` takes only types that check their fields when they are made** (Python): a
+  `dataclass`, a `TypedDict` or a plain value checks nothing, so data written into one honestly passes whatever it
+  holds, where a type that checks its fields runs its check whenever the value is made. A port is a class defined in
+  the code of `protocol.inbound`, in any unit, with `typing.Protocol` (`typing_extensions.Protocol` too) among its bases
+  and a method in its body; a `Protocol` with no method is a type of data. Each parameter of each method of a port, but
+  the first of one that is no `@staticmethod`, is read to the types at its leaves: a union (`X | None`, `Optional`,
+  `Union`) is each alternative and `None` none; `Annotated[X, ...]` is `X`; a subscript of a container (`list[X]`,
+  `dict[K, V]`, `tuple[X, ...]`) is its arguments, and one of a class of the project (`Page[X]`) is that class and its
+  arguments; a `Callable` (of `typing`, `typing_extensions` or `collections.abc`) is no data, and passes with whatever
+  it
+  holds. A leaf passes when it is a port; a class of `protocol.inbound` of a kind `validated_types` names, by a
+  decorator
+  or a base it lists, or by a base that is such a class of `protocol.inbound` again, followed across its files; a
+  definition of the `domain` of a shared unit, which is not judged; or a name `validated_types` lists itself. A name a
+  file imports is found as the direction check finds the module it is taken from. Every other leaf fails: a builtin
+  (`str`, `int`), a class of the standard library (`Path`, `datetime`) or of a package, an `Enum` (a vocabulary of the
+  unit's own `domain` too), a class of `protocol.inbound` of no such kind, a type variable, and an annotation that is no
+  name, as a string (`"Req"`), which is not resolved. A parameter with no annotation is a raw type's finding, not this
+  one, and what a method gives back is not judged. Not judged either: another layer or level, the entry file, a test,
+  and the code that is `unchecked` or `moving`. A finding is one for each parameter, as `path:line: parameter x of
+  Port.method takes <leaves>, which is of no kind validated_types names` and the text of its line, under the heading `a
+  port of protocol.inbound takes only types that check their fields when they are made`. It is a forbidden import as a
+  raw type is (see "Approving a forbidden import"): its key is the parameter (`parameter limit of Search.run`), with no
+  line, so `rotproof approve` approves it with a reason (data a function checks rather than its type), an approval that
+  matches nothing fails, and `rotproof baseline` freezes it. The guide says that which kind checks is the user's to
+  say, and that a name of `validated_types` is never added, taken out or changed to pass the check.
 - **No code writes a string into the page as HTML** (TypeScript): React escapes what an element holds, and the DOM
   does when text is set as text; a string put in as HTML is parsed, and runs whatever it holds. Whether the string was
   cleaned first cannot be read from the code, so each form fails where it is written, in the code of every layer and in

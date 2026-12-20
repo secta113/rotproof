@@ -31,6 +31,7 @@ use crate::markers::Comments;
 use crate::raw_html::RawHtml;
 use crate::raw_types::RawTypes;
 use crate::tree::{exactly, per_view, read_exact};
+use crate::validated_types::ValidatedTypes;
 use domain::approvals::{over_limit, shown_all, sort, stale};
 use domain::baseline;
 use domain::declaration::Declared;
@@ -106,6 +107,7 @@ struct Run {
     direction: Direction,
     io: Judged,
     raw: RawTypes,
+    validated: ValidatedTypes,
     html: RawHtml,
     manifests: Checked,
     locked: Vec<String>,
@@ -187,6 +189,7 @@ fn code(
             direction: crate::direction::read(tree, parsers, view)?,
             io: crate::inner_io::problems(tree, parsers, view)?,
             raw: crate::raw_types::problems(tree, parsers, view)?,
+            validated: crate::validated_types::problems(tree, parsers, view)?,
             html: crate::raw_html::problems(tree, parsers, view)?,
             // The manifests the dependencies check read are read no more by the check of the pin of Rotproof
             manifests: crate::dependencies::checked(tree, parsers, view)?,
@@ -225,12 +228,13 @@ fn code(
     // What the layer table forbids and the I/O of the inner layers are kept the same way: one approval for a file and
     // what it imports, or the entry of the table of I/O it uses. So is a raw type of the protocol layer, by its file
     // and what it is (`typing.Any`, `any`), and the one file that writes HTML as a string, by the file and the key of
-    // its text as it is now
+    // its text as it is now; and a parameter of a port that takes a type of no kind that checks, by the parameter
     let forbidden: Vec<_> = runs
         .iter()
         .flat_map(|(_, run)| &run.direction.forbidden)
         .chain(runs.iter().flat_map(|(_, run)| &run.io.forbidden))
         .chain(runs.iter().flat_map(|(_, run)| &run.raw.forbidden))
+        .chain(runs.iter().flat_map(|(_, run)| &run.validated.forbidden))
         .chain(runs.iter().flat_map(|(_, run)| &run.html.forbidden))
         .cloned()
         .collect();
@@ -286,6 +290,12 @@ fn code(
         runs.iter_mut()
             .flat_map(|(view, run)| said(view, std::mem::take(&mut run.raw.problems)))
             .chain(of_rule(|rule| *rule == Rule::RawType)),
+    ));
+    report.findings.extend(under(
+        domain::validated_types::HEADING,
+        runs.iter_mut()
+            .flat_map(|(view, run)| said(view, std::mem::take(&mut run.validated.problems)))
+            .chain(of_rule(|rule| *rule == Rule::ValidatedType)),
     ));
     report.findings.extend(under(
         crate::dependencies::HEADING,

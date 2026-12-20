@@ -43,7 +43,11 @@ pub fn problems(
         .places
         .iter()
         .filter(|p| p.is_layer() && !declared.is_absent(p) && is_judged(p));
-    let extra = &declared.declaration.raw_types;
+    let extra = declared
+        .declaration
+        .raw_types
+        .as_deref()
+        .unwrap_or_default();
     for (path, source, _) in judged_files(tree, layout, layers, &[], WHAT, &mut found.problems)? {
         let raw = match layout.language {
             Language::Python => in_python(

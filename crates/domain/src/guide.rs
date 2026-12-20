@@ -274,6 +274,7 @@ fn layers_section(layout: &Layout, which: &str, with_units: bool) -> String {
         crate::safety::guide(layout.language).to_string(),
         crate::raw_html::guide(layout.language).to_string(),
         crate::raw_types::guide(layout.language),
+        crate::validated_types::guide(layout.language).to_string(),
         crate::dependencies::guide(layout.language).to_string(),
     ]
     .concat();

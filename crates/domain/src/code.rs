@@ -190,6 +190,8 @@ pub enum Annotation {
     Union(Vec<Annotation>),
     /// `None`
     None,
+    /// `...`, as the second argument of `tuple[Req, ...]` writes it
+    Ellipsis,
     /// Anything else, as written: a string (`"Req"`), which is not resolved, a literal, a list, a call
     Other(String),
 }

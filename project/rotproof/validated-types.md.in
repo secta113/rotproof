@@ -1,0 +1,16 @@
+- **A port of `protocol.inbound` takes only types that check their fields when they are made.** A `dataclass`, a
+  `TypedDict` or a plain value (`str`, `int`, an `Enum`) checks nothing that crosses the boundary, so data written into
+  one honestly passes whatever it holds; a type that checks its fields (a `pydantic.BaseModel`, or a base class or a
+  decorator of the project that checks them) runs its check whenever the value is made. `rotproof check` reads each
+  parameter of each method of a port (a class with `Protocol` among its bases and a method) in the code of
+  `protocol.inbound`, in every unit, to the types at its leaves (`Req | None` is `Req`, `list[Req]` is `Req`,
+  `dict[str, Req]` is `str` and `Req`), and fails on each leaf that is neither a port, nor a class of a kind
+  `validated_types` in `.config/rotproof.toml` names (by a decorator, or by a base, followed through the classes of
+  `protocol.inbound`), nor a class of a shared unit's `domain`; a `Callable` passes. It does not judge what a method
+  gives back, a parameter with no annotation (a raw type), or another layer. A finding is one for each parameter, and
+  its key is the parameter (`parameter limit of Search.run`): what cannot be fixed now (data checked by a function, not
+  by its type) is approved as any forbidden import is, with `rotproof approve <file> "<key>" --reason "<why>"` (the
+  user asks for it), or frozen by the baseline with the rest of what was there before. `validated_types` lists the
+  dotted names the code's import resolves to (`["pydantic.BaseModel"]`): which kind checks is the user's to say, and
+  Rotproof never reads whether it does, so never add, take out or change a name of it to pass the check, and never
+  write a base class that checks nothing to put in it: ask the user.
