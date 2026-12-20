@@ -45,7 +45,8 @@ records are in `.rotproof/AGENTS.md`.
   line of `rotproof check` changed.** `rotproof check` prints that line on every run and fails nothing for it; the
   command gives the numbers behind it (see "Reading the sizes").
 - **`rotproof guide --stack <stack>`: to read the rules for a stack before a project exists.** In a project, the same
-  text is `.rotproof/AGENTS.md`.
+  text is `.rotproof/AGENTS.md`. With `--layers` it prints the page on the layers instead, each rule in full, the text
+  of `.rotproof/layers.md`, for a stack that has layers.
 
 ## Upgrading Rotproof
 

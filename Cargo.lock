@@ -78,7 +78,7 @@ dependencies = [
 
 [[package]]
 name = "application"
-version = "2.0.0-rc.3"
+version = "2.0.0-rc.4"
 dependencies = [
  "chrono",
  "domain",
@@ -299,7 +299,7 @@ dependencies = [
 
 [[package]]
 name = "composition"
-version = "2.0.0-rc.3"
+version = "2.0.0-rc.4"
 dependencies = [
  "application",
  "infrastructure",
@@ -401,7 +401,7 @@ dependencies = [
 
 [[package]]
 name = "domain"
-version = "2.0.0-rc.3"
+version = "2.0.0-rc.4"
 dependencies = [
  "chrono",
  "globset",
@@ -744,7 +744,7 @@ dependencies = [
 
 [[package]]
 name = "infrastructure"
-version = "2.0.0-rc.3"
+version = "2.0.0-rc.4"
 dependencies = [
  "chrono",
  "clap",
@@ -1285,7 +1285,7 @@ dependencies = [
 
 [[package]]
 name = "protocol"
-version = "2.0.0-rc.3"
+version = "2.0.0-rc.4"
 dependencies = [
  "domain",
 ]
@@ -1409,7 +1409,7 @@ checksum = "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4"
 
 [[package]]
 name = "rotproof"
-version = "2.0.0-rc.3"
+version = "2.0.0-rc.4"
 dependencies = [
  "chrono",
  "composition",
