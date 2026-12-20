@@ -350,8 +350,9 @@ pub const VALIDATED_TYPES_FAIL: &str = "a port of protocol.inbound (a class with
                                         validated_types in the declaration names, by a base or a decorator \
                                         (pydantic.BaseModel), or `rotproof check` names its parameter. Ask the \
                                         person which kind checks, and never add one to validated_types to pass the \
-                                        check; what cannot be fixed now is approved with a reason or frozen by \
-                                        `rotproof baseline`";
+                                        check; once one is named, `rotproof create` allows its package for \
+                                        protocol.inbound in allowed. What cannot be fixed now is approved with a \
+                                        reason or frozen by `rotproof baseline`";
 
 /// Whether an upgrade from `files` to `running` crosses the version `at`.
 pub fn crosses(at: &str, files: &str, running: &str) -> bool {

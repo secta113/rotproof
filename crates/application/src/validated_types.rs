@@ -4,20 +4,30 @@
 //! `protocol.inbound`, or a definition of a shared unit's `domain`. What it finds is a [`Forbidden`] of its own rule,
 //! kept as an import is: `rotproof approve` approves it, the baseline freezes it, and an approval that matches nothing
 //! fails.
+//!
+//! A kind `validated_types` names from a package needs that package allowed for `protocol.inbound`, or a port could
+//! take no type of it without the I/O of the inner layers failing. The check names a package that is not
+//! ([`unallowed`]), and `rotproof create` writes it into `allowed` ([`allow`]): one decision, written by the person
+//! once and by Rotproof where the other rule reads it, never allowed unseen.
 
 use std::io;
 
-use crate::direction::lookup::Lookup;
-use crate::tree::{Resolver, is_file, judged_files};
+use crate::direction::lookup::{By, Lookup};
+use crate::tree::{Resolver, is_file, judged_files, per_view, read_written};
 use domain::code::Class;
-use domain::declaration::Declared;
+use domain::declaration::{DECLARATION, Declared};
+use domain::declaration_text::with_allowed;
+use domain::dependencies::python::distribution_of;
 use domain::direction::{DOMAIN, Landing, landing_of};
 use domain::forbidden::Forbidden;
 use domain::layers::{Language, Place};
 use domain::paths::join;
-use domain::validated_types::{File, Target, Targets, findings, is_judged, names};
+use domain::python_stdlib::is_standard_library;
+use domain::validated_types::{
+    File, LEVEL, Target, Targets, findings, is_judged, names, not_allowed,
+};
 use protocol::outbound::Parsers;
-use protocol::outbound::Tree;
+use protocol::outbound::{Tree, Writer};
 
 /// What the check cannot read is named as, in the finding of a file that is no UTF-8.
 const WHAT: &str = "validated types";
@@ -46,6 +56,11 @@ pub fn problems(
     };
     if layout.language != Language::Python {
         return Ok(found);
+    }
+    for (kind, package) in unallowed(tree, parsers, declared)? {
+        found
+            .problems
+            .push(not_allowed(&kind, &package, declared.part.as_deref()));
     }
     let levels = declared
         .places
@@ -113,6 +128,100 @@ pub fn problems(
     Ok(found)
 }
 
+/// The kinds `validated_types` names in the project of `declared` (a part, or the project) whose package the code of
+/// `protocol.inbound` is not allowed to import, each with the package as the inner layers compare its name: the module
+/// of the kind found as the direction check finds a module, in no directory of the project, and mapped to its
+/// distribution as the dependencies check maps an import (`imports` under `[dependencies]`). A kind of the project's
+/// own code, or of the standard library, is of no package. Each package once, with the first kind of it. Nothing for a
+/// project that is not Python, that names no kind, or that has no `protocol.inbound`.
+pub fn unallowed(
+    tree: &dyn Tree,
+    parsers: &dyn Parsers,
+    declared: &Declared,
+) -> io::Result<Vec<(String, String)>> {
+    let (Some(layout), Some(kinds)) = (&declared.layout, &declared.declaration.validated_types)
+    else {
+        return Ok(Vec::new());
+    };
+    let inbound: Vec<&Place> = declared
+        .places
+        .iter()
+        .filter(|p| !declared.is_absent(p) && is_judged(p))
+        .collect();
+    let Some(first) = inbound.first() else {
+        return Ok(Vec::new());
+    };
+    if layout.language != Language::Python || kinds.is_empty() {
+        return Ok(Vec::new());
+    }
+    let lookup = Lookup::read(tree, parsers, declared, layout)?;
+    // Found from the level, as a file of it imports the kind
+    let from = join(&first.path, "__init__.py");
+    let mut found: Vec<(String, String)> = Vec::new();
+    for kind in kinds {
+        let Some((module, _)) = kind.rsplit_once('.') else {
+            continue;
+        };
+        let parts: Vec<String> = module.split('.').map(String::from).collect();
+        if is_standard_library(&parts[0])
+            || lookup.find(&from, &first.unit.name, &parts, false).by != By::Nowhere
+        {
+            continue;
+        }
+        let package = distribution_of(&parts, &declared.declaration.dependencies.imports).0;
+        let denied = inbound.iter().any(|place| {
+            !declared
+                .allowed
+                .allows(&place.unit.name, &place.name, &package)
+        });
+        if denied && !found.iter().any(|(_, listed)| *listed == package) {
+            found.push((kind.clone(), package));
+        }
+    }
+    Ok(found)
+}
+
+/// Write into the declaration, in `allowed` under `[dependencies]` (a part's own, for a part), the package of each
+/// kind `validated_types` names that `protocol.inbound` is not allowed to import ([`unallowed`]), and say each in
+/// `added`: what `rotproof create`, and the refresh of an upgrade, do after the rest. Nothing when the declaration
+/// cannot be read, or allows them all: the command has said why it cannot be read.
+pub fn allow(
+    tree: &dyn Tree,
+    parsers: &dyn Parsers,
+    out: &dyn Writer,
+    added: &mut Vec<String>,
+) -> Result<(), String> {
+    let Ok(declared) = crate::declaration::declared(tree).map_err(|e| e.to_string())? else {
+        return Ok(());
+    };
+    let mut wanted: Vec<(Option<String>, Vec<String>)> = Vec::new();
+    for (view, missing) in per_view(tree, &declared, |tree, view| unallowed(tree, parsers, view))
+        .map_err(|e| e.to_string())?
+    {
+        if !missing.is_empty() {
+            let packages = missing.into_iter().map(|(_, package)| package).collect();
+            wanted.push((view.part.clone(), packages));
+        }
+    }
+    if wanted.is_empty() {
+        return Ok(());
+    }
+    let (mut text, was) =
+        read_written(tree, DECLARATION).map_err(|e| format!("{DECLARATION}: {e}"))?;
+    let mut said = Vec::new();
+    for (part, packages) in wanted {
+        let Some((edited, more)) = with_allowed(&text, part.as_deref(), LEVEL, &packages) else {
+            return Ok(());
+        };
+        text = edited;
+        said.extend(more);
+    }
+    out.write(DECLARATION, &was.restore(&text))
+        .map_err(|e| format!("{DECLARATION}: {e}"))?;
+    added.extend(said);
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -172,7 +281,10 @@ class Search(Protocol):
             ),
         ];
         assert_eq!(
-            checked("validated_types = [\"pydantic.BaseModel\"]\n", &files),
+            checked(
+                "validated_types = [\"pydantic.BaseModel\"]\n\n[dependencies]\nallowed = { protocol = [\"pydantic\"] }\n",
+                &files
+            ),
             [
                 "protocol/inbound/ports.py:parameter plain of Search.run",
                 "protocol/inbound/ports.py:parameter kind of Search.run",
@@ -181,6 +293,67 @@ class Search(Protocol):
         );
         // With no kind declared, every type of data fails
         assert_eq!(checked("", &files).len(), 5);
+    }
+
+    /// What the check says of the declaration of a Python project whose declaration ends with `more` and holds `files`,
+    /// and what `allow` adds to it then, with the declaration it writes.
+    fn allowed(more: &str, files: &[(&str, &str)]) -> (Vec<String>, Vec<String>, String) {
+        let declaration = format!("stack = \"python\"\nareas = []\nui_design = \"none\"\n{more}");
+        let mut all = vec![(".config/rotproof.toml", declaration.as_str())];
+        all.extend_from_slice(files);
+        let tree = Fake::new(&all);
+        let declared = crate::structure::problems(&tree)
+            .unwrap()
+            .declared
+            .expect("the declaration is read");
+        let said = problems(&tree, &Readers, &declared).unwrap().problems;
+        let mut added = Vec::new();
+        allow(&tree, &Readers, &tree, &mut added).unwrap();
+        (said, added, tree.read(".config/rotproof.toml").unwrap())
+    }
+
+    #[test]
+    fn the_package_of_a_kind_is_named_until_create_allows_it_for_protocol_inbound() {
+        let files = [("protocol/inbound/requests.py", REQUESTS)];
+        let (said, added, written) =
+            allowed("validated_types = [\"pydantic.BaseModel\"]\n", &files);
+        assert_eq!(
+            said,
+            [
+                ".config/rotproof.toml: validated_types names pydantic.BaseModel, of the package pydantic, which \
+              protocol.inbound is not allowed to import: run `rotproof create`, which adds pydantic for \
+              protocol.inbound to allowed under [dependencies]"
+            ]
+        );
+        assert_eq!(added, ["allowed for protocol.inbound: pydantic"]);
+        assert!(
+            written
+                .ends_with("[dependencies]\nallowed = { \"protocol.inbound\" = [\"pydantic\"] }\n"),
+            "{written}"
+        );
+        // Allowed already, for the layer or the level: nothing said and nothing added
+        for key in ["protocol", "\"protocol.inbound\""] {
+            let more = format!(
+                "validated_types = [\"pydantic.BaseModel\"]\n\n[dependencies]\nallowed = {{ {key} = [\"pydantic\"] }}\n"
+            );
+            let (said, added, _) = allowed(&more, &files);
+            assert!(
+                said.is_empty() && added.is_empty(),
+                "{key}: {said:?} {added:?}"
+            );
+        }
+        // A kind of the project's own code, or of the standard library, is of no package
+        let own = [("protocol/inbound/base.py", "class Validated:\n    pass\n")];
+        for kind in ["protocol.inbound.base.Validated", "decimal.Decimal"] {
+            let (said, added, _) = allowed(&format!("validated_types = [\"{kind}\"]\n"), &own);
+            assert!(
+                said.is_empty() && added.is_empty(),
+                "{kind}: {said:?} {added:?}"
+            );
+        }
+        // No kind named: nothing to allow
+        let (said, added, _) = allowed("", &files);
+        assert!(said.is_empty() && added.is_empty());
     }
 
     #[test]

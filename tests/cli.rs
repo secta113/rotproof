@@ -11875,7 +11875,7 @@ fn the_guide_says_what_is_allowed_in_an_inner_layer_and_that_the_list_is_the_per
             "`allowed = { domain = [\"pydantic\"], protocol = [\"pydantic\"], \"presentation.models\" = [\"zustand\"] }`",
             "**Write a dotted key in quotes:**",
             "**Allowing a package is a decision of the person.** Never add, change or take out a name of `allowed` to pass the check, as with `todo_link` and `approved_max`",
-            "`rotproof init` and `rotproof create` never write it",
+            "nothing drafts it from the code",
         ] {
             assert!(guide.contains(said), "{stack}: {said}");
         }
@@ -16814,4 +16814,44 @@ fn a_project_whose_stack_became_none_fails_on_the_page_on_the_layers_it_left_unt
     let out = create(&["--root", &r, "create"]);
     assert!(!stdout(&out).contains("removed"), "{}", stdout(&out));
     assert!(stdout(&out).contains("nothing to make"), "{}", stdout(&out));
+}
+
+#[test]
+fn create_allows_the_package_of_a_kind_validated_types_names_for_protocol_inbound_and_says_so() {
+    let project = made("python", "none");
+    let r = project.path();
+    let path = ".config/rotproof.toml";
+    let before = fs::read_to_string(r.join(path)).unwrap();
+    put(
+        r,
+        path,
+        &before.replacen(
+            "stack = \"python\"\n",
+            "stack = \"python\"\nvalidated_types = [\"pydantic.BaseModel\"]\n",
+            1,
+        ),
+    );
+    let out = create(&["--root", &root_arg(r), "create"]);
+    assert!(out.status.success(), "{}", stdout(&out));
+    assert!(
+        stdout(&out)
+            .contains("added to .config/rotproof.toml: allowed for protocol.inbound: pydantic\n"),
+        "{}",
+        stdout(&out)
+    );
+    let written = fs::read_to_string(r.join(path)).unwrap();
+    // Above the comments that end the declaration, which are kept
+    assert!(
+        written.contains(
+            "[dependencies]\nallowed = { \"protocol.inbound\" = [\"pydantic\"] }\n\n# Units:"
+        ),
+        "{written}"
+    );
+    // Once allowed, a second run adds nothing
+    let out = create(&["--root", &root_arg(r), "create"]);
+    assert!(
+        !stdout(&out).contains("allowed for protocol.inbound"),
+        "{}",
+        stdout(&out)
+    );
 }

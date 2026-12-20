@@ -130,6 +130,22 @@ pub fn problems(language: Language, validated_types: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// The finding of a kind `validated_types` names, `kind`, whose package `package` the code of `protocol.inbound` is not
+/// allowed to import, so that a port could take no type of it without the I/O of the inner layers failing: one
+/// decision written in two places, of which `rotproof create` writes the second (`declaration_text::with_allowed`).
+/// `part` is the `root` of the part whose declaration it is, `None` for a project that declares none.
+pub fn not_allowed(kind: &str, package: &str, part: Option<&str>) -> String {
+    let table = if part.is_some() {
+        "[part.dependencies]"
+    } else {
+        "[dependencies]"
+    };
+    format!(
+        "{DECLARATION}: {FIELD} names {kind}, of the package {package}, which {LEVEL} is not allowed to import: run \
+         `rotproof create`, which adds {package} for {LEVEL} to allowed under {table}"
+    )
+}
+
 /// What a name written in a file of `protocol.inbound` stands for, as the check finds it across the files.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {

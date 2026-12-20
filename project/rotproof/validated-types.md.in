@@ -13,4 +13,6 @@
   user asks for it), or frozen by the baseline with the rest of what was there before. `validated_types` lists the
   dotted names the code's import resolves to (`["pydantic.BaseModel"]`): which kind checks is the user's to say, and
   Rotproof never reads whether it does, so never add, take out or change a name of it to pass the check, and never
-  write a base class that checks nothing to put in it: ask the user.
+  write a base class that checks nothing to put in it: ask the user. A kind of a package needs the package allowed for
+  `protocol.inbound`: `rotproof create` adds it to `allowed` once the kind is named, and `rotproof check` says so until
+  it has.

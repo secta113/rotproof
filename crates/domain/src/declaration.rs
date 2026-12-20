@@ -196,7 +196,8 @@ pub struct DependenciesDeclaration {
     #[serde(default)]
     pub without_import: Vec<String>,
     /// The packages the inner layers may import, by the layer or level that may (`domain`, `presentation.models`), as
-    /// the manifest lists them: a person's decision, which no command writes (`inner_io/allowed.rs`). Python and
+    /// the manifest lists them: a person's decision, which `rotproof create` writes only for the package of a kind of
+    /// `validated_types`, for `protocol.inbound` (`inner_io/allowed.rs`). Python and
     /// TypeScript only
     #[serde(default)]
     pub allowed: BTreeMap<String, Allowed>,

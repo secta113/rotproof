@@ -105,7 +105,8 @@ without start from the same command; Rust offers `none` alone. It writes only th
 so you declare in `absent` the layers you do not want before anything is made. Then run `rotproof create`, which
 lists the layers it would make and writes nothing, and `rotproof create --yes` once `absent` lists every layer the
 project lacks. Run on a project that has a declaration, `rotproof init` upgrades the project's files instead (see
-"Upgrading Rotproof"), and never changes the declaration's values but `files`.
+"Upgrading Rotproof"), and never changes the declaration's values but `files` and what `rotproof create` adds to
+`allowed` for a kind of `validated_types`.
 
 `rotproof create` makes layers only with `--yes`. Without it, a run that would make one lists the layers, writes
 nothing and exits 2: run straight after `rotproof init`, it would otherwise make every layer the declaration names
@@ -282,7 +283,8 @@ that has a declaration:
   comments kept (`renamed in .config/rotproof.toml: ui to ui_design`); until then `rotproof check` fails on the field
   it does not know, and says that `rotproof init` renames it. For a project that declares units and has no
   document that follows them, it also drafts one, once ("The document of the units"). It never changes the
-  declaration's other values, and once it has set `files`, running it again applies no update and sets nothing: it
+  declaration's other values but what `rotproof create` adds to `allowed` for a kind of `validated_types` (see "The
+  layers"), and once it has set `files`, running it again applies no update and sets nothing: it
   still writes what Rotproof keeps that is not there or has changed, as `rotproof create` does, and drafts that
   document when none follows the units, and then says first that the files are up to the version already
   (`the project's files are up to <version> already, so nothing is upgraded; what follows is ...`). It never writes the
@@ -526,8 +528,9 @@ says so.
 ## The layers
 
 A project declares its structure in `.config/rotproof.toml`, the directory tools share for their configuration.
-`rotproof init` writes it, and from then on it is the project's file: Rotproof only adds a field it lacks and sets
-`files` on an upgrade. pip installs only the Rotproof binary: the layer
+`rotproof init` writes it, and from then on it is the project's file: Rotproof only adds a field it lacks, sets
+`files` on an upgrade, and adds to `allowed` the package of a kind `validated_types` names (below). pip installs only
+the Rotproof binary: the layer
 definitions are built into it, and the declaration is never shipped with it.
 
 ```toml
@@ -630,8 +633,16 @@ no manifest of the project lists as a dependency of any kind fails, and so does 
 are said under the heading of the check of the inner layers, and the first is not judged while no manifest of the
 project was read. What the layout of the stack allows (TypeScript: `react` in `presentation.models`, and not
 `react-dom`; Python: nothing) is in `layers/<stack>.toml`, is no name of the declaration, and is never judged gone.
-Allowing a package is a person's decision: no command writes `allowed`, nothing drafts it from the code, and the guide
-tells an agent never to add, change or take out a name to pass the check.
+Allowing a package is a person's decision: nothing drafts `allowed` from the code, and the guide tells an agent never
+to add, change or take out a name to pass the check. One decision writes it: a kind `validated_types` names from a
+package (`pydantic.BaseModel`) is the person's decision that `protocol.inbound` checks its data with that package, so
+`rotproof create` (and the refresh of an upgrade) adds the package for `protocol.inbound` to `allowed` under
+`[dependencies]` (a part's own, for a part) when `protocol.inbound` is not allowed it, and says so (`added to
+.config/rotproof.toml: allowed for protocol.inbound: pydantic`); until it does, `rotproof check` names the kind under
+the heading of the rule on what a port takes. The package is the module of the kind found in no directory of the
+project, as the direction check finds a module, mapped to its distribution by `imports`; a kind of the project's own
+code, or of the standard library, needs none. It is written, never allowed unseen, and never taken out: a package no
+file of `protocol.inbound` imports any longer fails as any name of `allowed` no file imports.
 
 What the layers are is written once, in `layers/table.toml`, on the onion architecture:
 
@@ -2678,7 +2689,8 @@ entry can be told, is one.
   raw type is (see "Approving a forbidden import"): its key is the parameter (`parameter limit of Search.run`), with no
   line, so `rotproof approve` approves it with a reason (data a function checks rather than its type), an approval that
   matches nothing fails, and `rotproof baseline` freezes it. The guide says that which kind checks is the user's to
-  say, and that a name of `validated_types` is never added, taken out or changed to pass the check.
+  say, and that a name of `validated_types` is never added, taken out or changed to pass the check. A kind of a package
+  needs the package allowed for `protocol.inbound`, which `rotproof create` writes (see "The layers", `allowed`).
 - **No code writes a string into the page as HTML** (TypeScript): React escapes what an element holds, and the DOM
   does when text is set as text; a string put in as HTML is parsed, and runs whatever it holds. Whether the string was
   cleaned first cannot be read from the code, so each form fails where it is written, in the code of every layer and in

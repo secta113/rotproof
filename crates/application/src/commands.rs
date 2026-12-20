@@ -72,6 +72,12 @@ impl Commands for Rotproof<'_> {
         // document of the units once, which reads the imports between them
         if let Initialized::Upgraded(upgraded) = &mut initialized {
             let made = &mut upgraded.made;
+            crate::validated_types::allow(
+                &*files,
+                self.machine.parsers(),
+                &*files,
+                &mut made.added,
+            )?;
             self.list_readers(&*files, &mut made.written, &mut made.removed)?;
             crate::init::draft(&*files, self.machine.parsers(), &*files, upgraded)?;
             crate::init::pinned(&*files, self.machine.parsers(), upgraded, VERSION)?;
@@ -83,6 +89,8 @@ impl Commands for Rotproof<'_> {
     fn create(&self, root: &Path, yes: bool, install: Option<&str>) -> Result<Made, String> {
         let files = self.machine.files(root);
         let mut made = crate::create::create(&*files, &*files, &files.name()?, yes, install)?;
+        // The package of a kind validated_types names, allowed for protocol.inbound, which needs the readers
+        crate::validated_types::allow(&*files, self.machine.parsers(), &*files, &mut made.added)?;
         self.list_readers(&*files, &mut made.written, &mut made.removed)?;
         Ok(made)
     }
