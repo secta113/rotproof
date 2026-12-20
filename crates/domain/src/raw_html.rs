@@ -6,9 +6,11 @@
 //! - **What counts:** an attribute in [`ATTRIBUTES`], as an attribute of a JSX element and as a key of an object (the
 //!   props of `createElement`, an object spread into an element); an assignment to a property in [`ASSIGNED`]
 //!   (`el.innerHTML = x`, `+=` and a destructuring too); a call of a method in [`CALLED`]
-//!   (`el.insertAdjacentHTML(...)`); and a use of the global `document`'s functions in [`DOCUMENT`].
+//!   (`el.insertAdjacentHTML(...)`), or in [`CALLED_WITH`] with the literal string it names as the first argument
+//!   (`el.setAttribute("srcdoc", x)`); and a use of the global `document`'s functions in [`DOCUMENT`].
 //! - **What does not:** `setHTML`, which cleans the string as it parses it, and `DOMParser`, whose document runs
-//!   nothing until its nodes are put into the page, and which reads XML and SVG as often as it reads HTML. The
+//!   nothing until its nodes are put into the page, and which reads XML and SVG as often as it reads HTML. jQuery's
+//!   `.html(x)` is not seen either: `html` is a method of many other libraries, so its name alone tells nothing. The
 //!   document of an `iframe` (`srcDoc`) counts whatever its `sandbox` says: without one it runs as the page does, and
 //!   what a `sandbox` allows is not judged.
 //! - **The one place:** a project that must write such a string names one file for it, `raw_html` in the
@@ -21,8 +23,8 @@
 //! - **How it is seen:** by the name alone, as the type of what holds the property is not read: an object of the
 //!   project's own with a property called `innerHTML` fails as an element does. `document` is the global, by the
 //!   scopes of the file ([`crate::code::Use`]): a parameter called `document` is not. A property named with a literal
-//!   (`el["innerHTML"]`) is the property; a name built at run time is not seen, and neither is what a package does
-//!   inside.
+//!   (`el["innerHTML"]`) is the property; a name built at run time is not seen, an attribute or a command named by
+//!   anything but a literal string is not, and neither is what a package does inside.
 
 use crate::code::Use;
 use crate::declaration::DECLARATION;
@@ -50,6 +52,13 @@ pub const CALLED: [&str; 4] = [
     "createContextualFragment",
     "parseHTMLUnsafe",
 ];
+
+/// The methods that parse a string as HTML when their first argument names what they write, each with that name:
+/// the attribute of an element that is the document of an `iframe` (`setAttribute("srcdoc", x)`), and the editing
+/// command that puts HTML where the selection is (`execCommand("insertHTML", false, x)`). The name is matched with
+/// no regard to ASCII case, as an HTML document folds the name of an attribute and of a command to lower case.
+pub const CALLED_WITH: [(&str, &str); 2] =
+    [("setAttribute", "srcdoc"), ("execCommand", "insertHTML")];
 
 /// The functions of the global `document` that write a string into the page as HTML.
 pub const DOCUMENT: [&str; 2] = ["document.write", "document.writeln"];
@@ -157,6 +166,15 @@ pub fn written(form: Form, name: &str) -> Option<String> {
     }
 }
 
+/// What a finding names when a file calls the method `method` with the literal string `first` as its first argument,
+/// if that puts a string in as HTML ([`CALLED_WITH`]).
+pub fn called_with(method: &str, first: &str) -> Option<String> {
+    CALLED_WITH
+        .iter()
+        .find(|(name, argument)| *name == method && argument.eq_ignore_ascii_case(first))
+        .map(|(name, argument)| format!("{name}(\"{argument}\")"))
+}
+
 /// Every use of the functions of the global `document` in [`DOCUMENT`], called or taken as a value: the line, and the
 /// function.
 pub fn in_uses(uses: &[Use]) -> Vec<(usize, String)> {
@@ -217,6 +235,34 @@ mod tests {
             (Form::Attribute, "src"),
         ] {
             assert_eq!(written(form, name), None, "{form:?} {name}");
+        }
+    }
+
+    #[test]
+    fn a_method_counts_only_with_its_argument_in_any_ascii_case() {
+        assert_eq!(
+            called_with("setAttribute", "srcdoc").as_deref(),
+            Some("setAttribute(\"srcdoc\")")
+        );
+        assert_eq!(
+            called_with("setAttribute", "srcDoc").as_deref(),
+            Some("setAttribute(\"srcdoc\")")
+        );
+        assert_eq!(
+            called_with("execCommand", "inserthtml").as_deref(),
+            Some("execCommand(\"insertHTML\")")
+        );
+        // Another attribute or command writes no HTML, and the method's name is matched as it is written
+        for (method, first) in [
+            ("setAttribute", "src"),
+            ("setAttribute", "srcdoc "),
+            ("execCommand", "insertText"),
+            ("execCommand", "srcdoc"),
+            ("setattribute", "srcdoc"),
+            ("getAttribute", "srcdoc"),
+            ("removeAttribute", "srcdoc"),
+        ] {
+            assert_eq!(called_with(method, first), None, "{method} {first}");
         }
     }
 

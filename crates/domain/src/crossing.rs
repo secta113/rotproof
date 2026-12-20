@@ -328,6 +328,18 @@ pub const LAYERS_PAGE_LEFT: &str = "a project with no layers has no page on the 
                                     .rotproof/layers.md while it is there, left from when the project had layers, \
                                     and `rotproof create` removes it. This upgrade has removed it";
 
+/// The third version from which `rotproof check` fails what it passed before, as [`STRICTER_RC4`] is the second:
+/// what crossing it asks is said the same way, to the project it applies to, and rewrites nothing.
+pub const STRICTER_RC5: &str = "2.0.0-rc.5";
+
+/// What crossing [`STRICTER_RC5`] asks of a TypeScript project: two calls that put a string into the page as HTML,
+/// which passed, fail as the other forms do.
+pub const RAW_HTML_CALLS: &str = "setAttribute(\"srcdoc\", x) and execCommand(\"insertHTML\", false, x) put a string \
+                                  into the page as HTML, as el.srcdoc = x and insertAdjacentHTML do, and fail now \
+                                  where they passed, the name of the attribute or command in any case: `rotproof \
+                                  check` names each. Build the elements instead, or, where the string must be written \
+                                  so, ask the person whether the one file raw_html names writes it, cleaned first";
+
 /// Whether an upgrade from `files` to `running` crosses the version `at`.
 pub fn crosses(at: &str, files: &str, running: &str) -> bool {
     let at = version(at);

@@ -134,6 +134,8 @@ frame.srcdoc = html;
 el.setHTMLUnsafe(html);
 root.append(range.createContextualFragment(html));
 const d = Document.parseHTMLUnsafe(html);
+frame.setAttribute('srcdoc', html);
+document.execCommand('insertHTML', false, html);
 ";
         assert_eq!(
             typescript(source),
@@ -143,6 +145,8 @@ const d = Document.parseHTMLUnsafe(html);
                 (3, "setHTMLUnsafe()".into()),
                 (4, "createContextualFragment()".into()),
                 (5, "parseHTMLUnsafe()".into()),
+                (6, "setAttribute(\"srcdoc\")".into()),
+                (7, "execCommand(\"insertHTML\")".into()),
             ]
         );
     }

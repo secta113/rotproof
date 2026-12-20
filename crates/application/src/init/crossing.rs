@@ -18,8 +18,10 @@
 //! that an `unsafe` that does not say why it is sound fails, that `core::any::Any` is a raw type and that a name
 //! `extern crate self` binds is the crate; a project with knowledge documents, that a day of `verified` to come and a
 //! key of `follows` naming a directory with no code fail; a repository of records only that still has the page on the
-//! layers, that `rotproof check` fails it and the upgrade removes it. A project that pins Rotproof is told that a pin
-//! of another version than the one that runs fails, and that no binary is released for macOS.
+//! layers, that `rotproof check` fails it and the upgrade removes it. From 2.0.0-rc.5 a TypeScript project is told
+//! that `setAttribute("srcdoc", x)` and `execCommand("insertHTML", ...)` write HTML and fail. A project that pins
+//! Rotproof is told that a pin of another version than the one that runs fails, and that no binary is released for
+//! macOS.
 
 use crate::create::ui_in_tree;
 use crate::declaration::declared;
@@ -29,9 +31,10 @@ use domain::crossing::{
     IGNORE_AFTER_OPTION, INDEX_SPELLED, KNOWLEDGE_RC4, LAYERS_PAGE_LEFT, LINKS_FOLLOWED, LINKS_OUT,
     LOCKED, LOCKED_MOVES, LOCKED_REQUIREMENTS, MACOS_DROPPED, NESTED_CRATES_READ, NESTING_FAILS,
     ONION, OWN_NAME_JUDGED, PACKAGE_FILE_JUDGED, PIN_MATCHES, PORTS_MOVED, PRESENTATION,
-    PRESENTATION_ADDED, PYTHON_LOOKUP, PYTHON_OTHER_UNITS, RAW_TYPES_FAIL, RESOLUTION_FIRST,
-    RUST_RC4, STRICTER, STRICTER_RC4, SUBPATH_IMPORTS, TEXTS_ON_ONE_LINE, UI_NONE, UI_SPLIT,
-    UNREAD_FAILS, UNSAFE_SAID, UNSEEN_FAILS, WORK_LEFT, WORK_STOPPED, crosses, old_paths, retired,
+    PRESENTATION_ADDED, PYTHON_LOOKUP, PYTHON_OTHER_UNITS, RAW_HTML_CALLS, RAW_TYPES_FAIL,
+    RESOLUTION_FIRST, RUST_RC4, STRICTER, STRICTER_RC4, STRICTER_RC5, SUBPATH_IMPORTS,
+    TEXTS_ON_ONE_LINE, UI_NONE, UI_SPLIT, UNREAD_FAILS, UNSAFE_SAID, UNSEEN_FAILS, WORK_LEFT,
+    WORK_STOPPED, crosses, old_paths, retired,
 };
 use domain::declaration_upgrade::Fields;
 use domain::guide::LAYERS;
@@ -237,6 +240,15 @@ pub(super) fn moves(tree: &dyn Tree, declared: &Fields, from: &str, running: &st
             .any(|project| project.stack == Some("typescript") && !project.home.is_empty())
     {
         moves.push(format!("import.meta.glob in a part: {GLOB_PART_ROOT}"));
+    }
+    // Said to a TypeScript project, whether or not it makes either call: no code is read here, as `rotproof check`
+    // names each
+    if crosses(STRICTER_RC5, from, running)
+        && projects
+            .iter()
+            .any(|project| project.stack == Some("typescript"))
+    {
+        moves.push(format!("raw html: {RAW_HTML_CALLS}"));
     }
     // Said to a Rust project, whether or not it writes `unsafe`: no code is read here, as `rotproof check` names each
     if crosses(STRICTER_RC4, from, running)
@@ -896,6 +908,7 @@ mod tests {
             if stack == "typescript" {
                 next.push(format!("subpath imports: {SUBPATH_IMPORTS}"));
                 next.push(format!("import.meta.glob: {GLOB_IMPORTS}"));
+                next.push(format!("raw html: {RAW_HTML_CALLS}"));
             }
             if stack == "rust" {
                 next.push(format!("unsafe: {UNSAFE_SAID}"));
@@ -975,6 +988,34 @@ mod tests {
                 .is_empty(),
                 "{other}"
             );
+        }
+    }
+
+    #[test]
+    fn crossing_the_version_that_fails_the_calls_that_write_html_says_so_to_typescript_alone() {
+        let said = |declaration: &str, from: &str, running: &str| -> Vec<String> {
+            let declared = fields(declaration).unwrap();
+            moves(&Fake::default(), &declared, from, running)
+                .into_iter()
+                .filter(|said| said.starts_with("raw html: "))
+                .collect()
+        };
+        let typescript = "stack = \"typescript\"\nareas = []\n";
+        assert_eq!(
+            said(typescript, STRICTER_RC4, STRICTER_RC5),
+            [format!("raw html: {RAW_HTML_CALLS}")]
+        );
+        assert!(said(typescript, STRICTER_RC5, "2.0.0").is_empty());
+        assert!(said(typescript, STRICTER, STRICTER_RC4).is_empty());
+        for other in ["python", "rust", "none"] {
+            let declaration = format!("stack = \"{other}\"\nareas = []\n");
+            assert!(
+                said(&declaration, STRICTER_RC4, STRICTER_RC5).is_empty(),
+                "{other}"
+            );
+        }
+        for word in ["setAttribute", "execCommand", "raw_html", "the person"] {
+            assert!(RAW_HTML_CALLS.contains(word), "{word}");
         }
     }
 
