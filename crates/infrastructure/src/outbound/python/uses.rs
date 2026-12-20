@@ -44,6 +44,12 @@
 //! kept for the same functions, but for the first parameter of a method in a class body, which is `self` or `cls`
 //! (not of a `@staticmethod`), and the return of a class's `__init__`, which is `None` by the language.
 //!
+//! It gives, too, every class defined in the module's own scope (`domain::code::Class`), for the rule on what a port
+//! takes: its bases (`Protocol` for `Protocol[T]`) and its decorators (what is called, for `@dataclass(frozen=True)`),
+//! resolved where Python evaluates them, and the parameters of each method defined directly in its body, but the
+//! first of one that is no `@staticmethod`, each with its annotation as a tree of resolved names (a subscript with its
+//! arguments, a union written with `|`, `None`; anything else, a string among them, as it is written).
+//!
 //! What it does not resolve: a name through an assignment (`o = os`, then `o.environ`), through `globals()`,
 //! `getattr` or `exec`, an attribute of an object (`Path("~").expanduser()`, `self.clock.now()`), a string annotation,
 //! a name a star import brings in, and the name a class body takes from the module before it binds it (`os = os` in a
@@ -58,7 +64,10 @@ use ruff_python_ast::{
     Pattern, Stmt, StmtClassDef, StmtFunctionDef, TypeParam, TypeParams,
 };
 
-use domain::code::{Defined, First, How, Method, Missing, TypeName, Typing, Unannotated, Use};
+use domain::code::{
+    Annotation, Class, ClassMethod, Defined, First, How, Method, Missing, Named, TypeName, Typing,
+    Unannotated, Use,
+};
 use domain::python_builtins::is_builtin;
 use domain::text::Lines;
 
@@ -104,6 +113,8 @@ pub fn read(source: &str, body: &[Stmt], package: &[String]) -> Found {
         defined: Vec::new(),
         aliases: Vec::new(),
         unannotated: Vec::new(),
+        classes: Vec::new(),
+        open_class: None,
     };
     reader.visit_body(body);
     reader.finish()
@@ -227,6 +238,42 @@ struct Reader<'s> {
     /// alias when it resolves to `typing.TypeAlias`
     aliases: Vec<(usize, Vec<String>)>,
     unannotated: Vec<Unannotated>,
+    /// Every class at the top of the module, with its names resolved once every scope is known
+    classes: Vec<PendingClass>,
+    /// The class at the top of the module whose body is being read, and the scope of that body
+    open_class: Option<(usize, usize)>,
+}
+
+/// A name written in the definition of a class at the top of the module, resolved once every scope is known.
+struct PendingName {
+    scope: usize,
+    /// The chain of names it is; empty when it is no chain (a call, a subscript of a call)
+    chain: Vec<String>,
+}
+
+/// An annotation of a parameter of a method of such a class, with its names resolved once every scope is known.
+enum PendingAnnotation {
+    Name(PendingName),
+    Subscript(PendingName, Vec<PendingAnnotation>),
+    Union(Vec<PendingAnnotation>),
+    None,
+    Other(String),
+}
+
+/// A class at the top of the module, as [`Class`] is, with its names not yet resolved.
+struct PendingClass {
+    line: usize,
+    name: String,
+    bases: Vec<PendingName>,
+    decorators: Vec<PendingName>,
+    methods: Vec<PendingClassMethod>,
+}
+
+/// A method of a [`PendingClass`]: its line, its name, and the line, the name and the annotation of each parameter.
+struct PendingClassMethod {
+    line: usize,
+    name: String,
+    parameters: Vec<(usize, String, Option<PendingAnnotation>)>,
 }
 
 impl Reader<'_> {
@@ -445,6 +492,12 @@ impl Reader<'_> {
         self.defaults(&def.parameters);
         let outer = self.current;
         self.type_params(def.type_params.as_deref());
+        if let Some((index, body)) = self.open_class
+            && outer == body
+        {
+            let method = self.class_method(def, is_static);
+            self.classes[index].methods.push(method);
+        }
         for parameter in def.parameters.iter() {
             if let Some(annotation) = parameter.as_parameter().annotation() {
                 self.visit_annotation(annotation);
@@ -469,9 +522,141 @@ impl Reader<'_> {
         if let Some(arguments) = &class.arguments {
             self.visit_arguments(arguments);
         }
+        // A class at the top of the module is kept with what it is made from: its decorators are evaluated where the
+        // class is, its bases inside the scope of its type parameters
+        let kept = (outer == 0).then(|| {
+            let decorators = class
+                .decorator_list
+                .iter()
+                .map(|decorator| match &decorator.expression {
+                    Expr::Call(call) => pending_name(&call.func, outer),
+                    other => pending_name(other, outer),
+                })
+                .collect();
+            let bases = class
+                .arguments
+                .iter()
+                .flat_map(|arguments| arguments.args.iter())
+                .map(|base| match base {
+                    Expr::Subscript(subscript) => pending_name(&subscript.value, self.current),
+                    other => pending_name(other, self.current),
+                })
+                .collect();
+            self.classes.push(PendingClass {
+                line: self.line(class.name.range.start().to_usize()),
+                name: class.name.to_string(),
+                bases,
+                decorators,
+                methods: Vec::new(),
+            });
+            self.classes.len() - 1
+        });
         self.push(Kind::Class);
+        let was = replace(
+            &mut self.open_class,
+            kept.map(|index| (index, self.current)),
+        );
         self.visit_body(&class.body);
+        self.open_class = was;
         self.current = outer;
+    }
+
+    /// A method defined directly in the body of a class at the top of the module, with each parameter but the first of
+    /// one that is no `@staticmethod`, in the order of `note_unannotated`. Its annotations are read in the scope the
+    /// reader is in, the one of the method's type parameters, where Python evaluates them.
+    fn class_method(&self, def: &StmtFunctionDef, is_static: bool) -> PendingClassMethod {
+        let parameters = &def.parameters;
+        let positional = parameters.posonlyargs.iter().chain(&parameters.args);
+        let variadic = parameters.vararg.iter().chain(&parameters.kwarg);
+        let parameters = positional
+            .map(|with_default| &with_default.parameter)
+            .skip(usize::from(!is_static))
+            .chain(
+                parameters
+                    .kwonlyargs
+                    .iter()
+                    .map(|with_default| &with_default.parameter),
+            )
+            .chain(variadic.map(|parameter| &**parameter))
+            .map(|parameter| {
+                (
+                    self.line(parameter.range.start().to_usize()),
+                    parameter.name.to_string(),
+                    parameter
+                        .annotation
+                        .as_deref()
+                        .map(|annotation| self.annotation(annotation)),
+                )
+            })
+            .collect();
+        PendingClassMethod {
+            line: self.line(def.name.range.start().to_usize()),
+            name: def.name.to_string(),
+            parameters,
+        }
+    }
+
+    /// An annotation as it is written, its names to be resolved in the scope the reader is in.
+    fn annotation(&self, expr: &Expr) -> PendingAnnotation {
+        match expr {
+            Expr::Name(_) | Expr::Attribute(_) if chain(expr).is_some() => {
+                PendingAnnotation::Name(pending_name(expr, self.current))
+            }
+            Expr::Subscript(subscript) if chain(&subscript.value).is_some() => {
+                let arguments = match subscript.slice.as_ref() {
+                    Expr::Tuple(tuple) => tuple.elts.iter().map(|e| self.annotation(e)).collect(),
+                    one => vec![self.annotation(one)],
+                };
+                PendingAnnotation::Subscript(
+                    pending_name(&subscript.value, self.current),
+                    arguments,
+                )
+            }
+            Expr::BinOp(union) if union.op == Operator::BitOr => {
+                let mut all = Vec::new();
+                for side in [&union.left, &union.right] {
+                    match self.annotation(side) {
+                        PendingAnnotation::Union(alternatives) => all.extend(alternatives),
+                        one => all.push(one),
+                    }
+                }
+                PendingAnnotation::Union(all)
+            }
+            Expr::NoneLiteral(_) => PendingAnnotation::None,
+            Expr::StringLiteral(string) => {
+                PendingAnnotation::Other(format!("{:?}", string.value.to_str()))
+            }
+            _ => PendingAnnotation::Other("an expression that is no type".to_string()),
+        }
+    }
+
+    /// What a pending name stands for, now that every scope is known.
+    fn named(&self, pending: &PendingName) -> Named {
+        let own = pending
+            .chain
+            .first()
+            .is_some_and(|first| matches!(self.resolve(pending.scope, first), Resolved::Own));
+        Named {
+            written: pending.chain.join("."),
+            resolved: self.names_of(pending.scope, &pending.chain),
+            own,
+        }
+    }
+
+    /// What a pending annotation stands for, now that every scope is known.
+    fn resolved(&self, annotation: &PendingAnnotation) -> Annotation {
+        match annotation {
+            PendingAnnotation::Name(name) => Annotation::Name(self.named(name)),
+            PendingAnnotation::Subscript(name, arguments) => Annotation::Subscript(
+                self.named(name),
+                arguments.iter().map(|a| self.resolved(a)).collect(),
+            ),
+            PendingAnnotation::Union(alternatives) => {
+                Annotation::Union(alternatives.iter().map(|a| self.resolved(a)).collect())
+            }
+            PendingAnnotation::None => Annotation::None,
+            PendingAnnotation::Other(written) => Annotation::Other(written.clone()),
+        }
     }
 
     /// A comprehension: the first iterable is evaluated where the comprehension is, the rest in its own scope.
@@ -669,6 +854,33 @@ impl Reader<'_> {
             .collect();
         methods.sort_by_key(|method| method.line);
         names.sort_by_key(|name| name.line);
+        let classes = self
+            .classes
+            .iter()
+            .map(|class| Class {
+                line: class.line,
+                name: class.name.clone(),
+                bases: class.bases.iter().map(|base| self.named(base)).collect(),
+                decorators: class.decorators.iter().map(|d| self.named(d)).collect(),
+                methods: class
+                    .methods
+                    .iter()
+                    .map(|method| ClassMethod {
+                        line: method.line,
+                        name: method.name.clone(),
+                        parameters: method
+                            .parameters
+                            .iter()
+                            .map(|(line, name, annotation)| domain::code::Parameter {
+                                line: *line,
+                                name: name.clone(),
+                                annotation: annotation.as_ref().map(|a| self.resolved(a)),
+                            })
+                            .collect(),
+                    })
+                    .collect(),
+            })
+            .collect();
         let mut unannotated = self.unannotated;
         unannotated.sort_by_key(|missing| missing.line);
         Found {
@@ -680,6 +892,7 @@ impl Reader<'_> {
             typing: Typing {
                 names,
                 unannotated,
+                classes,
                 ..Typing::default()
             },
         }
@@ -741,6 +954,14 @@ fn chain(expr: &Expr) -> Option<(Vec<String>, usize)> {
             Some((names, at))
         }
         _ => None,
+    }
+}
+
+/// A name written in the definition of a class, to be resolved in `scope`: the chain it is, or none.
+fn pending_name(expr: &Expr, scope: usize) -> PendingName {
+    PendingName {
+        scope,
+        chain: chain(expr).map(|(names, _)| names).unwrap_or_default(),
     }
 }
 
@@ -957,7 +1178,7 @@ impl<'a> Visitor<'a> for Reader<'_> {
 
 #[cfg(test)]
 mod tests {
-    use domain::code::{First, How, Source, Use};
+    use domain::code::{Annotation, First, How, Named, Source, Use};
 
     use crate::outbound::python::read;
 
@@ -1792,6 +2013,121 @@ def g():
                 "6:isoformat() 0",
                 "6:now(datetime.datetime.now) 0",
                 "6:time(time.time) 0",
+            ]
+        );
+    }
+
+    /// How a resolved name is shown in the tests of the classes: what it resolves to, `own:` and the chain for a name
+    /// the file binds itself, `?` and the chain for one nothing binds.
+    fn named(named: &Named) -> String {
+        if named.own {
+            format!("own:{}", named.written)
+        } else if named.resolved.is_empty() {
+            format!("?{}", named.written)
+        } else {
+            named.resolved.join("|")
+        }
+    }
+
+    fn annotated(annotation: &Annotation) -> String {
+        match annotation {
+            Annotation::Name(name) => named(name),
+            Annotation::Subscript(name, arguments) => format!(
+                "{}[{}]",
+                named(name),
+                arguments
+                    .iter()
+                    .map(annotated)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            Annotation::Union(alternatives) => alternatives
+                .iter()
+                .map(annotated)
+                .collect::<Vec<_>>()
+                .join(" | "),
+            Annotation::None => "None".to_string(),
+            Annotation::Other(written) => format!("<{written}>"),
+        }
+    }
+
+    /// The classes at the top of the module, each as `line:name(bases)@decorators`, with each method after it as
+    /// `  line:name(line:parameter: annotation, ...)`.
+    fn classes(source: &str) -> Vec<String> {
+        let mut shown = Vec::new();
+        for class in all(source).typing.classes {
+            let bases: Vec<String> = class.bases.iter().map(named).collect();
+            let decorators: Vec<String> = class.decorators.iter().map(named).collect();
+            shown.push(format!(
+                "{}:{}({})@{}",
+                class.line,
+                class.name,
+                bases.join(", "),
+                decorators.join(",")
+            ));
+            for method in class.methods {
+                let parameters: Vec<String> = method
+                    .parameters
+                    .iter()
+                    .map(|p| match &p.annotation {
+                        Some(annotation) => {
+                            format!("{}:{}: {}", p.line, p.name, annotated(annotation))
+                        }
+                        None => format!("{}:{}", p.line, p.name),
+                    })
+                    .collect();
+                shown.push(format!(
+                    "  {}:{}({})",
+                    method.line,
+                    method.name,
+                    parameters.join(", ")
+                ));
+            }
+        }
+        shown
+    }
+
+    #[test]
+    fn a_class_at_the_top_is_kept_with_its_bases_decorators_and_the_parameters_of_its_methods() {
+        let source = "\
+from typing import Protocol, Callable, Annotated
+import pydantic
+from pydantic.dataclasses import dataclass
+from .requests import Req
+class Port(Protocol):
+    def run(self, req: Req, limit: int | None, *items: list[Req], say: Callable[[str], None], **kw) -> None: ...
+    @staticmethod
+    def make(a: 'Req', b: Annotated[Req, pydantic.Field(gt=1)]): ...
+    async def fetch(self, key: str): ...
+    class Inner:
+        def deep(self, a: int): ...
+    def outer(self, x: Local):
+        def nested(a: int): ...
+class Local(pydantic.BaseModel, metaclass=Meta):
+    x: int
+@dataclass(frozen=True)
+@decorate
+class Plain[T](Generic[T]):
+    def f(self, x: T): ...
+def free(a: int): ...
+if True:
+    class Hidden:
+        def g(self, a: int): ...
+";
+        assert_eq!(
+            classes(source),
+            [
+                "5:Port(typing.Protocol)@",
+                "  6:run(6:req: app.requests.Req, 6:limit: builtins.int | None, 6:say: typing.Callable[<an \
+                 expression that is no type>, None], 6:items: builtins.list[app.requests.Req], 6:kw)",
+                "  8:make(8:a: <\"Req\">, 8:b: typing.Annotated[app.requests.Req, <an expression that is no type>])",
+                "  9:fetch(9:key: builtins.str)",
+                "  12:outer(12:x: own:Local)",
+                "14:Local(pydantic.BaseModel)@",
+                "18:Plain(?Generic)@pydantic.dataclasses.dataclass,?decorate",
+                "  19:f(19:x: own:T)",
+                "22:Hidden()@",
+                "  23:g(23:a: builtins.int)",
             ]
         );
     }
