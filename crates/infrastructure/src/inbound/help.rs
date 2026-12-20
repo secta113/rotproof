@@ -48,9 +48,9 @@ stops reading early (`rotproof check | head`) changes no exit code.";
 /// can. The text is here and not in a file Rotproof writes, so that what an agent is told to ask is what the command it
 /// ran printed.
 pub(super) const QUESTIONS: &str = "\
-Write the body from what the person or the task has said, not from what the code does (the code says that). Ask for
-each of these, answer in your own words, and leave out a question nobody can answer rather than a heading with nothing
-under it:
+Write the body from what the person or the task has said, not from what the code does (the code says that). Answer
+each of these from it, in your own words; ask the person where you are unsure, and leave out a question nobody can
+answer rather than a heading with nothing under it:
   1. Why is it so, and not another way?
   2. What was considered and dropped, and why?
   3. How should it behave, where the code says only how it does?

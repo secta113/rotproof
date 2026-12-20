@@ -34,8 +34,9 @@ Open work is no record here: it is kept in issues. The rest of `docs/` is the pr
 - **A knowledge document holds only what the code cannot tell:** why the code is so and what was rejected, how it
   should behave, and what lies outside the repository (the promises of a service it calls, the data in production,
   how to run or operate it). It is no summary of how the code works: the code says that, and a copy goes stale. When
-  a person gives a reason or corrects you, or a decision of the task binds the changes after it, ask the person
-  whether to keep it, and write what they answer rather than what the code suggests; do not write one for every
+  a person gives a reason or corrects you, or a decision of the task binds the changes after it, write it down, and
+  say what you wrote when you hand the work over; ask first only when you are unsure whether to keep it or how to put
+  it. Write what the person said or the task decided, never what the code suggests; do not write one for every
   change. Start one with `rotproof new <slug>`, which writes the frontmatter and prints what to ask, and write the
   description and the body from the answers; how a document is written is in `docs/knowledge/rules.md`, which
   Rotproof writes, and the project's own rules go in another guide beside it.

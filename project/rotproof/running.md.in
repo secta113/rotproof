@@ -29,12 +29,13 @@ records are in `.rotproof/AGENTS.md`.
   away, and never write a hash by hand. A key whose code is gone is edited out of the document by hand.
 - **`rotproof new <slug>`: to start a knowledge document, in place of writing its frontmatter by hand.** It writes
   the frontmatter and nothing under it, with the `description` empty so that `rotproof check` fails until you write
-  it, and prints the questions to ask. Ask them of the person, or take the answer from what the task decided, and write
-  the body from the answers: never from what the code does, and never an empty heading. `--area` is needed when the
-  project declares more than one area. `--alarm` starts an alarm, with `--match <string>` for each string of the
-  output that stays when the wording changes; write `# When` and `# Do` as the output was seen. It pins nothing: once
-  the body says what the code does, read the code against it and pin the keys with `rotproof follows`, as the pin says
-  the document was reviewed. It never writes over a document, and does not write the index.
+  it, and prints the questions the body answers. Take the answers from what the person said or the task decided,
+  asking the person only where you are unsure, and write the body from them: never from what the code does, and never
+  an empty heading. `--area` is needed when the project declares more than one area. `--alarm` starts an alarm, with
+  `--match <string>` for each string of the output that stays when the wording changes; write `# When` and `# Do` as
+  the output was seen. It pins nothing: once the body says what the code does, read the code against it and pin the
+  keys with `rotproof follows`, as the pin says the document was reviewed. It never writes over a document, and does
+  not write the index.
 - **`rotproof log --title <task> --problem <text> --lesson <text>`: when a task is done, for its entry in
   `docs/log.md`.** It reads the day from the clock and puts the entry under that day's heading, so never write the
   day or the entry by hand, and the log need not be read first. `--problem` and `--lesson` are each needed: write
