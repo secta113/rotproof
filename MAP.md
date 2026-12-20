@@ -49,7 +49,7 @@ a longer row (`xtask/src/drift.rs`).
 |---|---|
 | `uses.rs` | The one reader of names the TypeScript checks share, on `oxc_semantic`'s scopes: `domain::code::Use` of imports, `require` and globals, and what it leaves in `unread` |
 | `outline.rs` | The outline of a TypeScript or JavaScript file: each definition with its names, range and shape (vocabulary consts and enums), and `Err` when oxc gives up |
-| `raw_html.rs` | Where a TypeScript or JavaScript file writes a string into the page as HTML, for `domain::raw_html`: a JSX attribute, an object key, an assigned property, a called method |
+| `raw_html.rs` | Where a TypeScript or JavaScript file writes a string as HTML, for `domain::raw_html`: a JSX attribute, an object key, an assigned property, a call and its first argument |
 | `typing.rs` | What a TypeScript file says of types, for `domain::raw_types`: each `any`, the parameters with no annotation, and the import each type reference takes; none from JavaScript |
 | `aliases.rs` | The aliases of the project: the `tsconfig*.json` files at its root (a part's root) and what they extend, read as JSON with comments; each `paths` entry is an alias |
 | `globs.rs` | A call of Vite's `import.meta.glob` as its arguments are written: the patterns and options, or why it cannot be read (not literals, an option Vite does not know) |

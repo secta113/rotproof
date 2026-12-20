@@ -270,7 +270,9 @@ that has a declaration:
   project that has `docs/knowledge/`, that a day of `verified` that has not come fails, as a date heading of the log
   does, and so does a key of `follows` that names a directory holding no code; and, to a repository of records only
   that still has `.rotproof/layers.md`, that `rotproof check` fails the page, which describes layers the project does
-  not have, and that the upgrade removes it. To a project whose tree holds a link,
+  not have, and that the upgrade removes it. Crossing 2.0.0-rc.5 it says, to a TypeScript project, that
+  `setAttribute("srcdoc", x)` and `execCommand("insertHTML", false, x)` put a string into the page as HTML and fail,
+  whether or not either is written. To a project whose tree holds a link,
   where the files are read, it says that a command that would write through a link out of the root stops before it
   writes anything, where it wrote what the link leads to, and that `rotproof check` fails such a link; a project that
   has one on a place the upgrade writes is stopped by it before anything is said. A declaration that names the field
@@ -2635,32 +2637,36 @@ entry can be told, is one.
   protocol layer. Aliasing a raw type is no fix: it is the type that crosses.
 - **No code writes a string into the page as HTML** (TypeScript): React escapes what an element holds, and the DOM
   does when text is set as text; a string put in as HTML is parsed, and runs whatever it holds. Whether the string was
-  cleaned first cannot be read from the code, so each form fails where it is written, in the code of every layer and
-  in the entry file: the attributes `dangerouslySetInnerHTML`, `srcDoc` and `srcdoc`, on a JSX element and as a key of
-  an object with a static name (the props of `createElement`, an object spread into an element, a shorthand `{
+  cleaned first cannot be read from the code, so each form fails where it is written, in the code of every layer and in
+  the entry file: the attributes `dangerouslySetInnerHTML`, `srcDoc` and `srcdoc`, on a JSX element and as a key of an
+  object with a static name (the props of `createElement`, an object spread into an element, a shorthand `{
   dangerouslySetInnerHTML }`); an assignment to `innerHTML`, `outerHTML` or `srcdoc` (`=`, `+=`, `||=`, a member in a
-  destructuring or at the head of a `for`); a call of `insertAdjacentHTML`, `setHTMLUnsafe`,
-  `createContextualFragment` or `parseHTMLUnsafe` (`a.name(x)`, `a?.name(x)`); and `document.write` and
-  `document.writeln`, called or taken as a value. A property is told by its name alone, also written with a literal
-  in brackets (`el["innerHTML"]`), as the type of what holds it is not read: an object of the project's own with a
-  property called `innerHTML` fails as an element does. `document` is the global, by the scopes the environment check
-  reads names with: a parameter called `document` is not, and `window.document.write` is. The document of an `iframe`
-  fails whatever its `sandbox` says, as what a `sandbox` allows is not judged. Not judged: `setHTML`, which cleans the
-  string as it parses it; `DOMParser`, whose document runs nothing until its nodes are put into the page, and which
-  reads XML and SVG as often; a test; the code that is `unchecked` or `moving`; a name built at run time, a method
-  taken as a value and called another way (`el.insertAdjacentHTML.call(el, x)`), `setAttribute("srcdoc", x)`, and
-  what a package does inside. **A project that must write such a string keeps it in one file,** which it names in the
-  declaration, from the root (`raw_html = "src/ui/atoms/RawHtml.tsx"`): one path and never a list, so that whether a
-  string is safe is read in one file, where it is cleaned before it is written. That file fails too until it is
-  approved as it is, by the command, the file and the reason of a forbidden import (see "Approving a forbidden
-  import"): the finding names the lines and prints the command with the key, `raw-html:` and the hash of the file's
-  text. Any change to the file is another key, so the file fails again and the entry of the old key matches nothing:
-  what was taken out or added beside the write is read before it is approved again. Every other file fails as
-  without `raw_html`. A `raw_html` that names a file the check does not read (no code of a layer, a test, a path
-  written otherwise than from the root with `/`) fails, and so does one that names a file that writes no such string,
-  and one in a project that is not TypeScript; with `stack = "none"`, which has no code to read, the declaration
-  fails, as with `todo_link`. The baseline does not freeze the file, and `rotproof init` and `rotproof create` never
-  write the key. The guide says that naming the file and approving it are a person's decisions.
+  destructuring or at the head of a `for`); a call of `insertAdjacentHTML`, `setHTMLUnsafe`, `createContextualFragment`
+  or `parseHTMLUnsafe` (`a.name(x)`, `a?.name(x)`); a call of `setAttribute` whose first argument is the literal string
+  `"srcdoc"`, and of `execCommand` whose first argument is `"insertHTML"`, in any ASCII case, as an HTML document folds
+  the name of an attribute and of a command to lower case (`a.setAttribute("srcDoc", x)`, `a.execCommand("insertHTML",
+  false, x)`); and `document.write` and `document.writeln`, called or taken as a value. A property is told by its name
+  alone, also written with a literal in brackets (`el["innerHTML"]`), as the type of what holds it is not read: an
+  object of the project's own with a property called `innerHTML` fails as an element does. `document` is the global, by
+  the scopes the environment check reads names with: a parameter called `document` is not, and `window.document.write`
+  is. The document of an `iframe` fails whatever its `sandbox` says, as what a `sandbox` allows is not judged. Not
+  judged: `setHTML`, which cleans the string as it parses it; `DOMParser`, whose document runs nothing until its nodes
+  are put into the page, and which reads XML and SVG as often; a test; the code that is `unchecked` or `moving`; a name
+  built at run time, a method taken as a value and called another way (`el.insertAdjacentHTML.call(el, x)`), an
+  attribute or a command named by anything but a literal string (`setAttribute(name, x)`), jQuery's `.html(x)`, as
+  `html` is a method of many other libraries and its name alone tells nothing, and what a package does inside. **A
+  project that must write such a string keeps it in one file,** which it names in the declaration, from the root
+  (`raw_html = "src/ui/atoms/RawHtml.tsx"`): one path and never a list, so that whether a string is safe is read in one
+  file, where it is cleaned before it is written. That file fails too until it is approved as it is, by the command, the
+  file and the reason of a forbidden import (see "Approving a forbidden import"): the finding names the lines and prints
+  the command with the key, `raw-html:` and the hash of the file's text. Any change to the file is another key, so the
+  file fails again and the entry of the old key matches nothing: what was taken out or added beside the write is read
+  before it is approved again. Every other file fails as without `raw_html`. A `raw_html` that names a file the check
+  does not read (no code of a layer, a test, a path written otherwise than from the root with `/`) fails, and so does
+  one that names a file that writes no such string, and one in a project that is not TypeScript; with `stack = "none"`,
+  which has no code to read, the declaration fails, as with `todo_link`. The baseline does not freeze the file, and
+  `rotproof init` and `rotproof create` never write the key. The guide says that naming the file and approving it are a
+  person's decisions.
 - **No comment switches the type checker off**, in the comments the marker check reads: in Python, `# type: ignore`
   and `# mypy: ignore`, `# pyright: ignore`, `# pyrefly: ignore` or `# ty: ignore`, with or without codes, and the
   file-level `ignore-errors` of mypy and Pyrefly, also after another comment (`# noqa  # type: ignore`) and after

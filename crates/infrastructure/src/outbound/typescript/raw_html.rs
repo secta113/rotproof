@@ -1,13 +1,15 @@
 //! Where a TypeScript or JavaScript file puts a string into the page as HTML by a form the syntax shows, for
-//! `domain::raw_html`, which says which names count ([`written`]): the attribute of a JSX element, the key of an
-//! object, the property an assignment writes and the method a call calls.
+//! `domain::raw_html`, which says which names count ([`written`], [`called_with`]): the attribute of a JSX element,
+//! the key of an object, the property an assignment writes, and the method a call calls with its first argument.
 //!
 //! - **A key** is one with a static name: an identifier, a string, a template without expressions, and a shorthand
 //!   (`{ name }`). A computed key (`{ [name]: x }`) is built at run time.
 //! - **An assignment** is any target that is a member: `a.name = x`, `a.name += x`, `a["name"] = x`, and a member in a
 //!   destructuring (`[a.name] = xs`) or at the head of a `for`.
 //! - **A call** is of a member, `a.name(x)`, `a?.name(x)` and `a["name"](x)`. A method taken as a value and called
-//!   another way (`a.name.call(a, x)`) is not seen.
+//!   another way (`a.name.call(a, x)`) is not seen. Its first argument is read when it is a literal string (a string,
+//!   a template without expressions), for the methods that write HTML only when it names what they write
+//!   (`a.setAttribute("srcdoc", x)`); one spread or built at run time is not seen.
 //!
 //! The functions of the global `document` are read from the uses (`uses.rs`), not here: only the scopes tell the
 //! global from a name of the file.
@@ -19,7 +21,7 @@ use oxc_ast::ast::{
 use oxc_ast_visit::{Visit, walk};
 use oxc_span::GetSpan;
 
-use domain::raw_html::{Form, written};
+use domain::raw_html::{Form, called_with, written};
 use domain::text::line_of;
 
 use super::literal;
@@ -41,9 +43,9 @@ struct Reader<'s> {
 }
 
 impl Reader<'_> {
-    /// The file writes `name` as `form` at `at`.
-    fn add(&mut self, form: Form, name: &str, at: u32) {
-        if let Some(what) = written(form, name) {
+    /// The file writes HTML at `at`, when the rule names what is written there (`what`).
+    fn add(&mut self, what: Option<String>, at: u32) {
+        if let Some(what) = what {
             self.found.push((line_of(self.source, at as usize), what));
         }
     }
@@ -52,7 +54,10 @@ impl Reader<'_> {
 impl<'a> Visit<'a> for Reader<'_> {
     fn visit_jsx_attribute(&mut self, it: &JSXAttribute<'a>) {
         if let JSXAttributeName::Identifier(name) = &it.name {
-            self.add(Form::Attribute, name.name.as_str(), name.span.start);
+            self.add(
+                written(Form::Attribute, name.name.as_str()),
+                name.span.start,
+            );
         }
         walk::walk_jsx_attribute(self, it);
     }
@@ -61,7 +66,7 @@ impl<'a> Visit<'a> for Reader<'_> {
         if !it.computed
             && let Some(name) = it.key.static_name()
         {
-            self.add(Form::Key, &name, it.key.span().start);
+            self.add(written(Form::Key, &name), it.key.span().start);
         }
         walk::walk_object_property(self, it);
     }
@@ -70,14 +75,16 @@ impl<'a> Visit<'a> for Reader<'_> {
         match it {
             SimpleAssignmentTarget::StaticMemberExpression(member) => {
                 self.add(
-                    Form::Assigned,
-                    member.property.name.as_str(),
+                    written(Form::Assigned, member.property.name.as_str()),
                     member.property.span.start,
                 );
             }
             SimpleAssignmentTarget::ComputedMemberExpression(member) => {
                 if let Some(name) = literal(&member.expression) {
-                    self.add(Form::Assigned, name, member.expression.span().start);
+                    self.add(
+                        written(Form::Assigned, name),
+                        member.expression.span().start,
+                    );
                 }
             }
             _ => {}
@@ -86,20 +93,23 @@ impl<'a> Visit<'a> for Reader<'_> {
     }
 
     fn visit_call_expression(&mut self, it: &CallExpression<'a>) {
-        match &it.callee {
+        let method = match &it.callee {
             Expression::StaticMemberExpression(member) => {
-                self.add(
-                    Form::Called,
-                    member.property.name.as_str(),
-                    member.property.span.start,
-                );
+                Some((member.property.name.as_str(), member.property.span.start))
             }
             Expression::ComputedMemberExpression(member) => {
-                if let Some(name) = literal(&member.expression) {
-                    self.add(Form::Called, name, member.expression.span().start);
-                }
+                literal(&member.expression).map(|name| (name, member.expression.span().start))
             }
-            _ => {}
+            _ => None,
+        };
+        if let Some((name, at)) = method {
+            self.add(written(Form::Called, name), at);
+            let first = it
+                .arguments
+                .first()
+                .and_then(|argument| argument.as_expression())
+                .and_then(literal);
+            self.add(first.and_then(|first| called_with(name, first)), at);
         }
         walk::walk_call_expression(self, it);
     }
@@ -170,6 +180,44 @@ el['insertAdjacentHTML']('beforeend', text);
             found(source),
             [(1, name.clone()), (3, name.clone()), (4, name)]
         );
+    }
+
+    #[test]
+    fn a_call_that_names_html_in_its_first_argument_is_found() {
+        let source = "\
+frame.setAttribute('srcdoc', text);
+frame?.setAttribute(\"srcDoc\", text);
+frame['setAttribute'](`srcdoc`, text);
+document.execCommand('insertHTML', false, text);
+frame.contentDocument!.execCommand('inserthtml', false, text);
+";
+        let srcdoc = "setAttribute(\"srcdoc\")".to_string();
+        let insert = "execCommand(\"insertHTML\")".to_string();
+        assert_eq!(
+            found(source),
+            [
+                (1, srcdoc.clone()),
+                (2, srcdoc.clone()),
+                (3, srcdoc),
+                (4, insert.clone()),
+                (5, insert)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_call_whose_first_argument_names_no_html_passes() {
+        let source = "\
+frame.setAttribute('src', url);
+frame.setAttribute(name, text);
+frame.setAttribute(`${'srcdoc'}`, text);
+frame.setAttribute(...['srcdoc', text]);
+frame.getAttribute('srcdoc');
+document.execCommand('insertText', false, text);
+document.execCommand(command, false, text);
+setAttribute('srcdoc', text);
+";
+        assert_eq!(found(source), []);
     }
 
     #[test]
