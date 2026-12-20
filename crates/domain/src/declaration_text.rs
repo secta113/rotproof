@@ -1,7 +1,7 @@
 //! The text Rotproof writes into a declaration: the comment above each field, the fields `rotproof create` adds and the
 //! declaration `rotproof init` writes.
 
-use toml_edit::{Array, DocumentMut, Item, Value};
+use toml_edit::{Array, DocumentMut, InlineTable, Item, Table, Value};
 
 use crate::layers::{RECORDS_ONLY, known_stacks, uis};
 use crate::version::VERSION;
@@ -160,6 +160,51 @@ pub fn completed(text: &str, values: &[(&str, First)]) -> (String, Vec<String>) 
     (document.to_string(), added)
 }
 
+/// The declaration with each of `packages` added to what `allowed` under `[dependencies]` lists for `key` (a layer or a
+/// level, `protocol.inbound`), and what was added, said as `allowed for <key>: <package>`: in the table of the part
+/// whose `root` is `part`, or at the top for `None`. `[dependencies]`, `allowed` and the key are made when they are not
+/// there; a package listed already is not added again; the comments and the other values are kept. `None` when the
+/// text is not TOML, or names no such part: then the declaration's own error stands.
+pub fn with_allowed(
+    text: &str,
+    part: Option<&str>,
+    key: &str,
+    packages: &[String],
+) -> Option<(String, Vec<String>)> {
+    let mut document = text.parse::<DocumentMut>().ok()?;
+    let table = match part {
+        None => document.as_table_mut(),
+        Some(root) => document
+            .get_mut("part")?
+            .as_array_of_tables_mut()?
+            .iter_mut()
+            .find(|table| table.get("root").and_then(Item::as_str) == Some(root))?,
+    };
+    let dependencies = table
+        .entry("dependencies")
+        .or_insert_with(|| Item::Table(Table::new()))
+        .as_table_like_mut()?;
+    let allowed = dependencies
+        .entry("allowed")
+        .or_insert(Item::Value(Value::InlineTable(InlineTable::new())))
+        .as_table_like_mut()?;
+    let listed = allowed
+        .entry(key)
+        .or_insert(Item::Value(Value::Array(Array::new())))
+        .as_array_mut()?;
+    let mut added = Vec::new();
+    for package in packages {
+        if !listed
+            .iter()
+            .any(|name| name.as_str() == Some(package.as_str()))
+        {
+            listed.push(package.as_str());
+            added.push(format!("allowed for {key}: {package}"));
+        }
+    }
+    Some((document.to_string(), added))
+}
+
 /// Add the field `name` with `value` to `document`, after a blank line and under `comment`, and say what was added as
 /// `name = value`. One place writes a field under its comment, so the three fields Rotproof adds look alike.
 pub(crate) fn add_field(
@@ -211,7 +256,48 @@ pub fn declaration_text(stack: &str, ui: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::declaration::{Declaration, Declared, parse_declaration};
+    use crate::declaration::{Allowed, Declaration, Declared, parse_declaration};
+
+    #[test]
+    fn a_package_is_added_to_allowed_for_a_key_once_with_the_rest_kept() {
+        let pydantic = vec!["pydantic".to_string()];
+        let inbound = |text: &str| -> Vec<String> {
+            match &parse_declaration(text).unwrap().dependencies.allowed["protocol.inbound"] {
+                Allowed::Names(names) => names.clone(),
+                other => panic!("{other:?}"),
+            }
+        };
+        // No [dependencies]: made, below what is there
+        let bare = "# ours\nstack = \"python\"\nareas = []\n";
+        let (text, said) = with_allowed(bare, None, "protocol.inbound", &pydantic).unwrap();
+        assert_eq!(said, ["allowed for protocol.inbound: pydantic"]);
+        assert!(text.starts_with(bare), "{text}");
+        assert_eq!(inbound(&text), ["pydantic"]);
+        // An allowed of other keys: the key added beside them, a comment kept
+        let listed = "stack = \"python\"\nareas = []\n\n[dependencies]\n# why\nallowed = { domain = [\"attrs\"] }\n";
+        let (text, _) = with_allowed(listed, None, "protocol.inbound", &pydantic).unwrap();
+        assert!(text.contains("# why\n"), "{text}");
+        assert!(text.contains("domain = [\"attrs\"]"), "{text}");
+        assert_eq!(inbound(&text), ["pydantic"]);
+        // Listed already: nothing added
+        let (again, said) = with_allowed(&text, None, "protocol.inbound", &pydantic).unwrap();
+        assert!(said.is_empty());
+        assert_eq!(again, text);
+        // A part's own table, found by its root; another root is none
+        let parted = "areas = []\n\n[[part]]\nroot = \".\"\nstack = \"typescript\"\nui_design = \"none\"\n\n\
+                      [[part]]\nroot = \"api\"\nstack = \"python\"\nui_design = \"none\"\n";
+        let (text, said) =
+            with_allowed(parted, Some("api"), "protocol.inbound", &pydantic).unwrap();
+        assert_eq!(said.len(), 1);
+        let declaration = parse_declaration(&text).unwrap();
+        assert!(declaration.parts[0].dependencies.allowed.is_empty());
+        assert!(matches!(
+            &declaration.parts[1].dependencies.allowed["protocol.inbound"],
+            Allowed::Names(names) if names == &pydantic
+        ));
+        assert!(with_allowed(parted, Some("web"), "protocol.inbound", &pydantic).is_none());
+        assert!(with_allowed("not = = toml", None, "protocol.inbound", &pydantic).is_none());
+    }
 
     #[test]
     fn the_declaration_init_writes_reads_back() {

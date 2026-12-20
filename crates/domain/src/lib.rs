@@ -64,6 +64,7 @@ pub mod tree;
 pub mod units;
 pub mod units_doc;
 pub mod upgrade;
+pub mod validated_types;
 pub mod version;
 pub mod vocabulary;
 pub mod written;

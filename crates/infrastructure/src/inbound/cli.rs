@@ -55,7 +55,8 @@ enum Command {
     /// `rotproof create` wrote once (such as a hook or a rule taken out of .claude/settings.json), except the ones the
     /// declaration lists in declined, does what `rotproof create` does after an upgrade without making a layer, and
     /// sets files in the declaration to this version, adding declined = [] when the declaration lacks it. It names
-    /// every field it adds to the declaration, as `rotproof create` does, and never changes its other values. What an
+    /// every field it adds to the declaration, as `rotproof create` does, and never changes its other values but what
+    /// `rotproof create` adds to allowed for a kind of validated_types. What an
     /// update cannot do without a person, it says, leaves files as it was, and exits 2. It never moves or rewrites a
     /// record. Crossing 0.4.0, which builds the layer table on the onion architecture, it says where the code of the
     /// layers that are gone (handler, utils) and the ports go, and moves no code: `rotproof check` names what is left
@@ -110,11 +111,12 @@ enum Command {
     /// each shared unit, when a unit is shared), and docs/index.md and the
     /// index and the rules of docs/knowledge/. Takes away .rotproof/layers.md once the project has no layers, and
     /// .rotproof/readers.md once no unit is shared. Adds the fields the declaration lacks, keeping its comments and
-    /// values. Never overwrites another file, and never moves or deletes one, except that in a rust project it adds the
-    /// crates it makes to the members of the workspace in Cargo.toml when none names them, and replaces the member
-    /// `crates/*` with the crates it matched when it would match a directory that has no Cargo.toml, as a unit's
-    /// does, and says each change. Run it when a project starts, and after editing
-    /// the declaration; after upgrading Rotproof, `rotproof init` does what it does, without making a layer.
+    /// values, and, in Python, the package of each kind validated_types names to allowed for protocol.inbound when it
+    /// is not allowed there, saying each. Never overwrites another file, and never moves or deletes one, except that in
+    /// a rust project it adds the crates it makes to the members of the workspace in Cargo.toml when none names them,
+    /// and replaces the member `crates/*` with the crates it matched when it would match a directory that has no
+    /// Cargo.toml, as a unit's does, and says each change. Run it when a project starts, and after editing the
+    /// declaration; after upgrading Rotproof, `rotproof init` does what it does, without making a layer.
     /// Makes layers only with --yes: without it, a run that would make one lists them, writes nothing and exits 2, so
     /// the layers the project does not have are declared absent first. Exits 2 too when the declaration cannot be read
     /// or a file cannot be written.

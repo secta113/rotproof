@@ -106,7 +106,10 @@ file and the package), that the protocol layer and its levels write no raw type 
 object, a container with no type arguments and a parameter or a return with no annotation in Python; any and a parameter with \
 no type annotation in TypeScript; std::any::Any and core::any::Any in Rust; and the names raw_types in the declaration lists, as the code \
 resolves them; not in another layer, the entry file, a test or moving code; approved or frozen as an import is, by its \
-file and the name the finding prints, one finding for each name of a file), that no \
+file and the name the finding prints, one finding for each name of a file), that in Python a port of \
+protocol.inbound takes only types that check their fields when they are made (a class of a kind validated_types in \
+the declaration names, the person's decision, by a decorator or a base; not a plain value, an Enum or a dataclass; \
+approved or frozen as an import is, by its file and the parameter), that no \
 comment holds {markers}, that no comment switches the type checker off (# type: ignore, # pyright: ignore and the \
 like in Python, @ts-ignore, @ts-expect-error and @ts-nocheck in TypeScript), that every unsafe of Rust says why it is \
 sound (a // SAFETY: comment with the reason just above an unsafe block, impl, extern block or attribute, a # Safety \

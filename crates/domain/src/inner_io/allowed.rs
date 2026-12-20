@@ -17,7 +17,9 @@
 //! - **Rust has none:** Cargo already stops a crate that names what its `Cargo.toml` does not list, and the
 //!   dependencies check fails a dependency nothing uses, so the crate's own `[dependencies]` is its allowlist and a
 //!   second list would hold one fact twice.
-//! - **It is a person's decision,** never made to pass the check, and no command writes or drafts it.
+//! - **It is a person's decision,** never made to pass the check, and nothing drafts it from the code. One decision
+//!   writes it: a kind `validated_types` names from a package is the decision that `protocol.inbound` checks its data
+//!   with that package, so `rotproof create` adds the package for `protocol.inbound` (`crate::validated_types`).
 
 use std::collections::{BTreeMap, BTreeSet};
 

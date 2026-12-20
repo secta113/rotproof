@@ -111,6 +111,7 @@ a longer row (`xtask/src/drift.rs`).
 | `nesting.rs` | The nesting check: no file of code nests more than 50 levels deep (brackets, and indented blocks in Python), named at the line where it goes past them |
 | `raw_html.rs` | The check of HTML written as a string in TypeScript, seen by name alone; the one file `raw_html` names may, approved by the hash of its text, which no baseline freezes |
 | `raw_types.rs` | The raw types that say "anything goes" (`typing.Any`, `any`, `std::any::Any`, a missing annotation) in the `protocol` layer: `in_python`, `in_typescript`, `in_rust`, `findings` |
+| `validated_types.rs` | What a Python port of `protocol.inbound` takes: a type of a kind `validated_types` names, found across files (`Target`, `findings`), and what the declaration may name |
 | `templates.rs` | The templates of a Python project with screens: the references one makes to another by a literal name, the template languages and versions read, and which a manifest leaves out |
 | `hook.rs` | The commands of the stop hook and the time hook Rotproof wrote into Claude Code's settings before, which `rotproof init` takes out |
 | `import_glob.rs` | Vite's `import.meta.glob`: where each pattern starts (`./`, `/`, `base`, `**`, an alias through `paths` or `imports`), its dialect, and the import each file it matches makes |
@@ -173,6 +174,7 @@ a longer row (`xtask/src/drift.rs`).
 | `environment.rs` | The environment check, read from the tree: the code of every layer but `infrastructure` and the entry file, no test, read by the reader of its language and judged by `domain` |
 | `raw_html.rs` | The check of HTML written as a string, read from the tree: the code of every layer and entry file of a TypeScript project, no test; the one file `raw_html` names is approved by key |
 | `raw_types.rs` | The check of raw types, read from the tree: the `protocol` layer and its levels in every unit, no test, judged by `domain::raw_types`; findings are `Forbidden` of their own rule |
+| `validated_types.rs` | The check of what a port takes, read from the tree: `protocol.inbound` of a Python project, each import found as `direction::lookup` finds it; `Forbidden` of their own rule |
 | `inner_io.rs` | The check that the inner layers do no I/O, read from the tree and judged by `domain::inner_io`: methods of the project, packages against allowlists, `of_files` for moving code |
 | `pin.rs` | The pin of Rotproof, read from the tree: manifests at the root of the project (each part) and of each unit, and the workflow; judged by `domain::pin`; `rotproof init` asks `pins` too |
 | `locked.rs` | The locked-project check of a Python project, read from the tree: each unit's manifest and lock file, and the virtual environments found beside them, judged by `domain::locked` |

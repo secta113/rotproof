@@ -135,6 +135,78 @@ pub struct Typing {
     /// type literal; not one of an arrow function, a function expression or a method of an object literal, which may
     /// be typed from where it is written, and no return
     pub unannotated: Vec<Unannotated>,
+    /// **Python.** Every class defined in the module's own scope (under an `if` or a `try` too, not in a function or
+    /// another class), in the order of the lines, with what it is made from and the parameters of its methods, for
+    /// `domain::validated_types`, which tells a port from a type of data and judges what a port takes
+    pub classes: Vec<Class>,
+}
+
+/// A class defined in the scope of a Python module, as its definition is written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Class {
+    /// The line (from 1) of its name
+    pub line: usize,
+    pub name: String,
+    /// Each base it lists, in the order written (`Protocol` for `Protocol[T]`); a keyword (`metaclass=`) is none
+    pub bases: Vec<Named>,
+    /// Each decorator, in the order written: what is called for a called one (`dataclass` for
+    /// `@dataclass(frozen=True)`)
+    pub decorators: Vec<Named>,
+    /// Each method defined directly in its body (`def` and `async def`), in the order of the lines
+    pub methods: Vec<ClassMethod>,
+}
+
+/// A method defined directly in the body of a [`Class`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClassMethod {
+    /// The line (from 1) of its name
+    pub line: usize,
+    pub name: String,
+    /// Its parameters, the positional ones first, then the keyword-only ones, then `*args` and `**kwargs`, without the
+    /// first of a method that is no `@staticmethod` (`self`, or the `cls` of a `@classmethod`)
+    pub parameters: Vec<Parameter>,
+}
+
+/// One parameter of a [`ClassMethod`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Parameter {
+    /// The line (from 1) of its name
+    pub line: usize,
+    /// Its name as written, without the `*` of `*args` or the `**` of `**kwargs`
+    pub name: String,
+    /// Its annotation; `None` when it has none
+    pub annotation: Option<Annotation>,
+}
+
+/// A type as a Python annotation writes it, with each name resolved: what a rule unwraps to the types at its leaves.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Annotation {
+    /// A name or a chain of attributes (`int`, `Req`, `typing.Any`)
+    Name(Named),
+    /// A name subscripted with its arguments (`list[Req]`, `dict[str, int]`, `Annotated[Req, ...]`): one argument for
+    /// each element of a tuple in the brackets, else one
+    Subscript(Named, Vec<Annotation>),
+    /// The alternatives of a union written with `|` (`Req | None`), flattened
+    Union(Vec<Annotation>),
+    /// `None`
+    None,
+    /// `...`, as the second argument of `tuple[Req, ...]` writes it
+    Ellipsis,
+    /// Anything else, as written: a string (`"Req"`), which is not resolved, a literal, a list, a call
+    Other(String),
+}
+
+/// A name or a chain of attributes in a Python file, and what it resolves to in the scope it is written in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Named {
+    /// The chain as written (`Req`, `typing.Protocol`)
+    pub written: String,
+    /// The dotted names it stands for, as a [`Use`] names them, when its first name is an import or a builtin
+    /// (`pydantic.BaseModel`, `builtins.int`): one for each import that binds it. Empty for a name the file binds
+    /// itself, and for one nothing binds
+    pub resolved: Vec<String>,
+    /// Whether its first name is bound by the file itself, not by an import (a class the module defines)
+    pub own: bool,
 }
 
 /// One name in a type position of a Python or TypeScript file, resolved to what it stands for.

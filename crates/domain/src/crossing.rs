@@ -340,6 +340,20 @@ pub const RAW_HTML_CALLS: &str = "setAttribute(\"srcdoc\", x) and execCommand(\"
                                   check` names each. Build the elements instead, or, where the string must be written \
                                   so, ask the person whether the one file raw_html names writes it, cleaned first";
 
+/// What crossing [`STRICTER_RC5`] asks of a Python project: a port of `protocol.inbound` takes only types of a kind
+/// `validated_types` names, where it took any type.
+pub const VALIDATED_TYPES_FAIL: &str = "a port of protocol.inbound (a class with Protocol among its bases and a \
+                                        method) takes only types that check their fields when they are made now: \
+                                        each type of data a method of a port takes (str, int, an Enum and a \
+                                        dataclass among them, inside a list or a union too; not a Callable, another \
+                                        port or a class of a shared unit's domain) is a class of a kind \
+                                        validated_types in the declaration names, by a base or a decorator \
+                                        (pydantic.BaseModel), or `rotproof check` names its parameter. Ask the \
+                                        person which kind checks, and never add one to validated_types to pass the \
+                                        check; once one is named, `rotproof create` allows its package for \
+                                        protocol.inbound in allowed. What cannot be fixed now is approved with a \
+                                        reason or frozen by `rotproof baseline`";
+
 /// Whether an upgrade from `files` to `running` crosses the version `at`.
 pub fn crosses(at: &str, files: &str, running: &str) -> bool {
     let at = version(at);
