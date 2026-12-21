@@ -101,6 +101,7 @@ its table, or one in a table is not tracked, and on a longer row.
 | `declaration_text.rs` | The text Rotproof writes into a declaration: the comment above each field, the fields `rotproof create` adds (`ADDED`), and the text `rotproof init` writes |
 | `declaration_upgrade.rs` | What an upgrade reads from a declaration and sets in it: `Fields` (`PartFields`), `files` and `declined` set (`with_files`), and `ui` renamed `ui_design` (`renamed_ui`) |
 | `units.rs` | The units of a project (`Unit`): where its layers and manifest sit, shared or not, entry files, the implicit unit of a project with none, and every reason declared ones cannot be read |
+| `owners.rs` | Which unit and which manifest a file is of, as the declaration says it whatever order it writes the units in: the unit whose path holds it (`holding`), the manifest it is under (`manifest_dir_of`), the units of one manifest (`sharing`), and `owner`, none for a file the declaration gives no unit |
 | `links.rs` | Whether a link in a record resolves: by its target alone, then by the exact names of its files and a heading that is there, and, in a file of code, by the name its text shows |
 | `markers.rs` | The marker check: no comment holds `TODO`, `FIXME`, `XXX`, `HACK` or `NOTE`; with `todo_link`, a `TODO` that names its issue (`TodoLink`) is listed in `Markers::linked` instead |
 | `inner_io.rs` | The check that the inner layers do no I/O, by import: an entry of Rotproof's table in what a file imports (`in_python`, `in_typescript`, `in_rust`), `unread`, `findings` |
