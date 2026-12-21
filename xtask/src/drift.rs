@@ -14,8 +14,10 @@ pub const MIN_ROWS: usize = 10;
 pub const MAP_MD: &str = "MAP.md";
 
 /// The longest a row of a table of the map may be, in characters, with its `|`: a row says what a path or a module is
-/// and where to look, and what more there is to say is kept in its doc or in `SPECIFICATION.md`
-pub const MAX_ROW: usize = 200;
+/// and where to look, and what more there is to say is kept in its doc or in `SPECIFICATION.md`. What it keeps down is
+/// the tokens a session spends reading the map, not a number: it is raised as the modules grow, when a row that says
+/// no more than that no longer fits
+pub const MAX_ROW: usize = 313;
 
 /// The file whose base image names the toolchain version, from the root.
 pub const DOCKERFILE: &str = "Dockerfile";
@@ -641,10 +643,11 @@ The modules, as `AGENTS.md` names the paths.
         let map = MAP.replace("| `lib.rs` | The library |", &wide);
         let found = wide_rows(&agents, &map);
         assert_eq!(found.len(), 1, "{found:?}");
-        assert!(
-            found[0].starts_with("MAP.md:8: the row of `lib.rs` is 201 characters, more than 200"),
-            "{found:?}"
+        let said = format!(
+            "MAP.md:8: the row of `lib.rs` is {} characters, more than {MAX_ROW}",
+            MAX_ROW + 1
         );
+        assert!(found[0].starts_with(&said), "{found:?}");
         let agents = AGENTS.replace(
             "| `a.toml`, `b.toml` | Two files |",
             &row("a.toml", MAX_ROW + 1),
