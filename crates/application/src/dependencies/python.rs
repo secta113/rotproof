@@ -2,12 +2,14 @@
 //! imports.
 //!
 //! The files are those the direction check reads (every `.py` file in a layer, the entry files and the `__init__.py`
-//! of a unit) and, for each unit, the tests: the code files in the paths that are no layers of its directory or of its
-//! root (`tests/`). An import is one of
+//! of a unit), which count for the manifest of their unit, and the tests: the code files in the paths that are no
+//! layers of a unit's directory or of its root (`tests/`), which count for the manifest they are under. An import is
+//! one of
 //!
-//! - **a module of the unit itself**: nothing is needed;
-//! - **a unit**: another unit's package, which the importer's manifest lists by the name its own manifest gives
-//!   (`[project] name`), or by the name of the unit when that has none;
+//! - **a module of the unit itself**, or of a unit of the same manifest (units that share a root are one package):
+//!   nothing is needed;
+//! - **a unit of another manifest**: its package, which the importer's manifest lists by the name the unit's manifest
+//!   gives (`[project] name`), or by the name of the unit when that has none;
 //! - **the standard library**: nothing is needed;
 //! - **a module of the project** that is in no layer (a file at the root, `tests/helpers.py`): nothing is needed. It is
 //!   one where the direction check finds it in the project (`direction::lookup`, the one lookup both checks share), and
@@ -17,12 +19,12 @@
 //!
 //! A unit whose root holds no `pyproject.toml` is not compared with one.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
 use super::venv::Venv;
 use super::{
-    Ask, ManifestsRead, Needs, by_manifest, holder, judge_manifest, manifest_of, only_moving,
+    Ask, ManifestsRead, Needs, by_manifest, counted_for, judge_manifest, manifest_of, only_moving,
     read_listings, without_import,
 };
 use crate::direction::layer_files;
@@ -37,6 +39,7 @@ use domain::dependencies::python::{distribution_of, normalize};
 use domain::dependencies::{Problem, Use};
 use domain::direction::{Landing, landing_of};
 use domain::layers::{Language, Layout, Place, table};
+use domain::owners::manifest_dir_of;
 use domain::paths::{join, parent};
 use domain::python_stdlib::is_standard_library;
 use domain::units::Unit;
@@ -59,8 +62,9 @@ struct Imports<'a> {
 }
 
 impl Imports<'_> {
-    /// What the code of `unit`, in the file at `file`, needs of `module`.
-    fn needs(&self, file: &str, unit: &Unit, module: &[String], relative: bool) -> Needs {
+    /// What the code in the file at `file`, which counts for the manifest in the directory `package` (`None` for a file
+    /// under no unit's manifest), needs of `module`.
+    fn needs(&self, file: &str, package: Option<&str>, module: &[String], relative: bool) -> Needs {
         let Some(first) = module.first() else {
             return Needs::Nothing;
         };
@@ -77,10 +81,13 @@ impl Imports<'_> {
                 Landing::Place(place) => &place.unit.name,
                 Landing::InUnit(unit) => &unit.name,
             };
+            // A unit of the manifest the file counts for is its own code: units that share a root are one package
+            let own = self
+                .units
+                .iter()
+                .any(|unit| unit.name == *to && Some(unit.manifest_dir()) == package);
             return match self.distributions.get(to) {
-                Some(distribution) if *to != unit.name => {
-                    Needs::Unit(distribution.clone(), to.clone())
-                }
+                Some(distribution) if !own => Needs::Unit(distribution.clone(), to.clone()),
                 _ => Needs::Nothing,
             };
         }
@@ -99,10 +106,10 @@ impl Imports<'_> {
     }
 }
 
-/// A code file the check reads, with the name of the unit it belongs to and whether it is a test.
+/// A code file the check reads, with the directory of the manifest it counts for and whether it is a test.
 struct File {
     path: String,
-    unit: String,
+    package: String,
     test: bool,
 }
 
@@ -161,24 +168,39 @@ pub(super) fn python(
     let code = layer_files(tree, layout, places, others, |path| {
         module_parts(path).join("/")
     })?;
-    files.extend(code.into_iter().map(|(path, place)| File {
-        path,
-        unit: place.unit.name.clone(),
-        test: false,
+    // The code of a layer, an entry file and a unit's `__init__.py` count for the manifest of their unit
+    files.extend(code.into_iter().filter_map(|(path, place)| {
+        let unit = units.iter().find(|unit| unit.name == place.unit.name)?;
+        Some(File {
+            path,
+            package: unit.manifest_dir().to_string(),
+            test: false,
+        })
     }));
-    for unit in units {
-        let mut directories = layout.not_layers_in(&unit.path);
-        directories.extend(layout.not_layers_in(&unit.root));
-        directories.dedup();
-        for directory in directories {
-            for path in code_files(tree, &directory, |name| layout.is_code(name))? {
-                if !declared.is_not_checked(&path) && !files.iter().any(|file| file.path == path) {
-                    files.push(File {
-                        path,
-                        unit: unit.name.clone(),
-                        test: true,
-                    });
-                }
+    // The tests, in the paths that are no layers of a unit's directory or its root, count for the manifest they are
+    // under, whichever unit's directory names them, and are read in the order of their paths
+    let directories: BTreeSet<String> = units
+        .iter()
+        .flat_map(|unit| {
+            [
+                layout.not_layers_in(&unit.path),
+                layout.not_layers_in(&unit.root),
+            ]
+        })
+        .flatten()
+        .collect();
+    for directory in directories {
+        for path in code_files(tree, &directory, |name| layout.is_code(name))? {
+            // Every directory read is under the root of a unit, which is the directory of a manifest
+            let Some(package) = manifest_dir_of(units, &path) else {
+                continue;
+            };
+            if !declared.is_not_checked(&path) && !files.iter().any(|file| file.path == path) {
+                files.push(File {
+                    package: package.to_string(),
+                    path,
+                    test: true,
+                });
             }
         }
     }
@@ -188,16 +210,13 @@ pub(super) fn python(
     // The first part of the import of each package that is taken to be of the distribution named like it
     let mut guesses: BTreeMap<(String, String), String> = BTreeMap::new();
     for file in &files {
-        let Some(unit) = units.iter().find(|unit| unit.name == file.unit) else {
-            continue;
-        };
-        let manifest = manifest_of(layout, unit);
+        let manifest = join(&file.package, &layout.manifest);
         let Some(source) = read_code(tree, &file.path, "imports", &mut Vec::new())? else {
             continue;
         };
         let read = parsers.python(&source, declared.in_project(&file.path));
         for ((line, module), form) in read.imports.into_iter().zip(&read.forms) {
-            let needed = imports.needs(&file.path, unit, &module, form.relative);
+            let needed = imports.needs(&file.path, Some(&file.package), &module, form.relative);
             // Counted with what the code that is moving imports: a use of a dependency the manifest lists, and no
             // package the manifest must list
             if let Some(credit) = needed.credit(&file.path, line, module.join("."), file.test) {
@@ -248,8 +267,8 @@ pub(super) fn python(
     Ok(read)
 }
 
-/// Every import of a package, or of another unit's package, in the files `moving`, each with the manifest of the unit
-/// that holds the file.
+/// Every import of a package, or of another unit's package, in the files `moving`, each with the manifest the file
+/// counts for ([`counted_for`]).
 fn moved(
     tree: &dyn Tree,
     parsers: &dyn Parsers,
@@ -260,21 +279,13 @@ fn moved(
 ) -> io::Result<Vec<(String, Use)>> {
     let mut moved = Vec::new();
     for path in moving {
-        let Some((unit, holds)) = holder(units, path) else {
-            continue;
-        };
-        // A file no declared unit holds is read for its packages and counts for no manifest
-        let manifest = if holds {
-            manifest_of(layout, unit)
-        } else {
-            String::new()
-        };
+        let (package, manifest) = counted_for(layout, units, path);
         let Some(source) = read_code(tree, path, "imports", &mut Vec::new())? else {
             continue;
         };
         let read = parsers.python(&source, imports.declared.in_project(path));
         for ((line, module), form) in read.imports.into_iter().zip(&read.forms) {
-            if let Some((used, _)) = imports.needs(path, unit, &module, form.relative).used(
+            if let Some((used, _)) = imports.needs(path, package, &module, form.relative).used(
                 path,
                 line,
                 module.join("."),
@@ -552,6 +563,76 @@ mod tests {
         ));
     }
 
+    /// Two units that share the root of the project, `billing` and `shop`, `billing` first when `billing_first`, after
+    /// the fields `top`.
+    fn sharing_the_root(top: &str, billing_first: bool) -> String {
+        let billing = "[[unit]]\nname = \"billing\"\npath = \"src/billing\"\nroot = \".\"\n";
+        let shop = "[[unit]]\nname = \"shop\"\npath = \"src/shop\"\nroot = \".\"\n";
+        match billing_first {
+            true => format!("{top}{billing}{shop}"),
+            false => format!("{top}{shop}{billing}"),
+        }
+    }
+
+    /// The layers of the two units of [`sharing_the_root`], with `files`.
+    fn shared_layers<'a>(files: &[(&'a str, &'a str)]) -> Vec<(&'a str, &'a str)> {
+        let mut all = vec![
+            ("src/billing/domain/__init__.py", ""),
+            ("src/billing/domain/money.py", ""),
+            ("src/billing/application/__init__.py", ""),
+            ("src/shop/domain/__init__.py", ""),
+            ("src/shop/application/__init__.py", ""),
+        ];
+        all.extend_from_slice(files);
+        all
+    }
+
+    #[test]
+    fn units_that_share_a_root_are_one_package_whatever_order_declares_them() {
+        let files = shared_layers(&[
+            (
+                "src/shop/application/buy.py",
+                "from billing.domain import money\n",
+            ),
+            // A test of the root, under the manifest both units share, of neither of them
+            (
+                "tests/test_buy.py",
+                "from billing.domain import money\nfrom shop.application import buy\n",
+            ),
+            // A manifest with no name of its own: no unit of it is a package for it to list
+            ("pyproject.toml", "[project]\ndependencies = []\n"),
+        ]);
+        for billing_first in [true, false] {
+            let declaration = sharing_the_root("", billing_first);
+            let found = check(&declaration, &files);
+            assert!(found.is_empty(), "{declaration}\n{found:#?}");
+        }
+    }
+
+    #[test]
+    fn the_code_that_is_moving_counts_for_the_manifest_the_units_share_whatever_order_declares_them()
+     {
+        let files = shared_layers(&[
+            (
+                "pyproject.toml",
+                "[project]\nname = \"kit\"\ndependencies = [\"requests\"]\n",
+            ),
+            // Outside the path of either unit, under the manifest of both
+            ("legacy/old.py", "import requests\n"),
+        ]);
+        for billing_first in [true, false] {
+            let declaration = sharing_the_root("moving = [\"legacy\"]\n", billing_first);
+            let found = check(&declaration, &files);
+            assert!(found.is_empty(), "{declaration}\n{found:#?}");
+        }
+        // One unit at the root of the project has the project's manifest as well
+        let found = check(
+            "moving = [\"legacy\"]\n[[unit]]\nname = \"shop\"\npath = \"src/shop\"\nroot = \".\"\n",
+            &files,
+        );
+        assert!(found.is_empty(), "{found:#?}");
+    }
+
     #[test]
     fn a_dependency_only_the_code_that_is_moving_imports_is_used() {
         let files = [
@@ -629,7 +710,7 @@ mod tests {
     }
 
     #[test]
-    fn the_code_that_is_moving_counts_for_the_manifest_of_the_unit_that_holds_it() {
+    fn the_code_that_is_moving_counts_for_the_manifest_it_is_under() {
         let declaration = "moving = [\"billing/legacy\", \"scripts\"]\n\
                            [[unit]]\nname = \"billing\"\npath = \"billing\"\n\
                            [[unit]]\nname = \"core\"\npath = \"core\"\nshared = true\n";
@@ -669,7 +750,7 @@ dependencies = [\"requests\"]
             found[0].starts_with("core/pyproject.toml:3: lists the dependency requests"),
             "{found:#?}"
         );
-        // A file no declared unit holds counts for no manifest: both dependencies are unused
+        // A file under no unit's manifest counts for none: both dependencies are unused
         let mut outside = with("import os\n");
         outside.push(("scripts/run.py", "import requests\n"));
         let found = check(declaration, &outside);

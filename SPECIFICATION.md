@@ -2329,8 +2329,9 @@ entry can be told, is one.
 - **The manifests list the dependencies the code imports, both ways** (Python): the manifest of a package says in the
   tree what its code depends on, and is compared with it as a layer is with the table, from the tree and the declaration
   alone. The manifest is the `pyproject.toml` at the root of each unit, and at the root of the project when it declares
-  none; the code is what the direction check reads (the layers, the entry file, a unit's `__init__.py`) and the tests,
-  the code files in `tests/` of the unit's directory or its root, which are no layer. A path in `unchecked` is not read,
+  none; the code is what the direction check reads (the layers, the entry file, a unit's `__init__.py`), which counts
+  for the manifest of its unit, and the tests, the code files in `tests/` of a unit's directory or its root, which are
+  no layer and count for the manifest they are under, whichever unit's directory names them. A path in `unchecked` is not read,
   and one in `moving` is read for rule 3 alone. A unit with no `pyproject.toml` at its root is not compared with one (the next rule fails it), and a `pyproject.toml` that cannot be read as
   UTF-8 or TOML fails. What is listed is read as the tools that write the file say: `[project] dependencies` and the
   keys of `[tool.poetry.dependencies]` are the runtime dependencies (each a PEP 508 string, whose distribution is cut
@@ -2344,9 +2345,10 @@ entry can be told, is one.
      when every import of it is in a test, since a runtime dependency that only tests import fails (3). A package is
      the distribution an import is of: the entry of `imports` under `[dependencies]` of the
      declaration that covers it, or else the one named like its first part, and the message says to map it when it may
-     be another. An import of another unit needs that unit's package, by the `name` its own `pyproject.toml` gives, or
-     by the name of the unit when it has none; an import of a module of the unit itself, of the standard library, or of
-     the project outside every layer needs nothing. The standard library is the union of Python 3.10 to 3.14; a module
+     be another. An import of a unit of another manifest needs that unit's package, by the `name` its `pyproject.toml`
+     gives, or by the name of the unit when it has none; an import of a module of the unit itself, of a unit of the
+     same manifest (units that share a `root` are one package, whatever order they are declared in), of the standard
+     library, or of the project outside every layer needs nothing. The standard library is the union of Python 3.10 to 3.14; a module
      of the project outside the layers is one the direction check finds in the project, as it looks a module up (a
      directory with no `.py` file is none);
   2. **the code of a layer uses runtime and optional dependencies only**: an import of one a group of
@@ -2357,8 +2359,8 @@ entry can be told, is one.
      counts as an import; the package of the manifest itself is no dependency of it. The imports of the code in
      `moving` count as uses of a runtime dependency (of a unit's package too), by code that is no test, so a
      dependency only moving code imports is neither unused nor imported by tests only: a project that adopts Rotproof
-     keeps its manifest while the code moves. They are counted for the manifest of the unit whose path holds the file
-     (else the one whose root does; in a project that declares no unit, the project's; a file no declared unit holds
+     keeps its manifest while the code moves. They are counted for the manifest the file is under (the one at the
+     innermost `root` of a unit that holds it, the project's when it declares no unit; a file under no unit's `root`
      counts for none) and judged by no other rule: an import of a package the
      manifest lacks (1) or lists for development only (2) is no finding of code that is moving. `unchecked` is not
      read, so a dependency only code there imports is listed in `without_import`.
@@ -2411,7 +2413,8 @@ entry can be told, is one.
   placed as the direction check places it: a relative path, one from the root, an alias of `paths` and a module under
   a `baseUrl` are files of the project and need nothing; a specifier that starts with the `name` of another unit's
   `package.json` (`@shop/kernel/domain`, wherever it lands, or if its subpath is not exported) needs that package,
-  which the importing unit's manifest lists by that name (`"@shop/kernel": "workspace:*"`); a subpath import
+  which the importing unit's manifest lists by that name (`"@shop/kernel": "workspace:*"`), and the message names the
+  unit it lands in (the package, for one that units share when the import lands in none of them); a subpath import
   (`#name`) is what the `imports` of the nearest `package.json` map it to, a file of the project or a package's
   specifier read as written there, and needs nothing where they map it to neither (the direction check fails it);
   `node:` names, a path, a scheme (`npm:`, `virtual:`) and a specifier written `@/...` or `~/...` (which the
@@ -2434,7 +2437,7 @@ entry can be told, is one.
      only tests import fails too, and says to move it to `devDependencies`. The development, peer and optional
      dependencies are never judged unused, nor is `@types/*`, which declares types and is imported by nothing. As in
      Python, the imports of the code in `moving` count as uses of a package in `dependencies`, by code that is no test,
-     for the manifest of the unit that holds the file, and are judged by no other rule; `unchecked` is not read.
+     for the manifest the file is under, and are judged by no other rule; `unchecked` is not read.
 
   `imports` of the declaration is not used: an import and a dependency are one name. Not read: a file outside `src/`
   (`vite.config.ts`), so a package only that file imports is listed in `devDependencies`, or in `without_import`.
