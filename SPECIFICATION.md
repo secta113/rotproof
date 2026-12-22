@@ -275,7 +275,8 @@ that has a declaration:
   `setAttribute("srcdoc", x)` and `execCommand("insertHTML", false, x)` put a string into the page as HTML and fail,
   whether or not either is written; and, to a Python project, that a port of `protocol.inbound` takes only types of a
   kind `validated_types` names, so every other type of data a port takes fails, with the ways out, whether or not a
-  port is there. To a project whose tree holds a link,
+  port is there; and, to a project that declares units, that a unit whose `path` is inside the `root` of another,
+  deeper than its own, cannot be read, whether or not one sits so. To a project whose tree holds a link,
   where the files are read, it says that a command that would write through a link out of the root stops before it
   writes anything, where it wrote what the link leads to, and that `rotproof check` fails such a link; a project that
   has one on a place the upgrade writes is stopped by it before anything is said. A declaration that names the field
@@ -1351,7 +1352,10 @@ declaration and the layout alone, before the tree is looked at:
 - a name that is not `[a-z][a-z0-9_]*`, or two units with the same name;
 - a `path` or `root` that is not written from the root with `/` as `unchecked` and `moving` are (`./a`, `/a`, `a/../b`, `C:/a`, a
   `\`, an empty one), and two units with the same `path`;
-- a `root` that is neither the `path` nor a directory above it;
+- a `root` that is neither the `path` nor a directory above it, and one above the `root` of another unit that holds
+  the `path` (`unit "cli" has root ".", but its path "packages/b/src/cli" is inside the root of unit "b" (packages/b),
+  the manifest its files are under: give it root = "packages/b", or move its path out of packages/b`): a file is under
+  the innermost manifest, so the unit would declare one while its files are under another (from 2.0.0-rc.5);
 - a unit inside a layer of another unit (a unit sits beside the layers of the unit around it, however deep, and nowhere
   in them), and a unit whose directory is named like a layer or like a path that is no layer (`tests`), which the
   unit around it would read as one;

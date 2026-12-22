@@ -403,6 +403,37 @@ fn together(layout: &Layout, table: &Table, units: &[Unit], fit: &[bool], found:
                 }
             }
         }
+        // The manifest a file is under is the one at the innermost root over it: a unit whose path is inside the root
+        // of another, deeper than its own, would declare one manifest while its files are under another
+        if let Some(root) = units
+            .iter()
+            .enumerate()
+            .filter(|(j, other)| {
+                fit[*j] && other.root.len() > unit.root.len() && inside(&unit.path, &other.root)
+            })
+            .map(|(_, other)| other.root.as_str())
+            .max_by_key(|root| root.len())
+        {
+            let names: Vec<String> = units
+                .iter()
+                .filter(|other| other.root == root)
+                .map(|other| format!("{:?}", other.name))
+                .collect();
+            let whose = match names.split_last() {
+                Some((last, [])) => format!("unit {last}"),
+                Some((last, rest)) => format!("units {} and {last}", rest.join(", ")),
+                None => String::new(),
+            };
+            found.push(unreadable(&format!(
+                "unit {name:?} has root {:?}, but its path {:?} is inside the root of {whose} ({}), the manifest \
+                 its files are under: give it root = {:?}, or move its path out of {}",
+                shown(&unit.root),
+                shown(&unit.path),
+                shown(root),
+                shown(root),
+                shown(root)
+            )));
+        }
         for entry in &unit.entries {
             let first = units
                 .iter()
@@ -985,6 +1016,38 @@ mod tests {
             fails("typescript", &unit("a", ".", "root = \"y\"\n")),
             ["unit \"a\" has root \"y\", which does not hold its path \".\""]
         );
+    }
+
+    #[test]
+    fn a_unit_whose_path_is_inside_a_deeper_root_of_another_cannot_be_read_whatever_order_declares_them()
+     {
+        let core = unit("core", "packages/b/src/core", "root = \"packages/b\"\n");
+        let money = unit("money", "packages/b/src/money", "root = \"packages/b\"\n");
+        // At the root of the project, with its path inside the root core and money share
+        let cli = unit("cli", "packages/b/src/cli", "root = \".\"\n");
+        for tables in [
+            format!("{core}\n{money}\n{cli}"),
+            format!("{cli}\n{money}\n{core}"),
+        ] {
+            let found = fails("python", &tables);
+            assert_eq!(found.len(), 1, "{found:#?}");
+            assert!(
+                found[0].starts_with(
+                    "unit \"cli\" has root \".\", but its path \"packages/b/src/cli\" is inside the root of units "
+                ) && found[0].contains("\"core\"")
+                    && found[0].contains("\"money\"")
+                    && found[0].ends_with(
+                        "(packages/b), the manifest its files are under: give it root = \"packages/b\", or move \
+                         its path out of packages/b"
+                    ),
+                "{found:#?}"
+            );
+        }
+        // Its own root, or one around another unit's that does not hold its path, is no other unit's
+        let alone = unit("cli", "apps/cli", "root = \".\"\n");
+        assert!(read("python", &format!("{core}\n{alone}")).is_ok());
+        let around = unit("tools", "packages/tools", "root = \"packages\"\n");
+        assert!(read("python", &format!("{core}\n{around}")).is_ok());
     }
 
     #[test]
