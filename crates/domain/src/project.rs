@@ -635,6 +635,24 @@ impl PythonTree {
     }
 }
 
+/// The name of the package `rotproof create` gives the manifest it writes at `dir`, the root of units of `view` that
+/// has none: the project's (the part's, named for its directory) at the root of the project, whose manifest is the
+/// project's; the name of the directory at a root that units share, which no unit names before the others; and the
+/// unit's at a root it has alone, as it is. A name of the project or of a directory is made one a distribution takes,
+/// and in lowercase in TypeScript, as npm takes no capital letter in a new package's name.
+pub fn manifest_package(view: &Declared, project: &str, dir: &str) -> String {
+    let name = match crate::owners::sharing(&view.units, dir)[..] {
+        _ if dir == view.home => part_name(view, project),
+        [unit] => return unit.name.clone(),
+        _ => file_name(dir).to_string(),
+    };
+    let name = distribution(&name);
+    match view.layout.as_ref().map(|layout| layout.language) {
+        Some(Language::TypeScript) => name.to_ascii_lowercase(),
+        _ => name,
+    }
+}
+
 /// The project's name as the name of a distribution (PEP 508), which takes letters, digits, `-`, `_` and `.`, and
 /// starts and ends with a letter or a digit: every other character becomes `-`, and the ends are trimmed; `app` when
 /// nothing is left.

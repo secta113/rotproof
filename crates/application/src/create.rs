@@ -26,8 +26,8 @@ use domain::locked::{Locked, is_lock};
 use domain::members::{Package, entry_package, extended};
 use domain::paths::{inside, join};
 use domain::project::{
-    INSTALLS, Install, PartTree, PythonTree, WORKFLOW, install_needed, parted_files,
-    parted_install, project_files,
+    INSTALLS, Install, PartTree, PythonTree, WORKFLOW, install_needed, manifest_package,
+    parted_files, parted_install, project_files,
 };
 use domain::running::{PATH as RUNNING_PATH, RUNNING};
 use domain::tree::{Written, with_lf};
@@ -111,7 +111,7 @@ fn make(
         .collect();
     if mode != Layers::Leave {
         plan_entries(tree, &declared, &mut code);
-        plan_unit_manifests(tree, &declared, &mut code);
+        plan_unit_manifests(tree, &declared, name, &mut code);
     }
     let new_packages = plan_packages(tree, &packages, &mut code);
     // Before anything is written: a place behind a link out of the root stops the run whole, and so does a file of
@@ -268,15 +268,30 @@ fn plan_entries(tree: &dyn Tree, declared: &Declared, code: &mut Vec<(String, St
 }
 
 /// The manifest at the root of each declared unit that has none, in a stack whose units have one of their own, as the
-/// layout writes it with the unit's name, added to `code`: never over one that is there, and once for a root two units
-/// share (named for the first). An upgrade, which makes no layer, writes none either.
-fn plan_unit_manifests(tree: &dyn Tree, declared: &Declared, code: &mut Vec<(String, String)>) {
+/// layout writes it, added to `code`: never over one that is there, once for a root units share, and named by the root
+/// whatever order declares the units ([`manifest_package`]). A manifest the project's files write (a Python project's
+/// at its root, with the pin of Rotproof) is the project's, written with them. An upgrade, which makes no layer, writes
+/// none either.
+fn plan_unit_manifests(
+    tree: &dyn Tree,
+    declared: &Declared,
+    project: &str,
+    code: &mut Vec<(String, String)>,
+) {
+    let projects = written_once(declared);
     for view in declared.views() {
         let Some(layout) = &view.layout else { continue };
-        for (path, text) in view.units.iter().filter_map(|unit| unit.manifest(layout)) {
-            if !taken(tree, code, &path) {
-                code.push((path, text));
+        let Some(text) = &layout.unit_manifest else {
+            continue;
+        };
+        for unit in view.units.iter().filter(|unit| unit.declared) {
+            let dir = unit.manifest_dir();
+            let path = join(dir, &layout.manifest);
+            if projects.contains(&path) || taken(tree, code, &path) {
+                continue;
             }
+            let package = manifest_package(view, project, dir);
+            code.push((path, text.trim_start().replace("{package}", &package)));
         }
     }
 }
@@ -923,6 +938,74 @@ mod tests {
             "{:?}",
             made.written
         );
+    }
+
+    #[test]
+    fn a_manifest_units_share_is_named_by_its_root_whatever_order_declares_them() {
+        let unit = |name: &str, root: &str| {
+            let path = match root {
+                "." => format!("src/{name}"),
+                _ => format!("{root}/src/{name}"),
+            };
+            format!("\n[[unit]]\nname = \"{name}\"\npath = \"{path}\"\nroot = \"{root}\"\n")
+        };
+        for (stack, manifest, field) in [
+            ("python", "pyproject.toml", "name = \"{}\"\n"),
+            ("typescript", "package.json", "\"name\": \"{}\",\n"),
+        ] {
+            let named = |name: &str| field.replace("{}", name);
+            for order in [["billing", "shop"], ["shop", "billing"]] {
+                // A root two units share is named for its directory, which neither unit names before the other
+                let units: String = order
+                    .iter()
+                    .map(|name| unit(name, "packages/kit"))
+                    .collect();
+                let declaration =
+                    format!("stack = \"{stack}\"\nareas = [\"a\"]\nui_design = \"none\"\n{units}");
+                let tree = Fake::new(&[(DECLARATION, &declaration)]);
+                create(&tree, &tree, "Project", true, None).unwrap();
+                let text = tree.text(&format!("packages/kit/{manifest}")).unwrap();
+                assert!(text.contains(&named("kit")), "{stack} {order:?}: {text}");
+                // At the root of the project, the manifest is the project's, by the project's name
+                let units: String = order.iter().map(|name| unit(name, ".")).collect();
+                let declaration =
+                    format!("stack = \"{stack}\"\nareas = [\"a\"]\nui_design = \"none\"\n{units}");
+                let tree = Fake::new(&[(DECLARATION, &declaration)]);
+                create(&tree, &tree, "Project", true, None).unwrap();
+                let text = tree.text(manifest).unwrap();
+                // npm takes no capital letter in a new package's name
+                let project = if stack == "typescript" {
+                    "project"
+                } else {
+                    "Project"
+                };
+                assert!(text.contains(&named(project)), "{stack} {order:?}: {text}");
+            }
+            // One unit at the root of the project has the project's manifest too
+            let declaration = format!(
+                "stack = \"{stack}\"\nareas = [\"a\"]\nui_design = \"none\"\n{}",
+                unit("shop", ".")
+            );
+            let tree = Fake::new(&[(DECLARATION, &declaration)]);
+            create(&tree, &tree, "project", true, None).unwrap();
+            let text = tree.text(manifest).unwrap();
+            assert!(text.contains(&named("project")), "{stack}: {text}");
+            // In Python it is the project's file, which pins Rotproof
+            assert_eq!(
+                text.contains("rotproof=="),
+                stack == "python",
+                "{stack}: {text}"
+            );
+            // A root a unit has alone is named for the unit, as it is
+            let declaration = format!(
+                "stack = \"{stack}\"\nareas = [\"a\"]\nui_design = \"none\"\n{}",
+                unit("shop_", "packages/shop_")
+            );
+            let tree = Fake::new(&[(DECLARATION, &declaration)]);
+            create(&tree, &tree, "project", true, None).unwrap();
+            let text = tree.text(&format!("packages/shop_/{manifest}")).unwrap();
+            assert!(text.contains(&named("shop_")), "{stack}: {text}");
+        }
     }
 
     const UNITS: &str = "stack = \"rust\"\nareas = [\"a\"]\nui_design = \"none\"\n\n[[unit]]\nname = \"billing\"\n\

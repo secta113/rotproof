@@ -1324,9 +1324,13 @@ and must be empty: each unit says what it lacks in its own `absent`, which names
 app, which holds only `composition` and `infrastructure`, lacks the rest. `unchecked` is the project's, and so is
 every other field above the tables; `stack = "none"` has no layers and so no units. A unit `rotproof create` makes is
 made as the one unit is, in the directory of its `path`. A Python or TypeScript unit also gets its manifest at its
-`root` when there is none there (from 2.0.0-rc.2): a `pyproject.toml` (`[project]` with the unit's name, `0.1.0`,
-`requires-python = ">=3.10"` and no dependencies) or a `package.json` (the unit's name, `0.1.0`, `"private": true`),
-written once for a root two units share, named for the first. The check of a locked project fails a Python unit
+`root` when there is none there (from 2.0.0-rc.2): a `pyproject.toml` (`[project]` with a name, `0.1.0`,
+`requires-python = ">=3.10"` and no dependencies) or a `package.json` (a name, `0.1.0`, `"private": true`), written
+once for a root units share. The name is the root's, whatever order the units are declared in (from 2.0.0-rc.5): the
+unit's for a root it has alone, the name of the directory for one that units share, and the project's (the part's,
+for a part) at the root of the project, in lowercase in a `package.json`, as npm takes no capital letter. At the root
+of a Python project the manifest is the project's file, which pins Rotproof, as when the project declares no unit,
+and no other is written there. The check of a locked project fails a Python unit
 without one, and the dependencies check does not compare a TypeScript unit's imports with any manifest until it has
 one, so a new unit would otherwise fail its first check, or have its imports go unchecked; a manifest that is there is
 the project's and never written over, and an upgrade, which makes no layer, writes none. A Rust unit's layers are crates, each named for its
