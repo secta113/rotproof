@@ -2985,15 +2985,18 @@ sizes: domain defines 14 types and no function
   alone) says `domain holds 40 lines of code and defines no function or type`. The kind is read from the outline of each
   file, the one that `follows` reads, which it does not change.
 - **`rotproof sizes`** prints, for each unit (`unit <name>:`, and `unit outside the units:` for code in `moving` or
-  `unchecked` that no unit's root holds, each part's units under a line `part <root>:` for a project that declares
+  `unchecked` that is of no unit, each part's units under a line `part <root>:` for a project that declares
   parts), a table with the files, the lines and the share of each layer, its levels
   under it, then the entry files, `moving` and `unchecked` (a row for each field the declaration lists a path in), and
-  the total; the layers with the most lines come first. Under the table, the three files of each layer with the most
-  lines, the longest first. It writes nothing and fails nothing: it exits 2 when the declaration cannot be read or a file
-  cannot be read at all, and says so when there is nothing to measure (`stack = "none"`). That file may be one the
-  direction check reads to tell what each file imports (`pyproject.toml` and the templates in Python, `tsconfig*.json`
-  and `package.json` in TypeScript, the `Cargo.toml` of a crate in Rust), as the section below is made from it. It
-  prints text only.
+  the total; the layers with the most lines come first. A file of `moving` or `unchecked` is of the unit whose `path`
+  holds it (the innermost), else of the one unit whose `root` it is under; one outside every unit's `path`, under no
+  unit's `root` or under one that units share, is of none, whatever order the units are declared in, and so is one
+  outside the `root` of a project's only unit (in a part that declares no unit, code outside the part). Under the
+  table, the three files of each layer with the most lines, the longest first. It writes nothing and fails nothing: it
+  exits 2 when the declaration cannot be read or a file cannot be read at all, and says so when there is nothing to
+  measure (`stack = "none"`). That file may be one the direction check reads to tell what each file imports
+  (`pyproject.toml` and the templates in Python, `tsconfig*.json` and `package.json` in TypeScript, the `Cargo.toml`
+  of a crate in Rust), as the section below is made from it. It prints text only.
 - **The imports between layers** are printed by `rotproof sizes` alone, never by `rotproof check`, which reads nothing
   more for them: for each unit, after its table and before the longest files, a section that says how many of the
   files of a layer import another layer, or code in `unchecked` or in `moving`.

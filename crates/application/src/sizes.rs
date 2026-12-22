@@ -24,7 +24,8 @@ use domain::definitions::Kind;
 use domain::direction::DOMAIN;
 use domain::file_imports::{Layer, Site, of_rust_file, shares};
 use domain::layers::{Language, Layout};
-use domain::paths::{file_name, inside, within};
+use domain::owners::owner;
+use domain::paths::{file_name, within};
 use domain::sizes::{lines_of_code, spans};
 use protocol::inbound::{Defined, ImportShare, Longest, Part, Size, Sizes, UnitSizes};
 use protocol::outbound::{Parsers, Tree};
@@ -32,7 +33,7 @@ use protocol::outbound::{Parsers, Tree};
 /// How many of the longest files of a layer are said.
 const LONGEST: usize = 3;
 
-/// What `rotproof sizes` calls the code in the paths `moving` and `unchecked` list that no unit's root holds.
+/// What `rotproof sizes` calls the code in the paths `moving` and `unchecked` list that is of no unit ([`belongs`]).
 pub const OUTSIDE_THE_UNITS: &str = "outside the units";
 
 /// What a read of a file is for, in the finding a file that is not UTF-8 would make, which this command drops.
@@ -45,8 +46,8 @@ struct Counted {
 }
 
 /// The size of the code of `declared`: one entry for each unit, in the order it declares them, and one more, last, for
-/// the code in `moving` and `unchecked` that sits in no unit's root. Empty for a repository of records only. An error
-/// is a directory that could not be walked, or a file that could not be read at all.
+/// the code in `moving` and `unchecked` that is of no unit. Empty for a repository of records only. An error is a
+/// directory that could not be walked, or a file that could not be read at all.
 ///
 /// With the `direction` that was read, a unit says how many files of each layer import what (`UnitSizes::imports`):
 /// in Python and TypeScript from what the direction check read of each file, in Rust from the code of each file counted
@@ -182,7 +183,7 @@ pub fn measure(
             imports,
         });
     }
-    // What no unit's root holds has an entry of its own, when there is any
+    // What is of no unit has an entry of its own, when there is any
     let loose = |file: &Counted| belongs(declared, &file.path).is_none();
     let parts = outside_parts(declared, &mut moving, &mut unchecked, loose);
     if parts.iter().any(|part| part.files > 0) {
@@ -235,19 +236,14 @@ fn outside_parts(
     parts
 }
 
-/// The unit whose root holds `path`, the deepest one, by its place in the declaration. A project of one unit has every
-/// path in it.
+/// The unit the file at `path` is of ([`owner`]), by its place in the declaration: none for a file outside every unit's
+/// path that is under no unit's root, or under a root that units share, whatever order declares them.
 fn belongs(declared: &Declared, path: &str) -> Option<usize> {
-    if declared.units.len() == 1 {
-        return Some(0);
-    }
+    let unit = owner(&declared.units, path)?;
     declared
         .units
         .iter()
-        .enumerate()
-        .filter(|(_, unit)| inside(path, &unit.root))
-        .max_by_key(|(_, unit)| unit.root.len())
-        .map(|(i, _)| i)
+        .position(|other| other.name == unit.name)
 }
 
 /// The row of a part made of `files`. The longest files are said of a layer alone.
@@ -593,6 +589,53 @@ mod tests {
         assert_eq!(part(&sizes, 1, "moving"), (1, 3));
         assert_eq!(part(&sizes, 2, "moving"), (1, 1));
         assert_eq!(part(&sizes, 2, "unchecked"), (1, 1));
+    }
+
+    #[test]
+    fn code_that_is_moving_is_counted_for_the_unit_it_is_of_whatever_order_declares_the_units() {
+        let billing = "[[unit]]\nname = \"billing\"\npath = \"src/billing\"\nroot = \".\"\n";
+        let shop = "[[unit]]\nname = \"shop\"\npath = \"src/shop\"\nroot = \".\"\n";
+        let files = [
+            ("src/billing/domain/a.py", "a = 1\n"),
+            ("src/shop/domain/a.py", "a = 1\n"),
+            // In the path of shop
+            ("src/shop/old/x.py", "x = 1\ny = 2\n"),
+            // Under the root both units share, in the path of neither: of no unit
+            ("legacy/y.py", "y = 1\n"),
+        ];
+        for tables in [format!("{billing}\n{shop}"), format!("{shop}\n{billing}")] {
+            let declaration =
+                format!("{PYTHON}moving = [\"src/shop/old\", \"legacy\"]\n\n{tables}");
+            let sizes = measured(&declaration, &files);
+            let of = |name: &str| {
+                sizes
+                    .units
+                    .iter()
+                    .position(|unit| unit.name == name)
+                    .unwrap_or_else(|| panic!("no unit {name}: {sizes:#?}"))
+            };
+            assert_eq!(part(&sizes, of("shop"), "moving"), (1, 2), "{declaration}");
+            assert_eq!(
+                part(&sizes, of("billing"), "moving"),
+                (0, 0),
+                "{declaration}"
+            );
+            assert_eq!(
+                part(&sizes, of(OUTSIDE_THE_UNITS), "moving"),
+                (1, 1),
+                "{declaration}"
+            );
+        }
+        // One unit, whose root is its path, holds no file outside it
+        let alone = "[[unit]]\nname = \"shop\"\npath = \"src/shop\"\n";
+        let sizes = measured(&format!("{PYTHON}moving = [\"legacy\"]\n\n{alone}"), &files);
+        let names: Vec<&str> = sizes.units.iter().map(|unit| unit.name.as_str()).collect();
+        assert_eq!(names, ["shop", OUTSIDE_THE_UNITS]);
+        assert_eq!(part(&sizes, 1, "moving"), (1, 1));
+        // One unit at the root of the project has every file under it
+        let sizes = measured(&format!("{PYTHON}moving = [\"legacy\"]\n\n{shop}"), &files);
+        assert_eq!(sizes.units.len(), 1, "{sizes:#?}");
+        assert_eq!(part(&sizes, 0, "moving"), (1, 1));
     }
 
     #[test]
