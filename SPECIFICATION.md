@@ -585,7 +585,8 @@ project declares any of them is a person's decision, which an agent never makes 
 `moving` lists the paths of the project's own code that is not in a layer yet, in a project that adopts Rotproof in the
 middle of a refactoring. It is no `unchecked`: `unchecked` is for code that is never moved (generated or vendored
 files), and `moving` for code that is to go into the layers. It is written as `unchecked` is, from the root with `/`,
-and judged as it is: a path that holds or sits in a layer, that holds a unit, or that does not exist fails (but a path
+and judged as it is: a path that holds or sits in a layer, that holds a unit (the finding names every unit it holds),
+or that does not exist fails (but a path
 of `unchecked` that the project's own `.gitignore` files leave out, which is code a build generates: it is listed
 before the build, as on a fresh checkout, and passes there and after the build alike; `moving` has no such way, as it
 lists code of the project that is there), and the code
@@ -1319,7 +1320,10 @@ absent = ["domain"]                    # optional: the layers or levels this uni
 
 `rotproof init` writes a commented example at the end of the declaration, after `files` and `declined`, so that a
 project that takes it out of the comment leaves them above the tables. The `[[unit]]` tables come last in the file for
-that reason: a key written after one belongs to it. Once the project declares units, `absent` at the top is no unit's
+that reason: a key written after one belongs to it. The order of the tables orders what is said of the units (the
+rows of `rotproof sizes`, the units one finding names) and decides nothing else: which unit a file is of, which
+manifest it counts for and what a manifest `rotproof create` writes is named come from the paths and the roots alone
+(from 2.0.0-rc.5). Once the project declares units, `absent` at the top is no unit's
 and must be empty: each unit says what it lacks in its own `absent`, which names the same layers and levels, and an
 app, which holds only `composition` and `infrastructure`, lacks the rest. `unchecked` is the project's, and so is
 every other field above the tables; `stack = "none"` has no layers and so no units. A unit `rotproof create` makes is

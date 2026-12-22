@@ -16892,3 +16892,86 @@ fn create_allows_the_package_of_a_kind_validated_types_names_for_protocol_inboun
         stdout(&out)
     );
 }
+
+/// The lines of `said` as a set of their words, each line's words sorted: what is said, whatever order it is said in.
+fn whatever_order(said: &str) -> Vec<String> {
+    let mut lines: Vec<String> = said
+        .lines()
+        .map(|line| {
+            let mut words: Vec<&str> = line
+                .split(|c: char| !(c.is_alphanumeric() || "_./-".contains(c)))
+                .filter(|word| !word.is_empty())
+                .collect();
+            words.sort_unstable();
+            words.join(" ")
+        })
+        .collect();
+    lines.sort();
+    lines
+}
+
+#[test]
+fn the_order_the_units_are_declared_in_changes_nothing_but_the_order_of_what_is_said() {
+    // Two units share the root of the project, and a third has a root of its own. A test at the root and a file that
+    // is moving sit outside every path, under the manifest the first two share, and `unchecked` lists a directory that
+    // holds both
+    let units = [
+        "[[unit]]\nname = \"billing\"\npath = \"src/billing\"\nroot = \".\"\n",
+        "[[unit]]\nname = \"shop\"\npath = \"src/shop\"\nroot = \".\"\n",
+        "[[unit]]\nname = \"tools\"\npath = \"packages/tools/src/tools\"\nroot = \"packages/tools\"\n",
+    ];
+    let declaration = |units: &[&str]| {
+        format!(
+            "stack = \"python\"\nareas = [\"a\"]\nui_design = \"none\"\nmoving = [\"legacy\"]\nunchecked = [\"src\"]\n\
+             files = \"{}\"\n\n{}",
+            env!("CARGO_PKG_VERSION"),
+            units.join("\n")
+        )
+    };
+    let root = declared(&declaration(&units));
+    let r = root.path();
+    let arg = root_arg(r);
+    let out = create(&["--root", &arg, "create", "--yes"]);
+    assert!(out.status.success(), "{}", stdout(&out));
+    write_file(
+        r,
+        "pyproject.toml",
+        "[project]\nname = \"kit\"\ndependencies = [\"requests\"]\n\n[dependency-groups]\ndev = [\"pytest\"]\n",
+    );
+    write_file(r, "src/billing/domain/money.py", "x = 1\n");
+    write_file(
+        r,
+        "src/shop/application/buy.py",
+        "from billing.domain import money\nimport requests\n",
+    );
+    write_file(
+        r,
+        "tests/test_buy.py",
+        "from billing.domain import money\nfrom kit.domain import money as m\nimport pytest\n",
+    );
+    write_file(
+        r,
+        "legacy/old.py",
+        "from kit.domain import money\nimport requests\n",
+    );
+    write_file(r, "packages/tools/tests/test_tools.py", "import tools\n");
+    let said = || {
+        let check = stdout(&run(&["--root", &arg, "check"]));
+        let sizes = stdout(&run(&["--root", &arg, "sizes"]));
+        format!("{check}\n{sizes}")
+    };
+    let forward = said();
+    assert!(
+        forward.contains("which holds the units billing (src/billing/) and shop (src/shop/)"),
+        "{forward}"
+    );
+    let mut reversed = units;
+    reversed.reverse();
+    fs::write(r.join(".config/rotproof.toml"), declaration(&reversed)).unwrap();
+    let backward = said();
+    assert_eq!(
+        whatever_order(&forward),
+        whatever_order(&backward),
+        "forward:\n{forward}\nbackward:\n{backward}"
+    );
+}
