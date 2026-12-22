@@ -58,10 +58,12 @@ table for each directory. Open it to find where something is.
 ## Rules for every change
 
 - **A module's row goes in its table in `MAP.md`, never in a module table here, and a row of either map is at most
-  200 characters.** Every agent loads this file, so the tables of modules, which grow with the code, are kept out of
-  it; a row says what a path or a module is and where to look, and the rest is kept in the module's `//!` doc or in
-  `SPECIFICATION.md`. `cargo xtask ci` fails while a module tracked is not in `MAP.md`, or one in it is not tracked,
-  while a module table is written here, and on a longer row (`xtask/src/drift.rs`).
+  `MAX_ROW` characters (`xtask/src/drift.rs`).** Every agent loads this file, so the tables of modules, which grow
+  with the code, are kept out of it; a row says what a path or a module is and where to look, and the rest is kept in
+  the module's `//!` doc or in `SPECIFICATION.md`. `cargo xtask ci` fails while a module tracked is not in `MAP.md`,
+  or one in it is not tracked, while a module table is written here, and on a longer row. The limit keeps down the
+  tokens the map costs, not a number: when a row that says no more than that does not fit, raise `MAX_ROW` rather
+  than cut the row or put the code in another module to keep it out of the map.
 - **A layer changes in `layers/`, not in code; a stack, in `layers/` and in three tables of code.** The table says
   what the layers are once; a layout says only where they live in one stack. A new stack is also named in `STACKS`
   (`crates/domain/src/layers.rs`, which builds its layout into the binary), in `GITIGNORE` with its file in

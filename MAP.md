@@ -2,9 +2,9 @@
 
 The modules of the code, one table for each directory of modules, as the map in `AGENTS.md` holds the top-level paths.
 Open it to find where something is; `AGENTS.md`, which every agent loads, holds no module table, as this one grows
-with the code. A row says what a module is and where to look, in at most 200 characters; the rest is in the module's
-`//!` doc. `cargo xtask ci` fails while a module tracked is not in its table, or one in a table is not tracked, and on
-a longer row (`xtask/src/drift.rs`).
+with the code. A row says what a module is and where to look, in at most `MAX_ROW` characters
+(`xtask/src/drift.rs`); the rest is in the module's `//!` doc. `cargo xtask ci` fails while a module tracked is not in
+its table, or one in a table is not tracked, and on a longer row.
 
 | Module of `src/` | Content |
 |---|---|
