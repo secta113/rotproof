@@ -1,6 +1,8 @@
 //! Where a Python module is in the project: the one lookup the direction check and the dependencies check share, so
-//! that a module the dependencies check takes for code of the project is judged by the direction check where it lands,
-//! and one the direction check finds nowhere is a package to the dependencies check.
+//! that, in a file the direction check judges, a module the dependencies check takes for code of the project is judged
+//! by the direction check where it lands, and one the direction check finds nowhere is a package to the dependencies
+//! check. A file it does not judge (a test at the root, code that is moving) may find code of the project that lands
+//! nowhere ([`By::Shared`]), as nothing judges where its imports land.
 //!
 //! Python finds a module by its first name, in the directories of its path, which are set where the program starts and
 //! which Rotproof does not read. So a module of a file is looked up, in this order:
@@ -11,8 +13,11 @@
 //! 3. **by the name of the own package of the file's unit** (`[project] name` of its manifest, or the import name
 //!    `imports` under `[dependencies]` maps to it), where the root holds nothing of that name: from the unit's
 //!    directory, with the name taken off, as the package installed finds it. The unit is the one the declaration says
-//!    the file is of (`domain::owners::owner`), whichever check reads it: a file the declaration gives no unit (outside
-//!    every unit's path, under a manifest units share) has no own package here;
+//!    the file is of (`domain::owners::owner`), whichever check reads it. A file the declaration gives no unit (outside
+//!    every unit's path, under a manifest units share) finds the name of that manifest's package as code of the
+//!    package, of no unit ([`By::Shared`]): it lands nowhere, and is no package either. Only a file whose imports no
+//!    check judges is of no unit (a test at the root, code that is moving), so nothing is left unjudged that a check
+//!    would judge;
 //! 4. **from any other directory a program may start in**, where the name is none of the standard library: each
 //!    directory above the importing file, the nearest first, which takes in the `root` of its own unit, as a program
 //!    started in `packages/billing` finds `src.billing.domain`. The directories of other units are not looked in: a
@@ -30,7 +35,7 @@
 //! dependencies check.
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
 use crate::dependencies::{listing, manifest_of};
@@ -38,7 +43,7 @@ use crate::tree::is_dir;
 use domain::declaration::Declared;
 use domain::dependencies::python::distribution_of;
 use domain::layers::Layout;
-use domain::owners::owner;
+use domain::owners::{manifest_dir_of, owner};
 use domain::paths::{file_name, join, parent};
 use domain::python_stdlib::is_standard_library;
 use domain::units::Unit;
@@ -55,6 +60,10 @@ pub(crate) enum By {
     Project,
     /// No directory of the project holds it: a package, or the standard library
     Nowhere,
+    /// The name of the package of a manifest that units share, from a file of none of them: code of that package, of no
+    /// unit, so it lands nowhere and its path is empty. Only a file no check judges the imports of is of no unit (a
+    /// test at the root, code that is moving): it needs no package, and says nothing of where it would go
+    Shared,
 }
 
 /// Where a module is: its path from the root, and how it was found.
@@ -133,11 +142,19 @@ impl<'a> Lookup<'a> {
                 by: By::Project,
             };
         }
-        if let Some(path) = self
-            .own_unit(file)
-            .and_then(|unit| self.own.path(unit, module))
-        {
+        let unit = owner(self.units, file);
+        if let Some(path) = unit.and_then(|unit| self.own.path(unit, module)) {
             return Found { path, by: By::Own };
+        }
+        if unit.is_none()
+            && self
+                .shared_name(file)
+                .is_some_and(|name| self.own.taken(name, module).is_some())
+        {
+            return Found {
+                path: String::new(),
+                by: By::Shared,
+            };
         }
         let at_home = Found {
             path: join(self.home, &from_root),
@@ -161,15 +178,19 @@ impl<'a> Lookup<'a> {
             })
     }
 
-    /// The name of the own package of the file at `file`: its unit's ([`owner`]).
+    /// The name of the own package of the file at `file`: its unit's ([`owner`]). None for a file the declaration gives
+    /// no unit.
     pub(crate) fn own_name(&self, file: &str) -> Option<&str> {
-        self.own.name_of(self.own_unit(file)?)
+        self.own.name_in(owner(self.units, file)?.manifest_dir())
     }
 
-    /// The name of the unit the file at `file` is of, whose own package it may import by its name: none for a file
-    /// that the declaration gives no unit ([`owner`]).
-    fn own_unit(&self, file: &str) -> Option<&'a str> {
-        owner(self.units, file).map(|unit| unit.name.as_str())
+    /// The name of the package of the manifest the file at `file` is under, when the declaration gives the file no unit
+    /// ([`owner`]): a manifest that units share, as one that a unit has alone makes the file that unit's.
+    pub(crate) fn shared_name(&self, file: &str) -> Option<&str> {
+        if owner(self.units, file).is_some() {
+            return None;
+        }
+        self.own.name_in(manifest_dir_of(self.units, file)?)
     }
 
     /// Whether `directory` holds the module `name`, each asked once: a file `name.py`, or a directory `name` that
@@ -216,59 +237,62 @@ pub(crate) fn has_python(tree: &dyn Tree, layout: &Layout, dir: &str) -> bool {
             .any(|path| layout.is_code(file_name(path)))
 }
 
-/// The name each unit's own manifest gives its package (`[project] name`, normalized as PEP 503 compares names), and
-/// where a module that starts with it is looked up: the unit's directory. A unit whose manifest is not there, cannot be
-/// read or names no package has none (a manifest that cannot be read is the dependencies check's to say).
+/// The name each manifest of a unit gives its package (`[project] name`, normalized as PEP 503 compares names), and
+/// where a module that starts with it is looked up from a file of a unit: the unit's directory. A manifest that is not
+/// there, cannot be read or names no package gives none (a manifest that cannot be read is the dependencies check's to
+/// say).
 struct OwnNames<'a> {
-    /// By the name of the unit: the name of its package, and the directory of its layers
-    by_unit: BTreeMap<String, (String, String)>,
+    /// By the directory of each manifest that names its package: that name
+    by_dir: BTreeMap<String, String>,
     /// What the declaration maps an import to (`imports` under `[dependencies]`)
     mapped: &'a BTreeMap<String, String>,
 }
 
 impl<'a> OwnNames<'a> {
-    /// The own names of the units of `declared`, each manifest read once.
+    /// The names the manifests of the units of `declared` give, each manifest read once.
     fn read(
         tree: &'a dyn Tree,
         parsers: &dyn Parsers,
         declared: &'a Declared,
         layout: &Layout,
     ) -> io::Result<OwnNames<'a>> {
-        let mut read: BTreeMap<String, Option<String>> = BTreeMap::new();
-        let mut by_unit = BTreeMap::new();
+        let mut by_dir = BTreeMap::new();
+        let mut read = BTreeSet::new();
         for unit in &declared.units {
+            let dir = unit.manifest_dir();
+            if !read.insert(dir) {
+                continue;
+            }
             let manifest = manifest_of(layout, unit);
-            let name = match read.get(&manifest) {
-                Some(name) => name.clone(),
-                None => {
-                    let name = listing(tree, parsers, layout.language, &manifest, &mut Vec::new())?
-                        .and_then(|listing| listing.name);
-                    read.insert(manifest, name.clone());
-                    name
-                }
-            };
-            if let Some(name) = name {
-                by_unit.insert(unit.name.clone(), (name, unit.path.clone()));
+            if let Some(name) = listing(tree, parsers, layout.language, &manifest, &mut Vec::new())?
+                .and_then(|listing| listing.name)
+            {
+                by_dir.insert(dir.to_string(), name);
             }
         }
         Ok(OwnNames {
-            by_unit,
+            by_dir,
             mapped: &declared.declaration.dependencies.imports,
         })
     }
 
-    /// The name of the package of the unit named `unit`.
-    fn name_of(&self, unit: &str) -> Option<&str> {
-        self.by_unit.get(unit).map(|(name, _)| name.as_str())
+    /// The name of the package of the manifest in `dir`.
+    fn name_in(&self, dir: &str) -> Option<&str> {
+        self.by_dir.get(dir).map(String::as_str)
     }
 
-    /// The path from the root a file of the unit named `unit` imports `module` at, when the module starts with the
-    /// name of the unit's own package: the rest of it, from the unit's directory. The name is the module's first name
-    /// (`api`), or the import name the declaration maps to the package. `None` for any other module.
-    fn path(&self, unit: &str, module: &[String]) -> Option<String> {
-        let (name, directory) = self.by_unit.get(unit)?;
+    /// The path from the root a file of `unit` imports `module` at, when the module starts with the name of the package
+    /// of the unit's manifest: the rest of it, from the unit's directory. `None` for any other module.
+    fn path(&self, unit: &Unit, module: &[String]) -> Option<String> {
+        let taken = self.taken(self.name_in(unit.manifest_dir())?, module)?;
+        Some(join(&unit.path, &module[taken..].join("/")))
+    }
+
+    /// How many names of `module` name the package `name`, when it starts with it: its first name (`api`), or the
+    /// import name the declaration maps to the package. `None` for any other module.
+    fn taken(&self, name: &str, module: &[String]) -> Option<usize> {
         let (package, mapped) = distribution_of(module, self.mapped);
-        if package != *name {
+        if package != name {
             return None;
         }
         let taken = if mapped {
@@ -286,7 +310,7 @@ impl<'a> OwnNames<'a> {
         } else {
             1
         };
-        Some(join(directory, &module[taken..].join("/")))
+        Some(taken)
     }
 }
 
@@ -474,11 +498,16 @@ mod tests {
                 found_by_own_name(&names, "packages/billing/tests/t.py", "paying.domain.x"),
                 at("packages/billing/src/billing/domain/x", By::Own)
             );
-            // Under the manifest two units share, outside both paths: the declaration gives the file no unit, so it
-            // has no own package, whichever unit comes first
+            // Under the manifest two units share, outside both paths: the declaration gives the file no unit, so the
+            // name is the package's, of neither unit, whichever comes first
             assert_eq!(
                 found_by_own_name(&names, "tests/t.py", "kit.domain.x"),
-                at("kit/domain/x", By::Nowhere)
+                at("", By::Shared)
+            );
+            // Any other name from there is looked up as before
+            assert_eq!(
+                found_by_own_name(&names, "tests/t.py", "paying.domain.x"),
+                at("paying/domain/x", By::Nowhere)
             );
         }
     }

@@ -2293,7 +2293,11 @@ entry can be told, is one.
   The unit is the one the declaration says the importing file is of, whichever check reads the file: the unit that
   declares it its entry, else the innermost whose `path` holds it, else the one unit whose manifest it is under (a
   test in the `tests/` of a unit's `root`). A file outside every unit's `path`, under a manifest several units share,
-  is of none of them, and has no own package to import by its name, whatever order the units are declared in.
+  is of none of them, whatever order the units are declared in, and an import from it by the name of that manifest's
+  package is code of the package, of no unit: it lands in no layer, needs no package, and leaves every layer open to
+  a file in `moving`. Only a file whose imports no check judges is of none (a test in `tests/` at the root, code in
+  `moving`); a file a check judges is always of a unit, and one that came to be of none would fail as one whose
+  import by that name lands in no layer.
   One that lands in no layer fails as `api/domain/a.py:1: imports api.nothing.x by api, the name of its own package,
   and lands in no layer, so its layer cannot be judged: import a module of a layer, through the name of the package or
   by the layer's name from the root of the project`, which no approval covers: the dependencies check takes the package's own name for
@@ -2347,8 +2351,9 @@ entry can be told, is one.
      declaration that covers it, or else the one named like its first part, and the message says to map it when it may
      be another. An import of a unit of another manifest needs that unit's package, by the `name` its `pyproject.toml`
      gives, or by the name of the unit when it has none; an import of a module of the unit itself, of a unit of the
-     same manifest (units that share a `root` are one package, whatever order they are declared in), of the standard
-     library, or of the project outside every layer needs nothing. The standard library is the union of Python 3.10 to 3.14; a module
+     same manifest (units that share a `root` are one package, whatever order they are declared in), of that package
+     by its name from a file of none of its units, of the standard library, or of the project outside every layer
+     needs nothing. The standard library is the union of Python 3.10 to 3.14; a module
      of the project outside the layers is one the direction check finds in the project, as it looks a module up (a
      directory with no `.py` file is none);
   2. **the code of a layer uses runtime and optional dependencies only**: an import of one a group of

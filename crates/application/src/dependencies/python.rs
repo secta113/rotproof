@@ -69,6 +69,11 @@ impl Imports<'_> {
             return Needs::Nothing;
         };
         let found = self.lookup.find(file, module, relative);
+        // The package units share, by its name from a file of none of them, is the project's own code, of no unit: it
+        // needs nothing, and leaves every layer open to a file that is moving
+        if found.by == By::Shared {
+            return Needs::Nothing;
+        }
         let at = self.resolver.of(&found.path);
         // Code of another part is no package, so none is needed for it: the direction check says it is not imported,
         // once. A manifest that lists the distribution named for it (a path dependency on the part) is not left

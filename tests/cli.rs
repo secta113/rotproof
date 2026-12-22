@@ -6445,6 +6445,43 @@ fn moving_lists_no_tests_and_the_tests_in_a_path_that_is_moving_are_not_counted(
 }
 
 #[test]
+fn a_moving_file_that_imports_the_package_units_share_by_its_name_may_go_in_any_layer() {
+    let root = clean_repo();
+    let r = root.path();
+    let arg = root_arg(r);
+    let unit =
+        |name: &str| format!("[[unit]]\nname = \"{name}\"\npath = \"src/{name}\"\nroot = \".\"\n");
+    write_file(r, "pyproject.toml", "[project]\nname = \"kit\"\n");
+    write_file(
+        r,
+        "src/billing/domain/money.py",
+        "def money():\n    return 1\n",
+    );
+    // Outside the path of either unit, under the manifest both share: code of the package, of neither unit, which is
+    // no package that only the outer layers may import
+    write_file(r, "legacy/old.py", "from kit.domain import money\n");
+    for units in [
+        [unit("billing"), unit("shop")],
+        [unit("shop"), unit("billing")],
+    ] {
+        declare(
+            r,
+            &format!(
+                "stack = \"python\"\nareas = [\"a\"]\nui_design = \"none\"\nmoving = [\"legacy\"]\nfiles = \"{}\"\n\n{}",
+                env!("CARGO_PKG_VERSION"),
+                units.join("\n")
+            ),
+        );
+        let said = stdout(&run(&["--root", &arg, "check"]));
+        let moving: Vec<&str> = said
+            .lines()
+            .filter(|line| line.starts_with("  legacy"))
+            .collect();
+        assert_eq!(moving, ["  legacy/old.py: any layer"], "{said}");
+    }
+}
+
+#[test]
 fn check_leaves_out_of_the_layers_a_moving_file_could_go_in_those_the_io_check_would_fail_it_in() {
     let root = clean_repo();
     let r = root.path();

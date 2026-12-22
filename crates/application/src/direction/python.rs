@@ -85,8 +85,19 @@ pub(super) fn python<'a>(
         for (index, (line, module)) in read.imports.into_iter().enumerate() {
             let relative = read.forms.get(index).is_some_and(|form| form.relative);
             let found = lookup.find(&path, &module, relative);
-            let at = resolver.of(&found.path);
             let dotted = module.join(".");
+            // A file this check reads is always of a unit, so it never finds the package units share as code of no
+            // unit. Should a declaration give one none, its import by that name lands in no layer, and says so
+            if found.by == By::Shared {
+                let name = lookup.shared_name(&path).unwrap_or_default();
+                direction.problems.push(format!(
+                    "{path}:{line}: imports {dotted} by {name}, the name of the package that units share, and lands \
+                     in no layer, so its layer cannot be judged: import a module of a layer, through the name of its \
+                     unit or by the layer's name from the root of the project"
+                ));
+                continue;
+            }
+            let at = resolver.of(&found.path);
             // Before the place it lands in, whatever that is: no part imports another, and `unchecked` and `moving`,
             // which leave out what a part checks, leave no import of another part out
             if let Some((other, landed)) = beside_module(declared, &imported, &module, &at) {
@@ -244,7 +255,12 @@ fn read_moving<'a>(
         };
         let read = parsers.python(&source, declared.in_project(&path));
         for ((_, module), form) in read.imports.iter().zip(&read.forms) {
-            let at = resolver.of(&lookup.find(&path, module, form.relative).path);
+            let found = lookup.find(&path, module, form.relative);
+            // The package units share, of no unit, lands nowhere: it says nothing of where the file would go
+            if found.by == By::Shared {
+                continue;
+            }
+            let at = resolver.of(&found.path);
             moving.imports(
                 &path,
                 python_files(&at),
@@ -480,6 +496,42 @@ mod tests {
         let mut forbidden: Vec<String> = found.forbidden.into_iter().map(|f| f.detail).collect();
         forbidden.sort();
         (forbidden, found.problems)
+    }
+
+    #[test]
+    fn a_file_of_a_layer_the_declaration_gave_no_unit_would_say_its_import_of_the_shared_package_lands_in_no_layer()
+     {
+        // Planted: the paths of the units hold their layers, so no declaration gives a file of a layer no unit. Moving
+        // the units away once the places are made leaves the layers of billing of no unit, under the manifest both
+        // units share
+        let units = [
+            unit("billing", "src/billing", "root = \".\"\n"),
+            unit("shop", "src/shop", "root = \".\"\n"),
+        ];
+        let mut declared = Declared::new(parse_declaration(&declaration(&units)).unwrap())
+            .unwrap_or_else(|e| panic!("{e:#?}"));
+        for unit in &mut declared.units {
+            unit.path = format!("elsewhere/{}", unit.name);
+        }
+        let tree = Fake::new(&[
+            ("pyproject.toml", "[project]\nname = \"kit\"\n"),
+            ("src/billing/domain/__init__.py", ""),
+            ("src/billing/domain/money.py", ""),
+            ("src/billing/application/__init__.py", ""),
+            (
+                "src/billing/application/pay.py",
+                "from kit.domain import money\n",
+            ),
+        ]);
+        let found = read(&tree, &Readers, &declared).unwrap();
+        assert_eq!(
+            found.problems,
+            [
+                "src/billing/application/pay.py:1: imports kit.domain.money by kit, the name of the package that \
+                 units share, and lands in no layer, so its layer cannot be judged: import a module of a layer, \
+                 through the name of its unit or by the layer's name from the root of the project"
+            ]
+        );
     }
 
     /// A modular monolith: the units sit side by side at the root, where the program starts.
