@@ -641,8 +641,10 @@ package (`pydantic.BaseModel`) is the person's decision that `protocol.inbound` 
 .config/rotproof.toml: allowed for protocol.inbound: pydantic`); until it does, `rotproof check` names the kind under
 the heading of the rule on what a port takes. The package is the module of the kind found in no directory of the
 project, as the direction check finds a module, mapped to its distribution by `imports`; a kind of the project's own
-code, or of the standard library, needs none. It is written, never allowed unseen, and never taken out: a package no
-file of `protocol.inbound` imports any longer fails as any name of `allowed` no file imports.
+code, or of the standard library, needs none. It is looked up from each `protocol.inbound`, as a file of it imports
+the kind, and is needed where that one does not find it in the project and is not allowed it: a unit finds its own
+package by its name, which is a package to another unit. It is written, never allowed unseen, and never taken out: a
+package no file of `protocol.inbound` imports any longer fails as any name of `allowed` no file imports.
 
 What the layers are is written once, in `layers/table.toml`, on the onion architecture:
 
@@ -2288,6 +2290,10 @@ entry can be told, is one.
   unit's directory with that name taken off, as the package installed, or a program started above a part (`uvicorn
   api.main:app` at the root of the repository), finds it: in the part `api`, whose package `rotproof create` names for
   its directory, `api.infrastructure.outbound.db` is the part's `infrastructure/outbound/db`, and lands in that layer.
+  The unit is the one the declaration says the importing file is of, whichever check reads the file: the unit that
+  declares it its entry, else the innermost whose `path` holds it, else the one unit whose manifest it is under (a
+  test in the `tests/` of a unit's `root`). A file outside every unit's `path`, under a manifest several units share,
+  is of none of them, and has no own package to import by its name, whatever order the units are declared in.
   One that lands in no layer fails as `api/domain/a.py:1: imports api.nothing.x by api, the name of its own package,
   and lands in no layer, so its layer cannot be judged: import a module of a layer, through the name of the package or
   by the layer's name from the root of the project`, which no approval covers: the dependencies check takes the package's own name for

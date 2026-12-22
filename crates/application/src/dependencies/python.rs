@@ -64,7 +64,7 @@ impl Imports<'_> {
         let Some(first) = module.first() else {
             return Needs::Nothing;
         };
-        let found = self.lookup.find(file, &unit.name, module, relative);
+        let found = self.lookup.find(file, module, relative);
         let at = self.resolver.of(&found.path);
         // Code of another part is no package, so none is needed for it: the direction check says it is not imported,
         // once. A manifest that lists the distribution named for it (a path dependency on the part) is not left

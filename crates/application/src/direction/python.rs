@@ -84,7 +84,7 @@ pub(super) fn python<'a>(
         }
         for (index, (line, module)) in read.imports.into_iter().enumerate() {
             let relative = read.forms.get(index).is_some_and(|form| form.relative);
-            let found = lookup.find(&path, &from.unit.name, &module, relative);
+            let found = lookup.find(&path, &module, relative);
             let at = resolver.of(&found.path);
             let dotted = module.join(".");
             // Before the place it lands in, whatever that is: no part imports another, and `unchecked` and `moving`,
@@ -122,9 +122,7 @@ pub(super) fn python<'a>(
                 ));
             }
             let Some(to) = landing_of(&at, places, units) else {
-                if let Some(name) = lookup
-                    .own_name(&from.unit.name)
-                    .filter(|_| found.by == By::Own)
+                if let Some(name) = lookup.own_name(&path).filter(|_| found.by == By::Own)
                     && listed_in(declared, &lands).is_none()
                 {
                     direction.problems.push(format!(
@@ -156,15 +154,7 @@ pub(super) fn python<'a>(
             // A `protocol.inbound` importing its own unit's `domain` is judged by the names it takes, not by the table
             let named = landings.named(from, to, |place| {
                 let form = read.forms.get(index)?;
-                named_in(
-                    tree,
-                    &resolver,
-                    &lookup,
-                    &path,
-                    &from.unit.name,
-                    place,
-                    form,
-                )
+                named_in(tree, &resolver, &lookup, &path, place, form)
             })?;
             if let Some((taken, defined)) = named {
                 direction.forbidden.extend(vocabulary::judged(
@@ -252,16 +242,9 @@ fn read_moving<'a>(
         let Some(source) = read_code(tree, &path, "imports", &mut Vec::new())? else {
             continue;
         };
-        // The unit whose root holds the file, whose own package's name it may write
-        let unit = declared
-            .units
-            .iter()
-            .filter(|unit| within(&path, &unit.root))
-            .max_by_key(|unit| unit.root.len())
-            .map_or("", |unit| unit.name.as_str());
         let read = parsers.python(&source, declared.in_project(&path));
         for ((_, module), form) in read.imports.iter().zip(&read.forms) {
-            let at = resolver.of(&lookup.find(&path, unit, module, form.relative).path);
+            let at = resolver.of(&lookup.find(&path, module, form.relative).path);
             moving.imports(
                 &path,
                 python_files(&at),
@@ -364,11 +347,10 @@ fn named_in(
     resolver: &Resolver,
     lookup: &Lookup,
     file: &str,
-    unit: &str,
     to: &Place,
     form: &Form,
 ) -> Option<(String, Vec<String>)> {
-    let target = lookup.find(file, unit, &form.module, form.relative).path;
+    let target = lookup.find(file, &form.module, form.relative).path;
     if target.is_empty() {
         return None;
     }

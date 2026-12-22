@@ -2,8 +2,9 @@
 //!
 //! The declaration says two things of a file, each with one answer: the unit whose `path` holds it (no two units have
 //! one path, and of two that hold it the inner one has it), and the manifest it is under (the innermost manifest
-//! directory, which units that share a `root` share). A file that no unit's path holds, under a manifest several units
-//! share, is of none of them: the declaration does not say which, and no order of the units may say it in its stead.
+//! directory, which units that share a `root` share). A unit's entry file is its own, wherever it sits. A file that no
+//! unit's path holds, under a manifest several units share, is of none of them: the declaration does not say which, and
+//! no order of the units may say it in its stead.
 
 use crate::paths::inside;
 use crate::units::Unit;
@@ -34,13 +35,18 @@ pub fn sharing<'a>(units: &'a [Unit], dir: &str) -> Vec<&'a Unit> {
         .collect()
 }
 
-/// The unit the file at `path` is of: the one that holds it ([`holding`]), else the one unit of the manifest it is
-/// under. `None` for a file of no unit's path whose manifest is no unit's, or one that units share.
+/// The unit the file at `path` is of: the one that declares it its entry file (no two units declare one, and the unit
+/// that holds an entry is the one that declares it), else the one that holds it ([`holding`]), else the one unit of the
+/// manifest it is under. `None` for a file of no unit's path whose manifest is no unit's, or one that units share.
 pub fn owner<'a>(units: &'a [Unit], path: &str) -> Option<&'a Unit> {
-    holding(units, path).or_else(|| match sharing(units, manifest_dir_of(units, path)?)[..] {
-        [one] => Some(one),
-        _ => None,
-    })
+    units
+        .iter()
+        .find(|unit| unit.entries.iter().any(|entry| entry == path))
+        .or_else(|| holding(units, path))
+        .or_else(|| match sharing(units, manifest_dir_of(units, path)?)[..] {
+            [one] => Some(one),
+            _ => None,
+        })
 }
 
 #[cfg(test)]
@@ -104,6 +110,22 @@ mod tests {
                 .collect();
             assert!(shared.len() == 2 && shared.contains(&"fkg") && shared.contains(&"core"));
             assert_eq!(of("tests/t.py"), None);
+        }
+    }
+
+    #[test]
+    fn an_entry_file_is_of_the_unit_that_declares_it_wherever_it_sits() {
+        let fkg = "[[unit]]\nname = \"fkg\"\npath = \"src/fkg\"\nroot = \".\"\n";
+        let cli =
+            "[[unit]]\nname = \"cli\"\npath = \"apps/cli\"\nroot = \".\"\nentry = [\"main.py\"]\n";
+        for tables in [format!("{fkg}\n{cli}"), format!("{cli}\n{fkg}")] {
+            let units = read(&tables);
+            assert_eq!(
+                owner(&units, "main.py").map(|unit| unit.name.as_str()),
+                Some("cli")
+            );
+            // Beside it, under the manifest both units share
+            assert_eq!(owner(&units, "other.py"), None);
         }
     }
 
