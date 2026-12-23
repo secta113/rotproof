@@ -705,11 +705,16 @@ fn write_indexes(
 /// [`refresh`] reads it after an upgrade has written it: `None` when it does not read, as the refresh then writes
 /// nothing either.
 pub fn as_refreshed(tree: &dyn Tree, raw: &str) -> Option<Declared> {
-    let text = match complete(tree, raw).ok()? {
+    Declared::new(parse_declaration(&as_completed(tree, raw)?).ok()?).ok()
+}
+
+/// The text of the declaration `raw` once `rotproof create` has completed it with the fields it lacks: `raw` itself
+/// when it lacks none or is not TOML, and `None` when what a field is completed with cannot be read.
+pub fn as_completed(tree: &dyn Tree, raw: &str) -> Option<String> {
+    Some(match complete(tree, raw).ok()? {
         Some((text, _)) => text,
         None => raw.to_string(),
-    };
-    Declared::new(parse_declaration(&text).ok()?).ok()
+    })
 }
 
 /// The declaration with every field of [`ADDED`](domain::declaration_text::ADDED) it lacks, each under its comment, and

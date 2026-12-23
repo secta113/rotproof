@@ -9813,13 +9813,31 @@ fn init_drafts_the_document_of_the_units_once_and_the_check_passes_with_it() {
     );
     assert_eq!(fs::read_to_string(&doc).unwrap(), text);
 
-    // It pins the units: one that changes fails the check, naming the command that pins the document again
+    // It pins what the declaration says of the units: a field written with the value it has when it is left out, a
+    // unit moved to another place in the file and a list written in another order are no change
     let before = fs::read_to_string(r.join(".config/rotproof.toml")).unwrap();
+    let billing = "[[unit]]\nname = \"billing\"\npath = \"modules/billing\"\n\n";
+    assert!(before.contains(billing), "{before}");
+    let same = before
+        .replace(billing, "")
+        .replace("[dependencies]", &format!("{billing}[dependencies]"))
+        .replace(
+            "path = \"modules/billing\"",
+            "path = \"modules/billing\"\nabsent = []",
+        )
+        .replace(
+            "[\"domain\", \"application\", \"protocol\"]",
+            "[\"protocol\", \"domain\", \"application\"]",
+        );
+    declare(r, &same);
+    let out = run(&["--root", &arg, "check"]);
+    assert!(out.status.success(), "{}", stdout(&out));
+    // One that changes fails the check, naming the command that pins the document again
     declare(
         r,
         &before.replace(
             "path = \"modules/billing\"",
-            "path = \"modules/billing\"\nabsent = []",
+            "path = \"modules/billing\"\nshared = true",
         ),
     );
     let out = run(&["--root", &arg, "check"]);
@@ -9832,6 +9850,81 @@ fn init_drafts_the_document_of_the_units_once_and_the_check_passes_with_it() {
         ),
         "{said}"
     );
+}
+
+#[test]
+fn init_pins_again_the_units_a_document_pinned_as_they_were_hashed_before_and_never_units_that_changed()
+ {
+    let root = modular_monolith();
+    let r = root.path();
+    let arg = root_arg(r);
+    let out = run(&["--root", &arg, "init"]);
+    assert!(out.status.success(), "{}", stdout(&out));
+    let doc = r.join("docs/knowledge/units.md");
+    let drafted = fs::read_to_string(&doc).unwrap();
+    let declaration = fs::read_to_string(r.join(".config/rotproof.toml")).unwrap();
+    let key = ".config/rotproof.toml::unit";
+    let now = drafted
+        .lines()
+        .find_map(|line| line.strip_prefix(&format!("  {key}: \"")))
+        .and_then(|rest| rest.strip_suffix('"'))
+        .unwrap()
+        .to_string();
+    // As a Rotproof before 2.0.0-rc.5 pinned the units, on how their tables are written
+    let old = |text: &str| {
+        domain::follows::content_hash(
+            &domain::follows::toml_table_text(".config/rotproof.toml", text, "unit")
+                .unwrap()
+                .unwrap(),
+        )
+    };
+    let pinned_before = drafted.replace(&now, &old(&declaration));
+    assert_ne!(pinned_before, drafted);
+    fs::write(&doc, &pinned_before).unwrap();
+    let drift = "knowledge/units.md follows .config/rotproof.toml::unit, which changed since the document was last \
+                 reviewed";
+    let out = run(&["--root", &arg, "check"]);
+    assert_eq!(out.status.code(), Some(1), "{}", stdout(&out));
+    assert!(stdout(&out).contains(drift), "{}", stdout(&out));
+
+    // The declaration says of them what it said: the pin moves to how they are hashed now, and the check passes
+    let out = run(&["--root", &arg, "init"]);
+    assert!(out.status.success(), "{}", stdout(&out));
+    let said = stdout(&out);
+    let current = format!(
+        "the project's files are up to {} already",
+        env!("CARGO_PKG_VERSION")
+    );
+    assert!(
+        said.starts_with(&format!("{current}, so nothing is upgraded; what follows")),
+        "{said}"
+    );
+    assert!(
+        said.contains(&format!(
+            "\npinned {key} again in docs/knowledge/units.md: the units are as it pinned them, and Rotproof now \
+             hashes them on what .config/rotproof.toml says of them, not on how their tables are written\n"
+        )),
+        "{said}"
+    );
+    assert_eq!(fs::read_to_string(&doc).unwrap(), drafted);
+    let out = run(&["--root", &arg, "check"]);
+    assert!(out.status.success(), "{}", stdout(&out));
+
+    // Units that changed since it was pinned are left for a person to read again
+    fs::write(&doc, &pinned_before).unwrap();
+    declare(
+        r,
+        &declaration.replace(
+            "path = \"modules/billing\"",
+            "path = \"modules/billing\"\nshared = true",
+        ),
+    );
+    let out = run(&["--root", &arg, "init"]);
+    assert!(!stdout(&out).contains("pinned "), "{}", stdout(&out));
+    assert_eq!(fs::read_to_string(&doc).unwrap(), pinned_before);
+    let out = run(&["--root", &arg, "check"]);
+    assert_eq!(out.status.code(), Some(1), "{}", stdout(&out));
+    assert!(stdout(&out).contains(drift), "{}", stdout(&out));
 }
 
 #[test]
@@ -15000,11 +15093,23 @@ fn init_drafts_the_document_of_the_units_of_a_project_with_parts_once_and_it_fol
     );
     let (code, said) = checked(&root);
     assert_eq!(code, Some(0), "a comment is no change: {said}");
+    // Nor is a root written as the path it defaults to, or a list written in another order
     plant(
         &root,
         &[(
             ".config/rotproof.toml",
-            &declared.replace("name = \"app\"\n", "name = \"app\"\nroot = \"api/app\"\n"),
+            &declared
+                .replace("name = \"app\"\n", "name = \"app\"\nroot = \"api/app\"\n")
+                .replace("[\"domain\", \"protocol\"]", "[\"protocol\", \"domain\"]"),
+        )],
+    );
+    let (code, said) = checked(&root);
+    assert_eq!(code, Some(0), "the same units: {said}");
+    plant(
+        &root,
+        &[(
+            ".config/rotproof.toml",
+            &declared.replace("name = \"app\"\n", "name = \"app\"\nroot = \"api\"\n"),
         )],
     );
     let (code, said) = checked(&root);

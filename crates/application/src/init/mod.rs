@@ -9,17 +9,20 @@
 //!   update cannot do without a person it says, and then `files` stays where it was, so `rotproof check` keeps
 //!   failing until it is done or declined. An update whose file is missing has nothing to do. It adds `declined`,
 //!   empty, when the declaration lacks it, names every field it adds, and never changes the declaration's other values.
-//!   It never moves or rewrites a record: from 1.0, Rotproof reads no records of work, wherever they are.
+//!   It never moves a record, and rewrites none but a pin of the units (`repin`): from 1.0, Rotproof reads no records
+//!   of work, wherever they are.
 //! - **With units,** an upgrade also drafts, once, the knowledge document of the units (`draft`), which needs the
 //!   parsers to read the imports between them; in a project that declares parts, the units are those of every part.
 //! - **With parts,** the project's files are made and brought up to date as `rotproof create` does for them, and what
 //!   an update or a notice asks of a stack is told of each part as of a project of its stack that starts at its root.
 //! - **The parts:** `updates` applies one update to its file, `crossing` says what a person moves when an upgrade
 //!   crosses a table that changed what the layers are (and, with the readers of the manifests, what a project that pins
-//!   Rotproof raises), and `draft` writes the document of the units.
+//!   Rotproof raises), `draft` writes the document of the units, and `repin` pins again the documents that pinned the
+//!   units as Rotproof hashed them before.
 
 mod crossing;
 mod draft;
+mod repin;
 mod updates;
 
 pub use crossing::pinned;
@@ -129,10 +132,19 @@ fn upgrade(
         from: from.clone(),
         ..Upgraded::default()
     };
+    // The documents that pin the units as Rotproof hashed them before, of the declaration as it is: what it says of
+    // them is read from it renamed and completed, as nothing the upgrade adds to it is a unit
+    let due = match crate::create::as_completed(tree, renamed.as_deref().unwrap_or(&text)) {
+        Some(completed) => repin::due(tree, &text, &completed)?,
+        None => Vec::new(),
+    };
+    let documents: Vec<String> = due.iter().map(|due| due.path.clone()).collect();
     // Before anything is written: a place the upgrade writes behind a link out of the root stops it whole. The files
     // written once are read from the declaration as the refresh will read it, renamed and completed
     let project = crate::create::as_refreshed(tree, renamed.as_deref().unwrap_or(&text));
-    crate::written::refuse(tree, By::Init, project.as_ref(), &[])?;
+    crate::written::refuse(tree, By::Init, project.as_ref(), &documents)?;
+    // Pinned again before the upgrade writes the declaration, which may add to a unit what the document has not read
+    upgraded.repinned = repin::repin(tree, out, &due)?;
     if let Some(renamed) = renamed {
         out.write(DECLARATION, &was.restore(&renamed))
             .map_err(|e| format!("{DECLARATION}: {e}"))?;

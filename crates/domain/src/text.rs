@@ -1,4 +1,23 @@
-//! Positions in a text, for messages.
+//! Positions in a text, for messages, and a string written in one form, for a text that is hashed.
+
+/// A string in double quotes, with `\`, `"` and every control character escaped, and nothing else: one form of it,
+/// whatever quotes it was written in, for a text a hash is taken of.
+pub fn quoted(text: &str) -> String {
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c.is_control() => out.push_str(&format!("\\u{:04X}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
 
 /// The line (from 1) at a byte offset.
 pub fn line_of(source: &str, at: usize) -> usize {

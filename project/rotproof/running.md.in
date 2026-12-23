@@ -66,7 +66,8 @@ Upgrade in a commit of its own, so that what the new rules bring is read apart f
 2. Run `rotproof init`. When the new version is another than `files` in `.config/rotproof.toml`, `rotproof check` fails
    until it has run; when it is the same, it says first that the files are up to it already. It applies what the new
    version brings to the files `rotproof create` wrote once, rewrites the files Rotproof generates, sets `files` in
-   `.config/rotproof.toml` to the new version and never moves or rewrites a record. Read its output line by line:
+   `.config/rotproof.toml` to the new version, never moves a record and rewrites none but a pin of the units (below).
+   Read its output line by line:
    - `updated <file>: <name>`: an update was applied to a file. Read the diff of that file.
    - `added to .config/rotproof.toml: <field>`: a field the new version requires was added with a first value taken from
      the project. Read the comment above it, and check the value.
@@ -87,6 +88,11 @@ Upgrade in a commit of its own, so that what the new rules bring is read apart f
      read against them and pinned again with `rotproof follows`. It comes whenever the project declares units and no
      document follows them, with the files up to the version already too: in a new project, on the first
      `rotproof init` after `rotproof create`, and again on the next run if the document is taken out.
+   - `pinned .config/rotproof.toml::unit again in <document>: ...` (or `::part.unit`): the document pinned the units
+     as a Rotproof before 2.0.0-rc.5 hashed them, on how their tables were written, and the declaration says of them
+     what it said then, so the pin moved to how they are hashed now and the document needs no reading for it. One whose
+     units changed since keeps its pin, and `rotproof check` fails on it: read it against the units, then pin it with
+     `rotproof follows`.
 3. Run `rotproof check`. A finding that a new rule brings is fixed like any other: it is part of the upgrade, and the
    reason to keep the upgrade apart from other work.
 

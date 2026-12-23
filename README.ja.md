@@ -2,7 +2,7 @@
 
 [English](https://github.com/secta113/rotproof/blob/main/README.md) | 日本語
 
-<!-- Translated from README.md at 002695fd. `cargo xtask ci` fails when README.md is another text: bring this file to
+<!-- Translated from README.md at 7773f497. `cargo xtask ci` fails when README.md is another text: bring this file to
 it, then write the hash the failure names here. -->
 
 Rotproof は、LLM と人がコードを変えていくあいだにプロジェクトの構造がずれて腐っていくのを防ぎます。言語のランタイムを
@@ -454,8 +454,9 @@ unit を追う文書がまだ無いプロジェクトで `rotproof init` を実�
 unit と、コードにあるとおりの unit 間の import を Mermaid の図にし、各 unit の節には責務を書く欄が残して
 あります。ファイルが既にその版に上がっていても下書きするので、新しいプロジェクトでは `rotproof create` の後の
 最初の `rotproof init` で下書きが現れます。この文書は `.config/rotproof.toml::unit` を追うので、unit を足す、
-消す、変えると、文書を宣言に照らして読み直し、固定し直すまで `rotproof check` が失敗します。すべての規則と、
-スタックごとの unit の import の仕方は、[Units](https://github.com/secta113/rotproof/blob/main/SPECIFICATION.md#units) にあります。
+消す、変えると、文書を宣言に照らして読み直し、固定し直すまで `rotproof check` が失敗します。
+書く順を入れ替えただけなら失敗しません。すべての規則と、スタックごとの unit の import の仕方は、
+[Units](https://github.com/secta113/rotproof/blob/main/SPECIFICATION.md#units) にあります。
 
 ## part
 
@@ -502,9 +503,12 @@ unit を持つ 1 つの part です。`rotproof create` は各 part の層を作
   `rotproof create` がルートの `Cargo.toml` の `members` を変え、ほかは変えません。作った crate とパッケージを足し、
   unit より前に Rotproof が書いた glob `crates/*` が unit のディレクトリに当たるようになったら、それまで当たっていた
   crate の列に置き換えます。これらは人が書いたものを変えますが、
-  どれもそのために実行するコマンドの中でのことです。Rotproof は記録を動かしたり書き換えたりしません。1.0 からは
-  作業の記録を読まず、古いプロジェクトの記録は、あった場所にそのまま残ります。knowledge の文書をコードに照らして
-  読み直したら、`rotproof follows`（キーを名指す）が、その `follows` にハッシュを書きます。読み直すのは人かエージェントで、固定はそれを記録するだけです。`rotproof new` は、書き間違えやすい frontmatter と、
+  どれもそのために実行するコマンドの中でのことです。Rotproof は記録を動かしません。書き換えるのは、文書が従うものを
+  固定するときだけです。1.0 からは作業の記録を読まず、古いプロジェクトの記録は、あった場所にそのまま残ります。
+  knowledge の文書をコードに照らして読み直したら、`rotproof follows`（キーを名指す）が、その `follows` にハッシュを
+  書きます。読み直すのは人かエージェントで、固定はそれを記録するだけです。`rotproof init` が固定し直すのは、
+  2.0.0-rc.5 より前の Rotproof が表の書き方からハッシュした宣言の unit だけで、それも宣言がそのときと同じことを
+  言っている間だけです。読み直した中身は何も変わっていません。`rotproof new` は、書き間違えやすい frontmatter と、
   check が失敗する空の description だけを書いて文書を始め、本文は書きません。`rotproof log` は、今日の日付を時計から読み、
   その日の見出しの下に記録を足します。`rotproof approve --prune` は、
   どの禁じられた import にも合わない承認を取り除きます。`rotproof check` はそういう承認があると失敗します。

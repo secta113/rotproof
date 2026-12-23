@@ -283,11 +283,21 @@ that has a declaration:
   `ui`, as one written before 2.0.0-rc.2 does, has it renamed `ui_design` first, on its line, with its value and
   comments kept (`renamed in .config/rotproof.toml: ui to ui_design`); until then `rotproof check` fails on the field
   it does not know, and says that `rotproof init` renames it. For a project that declares units and has no
-  document that follows them, it also drafts one, once ("The document of the units"). It never changes the
+  document that follows them, it also drafts one, once ("The document of the units"). A knowledge document that holds
+  and pinned the units of the declaration (`::unit`, `::part.unit`) as Rotproof hashed them before 2.0.0-rc.5, on how
+  their tables were written, is pinned at them again as they are hashed now (see "Knowledge"), while the declaration,
+  as it is before the upgrade writes it, says of them what it said when they were pinned: its pin is the hash the
+  generic hashing of tables gives the units of that declaration (`pinned .config/rotproof.toml::unit again in
+  docs/knowledge/units.md: ...`). This comes before anything else is written, on every run, whatever `files` is, and
+  the document keeps its byte order mark and its line endings, as `rotproof follows` keeps them. A pin over units that
+  have changed since is left as it is, and `rotproof check` fails on it until the document is read again and pinned:
+  only the way of hashing moves, over what the review read. No other command but `rotproof follows` rewrites a pin a
+  document holds. It never changes the
   declaration's other values but what `rotproof create` adds to `allowed` for a kind of `validated_types` (see "The
   layers"), and once it has set `files`, running it again applies no update and sets nothing: it
-  still writes what Rotproof keeps that is not there or has changed, as `rotproof create` does, and drafts that
-  document when none follows the units, and then says first that the files are up to the version already
+  still writes what Rotproof keeps that is not there or has changed, as `rotproof create` does, drafts that
+  document when none follows the units and pins again a document that pinned them as before, and then says first that
+  the files are up to the version already
   (`the project's files are up to <version> already, so nothing is upgraded; what follows is ...`). It never writes the
   project's `AGENTS.md`, but says on every run, as `note: ...` lines, what its map has gone behind on (see "The map in
   `AGENTS.md`").
@@ -1528,11 +1538,13 @@ nothing else that was edited in it is named, and a list that is missing says non
 
 The rules above say what a unit may import. Why the code is split into these units, and why each edge between them
 exists, are for a person to say, in a knowledge document that follows the declaration: `follows` takes the key
-`.config/rotproof.toml::unit`, every `[[unit]]` table of the file and not its other fields, so `rotproof check` fails
+`.config/rotproof.toml::unit`, the units the file declares and not its other fields, so `rotproof check` fails
 when a unit is added, removed or changed until the document is read against it again and pinned
-(`rotproof follows knowledge/units.md .config/rotproof.toml::unit`).
+(`rotproof follows knowledge/units.md .config/rotproof.toml::unit`). The key is hashed on what the declaration says
+of the units, not on how their tables are written (see "Knowledge"), so the units moved to other places in the file,
+or a list of a unit written in another order, fail no document.
 
-`rotproof init` drafts that document when it runs on a project that has a declaration with `[[unit]]` tables, and
+`rotproof init` drafts that document when it runs on a project whose declaration declares units, and
 neither a document of `docs/knowledge/` follows that key (a deprecated one counts, as it was deprecated on purpose) nor
 a file named `units.md` is there, in any case. It writes `docs/knowledge/units.md` once, then the index of
 `docs/knowledge/`, and says `drafted docs/knowledge/units.md`; a second run, with the document rewritten or not,
@@ -1553,11 +1565,13 @@ none, and a run after the document is taken out drafts it again. The draft is a 
 
 The edges are what the code has, as a start to write over, and the draft says so: one that should not be there is a
 defect to fix. With no `areas` there is no tag to give it, so `rotproof init` writes nothing and says why, on every run,
-until there is an area; the same when the units are written in a form the key cannot follow (`unit = [{ ... }]`).
+until there is an area.
 
 A project that declares parts (see "Parts") has its units in the `[[part.unit]]` tables, which the key `::unit` does not
-reach, so its document follows `.config/rotproof.toml::part.unit`, every `[[part.unit]]` table of every part and nothing
-else of the parts (`rotproof follows knowledge/units.md .config/rotproof.toml::part.unit`). `rotproof init` drafts it
+reach, so its document follows `.config/rotproof.toml::part.unit`, the units of every part and nothing else of the
+parts (`rotproof follows knowledge/units.md .config/rotproof.toml::part.unit`), hashed as the units are, each with the
+root of its part: the parts moved to other places in the file fail no document, and a unit declared in another part
+does. `rotproof init` drafts it
 under the same conditions, from the units of every part: one node for each, and an arrow for each import found between
 units of one part, since parts import nothing of each other.
 
@@ -1824,15 +1838,22 @@ not as it is written: its heading and then each field on a line, `key = value`, 
 key written out in full), strings in double quotes with `\`, `"` and the control characters escaped, arrays and inline
 tables on one line (an inline table's keys in order), so a comment, a blank line, the quotes of a string, how an array
 is wrapped, and the order of the keys leave the hash as it was, while a value written as another one (`a = "x"` for
-`a = ["x"]`) is another value, which is why a unit's `entry` has one way to be written (see "Units"). **Known limit:** what a
-person reads as the same table may be written in another order, and the hash does not know it. An array keeps the order
-it is written in, so a document that follows `.config/rotproof.toml::unit` fails when the strings of a unit's `absent`
-change places, and the pieces of a name are joined in the order they appear, so it fails too when the `[[unit]]`
-tables of the declaration change places, though what the project declares is the same. Read the table, and pin it
-again with `rotproof follows`. To avoid it, write `absent` in one order, and add a
-unit at the end of the declaration. A name is bare keys joined by dots (letters, digits, `-` and `_`). A table with no heading of its own (a value, `unit = [{ ... }]`, or one made by a
-dotted key) is not named, so it is "not there"; a `.toml` file that is not TOML cannot be read, which the check says as
-it says it of a Python file that does not parse. A `.toml` file is no code of a directory: `src/` is hashed on the same
+`a = ["x"]`) is another value, and an array keeps the order it is written in. The units of the declaration are hashed
+on what it says of them instead: `.config/rotproof.toml::unit`, and `::part.unit` in a project of parts, on each unit's
+fields, the units in the order of their names, a path as it is compared (`.` and a `/` at its end as for `unchecked`),
+a `root` left out as the `path` it defaults to, and the strings of `absent`, `entry` and each list of `allowed` as sets,
+whatever form `allowed` is written in; a unit of a part with the root of its part. So the units, or the parts, moved
+to other places in the file, a list written in another order, and a field written with the value it has when it is
+left out (`shared = false`, `absent = []`) leave the hash as it was: the project declares the same. A value written as
+another one is still another value, which is why a unit's `entry` has one way to be written (see "Units"); a table
+below the units (`::unit.allowed`), the parts as a table (`::part`), and any table of another file are hashed on their
+tables. Until 2.0.0-rc.5 the units were hashed on their tables too, and `rotproof init` pins again a document that
+pinned them so while the declaration says of them what it said then (see "Upgrading Rotproof"). A name is bare keys
+joined by dots (letters, digits, `-` and `_`). A table with no heading of its own (a
+value, `x = [{ ... }]`, or one made by a dotted key) is not named, so it is "not there", except the units of the
+declaration, which are what the declaration reads, `unit = [{ ... }]` too; a `.toml` file that is not TOML cannot be
+read, which the check says as it says it of a Python file that does not parse, and a declaration that cannot be read
+cannot have its units followed. A `.toml` file is no code of a directory: `src/` is hashed on the same
 files as before. Once the document is reviewed against the code, `rotproof follows knowledge/api.md
 <key>...` (or `docs/knowledge/api.md`) pins each key at its hash as the code is now, adding a key `follows` lacks with
 its hash quoted, and writes all the keys or none: pinning changes the document, so its commit records the review.
@@ -2826,7 +2847,8 @@ entry can be told, is one.
   hash of 8 lower-case hex digits, and that hash is what it names now:
   the file's text, every line ending as `\n`; the definition's source from its first decorator or attribute to its
   end, all the pieces of a name defined more than once in the order they appear, joined with `\n`; a table's
-  headings, each to the next heading in the file, joined in the same way; or every file read
+  headings, each to the next heading in the file, joined in the same way, and the units of the declaration what it
+  says of them (see "Knowledge"); or every file read
   as code under the directory (`.py`, `.rs` and the TypeScript and JavaScript extensions, in any case, whatever the
   stack; outside what the project's `.gitignore` files exclude, and hidden ones), each with its path. What is not
   there fails, and so does a directory that holds no such file (`migrations/` of `.sql` files alone): its hash would
