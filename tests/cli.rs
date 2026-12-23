@@ -8898,7 +8898,7 @@ fn a_knowledge_document_fails_when_what_it_follows_changes_unreviewed() {
     // A key Rotproof cannot follow fails the document's format
     fs::write(
         r.join("docs/knowledge/model.md"),
-        document(&[("domain/model.md::f".into(), "00000000".into())]),
+        document(&[("domain/model.txt::f".into(), "00000000".into())]),
     )
     .unwrap();
     let (code, said) = check();
@@ -9198,6 +9198,87 @@ fn follows_pins_a_table_of_a_toml_file_and_the_check_fails_when_only_that_table_
         stdout(&out).contains(
             "follows domain/units.toml::unit, which changed since the document was last reviewed"
         ),
+        "{}",
+        stdout(&out)
+    );
+}
+
+#[test]
+fn follows_pins_a_section_of_a_markdown_file_and_the_check_fails_when_only_that_section_changes() {
+    let root = clean_repo();
+    let r = root.path();
+    let arg = root_arg(r);
+    let doc = r.join("docs/knowledge/model.md");
+    let notes = "# Notes\n\n## Install it\n\nRun it.\n\n### On Windows\n\nRun it there.\n\n## Use it\n\nUse it.\n";
+    fs::write(r.join("notes.md"), notes).unwrap();
+    fs::write(
+        &doc,
+        "---\ntype: Knowledge\ntitle: M\ndescription: D.\ntags: [a]\nstatus: stable\n---\n\n# Shape\n\nIt plays.\n",
+    )
+    .unwrap();
+    assert!(run(&["--root", &arg, "index"]).status.success());
+
+    // A heading named otherwise than a link to it is, and one that is not there, are refused, and nothing is written
+    let before = fs::read_to_string(&doc).unwrap();
+    for (key, said) in [
+        ("notes.md::Install it", "names no heading after ::"),
+        ("notes.md::install", "notes.md::install: not there"),
+    ] {
+        let out = run(&["--root", &arg, "follows", "knowledge/model.md", key]);
+        assert_eq!(out.status.code(), Some(2), "{key}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(said),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(fs::read_to_string(&doc).unwrap(), before);
+    }
+
+    // The section of a page the project writes, and one of the guide Rotproof writes
+    let out = run(&[
+        "--root",
+        &arg,
+        "follows",
+        "knowledge/model.md",
+        "notes.md::install-it",
+        ".rotproof/layers.md::the-layers",
+    ]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let text = fs::read_to_string(&doc).unwrap();
+    assert!(
+        text.contains("follows:\n  notes.md::install-it: \"")
+            && text.contains("\n  .rotproof/layers.md::the-layers: \""),
+        "{text}"
+    );
+    let out = run(&["--root", &arg, "check"]);
+    assert!(out.status.success(), "{}", stdout(&out));
+
+    // Another section is not the section
+    fs::write(r.join("notes.md"), notes.replace("Use it.", "Use it well.")).unwrap();
+    let out = run(&["--root", &arg, "check"]);
+    assert!(out.status.success(), "{}", stdout(&out));
+
+    // A section below it is
+    fs::write(
+        r.join("notes.md"),
+        notes.replace("Run it there.", "Run it so."),
+    )
+    .unwrap();
+    let out = run(&["--root", &arg, "check"]);
+    assert_eq!(out.status.code(), Some(1), "{}", stdout(&out));
+    assert!(
+        stdout(&out).contains(
+            "follows notes.md::install-it, which changed since the document was last reviewed"
+        ),
+        "{}",
+        stdout(&out)
+    );
+    assert!(
+        !stdout(&out).contains(".rotproof/layers.md::the-layers"),
         "{}",
         stdout(&out)
     );

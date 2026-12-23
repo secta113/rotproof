@@ -22,10 +22,21 @@ static HREF: LazyLock<Regex> =
 /// `<!--` to the next `-->`, across lines, and the text around it stays; inside a fence, `<!--` is code.
 pub fn visible(text: &str) -> String {
     let mut out = String::new();
+    shown_lines(text, |_, line| out.push_str(line));
+    out
+}
+
+/// Each line of `text` that [`visible`] keeps, in order, given to `each` with the byte of `text` its line starts at: a
+/// line that a comment ends on is joined to the text before the comment, and starts where the comment's first line
+/// does. A line inside a fence or a comment is given to no one. The line keeps its line break.
+fn shown_lines(text: &str, mut each: impl FnMut(usize, &str)) {
     let mut fence: Option<(char, usize)> = None;
-    // Inside a comment: the text before it on its first line, which the text after its end joins
-    let mut comment: Option<String> = None;
+    // Inside a comment: where its first line starts, and the text before it there, which the text after its end joins
+    let mut comment: Option<(usize, String)> = None;
+    let mut at = 0;
     for line in text.split_inclusive('\n') {
+        let start = at;
+        at += line.len();
         if let Some((mark, length)) = fence {
             if fence_length(line, mark).is_some_and(|n| n >= length) && is_fence_end(line, mark) {
                 fence = None;
@@ -33,14 +44,14 @@ pub fn visible(text: &str) -> String {
             continue;
         }
         let mut rest = line;
-        let mut shown = match comment.take() {
-            Some(before) => match rest.find("-->") {
+        let (from, mut shown) = match comment.take() {
+            Some((from, before)) => match rest.find("-->") {
                 Some(end) => {
                     rest = &rest[end + 3..];
-                    before
+                    (from, before)
                 }
                 None => {
-                    comment = Some(before);
+                    comment = Some((from, before));
                     continue;
                 }
             },
@@ -49,7 +60,7 @@ pub fn visible(text: &str) -> String {
                     fence = Some(opened);
                     continue;
                 }
-                String::new()
+                (start, String::new())
             }
         };
         let mut open = false;
@@ -66,12 +77,11 @@ pub fn visible(text: &str) -> String {
         }
         shown.push_str(rest);
         if open {
-            comment = Some(shown);
+            comment = Some((from, shown));
         } else {
-            out.push_str(&shown);
+            each(from, &shown);
         }
     }
-    out
 }
 
 /// The run of `mark` that starts a line, after up to 3 spaces: its length, when it is long enough for a fence.
@@ -161,23 +171,56 @@ pub fn heading(line: &str) -> Option<(usize, &str)> {
 
 /// Every heading anchor in a markdown text. A repeated heading gets `-1`, `-2`, ... as on GitHub.
 pub fn anchors(text: &str) -> HashSet<String> {
+    headings(text)
+        .into_iter()
+        .filter_map(|(_, _, anchor)| anchor)
+        .collect()
+}
+
+/// Each heading a reader of the page sees in a markdown text, in order: the byte its line starts at, its level, and
+/// its anchor, which a heading with no text lacks. A repeated heading gets `-1`, `-2`, ... as on GitHub.
+fn headings(text: &str) -> Vec<(usize, usize, Option<String>)> {
     let mut seen: HashMap<String, usize> = HashMap::new();
-    let mut found = HashSet::new();
-    let shown = visible(text);
-    for (_, heading) in shown.lines().filter_map(heading) {
+    let mut found = Vec::new();
+    shown_lines(text, |at, line| {
+        let line = line.strip_suffix('\n').unwrap_or(line);
+        let line = line.strip_suffix('\r').unwrap_or(line);
+        let Some((level, heading)) = heading(line) else {
+            return;
+        };
         if heading.is_empty() {
-            continue;
+            found.push((at, level, None));
+            return;
         }
         let base = slug(heading);
         let count = seen.entry(base.clone()).or_insert(0);
-        found.insert(if *count == 0 {
+        let anchor = if *count == 0 {
             base.clone()
         } else {
             format!("{base}-{count}")
-        });
+        };
         *count += 1;
-    }
+        found.push((at, level, Some(anchor)));
+    });
     found
+}
+
+/// The section of a markdown text under the heading a link names with `#anchor`: from the line of the heading to the
+/// next heading of its level or above (a heading with no text too), or to the end, without the white space at its end.
+/// A section holds the sections below it, as a class holds its methods. `None` when no heading has that anchor. The
+/// headings are the ones [`anchors`] reads, so a line in a fenced code block or a comment starts no section and ends
+/// none, and the section is the text as it is written, its code blocks and comments included.
+pub fn section<'a>(text: &'a str, anchor: &str) -> Option<&'a str> {
+    let found = headings(text);
+    let at = found
+        .iter()
+        .position(|(_, _, a)| a.as_deref() == Some(anchor))?;
+    let (start, level, _) = found[at];
+    let end = found[at + 1..]
+        .iter()
+        .find(|(_, l, _)| *l <= level)
+        .map_or(text.len(), |(byte, _, _)| *byte);
+    Some(text[start..end].trim_end())
 }
 
 /// `(text, target)` for every link a reader of the rendered page can follow, in order: inline and reference links,
@@ -361,6 +404,66 @@ Text <!-- one line --> and text <!--
         .into();
         assert_eq!(anchors(text), expected);
         assert_eq!(visible("a <!-- b --> c\n<!--\nd\n-->\ne\n"), "a  c\n\ne\n");
+    }
+
+    #[test]
+    fn a_section_runs_from_its_heading_to_the_next_of_its_level_or_above() {
+        let text = "\
+# Page
+
+## The layers
+
+- A rule.
+
+### The units
+
+- A rule of the units.
+
+```
+## Code, which ends no section
+```
+
+<!--
+## Hidden, which ends none either
+-->
+
+## The records
+
+- A rule of the records.
+
+## The layers
+
+- Again.
+";
+        // From the heading to the next of its level or above, the sections below it held, and no white space at the end
+        assert_eq!(
+            section(text, "the-layers"),
+            Some(
+                "## The layers\n\n- A rule.\n\n### The units\n\n- A rule of the units.\n\n```\n## Code, which ends no \
+                 section\n```\n\n<!--\n## Hidden, which ends none either\n-->"
+            )
+        );
+        assert_eq!(
+            section(text, "the-units").map(|s| s.lines().last()),
+            Some(Some("-->"))
+        );
+        // A heading repeated is named as a link names it, and the last section runs to the end
+        assert_eq!(
+            section(text, "the-layers-1"),
+            Some("## The layers\n\n- Again.")
+        );
+        // The page holds every section
+        assert_eq!(section(text, "page"), Some(text.trim_end()));
+        // A heading in code or a comment is none, and one that is not there neither
+        for none in [
+            "code-which-ends-no-section",
+            "hidden-which-ends-none-either",
+            "the-rules",
+        ] {
+            assert_eq!(section(text, none), None, "{none}");
+        }
+        // A heading with no text ends a section, and is named by no anchor
+        assert_eq!(section("# A\n\nx\n#\ny\n", "a"), Some("# A\n\nx"));
     }
 
     #[test]
