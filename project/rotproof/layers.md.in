@@ -60,4 +60,4 @@
   --prune`, which removes such entries and lowers the count), and fails on more entries than the count. Never run
   `rotproof baseline` again, never add an entry, and never raise `count` to pass the check: a file written again larger
   is a new violation let through, and the diff shows it. A new violation is fixed, or approved when the user asks.
-{units}{rules}{ui}
+{rules}{ui}{units}

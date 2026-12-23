@@ -1,3 +1,5 @@
+### {heading}{which}
+
 - **A project that holds several pieces, each with the layers (a package of a monorepo, a module of a modular
   monolith), declares them as units: one `[[unit]]` in `.config/rotproof.toml` for each.** Without `[[unit]]` the
   whole project is one unit, and the rules about units below are not in play. A unit has a `name` (a lowercase

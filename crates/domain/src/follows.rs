@@ -454,7 +454,7 @@ fn frontmatter_end(lines: &[String]) -> Result<usize, String> {
 }
 
 /// The key `key` as a YAML key: as it is, unless YAML would read it otherwise, then in double quotes.
-fn yaml_key(key: &str) -> String {
+pub(crate) fn yaml_key(key: &str) -> String {
     let plain = key
         .chars()
         .next()

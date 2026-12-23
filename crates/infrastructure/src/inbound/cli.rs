@@ -584,7 +584,8 @@ fn init(
     if let Some(path) = &upgraded.drafted {
         say!(
             "drafted {path}: the units as the code has them, to write over with the picture you intend; it follows \
-             the units of {declaration}, so `rotproof check` fails when one changes until it is read again"
+             the units of {declaration} and the rules of the units Rotproof keeps, so `rotproof check` fails when a \
+             unit or what a unit may import changes until it is read again"
         );
     }
     if let Some(why) = &upgraded.not_drafted {

@@ -7,6 +7,7 @@ use crate::direction;
 use crate::follows::hash_now;
 use crate::tree::per_view;
 use domain::declaration::DECLARATION;
+use domain::guide::units_key;
 use domain::units_doc::{self, DOCUMENT, FILE, KEY, PART_KEY};
 use protocol::inbound::Upgraded;
 use protocol::outbound::{Parsers, Tree, Writer};
@@ -14,9 +15,11 @@ use protocol::outbound::{Parsers, Tree, Writer};
 /// Draft the knowledge document of the units into `upgraded`, once: the project declares units, no document of
 /// `docs/knowledge/` follows them (a deprecated one counts, as the person deprecated it on purpose) and none is named
 /// `units.md` in any case, so a person's picture is never written over and a second run changes nothing. The draft is
-/// tagged with the first of the declared areas and pinned at the declaration's units as they are now; its edges are the
-/// imports the direction check reads between the units. The index of `docs/knowledge/` is written again with it, so
-/// that `rotproof check` passes right after. Nothing for a project that declares no unit, or whose declaration cannot
+/// tagged with the first of the declared areas and pinned at the declaration's units as they are now, and at the rules
+/// of the units on the page on the layers as the upgrade wrote it (of each stack whose parts declare units, in a
+/// project of parts), so that it fails when Rotproof changes what a unit may import; its edges are the imports the
+/// direction check reads between the units. The index of `docs/knowledge/` is written again with it, so that
+/// `rotproof check` passes right after. Nothing for a project that declares no unit, or whose declaration cannot
 /// be read (the other checks say why); with no area to tag it with, nothing is written and `not_drafted` says why.
 pub fn draft(
     tree: &dyn Tree,
@@ -68,6 +71,27 @@ pub fn draft(
             "{DECLARATION} declares units, and {key} names none of them"
         ));
     };
+    let mut pins = vec![(key.to_string(), hash)];
+    // And the rules of the units on the page on the layers, which the upgrade has written already: of each stack whose
+    // parts declare units, in a project of parts
+    for view in declared.views() {
+        if !view.units.iter().any(|unit| unit.declared) {
+            continue;
+        }
+        let stack = declared
+            .is_parted()
+            .then_some(view.declaration.stack.as_str());
+        let rules = units_key(stack);
+        if pins.iter().any(|(pinned, _)| *pinned == rules) {
+            continue;
+        }
+        let Some(hash) = hash_now(tree, parsers, &rules)? else {
+            return Err(format!(
+                "{rules} names no section of the page on the layers, which says the rules of the units"
+            ));
+        };
+        pins.push((rules, hash));
+    }
     let mut links = Vec::new();
     for (_, found) in per_view(tree, &declared, |tree, view| {
         direction::read(tree, parsers, view)
@@ -76,7 +100,7 @@ pub fn draft(
     {
         links.extend(found.links);
     }
-    out.write(FILE, &units_doc::draft(&units, &links, area, &hash, key))
+    out.write(FILE, &units_doc::draft(&units, &links, area, &pins))
         .map_err(|e| format!("{FILE}: {e}"))?;
     // The document is in the index now. The upgrade may have written the index already, and a file written twice is
     // said once
@@ -150,9 +174,14 @@ mod tests {
         let text = tree.text(FILE).unwrap();
         // Tagged with the first area, pinned at the units as the declaration has them now, the edges the imports found
         assert!(text.contains("\ntags: [\"design\"]\n"), "{text}");
+        // and at the rules of the units on the page on the layers the upgrade wrote
         let hash = hash_now(&tree, &Readers, KEY).unwrap().unwrap();
+        let rules = units_key(None);
+        let of_rules = hash_now(&tree, &Readers, &rules).unwrap().unwrap();
         assert!(
-            text.contains(&format!("follows:\n  {KEY}: \"{hash}\"\n")),
+            text.contains(&format!(
+                "follows:\n  {KEY}: \"{hash}\"\n  {rules}: \"{of_rules}\"\n---\n"
+            )),
             "{text}"
         );
         for edge in ["billing --> core", "cli --> billing"] {
