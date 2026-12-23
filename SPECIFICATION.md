@@ -283,11 +283,21 @@ that has a declaration:
   `ui`, as one written before 2.0.0-rc.2 does, has it renamed `ui_design` first, on its line, with its value and
   comments kept (`renamed in .config/rotproof.toml: ui to ui_design`); until then `rotproof check` fails on the field
   it does not know, and says that `rotproof init` renames it. For a project that declares units and has no
-  document that follows them, it also drafts one, once ("The document of the units"). It never changes the
+  document that follows them, it also drafts one, once ("The document of the units"). A knowledge document that holds
+  and pinned the units of the declaration (`::unit`, `::part.unit`) as Rotproof hashed them before 2.0.0-rc.5, on how
+  their tables were written, is pinned at them again as they are hashed now (see "Knowledge"), while the declaration,
+  as it is before the upgrade writes it, says of them what it said when they were pinned: its pin is the hash the
+  generic hashing of tables gives the units of that declaration (`pinned .config/rotproof.toml::unit again in
+  docs/knowledge/units.md: ...`). This comes before anything else is written, on every run, whatever `files` is, and
+  the document keeps its byte order mark and its line endings, as `rotproof follows` keeps them. A pin over units that
+  have changed since is left as it is, and `rotproof check` fails on it until the document is read again and pinned:
+  only the way of hashing moves, over what the review read. No other command but `rotproof follows` rewrites a pin a
+  document holds. It never changes the
   declaration's other values but what `rotproof create` adds to `allowed` for a kind of `validated_types` (see "The
   layers"), and once it has set `files`, running it again applies no update and sets nothing: it
-  still writes what Rotproof keeps that is not there or has changed, as `rotproof create` does, and drafts that
-  document when none follows the units, and then says first that the files are up to the version already
+  still writes what Rotproof keeps that is not there or has changed, as `rotproof create` does, drafts that
+  document when none follows the units and pins again a document that pinned them as before, and then says first that
+  the files are up to the version already
   (`the project's files are up to <version> already, so nothing is upgraded; what follows is ...`). It never writes the
   project's `AGENTS.md`, but says on every run, as `note: ...` lines, what its map has gone behind on (see "The map in
   `AGENTS.md`").
@@ -1837,7 +1847,9 @@ to other places in the file, a list written in another order, and a field writte
 left out (`shared = false`, `absent = []`) leave the hash as it was: the project declares the same. A value written as
 another one is still another value, which is why a unit's `entry` has one way to be written (see "Units"); a table
 below the units (`::unit.allowed`), the parts as a table (`::part`), and any table of another file are hashed on their
-tables. A name is bare keys joined by dots (letters, digits, `-` and `_`). A table with no heading of its own (a
+tables. Until 2.0.0-rc.5 the units were hashed on their tables too, and `rotproof init` pins again a document that
+pinned them so while the declaration says of them what it said then (see "Upgrading Rotproof"). A name is bare keys
+joined by dots (letters, digits, `-` and `_`). A table with no heading of its own (a
 value, `x = [{ ... }]`, or one made by a dotted key) is not named, so it is "not there", except the units of the
 declaration, which are what the declaration reads, `unit = [{ ... }]` too; a `.toml` file that is not TOML cannot be
 read, which the check says as it says it of a Python file that does not parse, and a declaration that cannot be read

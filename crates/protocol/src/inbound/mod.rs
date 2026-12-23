@@ -78,6 +78,10 @@ pub struct Upgraded {
     /// Why that document was not drafted, when it would have been: it cannot be written without an area to tag it
     /// with
     pub not_drafted: Option<String>,
+    /// Each knowledge document, from the root, with the key of the units of the declaration it was pinned at again: it
+    /// pinned them as Rotproof hashed them before, on how their tables were written, and the declaration says of them
+    /// what it said then
+    pub repinned: Vec<(String, String)>,
     /// What is out of date in the map of the project's own `AGENTS.md` against the layers the declaration has: a layer
     /// with no row, a row for a layer declared absent. Said on every run until it is fixed, and it fails nothing: the
     /// file is the project's

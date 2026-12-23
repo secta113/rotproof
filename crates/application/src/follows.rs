@@ -183,7 +183,6 @@ pub fn pin(
     if !failed.is_empty() {
         return Err(format!("{path}: nothing written\n{}", failed.join("\n")));
     }
-    let (text, was) = read_written(tree, &path).map_err(|e| format!("{path}: {e}"))?;
     let repins: Vec<(&str, &str, &str)> = pinned
         .iter()
         .filter_map(|(key, before, now)| {
@@ -200,24 +199,11 @@ pub fn pin(
         .collect();
     let mut written = false;
     if !repins.is_empty() || !adds.is_empty() {
-        let new = repinned(&text, &repins)
-            .and_then(|text| added(&text, &adds))
-            .map_err(|why| format!("{path}: {why}"))?;
-        // Read back as the check reads it, so a key written is a key pinned
-        let reads_back = match knowledge_doc(&new) {
-            Ok(KnowledgeDoc::Knowledge(doc, _)) => pinned
-                .iter()
-                .all(|(key, _, now)| doc.follows.iter().any(|(k, h)| k == key && h == now)),
-            _ => false,
-        };
-        if !reads_back {
-            return Err(format!(
-                "{path}: nothing written, as the document would not read back with these keys pinned: edit follows by \
-                 hand"
-            ));
-        }
-        out.write(&path, &was.restore(&new))
-            .map_err(|e| format!("{path}: {e}"))?;
+        let expected: Vec<(&str, &str)> = pinned
+            .iter()
+            .map(|(key, _, now)| (key.as_str(), now.as_str()))
+            .collect();
+        write_pins(tree, out, &path, &repins, &adds, &expected)?;
         written = true;
     }
     Ok(Pinned {
@@ -225,6 +211,38 @@ pub fn pin(
         keys: pinned,
         written,
     })
+}
+
+/// Write into the knowledge document at `path` each of `repins` (key, hash pinned, hash now) and of `adds` (key, hash),
+/// through `out`, keeping its line endings and its byte order mark: `Err`, and nothing written, when the document would
+/// not read back as the check reads it with every key of `expected` at its hash. `rotproof follows` writes a pin so,
+/// and `rotproof init` too, for the units it pins again.
+pub fn write_pins(
+    tree: &dyn Tree,
+    out: &dyn Writer,
+    path: &str,
+    repins: &[(&str, &str, &str)],
+    adds: &[(&str, &str)],
+    expected: &[(&str, &str)],
+) -> Result<(), String> {
+    let (text, was) = read_written(tree, path).map_err(|e| format!("{path}: {e}"))?;
+    let new = repinned(&text, repins)
+        .and_then(|text| added(&text, adds))
+        .map_err(|why| format!("{path}: {why}"))?;
+    // Read back as the check reads it, so a key written is a key pinned
+    let reads_back = match knowledge_doc(&new) {
+        Ok(KnowledgeDoc::Knowledge(doc, _)) => expected
+            .iter()
+            .all(|(key, now)| doc.follows.iter().any(|(k, h)| k == key && h == now)),
+        _ => false,
+    };
+    if !reads_back {
+        return Err(format!(
+            "{path}: nothing written, as the document would not read back with these keys pinned: edit follows by hand"
+        ));
+    }
+    out.write(path, &was.restore(&new))
+        .map_err(|e| format!("{path}: {e}"))
 }
 
 #[cfg(test)]

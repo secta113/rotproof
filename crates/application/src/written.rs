@@ -61,8 +61,9 @@ fn behind(tree: &dyn Tree, by: Option<By>, declared: Option<&Declared>) -> Vec<(
         .collect()
 }
 
-/// `Err` when a place the command `by` writes, or a path of `making` (what this run makes that is no place: the code
-/// `rotproof create` makes), lies behind a link out of the root, before it writes anything: what
+/// `Err` when a place the command `by` writes, or a path of `making` (what this run writes that is no place of `by`:
+/// the code `rotproof create` makes, the knowledge documents `rotproof init` pins again), lies behind a link out of the
+/// root, before it writes anything: what
 /// `domain::written::stopped` says. `declared` is the project's, which `rotproof create` and `rotproof init` pass for
 /// the files they write once. A path neither names (a new knowledge document, the one `rotproof follows` pins) is
 /// refused by the writer itself when it comes to it.

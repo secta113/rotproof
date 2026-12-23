@@ -57,8 +57,9 @@ enum Command {
     /// sets files in the declaration to this version, adding declined = [] when the declaration lacks it. It names
     /// every field it adds to the declaration, as `rotproof create` does, and never changes its other values but what
     /// `rotproof create` adds to allowed for a kind of validated_types. What an
-    /// update cannot do without a person, it says, leaves files as it was, and exits 2. It never moves or rewrites a
-    /// record. Crossing 0.4.0, which builds the layer table on the onion architecture, it says where the code of the
+    /// update cannot do without a person, it says, leaves files as it was, and exits 2. It never moves a record, and
+    /// rewrites none but a pin of the units (below). Crossing 0.4.0, which builds the layer table on the onion
+    /// architecture, it says where the code of the
     /// layers that are gone (handler, utils) and the ports go, and moves no code: `rotproof check` names what is left
     /// until it is moved. Crossing 1.0.0-rc.3, which splits the UI into the view (ui) and the state of the screens
     /// (presentation) and declares the UI, the refresh adds ui_design to the declaration ("atomic" when ui/ is there,
@@ -69,7 +70,11 @@ enum Command {
     /// those files. In a project that declares units and has no knowledge document that follows them, it drafts
     /// docs/knowledge/units.md once, or says why it cannot (no area to tag it with), whether or not files is up to
     /// this version already: when it is, it says so first, and what it writes is what the project lacked. In a new
-    /// project, that is the first run after `rotproof create`, which drafts none. In a project that declares parts
+    /// project, that is the first run after `rotproof create`, which drafts none. A knowledge document that pinned the
+    /// units of the declaration as a Rotproof before 2.0.0-rc.5 hashed them, on how their tables were written, is
+    /// pinned at them again as they are hashed now, on every run, while the declaration says of them what it said
+    /// then; one over units that changed since is left as it is, for `rotproof check` to fail until it is read again.
+    /// In a project that declares parts
     /// it upgrades each part as a project of its stack, says what an update asks of a stack for each part of it, and
     /// drafts the document of the units of every part, which follows their [[part.unit]] tables; it never changes a
     /// stack or a UI, and leaves the workflow and the README.md of a project of several stacks to `rotproof create
@@ -547,7 +552,8 @@ fn init(
             || !made.removed.is_empty()
             || !made.added.is_empty()
             || !made.changed.is_empty()
-            || upgraded.drafted.is_some();
+            || upgraded.drafted.is_some()
+            || !upgraded.repinned.is_empty();
         if writes {
             say!(
                 "the project's files are up to {version} already, so nothing is upgraded; what follows is what the \
@@ -559,6 +565,12 @@ fn init(
     }
     for renamed in &upgraded.renamed {
         say!("renamed in {declaration}: {renamed}");
+    }
+    for (path, key) in &upgraded.repinned {
+        say!(
+            "pinned {key} again in {path}: the units are as it pinned them, and Rotproof now hashes them on what \
+             {declaration} says of them, not on how their tables are written"
+        );
     }
     for (name, path) in &upgraded.applied {
         say!("updated {path}: {name}");

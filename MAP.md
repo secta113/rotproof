@@ -197,6 +197,7 @@ its table, or one in a table is not tracked, and on a longer row.
 | `updates.rs` | One update of `domain::upgrade` applied to its file: read as the project wrote it and written back in its line endings and byte order mark, or what the update leaves to a person |
 | `draft.rs` | The knowledge document of the units, drafted once for a project that declares units: the links the direction check read, the units and their area, and the index written again |
 | `crossing.rs` | What an upgrade tells a project that crosses a table that changed the layers or locks it: where retired layers' code goes, what the lock asks, what `check` now fails, the pin |
+| `repin.rs` | The knowledge documents that pinned the units of the declaration as Rotproof hashed them before 2.0.0-rc.5, pinned again as they are hashed now while the declaration says of them what it said then |
 
 | Module of `crates/application/src/dependencies/` | Content |
 |---|---|

@@ -498,10 +498,13 @@ rule is in [Parts](https://github.com/secta113/rotproof/blob/main/SPECIFICATION.
   `Cargo.toml`, and nothing else of it: it adds the crates and packages it made, and replaces the glob `crates/*`,
   which Rotproof wrote before units, with the crates it matched once it would match the directory of a unit. These
   change what a person wrote, each in a command run for that.
-  Rotproof never moves or rewrites a record: from 1.0 it reads no records of work, and those of an older project stay
-  where they are, as they are. Once a knowledge
+  Rotproof never moves a record, and rewrites one only to pin what it follows: from 1.0 it reads no records of work,
+  and those of an older project stay where they are, as they are. Once a knowledge
   document is reviewed against its code, `rotproof follows` (the keys named) writes the hashes in its `follows`: the
-  review is the person's or the agent's, and pinning only records it. `rotproof new` starts a document with the
+  review is the person's or the agent's, and pinning only records it. `rotproof init` pins again only the units of
+  the declaration that a document pinned as Rotproof hashed them before 2.0.0-rc.5, on how their tables were written,
+  and only while the declaration says of them what it said then: nothing the review read has changed.
+  `rotproof new` starts a document with the
   frontmatter, which is easy to write wrongly, and an empty description that the check fails on, and no body.
   `rotproof log` adds an entry to the log under today's heading, read from the clock. And `rotproof approve --prune` removes the approvals that match no forbidden import, which
   `rotproof check` fails on: it only takes away, so nothing passes that failed before. `rotproof baseline` writes once the
