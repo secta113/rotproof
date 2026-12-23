@@ -36,6 +36,12 @@
 //!   keys above the first heading are in no table: a document that follows `.config/rotproof.toml::unit` fails when a
 //!   unit changes, not when `areas` or `files` does. A directory's hash still reads no `.toml` file: [`language_of`]
 //!   decides that, and it names none.
+//! - **The units of the declaration are hashed on what it says of them, and not on their tables.**
+//!   `.config/rotproof.toml::unit`, and `::part.unit` in a project of parts, are hashed on the units the declaration
+//!   declares, in the order of their names, with the strings of `absent`, `entry` and each list of `allowed` as sets
+//!   ([`units_followed`]). The units, or the parts, moved to other places in the file, or a list written in another
+//!   order, are the same declaration, which a hash of the tables as they are written took for a change. Every other
+//!   table, of the declaration (`::unit.allowed`, `::part`) or of another file, is hashed on its tables.
 //! - **What a document follows must exist.** A file, directory, definition or table that is gone fails, as a dangling
 //!   link does, and so does a directory that holds no code: its hash is that of nothing, which no change there moves
 //!   ([`no_code`]), so it would pass forever.
@@ -47,10 +53,11 @@ use sha2::{Digest, Sha256};
 use toml_edit::{Document, Item, Table, Value};
 
 use crate::bundle::{DOCS, KNOWLEDGE};
+use crate::declaration::{DECLARATION, parse_declaration, units_followed};
 use crate::definitions::{Definition, Kind, Shape, selected};
 use crate::frontmatter::yaml_quoted;
 use crate::layers::Language;
-use crate::text::line_of;
+use crate::text::{line_of, quoted};
 
 /// The hash a key of `follows` is pinned at: the first 8 hex digits of SHA-256 of the text, as `read_text` reads it
 /// (every line ending as `\n` and no byte order mark, so a checkout with CRLF has the same hash).
@@ -272,24 +279,6 @@ fn canonical_key(key: &str) -> String {
     }
 }
 
-/// A string in double quotes, with `\`, `"` and every control character escaped, and nothing else.
-fn quoted(text: &str) -> String {
-    let mut out = String::from("\"");
-    for c in text.chars() {
-        match c {
-            '\\' => out.push_str("\\\\"),
-            '"' => out.push_str("\\\""),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if c.is_control() => out.push_str(&format!("\\u{:04X}", c as u32)),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
-}
-
 /// A value in one form, whatever its quotes, spacing and comments were.
 fn canonical_value(value: &Value) -> String {
     match value {
@@ -313,12 +302,38 @@ fn canonical_value(value: &Value) -> String {
     }
 }
 
-/// The text of the table `name` (`unit`, `workspace.dependencies`) of the TOML text `source`, which the key
-/// `file.toml::name` is hashed on: `None` when it has no table of that name, and `Err` (with the line and why) when
-/// `source` is not TOML. Each heading is a [`Definition`] of its own names, and of each name above it, over the text of
-/// the table written as [`canonical`] gives it, so [`selected`] reads a table as it reads any definition.
-pub fn table_text(source: &str, name: &str) -> Result<Option<String>, String> {
-    let headings = headings(source)?;
+/// The text the key `file::name` of a table is hashed on, where `source` is the text of `file`: `None` when it has no
+/// table of that name, and `Err` with the whole message when it cannot be read. The units of the declaration
+/// (`.config/rotproof.toml::unit`, and `::part.unit` in a project of parts) are hashed on what the declaration says of
+/// them ([`units_followed`]), so a document that follows them is not failed by moving them to other places in the file;
+/// every other table on its tables as they are read ([`toml_table_text`]).
+pub fn table_text(file: &str, source: &str, name: &str) -> Result<Option<String>, String> {
+    let in_parts = match name {
+        "unit" => false,
+        "part.unit" => true,
+        _ => return toml_table_text(file, source, name),
+    };
+    if file != DECLARATION {
+        return toml_table_text(file, source, name);
+    }
+    let declaration = parse_declaration(source).map_err(|why| {
+        format!(
+            "{file} cannot be read as the declaration, so the units it declares cannot be: {why}"
+        )
+    })?;
+    Ok(units_followed(&declaration, in_parts))
+}
+
+/// The text of the table `name` (`unit`, `workspace.dependencies`) of the TOML text `source` of `file`, as every table
+/// but the units of the declaration is hashed: `None` when it has no table of that name, and `Err` (with the line and
+/// why) when `source` is not TOML. Each heading is a [`Definition`] of its own names, and of each name above it, over
+/// the text of the table written as [`canonical`] gives it, so [`selected`] reads a table as it reads any definition.
+/// Rotproof hashed the units of the declaration so too before 2.0.0-rc.5, which is how `rotproof init` knows a pin
+/// of them as it was then.
+pub fn toml_table_text(file: &str, source: &str, name: &str) -> Result<Option<String>, String> {
+    let headings = headings(source).map_err(|why| {
+        format!("{file} cannot be parsed as TOML, so its tables cannot be read: {why}")
+    })?;
     let mut written = String::new();
     let mut outline = Vec::new();
     for heading in &headings {
@@ -694,7 +709,7 @@ mod tests {
 
     #[test]
     fn a_table_is_hashed_on_its_headings_and_the_fields_above_them_are_no_table() {
-        let text = |source: &str, name: &str| table_text(source, name).unwrap();
+        let text = |source: &str, name: &str| toml_table_text("a.toml", source, name).unwrap();
         // Every piece of an array of tables, and the table below one, in the order they appear
         assert_eq!(
             text(CONFIG, "unit").as_deref(),
@@ -746,7 +761,7 @@ mod tests {
 
     #[test]
     fn a_table_is_hashed_on_what_it_says_and_not_on_how_it_is_written() {
-        let text = |source: &str| table_text(source, "unit").unwrap();
+        let text = |source: &str| toml_table_text("a.toml", source, "unit").unwrap();
         let said = "[[unit]]\nname = \"x\"\nentry = [\"a\", \"b\"]\nshared = true\n";
         // Comments, blank lines, indentation, the spacing and the quotes of a string, the way an array is wrapped, the
         // order of the keys and a key written in quotes
@@ -783,7 +798,7 @@ mod tests {
     #[test]
     fn a_table_inside_another_is_named_by_its_dots_and_an_implied_one_is_there() {
         let source = "[a.b]\nx = 1\n[a.b.c]\ny = 1\n\n[a.d]\nz = 1\n";
-        let text = |name: &str| table_text(source, name).unwrap();
+        let text = |name: &str| toml_table_text("a.toml", source, name).unwrap();
         // `a` has no heading of its own, and holds both of its tables
         assert_eq!(
             text("a").as_deref(),
@@ -795,15 +810,20 @@ mod tests {
         assert_eq!(text("b"), None);
         // `[a]` after `[a.b]` is the same table `a`, and each of its headings a piece
         assert_eq!(
-            table_text("[a.b]\nx = 1\n[a]\ny = 1\n", "a")
+            toml_table_text("a.toml", "[a.b]\nx = 1\n[a]\ny = 1\n", "a")
                 .unwrap()
                 .as_deref(),
             Some("[a.b]\nx = 1\n[a]\ny = 1")
         );
         // A quoted key is one name, which no key can write: it is not cut at its dot
-        assert_eq!(table_text("[a.\"b.c\"]\nx = 1\n", "a.b").unwrap(), None);
         assert_eq!(
-            table_text("[a.\"b.c\"]\nx = 1\n", "a").unwrap().as_deref(),
+            toml_table_text("a.toml", "[a.\"b.c\"]\nx = 1\n", "a.b").unwrap(),
+            None
+        );
+        assert_eq!(
+            toml_table_text("a.toml", "[a.\"b.c\"]\nx = 1\n", "a")
+                .unwrap()
+                .as_deref(),
             Some("[a.\"b.c\"]\nx = 1")
         );
     }
@@ -818,11 +838,160 @@ mod tests {
             "",
             "# nothing\n",
         ] {
-            assert_eq!(table_text(source, "unit").unwrap(), None, "{source:?}");
-            assert_eq!(table_text(source, "a.unit").unwrap(), None, "{source:?}");
+            assert_eq!(
+                toml_table_text("a.toml", source, "unit").unwrap(),
+                None,
+                "{source:?}"
+            );
+            assert_eq!(
+                toml_table_text("a.toml", source, "a.unit").unwrap(),
+                None,
+                "{source:?}"
+            );
         }
-        let why = table_text("a = 1\n[[unit]\nname = 1\n", "unit").unwrap_err();
-        assert!(why.starts_with("line 2: "), "{why}");
+        let why = toml_table_text("a.toml", "a = 1\n[[unit]\nname = 1\n", "unit").unwrap_err();
+        assert!(
+            why.starts_with(
+                "a.toml cannot be parsed as TOML, so its tables cannot be read: line 2: "
+            ),
+            "{why}"
+        );
+    }
+
+    /// A declaration of two units, each field written once, which the tests below write in other ways.
+    const UNITS: &str = "stack = \"python\"\nareas = [\"a\"]\nui_design = \"none\"\n\n\
+                         [[unit]]\nname = \"core\"\npath = \"core\"\nshared = true\nabsent = [\"infrastructure\", \"domain\"]\n\n\
+                         [[unit]]\nname = \"app\"\npath = \"app\"\nentry = [\"app/main.py\", \"app/cli.py\"]\n\n\
+                         [unit.allowed]\ndomain = [\"pydantic\", \"attrs\"]\n";
+
+    #[test]
+    fn the_units_of_the_declaration_are_hashed_on_what_it_says_of_them() {
+        let units = |source: &str| table_text(DECLARATION, source, "unit").unwrap();
+        // In the order of their names, every field said, the lists as sets and a root as the path it defaults to
+        assert_eq!(
+            units(UNITS).as_deref(),
+            Some(
+                "[[unit]]\nname = \"app\"\npath = \"app\"\nroot = \"app\"\nshared = false\n\
+                 entry = [\"app/cli.py\", \"app/main.py\"]\nabsent = []\nallowed.\"domain\" = [\"attrs\", \"pydantic\"]\n\
+                 [[unit]]\nname = \"core\"\npath = \"core\"\nroot = \"core\"\nshared = true\nentry = []\n\
+                 absent = [\"domain\", \"infrastructure\"]"
+            )
+        );
+        let core = "[[unit]]\nname = \"core\"\npath = \"core\"\nshared = true\nabsent = [\"infrastructure\", \"domain\"]\n";
+        let app = "[[unit]]\nname = \"app\"\npath = \"app\"\nentry = [\"app/main.py\", \"app/cli.py\"]\n\n\
+                   [unit.allowed]\ndomain = [\"pydantic\", \"attrs\"]\n";
+        let top = "stack = \"python\"\nareas = [\"a\"]\nui_design = \"none\"\n\n";
+        // The units in the other order, each list in another, `allowed` written inline or with dotted keys, a field
+        // written with the value it has when it is left out, a path with a `/` at its end, and what is no unit
+        for same in [
+            format!("{top}{app}\n{core}"),
+            UNITS.replace(
+                "[\"infrastructure\", \"domain\"]",
+                "[\"domain\", \"infrastructure\"]",
+            ),
+            UNITS.replace(
+                "[\"app/main.py\", \"app/cli.py\"]",
+                "[\"app/cli.py\", \"app/main.py\"]",
+            ),
+            UNITS.replace(
+                "\n[unit.allowed]\ndomain = [\"pydantic\", \"attrs\"]\n",
+                "allowed = { domain = [\"attrs\", \"pydantic\"] }\n",
+            ),
+            UNITS.replace(
+                "\n[unit.allowed]\ndomain = [\"pydantic\", \"attrs\"]\n",
+                "allowed.domain = [\"attrs\", \"pydantic\"]\n",
+            ),
+            UNITS.replace(
+                "path = \"app\"\n",
+                "path = \"app\"\nshared = false\nroot = \"app/\"\n",
+            ),
+            UNITS.replace(
+                "path = \"core\"\n",
+                "path = \"core/\"\nentry = []\nallowed = {}\n",
+            ),
+            UNITS.replace("areas = [\"a\"]", "areas = [\"a\", \"b\"]"),
+            format!(
+                "{top}unit = [{{ name = \"app\", path = \"app\", entry = [\"app/main.py\", \"app/cli.py\"], allowed = \
+                 {{ domain = [\"pydantic\", \"attrs\"] }} }}, {{ name = \"core\", path = \"core\", shared = true, \
+                 absent = [\"domain\", \"infrastructure\"] }}]\n"
+            ),
+        ] {
+            assert_eq!(units(&same), units(UNITS), "{same}");
+        }
+        // Anything a unit says differently, and a unit more
+        for other in [
+            UNITS.replace("name = \"app\"", "name = \"cli\""),
+            UNITS.replace("path = \"app\"", "path = \"apps\""),
+            UNITS.replace("path = \"core\"\n", "path = \"core\"\nroot = \".\"\n"),
+            UNITS.replace("shared = true\n", ""),
+            UNITS.replace("[\"app/main.py\", \"app/cli.py\"]", "[\"app/main.py\"]"),
+            UNITS.replace("[\"infrastructure\", \"domain\"]", "[\"domain\"]"),
+            UNITS.replace("[\"pydantic\", \"attrs\"]", "[\"pydantic\"]"),
+            UNITS.replace(
+                "domain = [\"pydantic\"",
+                "\"presentation.models\" = [\"pydantic\"",
+            ),
+            format!("{UNITS}\n[[unit]]\nname = \"web\"\npath = \"web\"\n"),
+        ] {
+            assert_ne!(units(&other), units(UNITS), "{other}");
+        }
+        // One path written as a string is not the array of it, as the declaration refuses it for the array
+        assert_ne!(
+            units(&UNITS.replace("[\"app/main.py\", \"app/cli.py\"]", "\"app/main.py\"")),
+            units(&UNITS.replace("[\"app/main.py\", \"app/cli.py\"]", "[\"app/main.py\"]"))
+        );
+        // A table of the units below them, a table of another file, and a project of parts are hashed on their tables
+        let moved = format!("{top}{app}\n{core}");
+        let tables = |file: &str, source: &str, name: &str| table_text(file, source, name).unwrap();
+        assert_eq!(
+            tables(DECLARATION, UNITS, "unit.allowed"),
+            toml_table_text(DECLARATION, UNITS, "unit.allowed").unwrap()
+        );
+        assert_ne!(
+            tables("a.toml", &moved, "unit"),
+            tables("a.toml", UNITS, "unit")
+        );
+        assert_eq!(tables(DECLARATION, UNITS, "part.unit"), None);
+        assert_eq!(units(top), None);
+        // A declaration that cannot be read says so, and a file that is no TOML as before
+        let why = table_text(DECLARATION, &format!("what = 1\n{UNITS}"), "unit").unwrap_err();
+        assert!(
+            why.starts_with(".config/rotproof.toml cannot be read as the declaration, so the units it declares cannot be: "),
+            "{why}"
+        );
+    }
+
+    #[test]
+    fn the_units_of_the_parts_are_hashed_on_what_they_say_and_on_the_part_they_are_of() {
+        let parts = |source: &str| table_text(DECLARATION, source, "part.unit").unwrap();
+        let python = "[[part]]\nroot = \".\"\nstack = \"python\"\nui_design = \"none\"\n\n\
+                      [[part.unit]]\nname = \"core\"\npath = \"core\"\n\n";
+        let web = "[[part]]\nroot = \"web\"\nstack = \"typescript\"\nui_design = \"none\"\n\n\
+                   [[part.unit]]\nname = \"web\"\npath = \"web/src\"\nroot = \"web\"\n\n";
+        let top = "areas = [\"a\"]\n\n";
+        let declared = format!("{top}{python}{web}");
+        assert_eq!(
+            parts(&declared).as_deref(),
+            Some(
+                "[[part.unit]]\nname = \"core\"\npart = \"\"\npath = \"core\"\nroot = \"core\"\nshared = false\n\
+                 entry = []\nabsent = []\n\
+                 [[part.unit]]\nname = \"web\"\npart = \"web\"\npath = \"web/src\"\nroot = \"web\"\nshared = false\n\
+                 entry = []\nabsent = []"
+            )
+        );
+        // The parts in the other order are the same units; a unit declared in another part is another
+        assert_eq!(parts(&format!("{top}{web}{python}")), parts(&declared));
+        let moved = format!(
+            "{top}{}{}",
+            python.replace("\n[[part.unit]]\nname = \"core\"\npath = \"core\"\n", ""),
+            web.replace(
+                "root = \"web\"\n\n",
+                "root = \"web\"\n\n[[part.unit]]\nname = \"core\"\npath = \"core\"\n\n"
+            ),
+        );
+        assert_ne!(parts(&moved), parts(&declared), "{moved}");
+        // The key of the units of a project of one stack names none in a project of parts
+        assert_eq!(table_text(DECLARATION, &declared, "unit").unwrap(), None);
     }
 
     #[test]

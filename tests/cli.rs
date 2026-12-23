@@ -9813,13 +9813,31 @@ fn init_drafts_the_document_of_the_units_once_and_the_check_passes_with_it() {
     );
     assert_eq!(fs::read_to_string(&doc).unwrap(), text);
 
-    // It pins the units: one that changes fails the check, naming the command that pins the document again
+    // It pins what the declaration says of the units: a field written with the value it has when it is left out, a
+    // unit moved to another place in the file and a list written in another order are no change
     let before = fs::read_to_string(r.join(".config/rotproof.toml")).unwrap();
+    let billing = "[[unit]]\nname = \"billing\"\npath = \"modules/billing\"\n\n";
+    assert!(before.contains(billing), "{before}");
+    let same = before
+        .replace(billing, "")
+        .replace("[dependencies]", &format!("{billing}[dependencies]"))
+        .replace(
+            "path = \"modules/billing\"",
+            "path = \"modules/billing\"\nabsent = []",
+        )
+        .replace(
+            "[\"domain\", \"application\", \"protocol\"]",
+            "[\"protocol\", \"domain\", \"application\"]",
+        );
+    declare(r, &same);
+    let out = run(&["--root", &arg, "check"]);
+    assert!(out.status.success(), "{}", stdout(&out));
+    // One that changes fails the check, naming the command that pins the document again
     declare(
         r,
         &before.replace(
             "path = \"modules/billing\"",
-            "path = \"modules/billing\"\nabsent = []",
+            "path = \"modules/billing\"\nshared = true",
         ),
     );
     let out = run(&["--root", &arg, "check"]);
@@ -15000,11 +15018,23 @@ fn init_drafts_the_document_of_the_units_of_a_project_with_parts_once_and_it_fol
     );
     let (code, said) = checked(&root);
     assert_eq!(code, Some(0), "a comment is no change: {said}");
+    // Nor is a root written as the path it defaults to, or a list written in another order
     plant(
         &root,
         &[(
             ".config/rotproof.toml",
-            &declared.replace("name = \"app\"\n", "name = \"app\"\nroot = \"api/app\"\n"),
+            &declared
+                .replace("name = \"app\"\n", "name = \"app\"\nroot = \"api/app\"\n")
+                .replace("[\"domain\", \"protocol\"]", "[\"protocol\", \"domain\"]"),
+        )],
+    );
+    let (code, said) = checked(&root);
+    assert_eq!(code, Some(0), "the same units: {said}");
+    plant(
+        &root,
+        &[(
+            ".config/rotproof.toml",
+            &declared.replace("name = \"app\"\n", "name = \"app\"\nroot = \"api\"\n"),
         )],
     );
     let (code, said) = checked(&root);

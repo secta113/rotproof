@@ -62,7 +62,8 @@ The body is free, except that a deprecated document opens with `# Resolution`: w
 
   A key is a file, in any language (`src/api/routes.py`); a definition in a Python, TypeScript, JavaScript or Rust file,
   written `<file>::<Name>.<Name>` in all of them (`::create_user`, a method `::Router.add`, `cli.rs::Command.Before`);
-  a table of a `.toml` file (`.config/rotproof.toml::unit`: every `[[unit]]` in it, and not its `areas` or `files`);
+  a table of a `.toml` file (`.config/rotproof.toml::unit`: the units it declares, in whatever order they and their
+  lists are written, and not its `areas` or `files`);
   or a directory, for every file under it that Rotproof reads as code (`.py`, `.rs`, `.ts`, `.tsx`, `.js` and the other
   TypeScript and JavaScript extensions), whatever the stack (`src/api/`); a directory with none fails, as its hash
   would never change (follow its files one by one: `migrations/001.sql`). Every definition counts, exported or not: in

@@ -56,10 +56,7 @@ pub fn hash_now(
             let Some(source) = file_text(&file)? else {
                 return Ok(None);
             };
-            let table = table_text(&source, &name).map_err(|why| {
-                format!("{file} cannot be parsed as TOML, so its tables cannot be read: {why}")
-            })?;
-            Ok(table.map(|text| content_hash(&text)))
+            Ok(table_text(&file, &source, &name)?.map(|text| content_hash(&text)))
         }
         Followed::Directory(dir) => {
             if !is_dir(tree, &dir) {

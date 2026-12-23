@@ -2,7 +2,7 @@
 
 [English](https://github.com/secta113/rotproof/blob/main/README.md) | 日本語
 
-<!-- Translated from README.md at 002695fd. `cargo xtask ci` fails when README.md is another text: bring this file to
+<!-- Translated from README.md at ecf84824. `cargo xtask ci` fails when README.md is another text: bring this file to
 it, then write the hash the failure names here. -->
 
 Rotproof は、LLM と人がコードを変えていくあいだにプロジェクトの構造がずれて腐っていくのを防ぎます。言語のランタイムを
@@ -454,8 +454,9 @@ unit を追う文書がまだ無いプロジェクトで `rotproof init` を実�
 unit と、コードにあるとおりの unit 間の import を Mermaid の図にし、各 unit の節には責務を書く欄が残して
 あります。ファイルが既にその版に上がっていても下書きするので、新しいプロジェクトでは `rotproof create` の後の
 最初の `rotproof init` で下書きが現れます。この文書は `.config/rotproof.toml::unit` を追うので、unit を足す、
-消す、変えると、文書を宣言に照らして読み直し、固定し直すまで `rotproof check` が失敗します。すべての規則と、
-スタックごとの unit の import の仕方は、[Units](https://github.com/secta113/rotproof/blob/main/SPECIFICATION.md#units) にあります。
+消す、変えると、文書を宣言に照らして読み直し、固定し直すまで `rotproof check` が失敗します。
+書く順を入れ替えただけなら失敗しません。すべての規則と、スタックごとの unit の import の仕方は、
+[Units](https://github.com/secta113/rotproof/blob/main/SPECIFICATION.md#units) にあります。
 
 ## part
 

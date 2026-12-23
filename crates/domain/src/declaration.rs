@@ -6,7 +6,7 @@
 //! - **A declaration is read in two steps.** [`Declaration`] is what the file says; [`Declared`] is the declaration
 //!   together with the layout it names, which fails with every reason the two do not fit.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
 
@@ -17,6 +17,7 @@ use crate::layers::{
 };
 use crate::markers::TodoLink;
 use crate::paths::{inside, miswritten, within};
+use crate::text::quoted;
 use crate::units::{self, Unit, shown, written};
 
 /// Where a project declares its structure, from the root
@@ -266,6 +267,108 @@ impl Entries {
             Entries::One(path) => vec![path.clone()],
             Entries::Many(paths) => paths.clone(),
         }
+    }
+}
+
+/// What a knowledge document that follows the units is hashed on (`follows.rs`): the `[[unit]]` tables of the
+/// declaration, or the `[[part.unit]]` tables of every part (`in_parts`), as what they say and not as they are written.
+/// Each unit is a block of lines, `key = value`, of every field it has, the blocks in the order of the names of the
+/// units: a path as it is compared (`.` and a `/` at its end as `units::written` reads them), the root a unit leaves
+/// out as the path it defaults to, and the strings of `absent`, `entry` and each list of `allowed` as sets, in order.
+/// A unit of a part says which part it is of, by its root, so that one moved to another part is another unit. `None`
+/// when there is no unit there.
+pub fn units_followed(declaration: &Declaration, in_parts: bool) -> Option<String> {
+    let mut blocks: Vec<(&str, String)> = if in_parts {
+        declaration
+            .parts
+            .iter()
+            .flat_map(|part| {
+                part.units
+                    .iter()
+                    .map(|unit| followed_unit(unit, Some(&part.root)))
+            })
+            .collect()
+    } else {
+        declaration
+            .units
+            .iter()
+            .map(|unit| followed_unit(unit, None))
+            .collect()
+    };
+    if blocks.is_empty() {
+        return None;
+    }
+    blocks.sort();
+    let blocks: Vec<String> = blocks.into_iter().map(|(_, block)| block).collect();
+    Some(blocks.join("\n"))
+}
+
+/// One unit as [`units_followed`] writes it, with its name, which the blocks are ordered by; `part` is the root of
+/// the part it is of, as written.
+fn followed_unit<'a>(unit: &'a UnitDeclaration, part: Option<&str>) -> (&'a str, String) {
+    // Every field, named, so that a field added to a unit does not compile until it is said here how it is followed
+    let UnitDeclaration {
+        name,
+        path,
+        shared,
+        entry,
+        root,
+        absent,
+        allowed,
+    } = unit;
+    let path = written(path);
+    let root = root.as_deref().map_or(path.clone(), written);
+    let mut lines = vec![
+        if part.is_some() {
+            "[[part.unit]]"
+        } else {
+            "[[unit]]"
+        }
+        .to_string(),
+        format!("name = {}", quoted(name)),
+    ];
+    if let Some(part) = part {
+        lines.push(format!("part = {}", quoted(&written(part))));
+    }
+    lines.push(format!("path = {}", quoted(&path)));
+    lines.push(format!("root = {}", quoted(&root)));
+    lines.push(format!("shared = {shared}"));
+    // A path written as a string is not the array of it: the declaration refuses it, naming the array
+    let entry = match entry {
+        Entries::One(path) => quoted(path),
+        Entries::Many(paths) => as_set(paths),
+    };
+    lines.push(format!("entry = {entry}"));
+    lines.push(format!("absent = {}", as_set(absent)));
+    for (key, value) in allowed {
+        lines.push(format!(
+            "allowed.{} = {}",
+            quoted(key),
+            followed_allowed(value)
+        ));
+    }
+    (name, lines.join("\n"))
+}
+
+/// The strings of `list` in order, each once, as an array on a line.
+fn as_set(list: &[String]) -> String {
+    let set: BTreeSet<String> = list.iter().map(|item| quoted(item)).collect();
+    format!("[{}]", set.into_iter().collect::<Vec<_>>().join(", "))
+}
+
+/// A value of `allowed` as [`units_followed`] writes it: a list of names as a set, and the shapes the declaration
+/// refuses each in a form of its own, so that one is never the same as a list.
+fn followed_allowed(value: &Allowed) -> String {
+    match value {
+        Allowed::Names(names) => as_set(names),
+        Allowed::Table(table) => {
+            let fields: Vec<String> = table
+                .iter()
+                .map(|(key, value)| format!("{} = {}", quoted(key), followed_allowed(value)))
+                .collect();
+            format!("{{{}}}", fields.join(", "))
+        }
+        Allowed::Other(value) => format!("({value})"),
     }
 }
 

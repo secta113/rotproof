@@ -449,8 +449,8 @@ diagram of the units and the imports between them as the code has them, and a se
 responsibility is left to write. It does so whether or not the files are up to the version already, so in a new
 project the draft comes with the first `rotproof init` after `rotproof create`. The document follows
 `.config/rotproof.toml::unit`, so `rotproof check` fails when a unit is added, removed or changed until the document
-is read against the declaration and pinned again. Every rule, and how each stack imports a unit, is
-in [Units](https://github.com/secta113/rotproof/blob/main/SPECIFICATION.md#units).
+is read against the declaration and pinned again; units written in another order are no change. Every rule, and how
+each stack imports a unit, is in [Units](https://github.com/secta113/rotproof/blob/main/SPECIFICATION.md#units).
 
 ## Parts
 

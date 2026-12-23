@@ -17,8 +17,7 @@ use protocol::outbound::{Parsers, Tree, Writer};
 /// tagged with the first of the declared areas and pinned at the declaration's units as they are now; its edges are the
 /// imports the direction check reads between the units. The index of `docs/knowledge/` is written again with it, so
 /// that `rotproof check` passes right after. Nothing for a project that declares no unit, or whose declaration cannot
-/// be read (the other checks say why); with no area to tag it with, or with units that cannot be followed, nothing is
-/// written and `not_drafted` says why.
+/// be read (the other checks say why); with no area to tag it with, nothing is written and `not_drafted` says why.
 pub fn draft(
     tree: &dyn Tree,
     parsers: &dyn Parsers,
@@ -63,17 +62,11 @@ pub fn draft(
         ));
         return Ok(());
     };
+    // The key names the units the declaration declares, however their tables are written, and there are some
     let Some(hash) = hash_now(tree, parsers, key)? else {
-        let table = if declared.is_parted() {
-            "[[part.unit]]"
-        } else {
-            "[[unit]]"
-        };
-        upgraded.not_drafted = Some(format!(
-            "{FILE} is not drafted: {DECLARATION} has no `{table}` table for a document to follow: write the units as \
-             tables"
+        return Err(format!(
+            "{DECLARATION} declares units, and {key} names none of them"
         ));
-        return Ok(());
     };
     let mut links = Vec::new();
     for (_, found) in per_view(tree, &declared, |tree, view| {
@@ -311,7 +304,7 @@ mod tests {
     }
 
     #[test]
-    fn units_written_inline_cannot_be_followed_and_that_is_said() {
+    fn units_written_inline_are_the_units_the_key_follows_and_are_drafted() {
         let tree = units_project("[\"design\"]");
         tree.write(
             DECLARATION,
@@ -323,13 +316,13 @@ mod tests {
         )
         .unwrap();
         let upgraded = upgrade_and_draft(&tree);
-        assert_eq!(upgraded.drafted, None);
-        assert_eq!(tree.text(FILE), None);
+        assert_eq!(upgraded.drafted.as_deref(), Some(FILE));
+        assert_eq!(upgraded.not_drafted, None);
+        let hash = hash_now(&tree, &Readers, KEY).unwrap().unwrap();
         assert!(
-            upgraded
-                .not_drafted
+            tree.text(FILE)
                 .unwrap()
-                .contains("no `[[unit]]` table"),
+                .contains(&format!("  {KEY}: \"{hash}\"\n"))
         );
     }
 
