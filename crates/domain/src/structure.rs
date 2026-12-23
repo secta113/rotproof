@@ -309,6 +309,13 @@ fn kept_out_paths<'a>(declared: &'a Declared, seen: &Seen) -> (Vec<String>, Vec<
         .map(|path| (UNCHECKED, path))
         .chain(declared.moving().map(|path| (MOVING, path)));
     for (field, path) in listed {
+        // Every unit the path holds is named, as no one of them is the path's more than the others
+        let held: Vec<String> = declared
+            .units
+            .iter()
+            .filter(|unit| unit.declared && within(&unit.path, path))
+            .map(|unit| format!("{} ({}/)", unit.name, unit.path))
+            .collect();
         if let Some(why) = miswritten(path) {
             // `./scripts` would never equal the paths Rotproof compares it with, and would switch nothing off silently
             if declared.lists {
@@ -317,16 +324,15 @@ fn kept_out_paths<'a>(declared: &'a Declared, seen: &Seen) -> (Vec<String>, Vec<
                     why.advice("scripts or src/generated")
                 ));
             }
-        } else if let Some(unit) = declared
-            .units
-            .iter()
-            .find(|unit| unit.declared && within(&unit.path, path))
-        {
+        } else if let Some((last, rest)) = held.split_last() {
             // What sits in a unit's path outside its layers is the code `unchecked` and `moving` are for; the unit
             // itself is not
+            let units = match rest {
+                [] => format!("the unit {last}"),
+                _ => format!("the units {} and {last}", rest.join(", ")),
+            };
             found.push(format!(
-                "{field} lists {path}, which holds the unit {} ({}/): a unit cannot be switched off",
-                unit.name, unit.path
+                "{field} lists {path}, which holds {units}: a unit cannot be switched off"
             ));
         } else if let Some(place) = declared.overlapped(path) {
             found.push(format!(
@@ -1291,12 +1297,12 @@ mod tests {
                 "code outside the layers of unit billing: modules/billing/helpers.py (move it into a layer, or list it in moving in .config/rotproof.toml while it goes there, or ask the person whether to list it in unchecked)",
             ]
         );
-        // A path above a unit holds it too
+        // A path above a unit holds it too, and every unit it holds is named, not the first one declared
         let found = judge(&listed("modules"), &files);
-        assert!(
-            found[0].starts_with(
-                "unchecked lists modules, which holds the unit billing (modules/billing/)"
-            ),
+        assert_eq!(
+            found[0],
+            "unchecked lists modules, which holds the units billing (modules/billing/) and app (modules/app/): a unit \
+             cannot be switched off",
             "{found:#?}"
         );
     }

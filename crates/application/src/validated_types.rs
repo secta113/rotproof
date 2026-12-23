@@ -96,13 +96,9 @@ pub fn problems(
     let targets: Targets = names(&files)
         .into_iter()
         .filter_map(|(file, dotted)| {
-            let unit = read
-                .iter()
-                .find(|(path, ..)| *path == file)
-                .map_or("", |(_, _, place, _)| place.unit.name.as_str());
             let (module, name) = dotted.rsplit_once('.')?;
             let parts: Vec<String> = module.split('.').map(String::from).collect();
-            let at = resolver.of(&lookup.find(&file, unit, &parts, false).path);
+            let at = resolver.of(&lookup.find(&file, &parts, false).path);
             let landed = [format!("{at}.py"), join(&at, "__init__.py")]
                 .into_iter()
                 .find(|path| is_file(tree, path))?;
@@ -130,10 +126,12 @@ pub fn problems(
 
 /// The kinds `validated_types` names in the project of `declared` (a part, or the project) whose package the code of
 /// `protocol.inbound` is not allowed to import, each with the package as the inner layers compare its name: the module
-/// of the kind found as the direction check finds a module, in no directory of the project, and mapped to its
-/// distribution as the dependencies check maps an import (`imports` under `[dependencies]`). A kind of the project's
-/// own code, or of the standard library, is of no package. Each package once, with the first kind of it. Nothing for a
-/// project that is not Python, that names no kind, or that has no `protocol.inbound`.
+/// of the kind found as the direction check finds a module, from a place of `protocol.inbound` that does not allow the
+/// package, in no directory of the project, and mapped to its distribution as the dependencies check maps an import
+/// (`imports` under `[dependencies]`). Each place is asked, not one for all: a unit finds its own package by its name,
+/// which is a package to another unit. A kind of the project's own code, or of the standard library, is of no package.
+/// Each package once, with the first kind of it. Nothing for a project that is not Python, that names no kind, or that
+/// has no `protocol.inbound`.
 pub fn unallowed(
     tree: &dyn Tree,
     parsers: &dyn Parsers,
@@ -148,31 +146,30 @@ pub fn unallowed(
         .iter()
         .filter(|p| !declared.is_absent(p) && is_judged(p))
         .collect();
-    let Some(first) = inbound.first() else {
-        return Ok(Vec::new());
-    };
-    if layout.language != Language::Python || kinds.is_empty() {
+    if inbound.is_empty() || layout.language != Language::Python || kinds.is_empty() {
         return Ok(Vec::new());
     }
     let lookup = Lookup::read(tree, parsers, declared, layout)?;
-    // Found from the level, as a file of it imports the kind
-    let from = join(&first.path, "__init__.py");
     let mut found: Vec<(String, String)> = Vec::new();
     for kind in kinds {
         let Some((module, _)) = kind.rsplit_once('.') else {
             continue;
         };
         let parts: Vec<String> = module.split('.').map(String::from).collect();
-        if is_standard_library(&parts[0])
-            || lookup.find(&from, &first.unit.name, &parts, false).by != By::Nowhere
-        {
+        if is_standard_library(&parts[0]) {
             continue;
         }
         let package = distribution_of(&parts, &declared.declaration.dependencies.imports).0;
+        // Found from each place, as a file of it imports the kind: what one unit finds in the project (its own package,
+        // by its name) may be a package to another
         let denied = inbound.iter().any(|place| {
-            !declared
-                .allowed
-                .allows(&place.unit.name, &place.name, &package)
+            lookup
+                .find(&join(&place.path, "__init__.py"), &parts, false)
+                .by
+                == By::Nowhere
+                && !declared
+                    .allowed
+                    .allows(&place.unit.name, &place.name, &package)
         });
         if denied && !found.iter().any(|(_, listed)| *listed == package) {
             found.push((kind.clone(), package));
@@ -354,6 +351,43 @@ class Search(Protocol):
         // No kind named: nothing to allow
         let (said, added, _) = allowed("", &files);
         assert!(said.is_empty() && added.is_empty());
+    }
+
+    #[test]
+    fn a_kind_is_found_from_the_protocol_inbound_of_every_unit_whatever_order_declares_them() {
+        // `kit` is billing's own package, which billing finds by its name and shop does not: a package to shop
+        let unit = |name: &str| {
+            format!(
+                "[[unit]]\nname = \"{name}\"\npath = \"packages/{name}/src/{name}\"\nroot = \"packages/{name}\"\n"
+            )
+        };
+        let files = [
+            (
+                "packages/billing/pyproject.toml",
+                "[project]\nname = \"kit\"\n",
+            ),
+            (
+                "packages/shop/pyproject.toml",
+                "[project]\nname = \"shop\"\n",
+            ),
+            (
+                "packages/billing/src/billing/protocol/inbound/__init__.py",
+                "",
+            ),
+            ("packages/shop/src/shop/protocol/inbound/__init__.py", ""),
+        ];
+        for (first, second) in [("billing", "shop"), ("shop", "billing")] {
+            let more = format!(
+                "validated_types = [\"kit.types.Validated\"]\n\n{}\n{}",
+                unit(first),
+                unit(second)
+            );
+            let (said, _, _) = allowed(&more, &files);
+            assert!(
+                said.len() == 1 && said[0].contains("of the package kit"),
+                "{first} first: {said:?}"
+            );
+        }
     }
 
     #[test]

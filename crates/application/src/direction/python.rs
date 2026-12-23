@@ -84,9 +84,20 @@ pub(super) fn python<'a>(
         }
         for (index, (line, module)) in read.imports.into_iter().enumerate() {
             let relative = read.forms.get(index).is_some_and(|form| form.relative);
-            let found = lookup.find(&path, &from.unit.name, &module, relative);
-            let at = resolver.of(&found.path);
+            let found = lookup.find(&path, &module, relative);
             let dotted = module.join(".");
+            // A file this check reads is always of a unit, so it never finds the package units share as code of no
+            // unit. Should a declaration give one none, its import by that name lands in no layer, and says so
+            if found.by == By::Shared {
+                let name = lookup.shared_name(&path).unwrap_or_default();
+                direction.problems.push(format!(
+                    "{path}:{line}: imports {dotted} by {name}, the name of the package that units share, and lands \
+                     in no layer, so its layer cannot be judged: import a module of a layer, through the name of its \
+                     unit or by the layer's name from the root of the project"
+                ));
+                continue;
+            }
+            let at = resolver.of(&found.path);
             // Before the place it lands in, whatever that is: no part imports another, and `unchecked` and `moving`,
             // which leave out what a part checks, leave no import of another part out
             if let Some((other, landed)) = beside_module(declared, &imported, &module, &at) {
@@ -122,9 +133,7 @@ pub(super) fn python<'a>(
                 ));
             }
             let Some(to) = landing_of(&at, places, units) else {
-                if let Some(name) = lookup
-                    .own_name(&from.unit.name)
-                    .filter(|_| found.by == By::Own)
+                if let Some(name) = lookup.own_name(&path).filter(|_| found.by == By::Own)
                     && listed_in(declared, &lands).is_none()
                 {
                     direction.problems.push(format!(
@@ -156,15 +165,7 @@ pub(super) fn python<'a>(
             // A `protocol.inbound` importing its own unit's `domain` is judged by the names it takes, not by the table
             let named = landings.named(from, to, |place| {
                 let form = read.forms.get(index)?;
-                named_in(
-                    tree,
-                    &resolver,
-                    &lookup,
-                    &path,
-                    &from.unit.name,
-                    place,
-                    form,
-                )
+                named_in(tree, &resolver, &lookup, &path, place, form)
             })?;
             if let Some((taken, defined)) = named {
                 direction.forbidden.extend(vocabulary::judged(
@@ -252,16 +253,14 @@ fn read_moving<'a>(
         let Some(source) = read_code(tree, &path, "imports", &mut Vec::new())? else {
             continue;
         };
-        // The unit whose root holds the file, whose own package's name it may write
-        let unit = declared
-            .units
-            .iter()
-            .filter(|unit| within(&path, &unit.root))
-            .max_by_key(|unit| unit.root.len())
-            .map_or("", |unit| unit.name.as_str());
         let read = parsers.python(&source, declared.in_project(&path));
         for ((_, module), form) in read.imports.iter().zip(&read.forms) {
-            let at = resolver.of(&lookup.find(&path, unit, module, form.relative).path);
+            let found = lookup.find(&path, module, form.relative);
+            // The package units share, of no unit, lands nowhere: it says nothing of where the file would go
+            if found.by == By::Shared {
+                continue;
+            }
+            let at = resolver.of(&found.path);
             moving.imports(
                 &path,
                 python_files(&at),
@@ -364,11 +363,10 @@ fn named_in(
     resolver: &Resolver,
     lookup: &Lookup,
     file: &str,
-    unit: &str,
     to: &Place,
     form: &Form,
 ) -> Option<(String, Vec<String>)> {
-    let target = lookup.find(file, unit, &form.module, form.relative).path;
+    let target = lookup.find(file, &form.module, form.relative).path;
     if target.is_empty() {
         return None;
     }
@@ -498,6 +496,42 @@ mod tests {
         let mut forbidden: Vec<String> = found.forbidden.into_iter().map(|f| f.detail).collect();
         forbidden.sort();
         (forbidden, found.problems)
+    }
+
+    #[test]
+    fn a_file_of_a_layer_the_declaration_gave_no_unit_would_say_its_import_of_the_shared_package_lands_in_no_layer()
+     {
+        // Planted: the paths of the units hold their layers, so no declaration gives a file of a layer no unit. Moving
+        // the units away once the places are made leaves the layers of billing of no unit, under the manifest both
+        // units share
+        let units = [
+            unit("billing", "src/billing", "root = \".\"\n"),
+            unit("shop", "src/shop", "root = \".\"\n"),
+        ];
+        let mut declared = Declared::new(parse_declaration(&declaration(&units)).unwrap())
+            .unwrap_or_else(|e| panic!("{e:#?}"));
+        for unit in &mut declared.units {
+            unit.path = format!("elsewhere/{}", unit.name);
+        }
+        let tree = Fake::new(&[
+            ("pyproject.toml", "[project]\nname = \"kit\"\n"),
+            ("src/billing/domain/__init__.py", ""),
+            ("src/billing/domain/money.py", ""),
+            ("src/billing/application/__init__.py", ""),
+            (
+                "src/billing/application/pay.py",
+                "from kit.domain import money\n",
+            ),
+        ]);
+        let found = read(&tree, &Readers, &declared).unwrap();
+        assert_eq!(
+            found.problems,
+            [
+                "src/billing/application/pay.py:1: imports kit.domain.money by kit, the name of the package that \
+                 units share, and lands in no layer, so its layer cannot be judged: import a module of a layer, \
+                 through the name of its unit or by the layer's name from the root of the project"
+            ]
+        );
     }
 
     /// A modular monolith: the units sit side by side at the root, where the program starts.

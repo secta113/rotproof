@@ -20,7 +20,8 @@ use domain::declaration::Declared;
 pub use domain::dependencies::Use;
 use domain::dependencies::{Kind, Listing, Problem, judge_with_moving};
 use domain::layers::{Language, Layout, table};
-use domain::paths::{join, within};
+use domain::owners::manifest_dir_of;
+use domain::paths::join;
 use domain::units::Unit;
 use protocol::outbound::{Parsers, Tree};
 
@@ -150,9 +151,8 @@ pub fn packages(
 }
 
 /// Every import of a package, as the check reads one, in each of the code files `files` that are moving into the
-/// layers (`moving` in the declaration): the packages they need as the code of a layer would, by the unit whose
-/// directory holds each file. They are compared with no manifest, as the code of no layer is. Python and TypeScript
-/// only.
+/// layers (`moving` in the declaration): the packages they need as the code of a layer would, from the manifest each
+/// file is under. They are compared with no manifest, as the code of no layer is. Python and TypeScript only.
 pub fn packages_of(
     tree: &dyn Tree,
     parsers: &dyn Parsers,
@@ -269,23 +269,14 @@ fn normalized(language: Language, name: &str) -> String {
     }
 }
 
-/// The unit that holds the file at `path`, which is moving: the declared unit whose `path` holds it, the closest first,
-/// else the one whose `root` does, else the first unit, which reads its imports; and whether its manifest is the
-/// file's: so for the unit that holds it and for the implicit unit of a project that declares none, whose `path` holds
-/// no file and whose manifest is the project's. In a project that declares units, a file no unit holds is still read,
-/// as the first unit's, for the packages it imports, and counts for no manifest: crediting one it does not sit under
-/// could hide a dependency that is unused there.
-fn holder<'a>(units: &'a [Unit], path: &str) -> Option<(&'a Unit, bool)> {
-    let closest = |place: fn(&Unit) -> &str| {
-        units
-            .iter()
-            .filter(|unit| within(path, place(unit)))
-            .max_by_key(|unit| place(unit).len())
-    };
-    closest(|unit| &unit.path)
-        .or_else(|| closest(|unit| &unit.root))
-        .map(|unit| (unit, true))
-        .or_else(|| units.first().map(|unit| (unit, !unit.declared)))
+/// The manifest the file at `path`, which is moving, counts for: the directory of the one it is under
+/// ([`manifest_dir_of`]), and its path. A file under no unit's manifest is still read for the packages it imports, and
+/// counts for none (`None`, and an empty path): crediting a manifest it does not sit under could hide a dependency that
+/// is unused there.
+fn counted_for<'a>(layout: &Layout, units: &'a [Unit], path: &str) -> (Option<&'a str>, String) {
+    let directory = manifest_dir_of(units, path);
+    let manifest = directory.map_or_else(String::new, |dir| join(dir, &layout.manifest));
+    (directory, manifest)
 }
 
 /// The manifest at `path`, read: `None` when there is none, which is no finding (a unit with no manifest is not
@@ -361,8 +352,8 @@ fn read_listings(
     Ok(listings)
 }
 
-/// What a reading asked for only the files that are moving gives: the imports of a package in them, each by the
-/// manifest of the unit that holds the file. The code of the layers is no part of what was asked for.
+/// What a reading asked for only the files that are moving gives: the imports of a package in them. The code of the
+/// layers is no part of what was asked for.
 fn only_moving(moved: Vec<(String, Use)>) -> ManifestsRead {
     ManifestsRead {
         moving: moved
@@ -374,8 +365,8 @@ fn only_moving(moved: Vec<(String, Use)>) -> ManifestsRead {
     }
 }
 
-/// The imports of the files that are moving, by the manifest of the unit that holds each: where a runtime dependency is
-/// used by them, which count for that and nothing else.
+/// The imports of the files that are moving, by the manifest each counts for ([`counted_for`]): where a runtime
+/// dependency is used by them, which count for that and nothing else.
 fn by_manifest(moved: Vec<(String, Use)>) -> BTreeMap<String, Vec<Use>> {
     let mut by_manifest: BTreeMap<String, Vec<Use>> = BTreeMap::new();
     for (manifest, used) in moved {

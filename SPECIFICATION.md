@@ -275,7 +275,8 @@ that has a declaration:
   `setAttribute("srcdoc", x)` and `execCommand("insertHTML", false, x)` put a string into the page as HTML and fail,
   whether or not either is written; and, to a Python project, that a port of `protocol.inbound` takes only types of a
   kind `validated_types` names, so every other type of data a port takes fails, with the ways out, whether or not a
-  port is there. To a project whose tree holds a link,
+  port is there; and, to a project that declares units, that a unit whose `path` is inside the `root` of another,
+  deeper than its own, cannot be read, whether or not one sits so. To a project whose tree holds a link,
   where the files are read, it says that a command that would write through a link out of the root stops before it
   writes anything, where it wrote what the link leads to, and that `rotproof check` fails such a link; a project that
   has one on a place the upgrade writes is stopped by it before anything is said. A declaration that names the field
@@ -584,7 +585,8 @@ project declares any of them is a person's decision, which an agent never makes 
 `moving` lists the paths of the project's own code that is not in a layer yet, in a project that adopts Rotproof in the
 middle of a refactoring. It is no `unchecked`: `unchecked` is for code that is never moved (generated or vendored
 files), and `moving` for code that is to go into the layers. It is written as `unchecked` is, from the root with `/`,
-and judged as it is: a path that holds or sits in a layer, that holds a unit, or that does not exist fails (but a path
+and judged as it is: a path that holds or sits in a layer, that holds a unit (the finding names every unit it holds),
+or that does not exist fails (but a path
 of `unchecked` that the project's own `.gitignore` files leave out, which is code a build generates: it is listed
 before the build, as on a fresh checkout, and passes there and after the build alike; `moving` has no such way, as it
 lists code of the project that is there), and the code
@@ -641,8 +643,10 @@ package (`pydantic.BaseModel`) is the person's decision that `protocol.inbound` 
 .config/rotproof.toml: allowed for protocol.inbound: pydantic`); until it does, `rotproof check` names the kind under
 the heading of the rule on what a port takes. The package is the module of the kind found in no directory of the
 project, as the direction check finds a module, mapped to its distribution by `imports`; a kind of the project's own
-code, or of the standard library, needs none. It is written, never allowed unseen, and never taken out: a package no
-file of `protocol.inbound` imports any longer fails as any name of `allowed` no file imports.
+code, or of the standard library, needs none. It is looked up from each `protocol.inbound`, as a file of it imports
+the kind, and is needed where that one does not find it in the project and is not allowed it: a unit finds its own
+package by its name, which is a package to another unit. It is written, never allowed unseen, and never taken out: a
+package no file of `protocol.inbound` imports any longer fails as any name of `allowed` no file imports.
 
 What the layers are is written once, in `layers/table.toml`, on the onion architecture:
 
@@ -1316,14 +1320,21 @@ absent = ["domain"]                    # optional: the layers or levels this uni
 
 `rotproof init` writes a commented example at the end of the declaration, after `files` and `declined`, so that a
 project that takes it out of the comment leaves them above the tables. The `[[unit]]` tables come last in the file for
-that reason: a key written after one belongs to it. Once the project declares units, `absent` at the top is no unit's
+that reason: a key written after one belongs to it. The order of the tables orders what is said of the units (the
+rows of `rotproof sizes`, the units one finding names) and decides nothing else: which unit a file is of, which
+manifest it counts for and what a manifest `rotproof create` writes is named come from the paths and the roots alone
+(from 2.0.0-rc.5). Once the project declares units, `absent` at the top is no unit's
 and must be empty: each unit says what it lacks in its own `absent`, which names the same layers and levels, and an
 app, which holds only `composition` and `infrastructure`, lacks the rest. `unchecked` is the project's, and so is
 every other field above the tables; `stack = "none"` has no layers and so no units. A unit `rotproof create` makes is
 made as the one unit is, in the directory of its `path`. A Python or TypeScript unit also gets its manifest at its
-`root` when there is none there (from 2.0.0-rc.2): a `pyproject.toml` (`[project]` with the unit's name, `0.1.0`,
-`requires-python = ">=3.10"` and no dependencies) or a `package.json` (the unit's name, `0.1.0`, `"private": true`),
-written once for a root two units share, named for the first. The check of a locked project fails a Python unit
+`root` when there is none there (from 2.0.0-rc.2): a `pyproject.toml` (`[project]` with a name, `0.1.0`,
+`requires-python = ">=3.10"` and no dependencies) or a `package.json` (a name, `0.1.0`, `"private": true`), written
+once for a root units share. The name is the root's, whatever order the units are declared in (from 2.0.0-rc.5): the
+unit's for a root it has alone, the name of the directory for one that units share, and the project's (the part's,
+for a part) at the root of the project, in lowercase in a `package.json`, as npm takes no capital letter. At the root
+of a Python project the manifest is the project's file, which pins Rotproof, as when the project declares no unit,
+and no other is written there. The check of a locked project fails a Python unit
 without one, and the dependencies check does not compare a TypeScript unit's imports with any manifest until it has
 one, so a new unit would otherwise fail its first check, or have its imports go unchecked; a manifest that is there is
 the project's and never written over, and an upgrade, which makes no layer, writes none. A Rust unit's layers are crates, each named for its
@@ -1349,7 +1360,10 @@ declaration and the layout alone, before the tree is looked at:
 - a name that is not `[a-z][a-z0-9_]*`, or two units with the same name;
 - a `path` or `root` that is not written from the root with `/` as `unchecked` and `moving` are (`./a`, `/a`, `a/../b`, `C:/a`, a
   `\`, an empty one), and two units with the same `path`;
-- a `root` that is neither the `path` nor a directory above it;
+- a `root` that is neither the `path` nor a directory above it, and one above the `root` of another unit that holds
+  the `path` (`unit "cli" has root ".", but its path "packages/b/src/cli" is inside the root of unit "b" (packages/b),
+  the manifest its files are under: give it root = "packages/b", or move its path out of packages/b`): a file is under
+  the innermost manifest, so the unit would declare one while its files are under another (from 2.0.0-rc.5);
 - a unit inside a layer of another unit (a unit sits beside the layers of the unit around it, however deep, and nowhere
   in them), and a unit whose directory is named like a layer or like a path that is no layer (`tests`), which the
   unit around it would read as one;
@@ -2288,6 +2302,14 @@ entry can be told, is one.
   unit's directory with that name taken off, as the package installed, or a program started above a part (`uvicorn
   api.main:app` at the root of the repository), finds it: in the part `api`, whose package `rotproof create` names for
   its directory, `api.infrastructure.outbound.db` is the part's `infrastructure/outbound/db`, and lands in that layer.
+  The unit is the one the declaration says the importing file is of, whichever check reads the file: the unit that
+  declares it its entry, else the innermost whose `path` holds it, else the one unit whose manifest it is under (a
+  test in the `tests/` of a unit's `root`). A file outside every unit's `path`, under a manifest several units share,
+  is of none of them, whatever order the units are declared in, and an import from it by the name of that manifest's
+  package is code of the package, of no unit: it lands in no layer, needs no package, and leaves every layer open to
+  a file in `moving`. Only a file whose imports no check judges is of none (a test in `tests/` at the root, code in
+  `moving`); a file a check judges is always of a unit, and one that came to be of none would fail as one whose
+  import by that name lands in no layer.
   One that lands in no layer fails as `api/domain/a.py:1: imports api.nothing.x by api, the name of its own package,
   and lands in no layer, so its layer cannot be judged: import a module of a layer, through the name of the package or
   by the layer's name from the root of the project`, which no approval covers: the dependencies check takes the package's own name for
@@ -2323,8 +2345,9 @@ entry can be told, is one.
 - **The manifests list the dependencies the code imports, both ways** (Python): the manifest of a package says in the
   tree what its code depends on, and is compared with it as a layer is with the table, from the tree and the declaration
   alone. The manifest is the `pyproject.toml` at the root of each unit, and at the root of the project when it declares
-  none; the code is what the direction check reads (the layers, the entry file, a unit's `__init__.py`) and the tests,
-  the code files in `tests/` of the unit's directory or its root, which are no layer. A path in `unchecked` is not read,
+  none; the code is what the direction check reads (the layers, the entry file, a unit's `__init__.py`), which counts
+  for the manifest of its unit, and the tests, the code files in `tests/` of a unit's directory or its root, which are
+  no layer and count for the manifest they are under, whichever unit's directory names them. A path in `unchecked` is not read,
   and one in `moving` is read for rule 3 alone. A unit with no `pyproject.toml` at its root is not compared with one (the next rule fails it), and a `pyproject.toml` that cannot be read as
   UTF-8 or TOML fails. What is listed is read as the tools that write the file say: `[project] dependencies` and the
   keys of `[tool.poetry.dependencies]` are the runtime dependencies (each a PEP 508 string, whose distribution is cut
@@ -2338,9 +2361,11 @@ entry can be told, is one.
      when every import of it is in a test, since a runtime dependency that only tests import fails (3). A package is
      the distribution an import is of: the entry of `imports` under `[dependencies]` of the
      declaration that covers it, or else the one named like its first part, and the message says to map it when it may
-     be another. An import of another unit needs that unit's package, by the `name` its own `pyproject.toml` gives, or
-     by the name of the unit when it has none; an import of a module of the unit itself, of the standard library, or of
-     the project outside every layer needs nothing. The standard library is the union of Python 3.10 to 3.14; a module
+     be another. An import of a unit of another manifest needs that unit's package, by the `name` its `pyproject.toml`
+     gives, or by the name of the unit when it has none; an import of a module of the unit itself, of a unit of the
+     same manifest (units that share a `root` are one package, whatever order they are declared in), of that package
+     by its name from a file of none of its units, of the standard library, or of the project outside every layer
+     needs nothing. The standard library is the union of Python 3.10 to 3.14; a module
      of the project outside the layers is one the direction check finds in the project, as it looks a module up (a
      directory with no `.py` file is none);
   2. **the code of a layer uses runtime and optional dependencies only**: an import of one a group of
@@ -2351,8 +2376,8 @@ entry can be told, is one.
      counts as an import; the package of the manifest itself is no dependency of it. The imports of the code in
      `moving` count as uses of a runtime dependency (of a unit's package too), by code that is no test, so a
      dependency only moving code imports is neither unused nor imported by tests only: a project that adopts Rotproof
-     keeps its manifest while the code moves. They are counted for the manifest of the unit whose path holds the file
-     (else the one whose root does; in a project that declares no unit, the project's; a file no declared unit holds
+     keeps its manifest while the code moves. They are counted for the manifest the file is under (the one at the
+     innermost `root` of a unit that holds it, the project's when it declares no unit; a file under no unit's `root`
      counts for none) and judged by no other rule: an import of a package the
      manifest lacks (1) or lists for development only (2) is no finding of code that is moving. `unchecked` is not
      read, so a dependency only code there imports is listed in `without_import`.
@@ -2405,7 +2430,8 @@ entry can be told, is one.
   placed as the direction check places it: a relative path, one from the root, an alias of `paths` and a module under
   a `baseUrl` are files of the project and need nothing; a specifier that starts with the `name` of another unit's
   `package.json` (`@shop/kernel/domain`, wherever it lands, or if its subpath is not exported) needs that package,
-  which the importing unit's manifest lists by that name (`"@shop/kernel": "workspace:*"`); a subpath import
+  which the importing unit's manifest lists by that name (`"@shop/kernel": "workspace:*"`), and the message names the
+  unit it lands in (the package, for one that units share when the import lands in none of them); a subpath import
   (`#name`) is what the `imports` of the nearest `package.json` map it to, a file of the project or a package's
   specifier read as written there, and needs nothing where they map it to neither (the direction check fails it);
   `node:` names, a path, a scheme (`npm:`, `virtual:`) and a specifier written `@/...` or `~/...` (which the
@@ -2428,7 +2454,7 @@ entry can be told, is one.
      only tests import fails too, and says to move it to `devDependencies`. The development, peer and optional
      dependencies are never judged unused, nor is `@types/*`, which declares types and is imported by nothing. As in
      Python, the imports of the code in `moving` count as uses of a package in `dependencies`, by code that is no test,
-     for the manifest of the unit that holds the file, and are judged by no other rule; `unchecked` is not read.
+     for the manifest the file is under, and are judged by no other rule; `unchecked` is not read.
 
   `imports` of the declaration is not used: an import and a dependency are one name. Not read: a file outside `src/`
   (`vite.config.ts`), so a package only that file imports is listed in `devDependencies`, or in `without_import`.
@@ -2976,15 +3002,18 @@ sizes: domain defines 14 types and no function
   alone) says `domain holds 40 lines of code and defines no function or type`. The kind is read from the outline of each
   file, the one that `follows` reads, which it does not change.
 - **`rotproof sizes`** prints, for each unit (`unit <name>:`, and `unit outside the units:` for code in `moving` or
-  `unchecked` that no unit's root holds, each part's units under a line `part <root>:` for a project that declares
+  `unchecked` that is of no unit, each part's units under a line `part <root>:` for a project that declares
   parts), a table with the files, the lines and the share of each layer, its levels
   under it, then the entry files, `moving` and `unchecked` (a row for each field the declaration lists a path in), and
-  the total; the layers with the most lines come first. Under the table, the three files of each layer with the most
-  lines, the longest first. It writes nothing and fails nothing: it exits 2 when the declaration cannot be read or a file
-  cannot be read at all, and says so when there is nothing to measure (`stack = "none"`). That file may be one the
-  direction check reads to tell what each file imports (`pyproject.toml` and the templates in Python, `tsconfig*.json`
-  and `package.json` in TypeScript, the `Cargo.toml` of a crate in Rust), as the section below is made from it. It
-  prints text only.
+  the total; the layers with the most lines come first. A file of `moving` or `unchecked` is of the unit whose `path`
+  holds it (the innermost), else of the one unit whose `root` it is under; one outside every unit's `path`, under no
+  unit's `root` or under one that units share, is of none, whatever order the units are declared in, and so is one
+  outside the `root` of a project's only unit (in a part that declares no unit, code outside the part). Under the
+  table, the three files of each layer with the most lines, the longest first. It writes nothing and fails nothing: it
+  exits 2 when the declaration cannot be read or a file cannot be read at all, and says so when there is nothing to
+  measure (`stack = "none"`). That file may be one the direction check reads to tell what each file imports
+  (`pyproject.toml` and the templates in Python, `tsconfig*.json` and `package.json` in TypeScript, the `Cargo.toml`
+  of a crate in Rust), as the section below is made from it. It prints text only.
 - **The imports between layers** are printed by `rotproof sizes` alone, never by `rotproof check`, which reads nothing
   more for them: for each unit, after its table and before the longest files, a section that says how many of the
   files of a layer import another layer, or code in `unchecked` or in `moving`.

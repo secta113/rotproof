@@ -354,6 +354,13 @@ pub const VALIDATED_TYPES_FAIL: &str = "a port of protocol.inbound (a class with
                                         protocol.inbound in allowed. What cannot be fixed now is approved with a \
                                         reason or frozen by `rotproof baseline`";
 
+/// What crossing [`STRICTER_RC5`] asks of a project that declares units: a unit whose `path` is inside the `root` of
+/// another unit, deeper than its own, cannot be read, where it was read with the manifest it declares.
+pub const ROOT_INNERMOST: &str = "a unit whose path is inside the root of another unit, deeper than its own root, \
+                                  cannot be read now: the files of its path are under the manifest at that root \
+                                  while it declares its own, and every check stops until the declaration is fixed. \
+                                  `rotproof check` names the unit: give it that root, or move its path out of it";
+
 /// Whether an upgrade from `files` to `running` crosses the version `at`.
 pub fn crosses(at: &str, files: &str, running: &str) -> bool {
     let at = version(at);

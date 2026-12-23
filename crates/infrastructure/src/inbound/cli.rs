@@ -103,8 +103,8 @@ enum Command {
     /// A Python project's lock file is the one thing it does not write: a tool makes it, and `rotproof check` fails
     /// until one is committed.
     /// Makes, too, each entry file that a [[unit]] declares and the tree lacks, and in python and typescript the
-    /// manifest at each unit's root that is not there (a pyproject.toml or a package.json named for the unit, with no
-    /// dependencies), never over one that is.
+    /// manifest at each unit's root that is not there (a pyproject.toml or a package.json named for the unit, for the
+    /// directory of a root units share, or for the project at its root, with no dependencies), never over one that is.
     /// Rewrites the files Rotproof generates: .rotproof/AGENTS.md (the rules it keeps), .rotproof/layers.md (each rule
     /// of the layers in full, when the project has layers), .rotproof/running.md (how to
     /// upgrade Rotproof and when to run each command), .rotproof/readers.md (who reads

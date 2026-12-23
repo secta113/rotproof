@@ -1,6 +1,8 @@
 //! Where a Python module is in the project: the one lookup the direction check and the dependencies check share, so
-//! that a module the dependencies check takes for code of the project is judged by the direction check where it lands,
-//! and one the direction check finds nowhere is a package to the dependencies check.
+//! that, in a file the direction check judges, a module the dependencies check takes for code of the project is judged
+//! by the direction check where it lands, and one the direction check finds nowhere is a package to the dependencies
+//! check. A file it does not judge (a test at the root, code that is moving) may find code of the project that lands
+//! nowhere ([`By::Shared`]), as nothing judges where its imports land.
 //!
 //! Python finds a module by its first name, in the directories of its path, which are set where the program starts and
 //! which Rotproof does not read. So a module of a file is looked up, in this order:
@@ -8,9 +10,14 @@
 //! 1. **by the name Python imports a unit as**: in the directory that holds the unit (`packages/billing/src` for
 //!    `billing`);
 //! 2. **from the root of the project** (a part's root, for a part), as Python does when the program starts there;
-//! 3. **by the name of the unit's own package** (`[project] name` of its manifest, or the import name `imports` under
-//!    `[dependencies]` maps to it), where the root holds nothing of that name: from the unit's directory, with the name
-//!    taken off, as the package installed finds it;
+//! 3. **by the name of the own package of the file's unit** (`[project] name` of its manifest, or the import name
+//!    `imports` under `[dependencies]` maps to it), where the root holds nothing of that name: from the unit's
+//!    directory, with the name taken off, as the package installed finds it. The unit is the one the declaration says
+//!    the file is of (`domain::owners::owner`), whichever check reads it. A file the declaration gives no unit (outside
+//!    every unit's path, under a manifest units share) finds the name of that manifest's package as code of the
+//!    package, of no unit ([`By::Shared`]): it lands nowhere, and is no package either. Only a file whose imports no
+//!    check judges is of no unit (a test at the root, code that is moving), so nothing is left unjudged that a check
+//!    would judge;
 //! 4. **from any other directory a program may start in**, where the name is none of the standard library: each
 //!    directory above the importing file, the nearest first, which takes in the `root` of its own unit, as a program
 //!    started in `packages/billing` finds `src.billing.domain`. The directories of other units are not looked in: a
@@ -28,7 +35,7 @@
 //! dependencies check.
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
 use crate::dependencies::{listing, manifest_of};
@@ -36,6 +43,7 @@ use crate::tree::is_dir;
 use domain::declaration::Declared;
 use domain::dependencies::python::distribution_of;
 use domain::layers::Layout;
+use domain::owners::{manifest_dir_of, owner};
 use domain::paths::{file_name, join, parent};
 use domain::python_stdlib::is_standard_library;
 use domain::units::Unit;
@@ -52,6 +60,10 @@ pub(crate) enum By {
     Project,
     /// No directory of the project holds it: a package, or the standard library
     Nowhere,
+    /// The name of the package of a manifest that units share, from a file of none of them: code of that package, of no
+    /// unit, so it lands nowhere and its path is empty. Only a file no check judges the imports of is of no unit (a
+    /// test at the root, code that is moving): it needs no package, and says nothing of where it would go
+    Shared,
 }
 
 /// Where a module is: its path from the root, and how it was found.
@@ -69,6 +81,8 @@ pub(crate) struct Lookup<'a> {
     imported: BTreeMap<&'a str, &'a str>,
     /// The directory the project starts at, which no directory above it is looked in
     home: &'a str,
+    /// The units, which say what unit a file is of, and so the own package it may import by its name
+    units: &'a [Unit],
     own: OwnNames<'a>,
     /// Whether each directory holds each name asked, asked once: the same module is imported by many files
     holds: RefCell<BTreeMap<(String, String), bool>>,
@@ -93,15 +107,16 @@ impl<'a> Lookup<'a> {
                 .filter_map(Unit::python_import)
                 .collect(),
             home: &declared.home,
+            units: &declared.units,
             own: OwnNames::read(tree, parsers, declared, layout)?,
             holds: RefCell::new(BTreeMap::new()),
             entries: RefCell::new(BTreeMap::new()),
         })
     }
 
-    /// Where the file at `file`, of the unit named `unit`, finds `module`. A `relative` one is the path from the root
-    /// the reader resolved it to, and code of the project wherever it lands.
-    pub(crate) fn find(&self, file: &str, unit: &str, module: &[String], relative: bool) -> Found {
+    /// Where the file at `file` finds `module`. A `relative` one is the path from the root the reader resolved it to,
+    /// and code of the project wherever it lands.
+    pub(crate) fn find(&self, file: &str, module: &[String], relative: bool) -> Found {
         let from_root = module.join("/");
         if relative {
             return Found {
@@ -127,8 +142,19 @@ impl<'a> Lookup<'a> {
                 by: By::Project,
             };
         }
-        if let Some(path) = self.own.path(unit, module) {
+        let unit = owner(self.units, file);
+        if let Some(path) = unit.and_then(|unit| self.own.path(unit, module)) {
             return Found { path, by: By::Own };
+        }
+        if unit.is_none()
+            && self
+                .shared_name(file)
+                .is_some_and(|name| self.own.taken(name, module).is_some())
+        {
+            return Found {
+                path: String::new(),
+                by: By::Shared,
+            };
         }
         let at_home = Found {
             path: join(self.home, &from_root),
@@ -152,9 +178,19 @@ impl<'a> Lookup<'a> {
             })
     }
 
-    /// The name of the package of the unit named `unit`.
-    pub(crate) fn own_name(&self, unit: &str) -> Option<&str> {
-        self.own.name_of(unit)
+    /// The name of the own package of the file at `file`: its unit's ([`owner`]). None for a file the declaration gives
+    /// no unit.
+    pub(crate) fn own_name(&self, file: &str) -> Option<&str> {
+        self.own.name_in(owner(self.units, file)?.manifest_dir())
+    }
+
+    /// The name of the package of the manifest the file at `file` is under, when the declaration gives the file no unit
+    /// ([`owner`]): a manifest that units share, as one that a unit has alone makes the file that unit's.
+    pub(crate) fn shared_name(&self, file: &str) -> Option<&str> {
+        if owner(self.units, file).is_some() {
+            return None;
+        }
+        self.own.name_in(manifest_dir_of(self.units, file)?)
     }
 
     /// Whether `directory` holds the module `name`, each asked once: a file `name.py`, or a directory `name` that
@@ -201,59 +237,62 @@ pub(crate) fn has_python(tree: &dyn Tree, layout: &Layout, dir: &str) -> bool {
             .any(|path| layout.is_code(file_name(path)))
 }
 
-/// The name each unit's own manifest gives its package (`[project] name`, normalized as PEP 503 compares names), and
-/// where a module that starts with it is looked up: the unit's directory. A unit whose manifest is not there, cannot be
-/// read or names no package has none (a manifest that cannot be read is the dependencies check's to say).
+/// The name each manifest of a unit gives its package (`[project] name`, normalized as PEP 503 compares names), and
+/// where a module that starts with it is looked up from a file of a unit: the unit's directory. A manifest that is not
+/// there, cannot be read or names no package gives none (a manifest that cannot be read is the dependencies check's to
+/// say).
 struct OwnNames<'a> {
-    /// By the name of the unit: the name of its package, and the directory of its layers
-    by_unit: BTreeMap<String, (String, String)>,
+    /// By the directory of each manifest that names its package: that name
+    by_dir: BTreeMap<String, String>,
     /// What the declaration maps an import to (`imports` under `[dependencies]`)
     mapped: &'a BTreeMap<String, String>,
 }
 
 impl<'a> OwnNames<'a> {
-    /// The own names of the units of `declared`, each manifest read once.
+    /// The names the manifests of the units of `declared` give, each manifest read once.
     fn read(
         tree: &'a dyn Tree,
         parsers: &dyn Parsers,
         declared: &'a Declared,
         layout: &Layout,
     ) -> io::Result<OwnNames<'a>> {
-        let mut read: BTreeMap<String, Option<String>> = BTreeMap::new();
-        let mut by_unit = BTreeMap::new();
+        let mut by_dir = BTreeMap::new();
+        let mut read = BTreeSet::new();
         for unit in &declared.units {
+            let dir = unit.manifest_dir();
+            if !read.insert(dir) {
+                continue;
+            }
             let manifest = manifest_of(layout, unit);
-            let name = match read.get(&manifest) {
-                Some(name) => name.clone(),
-                None => {
-                    let name = listing(tree, parsers, layout.language, &manifest, &mut Vec::new())?
-                        .and_then(|listing| listing.name);
-                    read.insert(manifest, name.clone());
-                    name
-                }
-            };
-            if let Some(name) = name {
-                by_unit.insert(unit.name.clone(), (name, unit.path.clone()));
+            if let Some(name) = listing(tree, parsers, layout.language, &manifest, &mut Vec::new())?
+                .and_then(|listing| listing.name)
+            {
+                by_dir.insert(dir.to_string(), name);
             }
         }
         Ok(OwnNames {
-            by_unit,
+            by_dir,
             mapped: &declared.declaration.dependencies.imports,
         })
     }
 
-    /// The name of the package of the unit named `unit`.
-    fn name_of(&self, unit: &str) -> Option<&str> {
-        self.by_unit.get(unit).map(|(name, _)| name.as_str())
+    /// The name of the package of the manifest in `dir`.
+    fn name_in(&self, dir: &str) -> Option<&str> {
+        self.by_dir.get(dir).map(String::as_str)
     }
 
-    /// The path from the root a file of the unit named `unit` imports `module` at, when the module starts with the
-    /// name of the unit's own package: the rest of it, from the unit's directory. The name is the module's first name
-    /// (`api`), or the import name the declaration maps to the package. `None` for any other module.
-    fn path(&self, unit: &str, module: &[String]) -> Option<String> {
-        let (name, directory) = self.by_unit.get(unit)?;
+    /// The path from the root a file of `unit` imports `module` at, when the module starts with the name of the package
+    /// of the unit's manifest: the rest of it, from the unit's directory. `None` for any other module.
+    fn path(&self, unit: &Unit, module: &[String]) -> Option<String> {
+        let taken = self.taken(self.name_in(unit.manifest_dir())?, module)?;
+        Some(join(&unit.path, &module[taken..].join("/")))
+    }
+
+    /// How many names of `module` name the package `name`, when it starts with it: its first name (`api`), or the
+    /// import name the declaration maps to the package. `None` for any other module.
+    fn taken(&self, name: &str, module: &[String]) -> Option<usize> {
         let (package, mapped) = distribution_of(module, self.mapped);
-        if package != *name {
+        if package != name {
             return None;
         }
         let taken = if mapped {
@@ -271,7 +310,7 @@ impl<'a> OwnNames<'a> {
         } else {
             1
         };
-        Some(join(directory, &module[taken..].join("/")))
+        Some(taken)
     }
 }
 
@@ -298,7 +337,7 @@ mod tests {
         let layout = declared.layout.as_ref().unwrap();
         let lookup = Lookup::read(tree, &Readers, &declared, layout).unwrap();
         let module: Vec<String> = dotted.split('.').map(String::from).collect();
-        lookup.find(FILE, "billing", &module, false)
+        lookup.find(FILE, &module, false)
     }
 
     fn at(path: &str, by: By) -> Found {
@@ -337,7 +376,7 @@ mod tests {
         let layout = declared.layout.as_ref().unwrap();
         let lookup = Lookup::read(tree, &Readers, &declared, layout).unwrap();
         let module: Vec<String> = dotted.split('.').map(String::from).collect();
-        lookup.find(from, "billing", &module, false)
+        lookup.find(from, &module, false)
     }
 
     #[test]
@@ -411,6 +450,66 @@ mod tests {
             ),
             at("domain/money", By::Nowhere)
         );
+    }
+
+    /// Where the file `from` finds the absolute module `dotted`, in a project whose units `fkg` and `core` share the
+    /// manifest at the root, its package named `kit`, and whose unit `billing` has its own, named `paying`, the units
+    /// declared in the order `names` gives.
+    fn found_by_own_name(names: &[&str], from: &str, dotted: &str) -> Found {
+        let table = |name: &str| {
+            let (path, root) = match name {
+                "fkg" => ("src/fkg", "."),
+                "core" => ("src/fkg/core", "."),
+                _ => ("packages/billing/src/billing", "packages/billing"),
+            };
+            format!("[[unit]]\nname = \"{name}\"\npath = \"{path}\"\nroot = \"{root}\"\n")
+        };
+        let tables: Vec<String> = names.iter().map(|name| table(name)).collect();
+        let text = format!(
+            "stack = \"python\"\nareas = []\nui_design = \"none\"\nfiles = \"2.0.0\"\n\n{}",
+            tables.join("\n")
+        );
+        let declared =
+            Declared::new(parse_declaration(&text).unwrap()).unwrap_or_else(|e| panic!("{e:#?}"));
+        let tree = Fake::new(&[
+            ("pyproject.toml", "[project]\nname = \"kit\"\n"),
+            (
+                "packages/billing/pyproject.toml",
+                "[project]\nname = \"paying\"\n",
+            ),
+            (from, ""),
+        ]);
+        let layout = declared.layout.as_ref().unwrap();
+        let lookup = Lookup::read(&tree, &Readers, &declared, layout).unwrap();
+        let module: Vec<String> = dotted.split('.').map(String::from).collect();
+        lookup.find(from, &module, false)
+    }
+
+    #[test]
+    fn a_file_finds_the_own_package_of_the_unit_it_is_of_whatever_order_declares_them() {
+        for names in [["fkg", "core", "billing"], ["billing", "core", "fkg"]] {
+            // In a unit's path, from that unit's directory
+            assert_eq!(
+                found_by_own_name(&names, "src/fkg/core/domain/a.py", "kit.domain.x"),
+                at("src/fkg/core/domain/x", By::Own)
+            );
+            // Outside it, under a manifest of one unit: that unit's
+            assert_eq!(
+                found_by_own_name(&names, "packages/billing/tests/t.py", "paying.domain.x"),
+                at("packages/billing/src/billing/domain/x", By::Own)
+            );
+            // Under the manifest two units share, outside both paths: the declaration gives the file no unit, so the
+            // name is the package's, of neither unit, whichever comes first
+            assert_eq!(
+                found_by_own_name(&names, "tests/t.py", "kit.domain.x"),
+                at("", By::Shared)
+            );
+            // Any other name from there is looked up as before
+            assert_eq!(
+                found_by_own_name(&names, "tests/t.py", "paying.domain.x"),
+                at("paying/domain/x", By::Nowhere)
+            );
+        }
     }
 
     #[test]

@@ -33,8 +33,8 @@ use domain::crossing::{
     LOCKED, LOCKED_MOVES, LOCKED_REQUIREMENTS, MACOS_DROPPED, NESTED_CRATES_READ, NESTING_FAILS,
     ONION, OWN_NAME_JUDGED, PACKAGE_FILE_JUDGED, PIN_MATCHES, PORTS_MOVED, PRESENTATION,
     PRESENTATION_ADDED, PYTHON_LOOKUP, PYTHON_OTHER_UNITS, RAW_HTML_CALLS, RAW_TYPES_FAIL,
-    RESOLUTION_FIRST, RUST_RC4, STRICTER, STRICTER_RC4, STRICTER_RC5, SUBPATH_IMPORTS,
-    TEXTS_ON_ONE_LINE, UI_NONE, UI_SPLIT, UNREAD_FAILS, UNSAFE_SAID, UNSEEN_FAILS,
+    RESOLUTION_FIRST, ROOT_INNERMOST, RUST_RC4, STRICTER, STRICTER_RC4, STRICTER_RC5,
+    SUBPATH_IMPORTS, TEXTS_ON_ONE_LINE, UI_NONE, UI_SPLIT, UNREAD_FAILS, UNSAFE_SAID, UNSEEN_FAILS,
     VALIDATED_TYPES_FAIL, WORK_LEFT, WORK_STOPPED, crosses, old_paths, retired,
 };
 use domain::declaration_upgrade::Fields;
@@ -259,6 +259,10 @@ pub(super) fn moves(tree: &dyn Tree, declared: &Fields, from: &str, running: &st
             .any(|project| project.stack == Some("python"))
     {
         moves.push(format!("validated types: {VALIDATED_TYPES_FAIL}"));
+    }
+    // Said to a project that declares units, whether or not one sits so: `rotproof check` names it
+    if crosses(STRICTER_RC5, from, running) && projects.iter().any(|project| project.units) {
+        moves.push(format!("unit roots: {ROOT_INNERMOST}"));
     }
     // Said to a Rust project, whether or not it writes `unsafe`: no code is read here, as `rotproof check` names each
     if crosses(STRICTER_RC4, from, running)
@@ -1057,6 +1061,28 @@ mod tests {
         }
         for word in ["validated_types", "Ask the person", "baseline", "Callable"] {
             assert!(VALIDATED_TYPES_FAIL.contains(word), "{word}");
+        }
+    }
+
+    #[test]
+    fn crossing_the_version_that_reads_the_innermost_root_says_so_to_a_project_that_declares_units()
+    {
+        let line = format!("unit roots: {ROOT_INNERMOST}");
+        let said = |declaration: &str, from: &str, running: &str| -> bool {
+            let declared = fields(declaration).unwrap();
+            moves(&Fake::default(), &declared, from, running).contains(&line)
+        };
+        let unit = "\n[[unit]]\nname = \"billing\"\npath = \"billing\"\n";
+        for stack in ["python", "typescript", "rust"] {
+            let plain = format!("stack = \"{stack}\"\nareas = []\n");
+            let declaration = format!("{plain}{unit}");
+            assert!(said(&declaration, STRICTER_RC4, STRICTER_RC5), "{stack}");
+            assert!(!said(&declaration, STRICTER_RC5, "2.0.0"), "{stack}");
+            // A project that declares no unit has no root of a unit
+            assert!(!said(&plain, STRICTER_RC4, STRICTER_RC5), "{stack}");
+        }
+        for word in ["root", "rotproof check", "move its path"] {
+            assert!(ROOT_INNERMOST.contains(word), "{word}");
         }
     }
 

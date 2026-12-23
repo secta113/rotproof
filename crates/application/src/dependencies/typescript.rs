@@ -23,7 +23,7 @@ use std::collections::BTreeMap;
 use std::io;
 
 use super::{
-    Ask, ManifestsRead, Needs, Use, by_manifest, holder, judge_manifest, listing, manifest_of,
+    Ask, ManifestsRead, Needs, Use, by_manifest, counted_for, judge_manifest, listing, manifest_of,
     only_moving, read_listings, without_import,
 };
 use crate::code::{lands, stands_for};
@@ -35,6 +35,7 @@ use domain::declaration::Declared;
 use domain::dependencies::typescript::{Specifier, specifier};
 use domain::dependencies::{Dep, Kind, Listing};
 use domain::layers::{Language, Layout, Place, table};
+use domain::owners::{owner, sharing};
 use domain::paths::{join, within};
 use domain::units::{Unit, package_roots};
 use protocol::outbound::{Parsers, Tree};
@@ -46,26 +47,34 @@ struct Known<'a> {
     beside: &'a [Aliases],
 }
 
-/// What an import needs, from the file at `path` of the unit whose manifest is in `directory`: where it lands says what
-/// it is, as the direction check reads it.
+/// What an import needs, from the file at `path` that counts for the manifest in `directory` (`None` for a file under
+/// no unit's manifest): where it lands says what it is, as the direction check reads it.
 fn needs(
     tree: &dyn Tree,
     known: &Known,
     units: &[Unit],
     listing: &Listing,
-    directory: &str,
+    directory: Option<&str>,
     path: &str,
     from: &str,
 ) -> Needs {
     let Known { aliases, beside } = known;
-    let of = |package: &Package| {
-        if package.root == directory {
+    let of = |package: &Package, target: Option<&str>| {
+        if Some(package.root.as_str()) == directory {
             return Needs::Nothing;
         }
-        let name = units
-            .iter()
-            .find(|unit| unit.declared && unit.root == package.root)
-            .map_or(package.name.clone(), |unit| unit.name.clone());
+        // The unit the message names: the one the import lands in, else the one unit of the package. A package that
+        // units share is named by its own name when the import lands in none of them: no order of the units may pick
+        // one
+        let unit = target
+            .and_then(|target| owner(units, target))
+            .filter(|unit| unit.manifest_dir() == package.root)
+            .or_else(|| match sharing(units, &package.root)[..] {
+                [unit] => Some(unit),
+                _ => None,
+            })
+            .filter(|unit| unit.declared);
+        let name = unit.map_or_else(|| package.name.clone(), |unit| unit.name.clone());
         Needs::Unit(package.name.clone(), name)
     };
     let reach = lands(tree, aliases, path, from);
@@ -77,7 +86,7 @@ fn needs(
         // there too, and are no package
         Reach::At(Some(target)) => match aliases.package_of(from) {
             Some((package, _)) if package.root.is_empty() || within(&target, &package.root) => {
-                of(package)
+                of(package, Some(target.as_str()))
             }
             _ => Needs::Nothing,
         },
@@ -96,7 +105,7 @@ fn needs(
         // The package is a unit's, and the direction check says what is wrong with the subpath
         Reach::Unlisted { .. } | Reach::Missing { .. } => aliases
             .package_of(from)
-            .map_or(Needs::Nothing, |(package, _)| of(package)),
+            .map_or(Needs::Nothing, |(package, _)| of(package, None)),
         // A `#name` the `imports` do not map is the direction check's problem, and names no package
         Reach::Unmapped { .. } => Needs::Nothing,
     }
@@ -143,29 +152,13 @@ pub(super) fn typescript(
     let moved = |moving: &[String]| -> io::Result<Vec<(String, Use)>> {
         let mut moved = Vec::new();
         for path in moving.iter().filter(|path| is_source(path)) {
-            let Some((unit, holds)) = holder(units, path) else {
-                continue;
-            };
-            let own = listings.get(&manifest_of(layout, unit)).unwrap_or(&nothing);
-            // A file no declared unit holds is read for its packages and counts for no manifest
-            let manifest = if holds {
-                manifest_of(layout, unit)
-            } else {
-                String::new()
-            };
+            let (directory, manifest) = counted_for(layout, units, path);
+            let own = listings.get(&manifest).unwrap_or(&nothing);
             let Some(source) = read_code(tree, path, "imports", &mut Vec::new())? else {
                 continue;
             };
             for (line, import) in parsers.typescript(&source, path).imports {
-                let needed = needs(
-                    tree,
-                    &known,
-                    units,
-                    own,
-                    unit.manifest_dir(),
-                    path,
-                    &import.specifier,
-                );
+                let needed = needs(tree, &known, units, own, directory, path, &import.specifier);
                 if let Some((used, _)) = needed.used(path, line, import.specifier, false) {
                     moved.push((manifest.clone(), used));
                 }
@@ -224,7 +217,7 @@ pub(super) fn typescript(
                 &known,
                 units,
                 own,
-                unit.manifest_dir(),
+                Some(unit.manifest_dir()),
                 path,
                 &import.specifier,
             );
@@ -690,6 +683,58 @@ import _ from \"lodash\";
                  or *.spec.*, or in __tests__/)"
             ]
         );
+    }
+
+    #[test]
+    fn a_unit_of_a_package_units_share_is_named_by_where_the_import_lands_whatever_order_declares_them()
+     {
+        let kernel = "[[unit]]\nname = \"kernel\"\npath = \"packages/kernel/src/kernel\"\nroot = \"packages/kernel\"\nshared = true\n";
+        let money = "[[unit]]\nname = \"money\"\npath = \"packages/kernel/src/money\"\nroot = \"packages/kernel\"\nshared = true\n";
+        let billing = "[[unit]]\nname = \"billing\"\npath = \"packages/billing/src\"\nroot = \"packages/billing\"\n";
+        let files = |import: &'static str| -> Vec<(&'static str, &'static str)> {
+            vec![
+                (
+                    "packages/kernel/package.json",
+                    "{ \"name\": \"@shop/kernel\", \"exports\": { \"./domain\": \"./src/kernel/domain/index.ts\", \
+                     \"./money\": \"./src/money/domain/index.ts\" } }",
+                ),
+                ("packages/kernel/src/kernel/domain/index.ts", ""),
+                ("packages/kernel/src/money/domain/index.ts", ""),
+                (
+                    "packages/billing/package.json",
+                    "{ \"name\": \"@shop/billing\" }",
+                ),
+                ("packages/billing/src/domain/index.ts", ""),
+                ("packages/billing/src/application/index.ts", import),
+            ]
+        };
+        for declaration in [
+            format!("{kernel}{money}{billing}"),
+            format!("{money}{kernel}{billing}"),
+        ] {
+            let found = check(
+                &declaration,
+                &files("import { m } from \"@shop/kernel/money\";\n"),
+            );
+            assert_eq!(
+                found,
+                [
+                    "packages/billing/src/application/index.ts:1: imports @shop/kernel/money, the unit money, and \
+                  packages/billing/package.json does not list its package @shop/kernel: add it to dependencies"
+                ],
+                "{declaration}"
+            );
+            // A subpath the package does not export lands nowhere, and the package is named, not one of its units
+            let found = check(
+                &declaration,
+                &files("import { s } from \"@shop/kernel/secret\";\n"),
+            );
+            assert_eq!(found.len(), 1, "{declaration}\n{found:#?}");
+            assert!(
+                found[0].contains("imports @shop/kernel/secret, the unit @shop/kernel, and"),
+                "{declaration}\n{found:#?}"
+            );
+        }
     }
 
     #[test]

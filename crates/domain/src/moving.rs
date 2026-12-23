@@ -25,7 +25,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::direction::{Landing, Verdict, Way, verdict};
 use crate::inner_io::{Allowlist, is_judged};
 use crate::layers::{Place, of_unit};
-use crate::paths::within;
+use crate::owners::holding;
 use crate::units::Unit;
 
 /// The most groups `rotproof check` names as next to move: the rest are counted
@@ -162,10 +162,7 @@ pub fn order(files: &[File], places: &[&Place], units: &[Unit], allowed: &Allowl
 /// what the code is about, and a file that opens a socket is not said to belong in `infrastructure`, only left out of
 /// the places that would fail it.
 fn candidates(file: &File, places: &[&Place], units: &[Unit], allowed: &Allowlist) -> Candidates {
-    let home = units
-        .iter()
-        .filter(|unit| unit.at_home() || within(&file.path, &unit.path))
-        .max_by_key(|unit| unit.path.len());
+    let home = holding(units, &file.path);
     let possible: Vec<&&Place> = places
         .iter()
         .filter(|place| home.is_none_or(|unit| place.unit.name == unit.name))
