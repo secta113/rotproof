@@ -12,6 +12,7 @@ use domain::follows::{
     Followed, added, directory_hash, document_name, drifted, followed, language_of, no_code,
     repinned, table_text,
 };
+use domain::markdown::section;
 use domain::schema::{Knowledge, KnowledgeDoc, Status, knowledge_doc};
 use protocol::inbound::{Drift, Pinned};
 use protocol::outbound::Parsers;
@@ -19,7 +20,7 @@ use protocol::outbound::{Tree, Writer};
 
 /// The hash of what `key` names as it is now: `Ok(None)` when it is not there, `Err` when it cannot be read. Every
 /// file is read as `read_text` reads it, so a checkout with CRLF or a byte order mark hashes as one with LF, a
-/// definition or a table too, as it is cut out of that text.
+/// definition, a table or a section too, as it is cut out of that text.
 pub fn hash_now(
     tree: &dyn Tree,
     parsers: &dyn Parsers,
@@ -57,6 +58,12 @@ pub fn hash_now(
                 return Ok(None);
             };
             Ok(table_text(&file, &source, &name)?.map(|text| content_hash(&text)))
+        }
+        Followed::Section { file, anchor } => {
+            let Some(source) = file_text(&file)? else {
+                return Ok(None);
+            };
+            Ok(section(&source, &anchor).map(content_hash))
         }
         Followed::Directory(dir) => {
             if !is_dir(tree, &dir) {
@@ -529,6 +536,64 @@ mod tests {
             ),
             "{why}"
         );
+    }
+
+    #[test]
+    fn a_section_of_a_markdown_file_is_pinned_and_checked_on_its_own_text() {
+        let tree = project(&[]);
+        let page = "# Rules\n\n## The layers\n\n- **A rule.** Said in full.\n\n### The units\n\n- **A rule of the \
+                    units.**\n\n## The records\n\n- **A rule of the records.**\n";
+        tree.write(".rotproof/layers.md", page).unwrap();
+        let now = |tree: &Fake, key: &str| hash_now(tree, &Readers, key).unwrap();
+        let units = ".rotproof/layers.md::the-units";
+        let records = ".rotproof/layers.md::the-records";
+        let (before_units, before_records) = (now(&tree, units), now(&tree, records));
+        assert!(
+            before_units.is_some() && before_records.is_some() && before_units != before_records
+        );
+
+        let keys = [units.to_string(), records.to_string()];
+        let done = pin(&tree, &tree, &Readers, "knowledge/model.md", &keys).unwrap();
+        assert!(done.written);
+        assert!(changed(&tree, &Readers).unwrap().is_empty());
+
+        // A change in another section, and CRLF with a byte order mark, are no change of the section
+        let other = page.replace("Said in full.", "Said otherwise.");
+        tree.write(
+            ".rotproof/layers.md",
+            &format!("\u{feff}{}", other.replace('\n', "\r\n")),
+        )
+        .unwrap();
+        assert!(changed(&tree, &Readers).unwrap().is_empty());
+
+        // A rule of the section changed fails the document on that key alone, naming the command that pins it
+        tree.write(
+            ".rotproof/layers.md",
+            &page.replace("A rule of the units.", "A rule of the units, changed."),
+        )
+        .unwrap();
+        let said = drift(&tree, &Readers, &documents(&tree));
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(
+            said[0].contains(&format!("follows {units}, which changed"))
+                && said[0].contains(&format!("`rotproof follows knowledge/model.md {units}`")),
+            "{said:?}"
+        );
+
+        // The heading gone is the section gone, which the check says and the command refuses to pin
+        tree.write(
+            ".rotproof/layers.md",
+            &page.replace("### The units", "### The parts"),
+        )
+        .unwrap();
+        let said = drift(&tree, &Readers, &documents(&tree));
+        assert!(
+            said.len() == 1 && said[0].contains(&format!("follows {units}, which is not there")),
+            "{said:?}"
+        );
+        let why = pin(&tree, &tree, &Readers, "knowledge/model.md", &keys).unwrap_err();
+        assert!(why.contains(&format!("{units}: not there")), "{why}");
+        assert_eq!(now(&tree, ".rotproof/gone.md::the-units"), None);
     }
 
     #[test]

@@ -1815,8 +1815,9 @@ deprecated, opening with `# Resolution`, only when it no longer holds. A documen
 `follows`, each with its hash when the document was last reviewed: a file in any language; in Python, TypeScript,
 JavaScript and Rust also a definition, written `<file>::<Name>.<Name>` in all of them (`src/api.py::Router.add`,
 `src/api.ts::Router.add`, `crates/x/src/cli.rs::Command.Before`); in a `.toml` file also a table, written
-`<file>::<name>` (`.config/rotproof.toml::unit`, `Cargo.toml::workspace.dependencies`); or every file Rotproof reads as
-code under a directory (`src/api/`: `.py`, `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs`, `.cjs` and `.rs`, in any case,
+`<file>::<name>` (`.config/rotproof.toml::unit`, `Cargo.toml::workspace.dependencies`); in a `.md` file also a
+section, written `<file>::<anchor>` (`.rotproof/layers.md::the-layers`, `README.md::install-it`); or every file
+Rotproof reads as code under a directory (`src/api/`: `.py`, `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs`, `.cjs` and `.rs`, in any case,
 whatever the stack of the project). A definition is hashed on its own source, so a change elsewhere in its file does
 not fail it. A name that is more than one piece in its file (overloads, a getter and its setter, a Python property and
 its `@x.setter`, an interface merged with a class, the `impl` blocks of a Rust type) is hashed on all of them, in the
@@ -1854,8 +1855,16 @@ value, `x = [{ ... }]`, or one made by a dotted key) is not named, so it is "not
 declaration, which are what the declaration reads, `unit = [{ ... }]` too; a `.toml` file that is not TOML cannot be
 read, which the check says as it says it of a Python file that does not parse, and a declaration that cannot be read
 cannot have its units followed. A `.toml` file is no code of a directory: `src/` is hashed on the same
-files as before. Once the document is reviewed against the code, `rotproof follows knowledge/api.md
-<key>...` (or `docs/knowledge/api.md`) pins each key at its hash as the code is now, adding a key `follows` lacks with
+files as before. A section of a `.md` file is named by the anchor a link to its heading writes after `#`, as GitHub
+makes it from the heading and the check reads a link to a heading (lower case, a `-` for each space, punctuation
+dropped), and a heading repeated in its file by `-1`, `-2`, ... as there: `## Install it` is `install-it`. It runs
+from the line of its heading to the next heading of its level or above, or to the end, so it holds the sections below
+it, as a class holds its methods; it is hashed as it is written, its code blocks and comments included, without the
+white space at its end. A heading in a fenced code block or a comment starts no section and ends none, as it gives no
+anchor, and a heading gone is a section gone. A document that restates what Rotproof's guide says follows its section
+of `.rotproof/layers.md`, which `rotproof init` rewrites on an upgrade, so it fails when that section changes, and not
+when another one does. Once the document is reviewed against the code, `rotproof follows knowledge/api.md <key>...`
+(or `docs/knowledge/api.md`) pins each key at its hash as the code is now, adding a key `follows` lacks with
 its hash quoted, and writes all the keys or none: pinning changes the document, so its commit records the review.
 Nothing else in the document changes: it keeps a byte order mark and its line endings (CRLF on every line when one
 line had it). Run it when a document starts to follow something, and when `rotproof check` fails because what it
@@ -2843,12 +2852,14 @@ entry can be told, is one.
   --match` writes a string by the same rule. A document that breaks one of these is left out of the index, which lists it first, with why.
 - **Every knowledge document matches the code it follows:** each key of `follows` names a path from the root with
   `/` (a file; a directory with a `/` at its end; a definition of a Python, TypeScript, JavaScript or Rust file after
-  `::`, as `f`, `Class` or `Class.method`; a table of a `.toml` file, as `unit` or `workspace.dependencies`) with a
-  hash of 8 lower-case hex digits, and that hash is what it names now:
+  `::`, as `f`, `Class` or `Class.method`; a table of a `.toml` file, as `unit` or `workspace.dependencies`; a
+  section of a `.md` file, as the anchor of its heading, `the-layers`) with a hash of 8 lower-case hex digits, and that
+  hash is what it names now:
   the file's text, every line ending as `\n`; the definition's source from its first decorator or attribute to its
   end, all the pieces of a name defined more than once in the order they appear, joined with `\n`; a table's
   headings, each to the next heading in the file, joined in the same way, and the units of the declaration what it
-  says of them (see "Knowledge"); or every file read
+  says of them (see "Knowledge"); a section from its heading to the next heading of its level or above, without the
+  white space at its end; or every file read
   as code under the directory (`.py`, `.rs` and the TypeScript and JavaScript extensions, in any case, whatever the
   stack; outside what the project's `.gitignore` files exclude, and hidden ones), each with its path. What is not
   there fails, and so does a directory that holds no such file (`migrations/` of `.sql` files alone): its hash would

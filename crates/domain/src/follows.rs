@@ -8,12 +8,13 @@
 //!   src/api/routes.py::Router.add: "9a01c3ff"
 //!   src/api/: "51c0d2aa"
 //!   .config/rotproof.toml::unit: "7c0e4b19"
+//!   .rotproof/layers.md::the-units: "4d2a9b07"
 //! ```
 //!
 //! A key is a file, in any stack, a definition in a file of a language Rotproof reads (`::create_user`, or a method
-//! after its type's name: `::Router.add`), a table of a `.toml` file (`::unit`, or a table in another: `::a.b`), or a
-//! directory, for every file under it that Rotproof reads as code. The frontmatter holds no comment
-//! (`frontmatter.rs`).
+//! after its type's name: `::Router.add`), a table of a `.toml` file (`::unit`, or a table in another: `::a.b`), a
+//! section of a `.md` file (`::the-units`, the anchor of its heading), or a directory, for every file under it that
+//! Rotproof reads as code. The frontmatter holds no comment (`frontmatter.rs`).
 //!
 //! - **The review is pinned in the document.** `rotproof follows` writes the new hash of the keys it names into the
 //!   frontmatter. That changes the document, so the commit that holds it records the review: no rule of its own, and
@@ -42,9 +43,14 @@
 //!   ([`units_followed`]). The units, or the parts, moved to other places in the file, or a list written in another
 //!   order, are the same declaration, which a hash of the tables as they are written took for a change. Every other
 //!   table, of the declaration (`::unit.allowed`, `::part`) or of another file, is hashed on its tables.
-//! - **What a document follows must exist.** A file, directory, definition or table that is gone fails, as a dangling
-//!   link does, and so does a directory that holds no code: its hash is that of nothing, which no change there moves
-//!   ([`no_code`]), so it would pass forever.
+//! - **A section of a Markdown file is named by the anchor of its heading,** as a link to it names it
+//!   ([`crate::markdown::section`]): from its heading to the next one of its level or above, the sections below it
+//!   included, hashed as it is written. A document that restates what Rotproof's guide says follows its section of
+//!   `.rotproof/layers.md`, which an upgrade rewrites, so the document fails when that section changes, and not when
+//!   another one does.
+//! - **What a document follows must exist.** A file, directory, definition, table or section that is gone fails, as a
+//!   dangling link does, and so does a directory that holds no code: its hash is that of nothing, which no change there
+//!   moves ([`no_code`]), so it would pass forever.
 //!
 //! The hash is [`content_hash`]: the first 8 hex digits of SHA-256 of the text, with every line ending as `\n`.
 
@@ -57,6 +63,7 @@ use crate::declaration::{DECLARATION, parse_declaration, units_followed};
 use crate::definitions::{Definition, Kind, Shape, selected};
 use crate::frontmatter::yaml_quoted;
 use crate::layers::Language;
+use crate::markdown::slug;
 use crate::text::{line_of, quoted};
 
 /// The hash a key of `follows` is pinned at: the first 8 hex digits of SHA-256 of the text, as `read_text` reads it
@@ -86,6 +93,8 @@ pub enum Followed {
     },
     /// A table of a `.toml` file: the file and the dotted name of the table (`unit`, `workspace.dependencies`)
     Table { file: String, name: String },
+    /// A section of a `.md` file: the file and the anchor of its heading, as a link to it writes it (`the-units`)
+    Section { file: String, anchor: String },
 }
 
 /// The language a file is read as, by its extension in any case (Windows runs `Api.PY` and compiles `LIB.RS`), or
@@ -115,6 +124,18 @@ pub fn is_name(language: Language, part: &str) -> bool {
 /// Whether `path` is a TOML file, by its extension in any case.
 fn is_toml(path: &str) -> bool {
     path.to_ascii_lowercase().ends_with(".toml")
+}
+
+/// Whether `path` is a Markdown file, by its extension in any case.
+fn is_markdown(path: &str) -> bool {
+    path.to_ascii_lowercase().ends_with(".md")
+}
+
+/// Whether `name` can be the anchor of a heading after `::` in a `.md` file: what a link to the heading writes after
+/// `#`, which GitHub makes from the heading's text ([`slug`]), so it is one already, and `-1`, `-2`, ... for a heading
+/// repeated in its file are anchors too.
+fn is_anchor(name: &str) -> bool {
+    !name.is_empty() && slug(name) == name
 }
 
 /// Whether `part` can be one name of a table after `::` in a `.toml` file: a bare key of a heading, which is letters,
@@ -159,11 +180,23 @@ pub fn followed(key: &str) -> Result<Followed, String> {
                 name: name.to_string(),
             })
         }
+        Some(name) if is_markdown(path) => {
+            if !is_anchor(name) {
+                return Err(format!(
+                    "{key:?} names no heading after ::, which is named as a link to it is, after its # \
+                     (README.md::install-it for ## Install it): lower case, a - for each space, and no punctuation"
+                ));
+            }
+            Ok(Followed::Section {
+                file: path.to_string(),
+                anchor: name.to_string(),
+            })
+        }
         Some(name) => {
             let Some(language) = language_of(path) else {
                 return Err(format!(
                     "{key:?} names a definition outside the files whose definitions are read: .py, .rs, and \
-                     TypeScript and JavaScript source, and a table in a .toml file"
+                     TypeScript and JavaScript source, a table in a .toml file, and a heading in a .md file"
                 ));
             };
             if !name.split('.').all(|part| is_name(language, part)) {
@@ -645,7 +678,6 @@ mod tests {
             "./api.py",
             "src//api.py",
             "/",
-            "src/api.md::f",
             "src/api::f",
             "src/::f",
             "src/api.py/::f",
@@ -701,6 +733,51 @@ mod tests {
         // A table is named in a .toml file alone
         let why = followed("a.json::unit").unwrap_err();
         assert!(why.contains("a table in a .toml file"), "{why}");
+    }
+
+    #[test]
+    fn a_key_names_a_section_of_a_markdown_file_by_the_anchor_of_its_heading() {
+        for (key, file, anchor) in [
+            (
+                ".rotproof/layers.md::the-units",
+                ".rotproof/layers.md",
+                "the-units",
+            ),
+            ("README.MD::install", "README.MD", "install"),
+            // A heading repeated in its file, as a link names it
+            ("a.md::the-units-1", "a.md", "the-units-1"),
+            ("a.md::f", "a.md", "f"),
+            ("a.md::日本語の見出し", "a.md", "日本語の見出し"),
+            ("a.md::a_b--c", "a.md", "a_b--c"),
+        ] {
+            assert_eq!(
+                followed(key),
+                Ok(Followed::Section {
+                    file: file.into(),
+                    anchor: anchor.into()
+                }),
+                "{key}"
+            );
+        }
+        // The file alone is a file, as before
+        assert_eq!(followed("a.md"), Ok(Followed::File("a.md".into())));
+        // No anchor a link could write: upper case, a space, punctuation, nothing
+        for bad in [
+            "a.md::",
+            "a.md::The-units",
+            "a.md::the units",
+            "a.md::the.units",
+            "a.md::#the-units",
+            "a.md::a::b",
+            "a.md/::a",
+        ] {
+            assert!(followed(bad).is_err(), "{bad:?}");
+        }
+        let why = followed("a.md::The-units").unwrap_err();
+        assert!(why.contains("names no heading after ::"), "{why}");
+        // A heading is named in a .md file alone
+        let why = followed("a.txt::install").unwrap_err();
+        assert!(why.contains("a heading in a .md file"), "{why}");
     }
 
     const CONFIG: &str = "stack = \"python\"\nareas = [\"a\", \"b\"]\nfiles = \"2.0.0\"\n\n# The first\n\

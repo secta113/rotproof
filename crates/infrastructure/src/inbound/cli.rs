@@ -280,7 +280,9 @@ enum Command {
     /// (src/api/routes.py::create_user, src/api.ts::Router.add, src/cli.rs::Command.Before: Name, or Name.Name; a Rust
     /// type covers its impl blocks), a table of a .toml file (.config/rotproof.toml::unit: the units it declares, in
     /// whatever order they and their lists are written, and not the fields above them; a table in another is
-    /// Name.Name, and a name holds the tables below it), or every file
+    /// Name.Name, and a name holds the tables below it), a section of a .md file (.rotproof/layers.md::the-layers: the
+    /// anchor a link to its heading writes after #, the sections below it held, to the next heading of its level or
+    /// above), or every file
     /// read as code under a directory (src/api/: .py, .rs and the TypeScript and JavaScript extensions; a directory
     /// with none is no key, as its hash would never change). A name defined
     /// more than once in a file is hashed on all its pieces. A key in follows gets its new hash, and a key not in it is

@@ -64,6 +64,9 @@ The body is free, except that a deprecated document opens with `# Resolution`: w
   written `<file>::<Name>.<Name>` in all of them (`::create_user`, a method `::Router.add`, `cli.rs::Command.Before`);
   a table of a `.toml` file (`.config/rotproof.toml::unit`: the units it declares, in whatever order they and their
   lists are written, and not its `areas` or `files`);
+  a section of a `.md` file, named as a link to its heading is after its `#` (`.rotproof/layers.md::the-layers`: from
+  the heading to the next one of its level or above, the sections below it held), which a document that restates a
+  rule of Rotproof's guide follows, so it fails when the rule's section changes on an upgrade;
   or a directory, for every file under it that Rotproof reads as code (`.py`, `.rs`, `.ts`, `.tsx`, `.js` and the other
   TypeScript and JavaScript extensions), whatever the stack (`src/api/`); a directory with none fails, as its hash
   would never change (follow its files one by one: `migrations/001.sql`). Every definition counts, exported or not: in
