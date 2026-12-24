@@ -438,7 +438,7 @@ mod tests {
         let tree = Fake::default();
         assert!(matches!(
             init(&tree, &tree, Some("python"), Some("atomic"), "x", "0.3.0"),
-            Ok(Initialized::Declared(_))
+            Ok(Initialized::Declared(..))
         ));
         // Up to 0.3.0 whatever this Rotproof is: the declaration is written with its version
         let written = tree.text(DECLARATION).unwrap();

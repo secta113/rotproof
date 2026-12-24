@@ -3,7 +3,7 @@
 
 use std::io;
 
-use crate::glob::{Entries, expand};
+use crate::glob::expand;
 use crate::tree::Seen;
 use domain::code::{
     Aliases, GlobImport, Import, Reach, SpecifierLanding, Through, is_source, module_files,
@@ -87,7 +87,7 @@ pub fn globbed(
                 continue;
             }
         };
-        let expansion = expand(tree, &expanding.globs, Entries::Files, &[path])?;
+        let expansion = expand(tree, &expanding.globs, &[path])?;
         // A pattern that starts in what git ignores (code a build generates) matches no file on a fresh checkout, and
         // as many once it is built, as the walk yields none of it: it is an import of where it starts, written by hand,
         // so that `unchecked` lists it and a layer cannot hold it unread, as for any import of that code. Once for each

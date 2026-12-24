@@ -4,6 +4,7 @@
 use toml_edit::{Array, DocumentMut, InlineTable, Item, Table, Value};
 
 use crate::layers::{RECORDS_ONLY, known_stacks, uis};
+use crate::units_draft::Drafted;
 use crate::version::VERSION;
 
 /// What `areas` is, as the declaration says it above the field.
@@ -73,6 +74,55 @@ fn units_comment(stack: &str) -> String {
         .replace("{cli}", cli)
         .replace("{cli_root}", "apps/cli")
         .replace("{entry}", entry)
+}
+
+/// What stands above the units `rotproof init` drafts in a monorepo ([`declaration_with_units`]), in place of
+/// [`UNITS_COMMENT`]: the tables are in force, so it says what is left for a person to decide. `{file}` lists the
+/// packages.
+const DRAFTED_COMMENT: &str = "\n\
+# Units: parts of the code that each hold the layers. `rotproof init` drafted one for each package of the workspace\n\
+# in {file} that holds code, and they are in force: read them before `rotproof create`.\n\
+# - absent above must stay empty: name the layers a unit lacks in an absent of its own\n\
+# - shared = true lets any unit import it. A unit that is not shared imports no other unit; the composition of an\n\
+#   app, a unit with entry (the files it starts from), wires them\n\
+# - a package that is to hold no layers (a configuration, generated code) is no unit: take its table out, and decide\n\
+#   whether to list its directory in unchecked above\n";
+
+/// The units of `drafted` as the declaration holds them, under [`DRAFTED_COMMENT`], and in a comment what no unit was
+/// drafted for. `file` is the one that lists the packages.
+fn units_text(file: &str, drafted: &Drafted) -> String {
+    let quoted = |text: &str| Value::from(text).to_string();
+    let mut text = DRAFTED_COMMENT.replace("{file}", file);
+    for (i, unit) in drafted.units.iter().enumerate() {
+        if i > 0 {
+            text.push('\n');
+        }
+        text.push_str(&format!(
+            "[[unit]]\nname = {}\npath = {}   # where its layers sit\n",
+            quoted(&unit.name),
+            quoted(&unit.path)
+        ));
+        if let Some(root) = &unit.root {
+            text.push_str(&format!(
+                "root = {}   # where its manifest is\n",
+                quoted(root)
+            ));
+        }
+        let entries = unit.entry.to_vec();
+        if !entries.is_empty() {
+            let entries: Array = entries.iter().map(String::as_str).collect();
+            text.push_str(&format!("entry = {entries}\n"));
+        }
+    }
+    if !drafted.left.is_empty() {
+        text.push_str("\n# No unit was drafted for:\n");
+        for (dir, why) in &drafted.left {
+            // A name of the file system may hold a line break, which would end the comment
+            let line = format!("{dir}: {why}").replace(char::is_control, " ");
+            text.push_str(&format!("# - {line}\n"));
+        }
+    }
+    text
 }
 
 /// A field the declaration requires that `rotproof create` adds when it is missing, so a declaration written by an
@@ -223,8 +273,24 @@ pub(crate) fn add_field(
 }
 
 /// The declaration `rotproof init` writes for a stack and, with layers, its UI: every field with what it means, so the
-/// project edits it rather than looking it up.
+/// project edits it rather than looking it up, and an example of units in a comment.
 pub fn declaration_text(stack: &str, ui: &str) -> String {
+    let units = if stack == RECORDS_ONLY {
+        String::new()
+    } else {
+        units_comment(stack)
+    };
+    fields_text(stack, ui) + &units
+}
+
+/// [`declaration_text`] for a monorepo: with the units `drafted` from the workspace that `file` lists, in force, in
+/// place of the example.
+pub fn declaration_with_units(stack: &str, ui: &str, file: &str, drafted: &Drafted) -> String {
+    fields_text(stack, ui) + &units_text(file, drafted)
+}
+
+/// Every field of a new declaration above its units, each under what it means.
+fn fields_text(stack: &str, ui: &str) -> String {
     let head = "# What Rotproof keeps in this project. Edit it, then run `rotproof create` to make what is missing.\n\
                 # `rotproof check` fails when the tree and this file differ, either way.\n";
     let stacks = known_stacks().join(" | ");
@@ -248,8 +314,7 @@ pub fn declaration_text(stack: &str, ui: &str) -> String {
          # Paths of the project's own code that is not in a layer yet, such as \"legacy\". Rotproof does not check it\n\
          # and sets no date; `rotproof check` counts it and says what to move first. A path that holds a layer, or\n\
          # does not exist, fails\n\
-         moving = []\n{upgrades}{}",
-        units_comment(stack)
+         moving = []\n{upgrades}"
     )
 }
 
@@ -310,6 +375,56 @@ mod tests {
                 assert!(Declared::new(declaration).is_ok(), "{stack} {ui}");
             }
         }
+    }
+
+    #[test]
+    fn the_units_drafted_read_back_as_they_were_drafted_with_what_was_left_out_in_a_comment() {
+        use crate::declaration::{Entries, UnitDeclaration};
+        let unit = |name: &str, path: &str, root: Option<&str>, entry: &[&str]| UnitDeclaration {
+            name: name.to_string(),
+            path: path.to_string(),
+            shared: false,
+            entry: Entries::Many(entry.iter().map(|e| e.to_string()).collect()),
+            root: root.map(String::from),
+            absent: Vec::new(),
+            allowed: Default::default(),
+        };
+        let drafted = Drafted {
+            units: vec![
+                unit(
+                    "web",
+                    "apps/web/src",
+                    Some("apps/web"),
+                    &["apps/web/src/main.tsx"],
+                ),
+                unit("odd", "packages/a \"b\" \u{306e}", None, &[]),
+            ],
+            left: vec![("packages/x\ny".to_string(), "holds no code".to_string())],
+        };
+        let text = declaration_with_units("typescript", "none", "package.json", &drafted);
+        let declaration = parse_declaration(&text).unwrap();
+        let read: Vec<_> = declaration
+            .units
+            .iter()
+            .map(|u| (&u.name, &u.path, &u.root, u.entry.to_vec()))
+            .collect();
+        let was: Vec<_> = drafted
+            .units
+            .iter()
+            .map(|u| (&u.name, &u.path, &u.root, u.entry.to_vec()))
+            .collect();
+        assert_eq!(read, was);
+        assert!(Declared::new(declaration).is_ok());
+        assert!(
+            text.contains("workspace\n# in package.json that holds code"),
+            "{text}"
+        );
+        assert!(text.ends_with("\n# No unit was drafted for:\n# - packages/x y: holds no code\n"));
+        // The example is for a project with no workspace, and the fields above are the same
+        assert!(!text.contains("# [[unit]]"), "{text}");
+        let plain = declaration_text("typescript", "none");
+        let fields = plain.split("\n# Units: ").next().unwrap();
+        assert!(text.starts_with(fields));
     }
 
     #[test]

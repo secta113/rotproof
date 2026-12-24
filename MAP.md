@@ -98,7 +98,7 @@ its table, or one in a table is not tracked, and on a longer row.
 | `file_imports.rs` | What each file imports, as facts of one file (`Site`, `Target`, `FileImport`), and the shares of files importing another layer, for `rotproof sizes` (`shares`) |
 | `layers.rs` | The layer definitions in `layers/`: the table, one layout per stack with its places, and the questions asked of them (levels, code files, tests, `Layout::allowed`, `Layout::rooted`) |
 | `declaration.rs` | A project's declaration `.config/rotproof.toml`: what it says (`Declaration`, `UnitDeclaration`, `PartDeclaration`, `[dependencies]`) and read against its layout (`Declared`) |
-| `declaration_text.rs` | The text Rotproof writes into a declaration: the comment above each field, the fields `rotproof create` adds (`ADDED`), and the text `rotproof init` writes |
+| `declaration_text.rs` | The text Rotproof writes into a declaration: the comment above each field, the fields `rotproof create` adds (`ADDED`), and the text `rotproof init` writes, with the units drafted or an example |
 | `declaration_upgrade.rs` | What an upgrade reads from a declaration and sets in it: `Fields` (`PartFields`), `files` and `declined` set (`with_files`), and `ui` renamed `ui_design` (`renamed_ui`) |
 | `units.rs` | The units of a project (`Unit`): where its layers and manifest sit, shared or not, entry files, the implicit unit of a project with none, and every reason declared ones cannot be read |
 | `owners.rs` | Which unit and which manifest a file is of, as the declaration says it whatever order it writes the units in: the unit whose path holds it (`holding`), the manifest it is under (`manifest_dir_of`), the units of one manifest (`sharing`), and `owner`, none for a file the declaration gives no unit |
@@ -123,12 +123,14 @@ its table, or one in a table is not tracked, and on a longer row.
 | `locked.rs` | The locked Python project: the lock files and their tool (`Locked`), and the findings for a missing manifest or lock file or a virtual environment `.gitignore` leaves out |
 | `project.rs` | The files `rotproof create` writes once outside `docs/` (`project_files`, `parted_files`: README, `.gitignore`, the workflow and its pin of Rotproof), and `stale_map` |
 | `units_doc.rs` | The draft of `docs/knowledge/units.md`, which `rotproof init` writes once: the units as a Mermaid flowchart, an edge for each import between them (`Link`), a section for each unit |
+| `units_draft.rs` | The units a new declaration starts from in a monorepo: one for each package of the workspace that holds code (`drafted`), kept when `units::declared` reads it and left out with what it says when not |
 | `python_builtins.rs` | The names of Python's builtins, the union of those of Python 3.10 to 3.14, which a name no scope binds is `builtins.<name>` by |
 | `python_stdlib.rs` | The names of the modules of Python's standard library (Python 3.10 to 3.14): what a unit's directory must not be named like, and what an import needs no dependency for |
 | `dependencies.rs` | The dependencies check: what a manifest lists against what the code imports (`Listing`, `Dep`, `Use`, `judge`, `judge_with_moving`); `dependencies/` names packages per language |
 | `readers.rs` | The list of who reads each shared unit, `.rotproof/readers.md`: `Read`, the text written from them, and `changes` between a list as written and what the code says now |
 | `structure.rs` | The structure check: the tree agrees with `.config/rotproof.toml`, either way, unit by unit when units are declared, from the paths it names and the code files it lists |
 | `glob.rs` | Patterns of paths matched against the paths of a project (`Globs`, `Dialect`, `Expansion`), with globset: the core of `import.meta.glob` and of the members of a workspace |
+| `workspace.rs` | The packages of a workspace, as `package.json`, `pnpm-workspace.yaml` or uv's table in `pyproject.toml` lists them (`Members`): the patterns read, and the directories of the project they match |
 | `frontmatter.rs` | Splitting a document into frontmatter and the sections of its body |
 | `markdown.rs` | What GitHub renders as text, headings and their anchors as GitHub computes them, and links |
 | `sentence.rs` | The first sentence of a paragraph, as the index shows it: the paragraph read as markdown reads it, in any language, with no sentence ending inside parentheses or inline code |
@@ -171,7 +173,7 @@ its table, or one in a table is not tracked, and on a longer row.
 | `code.rs` | Where a TypeScript import lands (`paths`, `baseUrl`, `imports` of `package.json`, a unit's package), whether on a test, the file no check reads, and what `import.meta.glob` imports |
 | `declaration.rs` | Reading a project's `.config/rotproof.toml`, and the parts whose root is a file or lies in one (`file_roots`), said as the declaration's own reasons are |
 | `links.rs` | Whether a link in a record resolves, read from the tree: the file it names looked up and read |
-| `glob.rs` | Patterns of paths expanded over the tree: `expand` walks the bases of `domain::glob::Globs` and gives the files, or the directories that hold them, that the patterns match |
+| `glob.rs` | Patterns of files expanded over the tree: `expand` walks the bases of `domain::glob::Globs` and gives the files that the patterns match |
 | `follows.rs` | What a knowledge document follows, read from the tree and hashed as it is now, and the pin of `rotproof follows` |
 | `environment.rs` | The environment check, read from the tree: the code of every layer but `infrastructure` and the entry file, no test, read by the reader of its language and judged by `domain` |
 | `raw_html.rs` | The check of HTML written as a string, read from the tree: the code of every layer and entry file of a TypeScript project, no test; the one file `raw_html` names is approved by key |
@@ -195,6 +197,7 @@ its table, or one in a table is not tracked, and on a longer row.
 | Module of `crates/application/src/init/` | Content |
 |---|---|
 | `mod.rs` | `rotproof init`: writing a project's declaration, or, when it exists, upgrading its files to the running version; parts one by one |
+| `workspace.rs` | The units of a new declaration, drafted from the workspace of a monorepo: the file that lists the packages and the files of the project read from the tree, and what to say of them |
 | `updates.rs` | One update of `domain::upgrade` applied to its file: read as the project wrote it and written back in its line endings and byte order mark, or what the update leaves to a person |
 | `draft.rs` | The knowledge document of the units, drafted once for a project that declares units: the links the direction check read, the units and their area, and the index written again |
 | `crossing.rs` | What an upgrade tells a project that crosses a table that changed the layers or locks it: where retired layers' code goes, what the lock asks, what `check` now fails, the pin |

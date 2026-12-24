@@ -2,7 +2,7 @@
 
 [English](https://github.com/secta113/rotproof/blob/main/README.md) | 日本語
 
-<!-- Translated from README.md at c55fbfe8. `cargo xtask ci` fails when README.md is another text: bring this file to
+<!-- Translated from README.md at cddbe2ca. `cargo xtask ci` fails when README.md is another text: bring this file to
 it, then write the hash the failure names here. -->
 
 Rotproof は、LLM と人がコードを変えていくあいだにプロジェクトの構造がずれて腐っていくのを防ぎます。言語のランタイムを
@@ -397,7 +397,8 @@ Rotproof のアップグレードで何が変わりうるかは「互換性」�
 モジュラーモノリスのモジュールのように、層をそれぞれ持つ複数の部分からなるプロジェクトは、各部分を unit として、
 `.config/rotproof.toml` に `[[unit]]` テーブルを 1 つずつ宣言します。すると Rotproof は、各 unit の中で層を保ち、
 unit のあいだの import も判定します。各 unit は持たない層を自分の `absent` に書くので、先頭の `absent` は空の
-ままです。`rotproof init` は宣言の末尾に、コメントにした例を書きます。共有 unit 1 つ、共有でない unit 2 つ、
+ままです。npm、Yarn、pnpm、uv のモノレポでは、`rotproof init` が、コードを持つパッケージごとに unit の下書きを書くので、
+それを編集します。ほかでは、宣言の末尾に、コメントにした例を書きます。共有 unit 1 つ、共有でない unit 2 つ、
 アプリ 1 つの Python のモノレポは、次のようになります。
 
 ```toml

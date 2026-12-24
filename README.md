@@ -392,7 +392,8 @@ A project is one unit unless it says otherwise: one set of layers, where its sta
 pieces that each hold the layers, such as the packages of a monorepo or the modules of a modular monolith, declares
 each as a unit, one `[[unit]]` table in `.config/rotproof.toml`. Rotproof then keeps the layers inside each unit, and
 judges the imports between units too. Each unit says in its own `absent` which layers it lacks, so the `absent` at the
-top stays empty. `rotproof init` writes a commented example at the end of the declaration. A Python monorepo with a
+top stays empty. In a monorepo of npm, Yarn, pnpm or uv, `rotproof init` drafts a unit for each package that holds
+code, for you to edit; elsewhere it writes a commented example at the end of the declaration. A Python monorepo with a
 shared unit, two units that are not shared, and an app:
 
 ```toml

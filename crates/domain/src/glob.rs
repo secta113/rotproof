@@ -1,11 +1,12 @@
 //! Patterns of paths (globs) matched against the paths of a project: the core that a reader of any dialect expands
-//! its patterns with, such as Vite's `import.meta.glob` (`import_glob.rs`) or the members of a workspace.
+//! its patterns with, such as Vite's `import.meta.glob` (`import_glob.rs`) or the members of a workspace
+//! (`workspace.rs`).
 //!
 //! The dialects differ in where a pattern starts, in its negation, in its case and in the directories it skips, so the
 //! caller resolves each pattern to a path from the root, sorts them into those that take a path and those that leave
 //! it out (`!` in Vite and pnpm, `exclude` in uv), and states the rest of its choices in a [`Dialect`]. What is shared
-//! is the matching, here, and the walk of the tree that gives the paths to match, `application::glob`, which takes the
-//! bases ([`Globs::bases`]) and gives the files there, or the directories that hold them.
+//! is the matching, here, and for the files of a pattern the walk of the tree that gives the paths to match,
+//! `application::glob`, which takes the bases ([`Globs::bases`]).
 //!
 //! The syntax is that of `globset`: `*` and `?` within one part of the path, `**` as a part of its own for any number
 //! of parts (and as `*` anywhere else, as picomatch reads it), `[ab]`, `[!ab]` and `[^ab]`, `{a,b}` with an empty
