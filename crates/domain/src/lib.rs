@@ -48,6 +48,7 @@ pub mod raw_html;
 pub mod raw_types;
 pub mod readers;
 pub mod records;
+pub mod rule_changes;
 pub mod running;
 pub mod rust;
 pub mod safety;

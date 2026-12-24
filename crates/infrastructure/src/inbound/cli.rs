@@ -22,7 +22,8 @@ use std::process::ExitCode;
 
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use protocol::inbound::{
-    BaselinePruned, Baselined, Commands, Initialized, LogEntry, Made, Names, NewDocument, PartLines,
+    BaselinePruned, Baselined, Commands, Initialized, LogEntry, Made, Names, NewDocument,
+    PartLines, Upgraded,
 };
 
 use super::help::{ALARM_QUESTIONS, CHECK_HELP, QUESTIONS, START};
@@ -74,6 +75,8 @@ enum Command {
     /// units of the declaration as a Rotproof before 2.0.0-rc.5 hashed them, on how their tables were written, is
     /// pinned at them again as they are hashed now, on every run, while the declaration says of them what it said
     /// then; one over units that changed since is left as it is, for `rotproof check` to fail until it is read again.
+    /// Where it writes .rotproof/AGENTS.md or .rotproof/layers.md again, it names each rule that was added, changed or
+    /// removed, for what the project's own documents say of it to be corrected, which no check reads.
     /// In a project that declares parts
     /// it upgrades each part as a project of its stack, says what an update asks of a stack for each part of it, and
     /// drafts the document of the units of every part, which follows their [[part.unit]] tables; it never changes a
@@ -581,6 +584,7 @@ fn init(
         say!("move by hand: {how}");
     }
     report_made(names, &upgraded.made);
+    report_rules(&upgraded);
     if let Some(path) = &upgraded.drafted {
         say!(
             "drafted {path}: the units as the code has them, to write over with the picture you intend; it follows \
@@ -617,6 +621,26 @@ fn init(
     }
     say!("next: run `rotproof check`");
     Ok(())
+}
+
+/// Say each rule of the guide that an upgrade changed, and what to do about them, as no check asks for it.
+fn report_rules(upgraded: &Upgraded) {
+    let kinds = [
+        ("added", &upgraded.rules_added),
+        ("changed", &upgraded.rules_changed),
+        ("removed", &upgraded.rules_removed),
+    ];
+    for (kind, rules) in kinds {
+        for rule in rules {
+            say!("rule {kind}: {rule}");
+        }
+    }
+    if kinds.iter().any(|(_, rules)| !rules.is_empty()) {
+        say!(
+            "no check reads what the project's own documents say of these rules: read what changed in the diff of \
+             .rotproof/, search the documents for it, and correct what no longer holds"
+        );
+    }
 }
 
 /// What `rotproof create` and `rotproof init` say, on stderr, as they exit 2 on the question they asked.

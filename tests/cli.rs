@@ -9960,6 +9960,114 @@ fn init_drafts_the_document_of_the_units_once_and_the_check_passes_with_it() {
 }
 
 #[test]
+fn init_names_each_rule_that_is_not_as_it_was_and_create_and_a_first_run_name_none() {
+    let root = modular_monolith();
+    let r = root.path();
+    let arg = root_arg(r);
+    let rules = |out: &Output| -> Vec<String> {
+        stdout(out)
+            .lines()
+            .filter(|line| line.starts_with("rule ") || line.starts_with("no check reads"))
+            .map(str::to_string)
+            .collect()
+    };
+    let out = run(&["--root", &arg, "init"]);
+    assert!(out.status.success(), "{}", stdout(&out));
+    assert!(rules(&out).is_empty(), "{}", stdout(&out));
+
+    // The two files as an older version might have written them: the rule of the units that kept an app from the
+    // `domain` of a shared unit until it was loosened, a rule and the table that say otherwise, a rule that is there no
+    // more, one that was not there, and lines wrapped otherwise
+    let loosened = (
+        "and, when that unit is shared,\n  `domain`, and nothing else of it.**",
+        "and nothing else of it.**",
+    );
+    let (guide, layers) = (r.join(".rotproof/AGENTS.md"), r.join(".rotproof/layers.md"));
+    let (guide_now, page_now) = (
+        fs::read_to_string(&guide).unwrap(),
+        fs::read_to_string(&layers).unwrap(),
+    );
+    let older = |text: &str, pairs: &[(&str, &str)]| {
+        pairs.iter().fold(text.to_string(), |text, (new, old)| {
+            assert!(text.contains(new), "{new}");
+            text.replacen(new, old, 1)
+        })
+    };
+    let guide_before = older(
+        &guide_now,
+        &[
+            (
+                "- **Read a day from the clock",
+                "- **Read no clock.** Ask.\n- **Read a day from the clock",
+            ),
+            (
+                "- **A finding is never left in a comment.**",
+                "- A finding is left out.",
+            ),
+            loosened,
+        ],
+    );
+    let page_before = older(
+        &page_now,
+        &[
+            loosened,
+            ("Only direct imports are judged.", "Every import is judged."),
+            (
+                "| `protocol.outbound` and `domain` |",
+                "| `protocol.outbound` |",
+            ),
+            (
+                "The inner layers do no I/O.** The code",
+                "The inner layers do no I/O.**\n  The code",
+            ),
+        ],
+    );
+    let said = [
+        "rule added: A `composition` imports another unit's `composition` (an app's only), `protocol` and, when that \
+         unit is shared, `domain`, and nothing else of it",
+        "rule added: A finding is never left in a comment",
+        "rule changed: The table of the layers, where each lives and what it may import",
+        "rule changed: A unit imports only the layers of its own unit, by the table, and no other unit unless it is \
+         shared",
+        "rule removed: A `composition` imports another unit's `composition` (an app's only), `protocol` and nothing \
+         else of it",
+        "rule removed: Read no clock",
+        "no check reads what the project's own documents say of these rules: read what changed in the diff of \
+         .rotproof/, search the documents for it, and correct what no longer holds",
+    ];
+    fs::write(&guide, &guide_before).unwrap();
+    fs::write(&layers, &page_before).unwrap();
+    let out = run(&["--root", &arg, "init"]);
+    assert!(out.status.success(), "{}", stdout(&out));
+    assert_eq!(rules(&out), said, "{}", stdout(&out));
+    assert_eq!(fs::read_to_string(&guide).unwrap(), guide_now);
+    assert_eq!(fs::read_to_string(&layers).unwrap(), page_now);
+
+    // Said once, and by the upgrade alone: `rotproof create` writes the files again and names none
+    let again = run(&["--root", &arg, "init"]);
+    assert!(rules(&again).is_empty(), "{}", stdout(&again));
+    fs::write(&guide, &guide_before).unwrap();
+    fs::write(&layers, &page_before).unwrap();
+    let made = run(&["--root", &arg, "create"]);
+    assert!(
+        stdout(&made).contains("wrote .rotproof/layers.md"),
+        "{}",
+        stdout(&made)
+    );
+    assert!(rules(&made).is_empty(), "{}", stdout(&made));
+
+    // With no guide yet every rule is new, and none is named
+    fs::remove_file(&guide).unwrap();
+    let first = run(&["--root", &arg, "init"]);
+    assert!(
+        stdout(&first).contains("wrote .rotproof/AGENTS.md"),
+        "{}",
+        stdout(&first)
+    );
+    assert!(rules(&first).is_empty(), "{}", stdout(&first));
+}
+
+#[test]
 fn init_pins_again_the_units_a_document_pinned_as_they_were_hashed_before_and_never_units_that_changed()
  {
     let root = modular_monolith();

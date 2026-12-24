@@ -298,8 +298,18 @@ that has a declaration:
   still writes what Rotproof keeps that is not there or has changed, as `rotproof create` does, drafts that
   document when none follows the units and pins again a document that pinned them as before, and then says first that
   the files are up to the version already
-  (`the project's files are up to <version> already, so nothing is upgraded; what follows is ...`). It never writes the
-  project's `AGENTS.md`, but says on every run, as `note: ...` lines, what its map has gone behind on (see "The map in
+  (`the project's files are up to <version> already, so nothing is upgraded; what follows is ...`). Where it writes
+  the guide or the page on the layers again, it names each rule that is not as it was before the run, one on a line
+  (`rule added: <sentence>`, `rule changed: ...`, `rule removed: ...`), and then says to correct what the project's own
+  documents say of them, which no check reads: a rule that was loosened fails nothing, and a document that says an
+  import is forbidden stays wrong. The rules are those the guide holds the project to, each named by its sentence in
+  bold, so a project that declares no units is told nothing of theirs; what a rule says is its text on the page, up to
+  the next item, table or heading, and the table of the layers is a rule of its own. A rule that moved, lines wrapped
+  otherwise, and a rule that came into the guide or left it because the project declares units now, or no more, are no
+  change; a sentence worded otherwise is one rule removed and one added. `rotproof create`, which writes the two files
+  again after an edit of the declaration, names none, and neither does the first run in a project with no guide yet;
+  `rotproof init` run after such an edit in its place names what the edit brought (the rules of a UI, or of parts).
+  It never writes the project's `AGENTS.md`, but says on every run, as `note: ...` lines, what its map has gone behind on (see "The map in
   `AGENTS.md`").
 - **An update only adds, or takes out what Rotproof itself wrote and no longer keeps, matched exactly,** and does
   nothing when its file is as the update leaves it already. It writes the file back with the line endings and the
@@ -346,7 +356,7 @@ and fails `rotproof check` when missing, out of date or edited, as the guide doe
 prints it. A project with no layers (a repository of records only, `stack = "none"`) has no such page: one left from
 when the project had layers describes layers it does not have, so `rotproof check` fails it while it is there and
 `rotproof create` (and `rotproof init`, on an upgrade) removes it, as `.rotproof/readers.md` is removed once no unit is
-shared. Rotproof's tests bound it at 38 KiB, `.rotproof/running.md` at 12 KiB and `docs/knowledge/rules.md` at
+shared. Rotproof's tests bound it at 38 KiB, `.rotproof/running.md` at 13 KiB and `docs/knowledge/rules.md` at
 9.5 KiB, a little over their size when the bounds were set, to stop them growing.
 
 `.rotproof/running.md` is generated too, the same text whatever the stack. It holds what an agent needs only when it

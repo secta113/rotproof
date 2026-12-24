@@ -81,14 +81,19 @@ Upgrade in a commit of its own, so that what the new rules bring is read apart f
    - `ask the person: ...`: no line in the project's `AGENTS.md` or `CLAUDE.md` names `.rotproof/AGENTS.md` any more,
      and the project has not declined it. The command exits 2. Never answer it yourself: ask the person, then add the
      line it gives where they say, or add `guide-pointer` to `declined` if they say no.
+   - `rule added: ...`, `rule changed: ...`, `rule removed: ...`: a rule of `.rotproof/AGENTS.md`, or the table of the
+     layers, is not as it was, looser or stricter. Read what changed in the diff of `.rotproof/`, then search `docs/`
+     and the project's own files for what they say of it and correct what no longer holds. No check reads that, so a
+     document that says an import is forbidden stays wrong once it is allowed.
    - `note: ...`: the map in the project's own `AGENTS.md` has gone behind. `rotproof init` never writes that file; edit
      the map by hand.
    - `drafted docs/knowledge/units.md`: a first picture of the units, made once from the code. Write over it with the
      picture that is intended: it follows the units and their rules, so `rotproof check` fails when either changes
      until it is read again and pinned with `rotproof follows`. One made before 2.0.0-rc.5 follows the units alone:
-     read it against their rules, then pin `.rotproof/layers.md::the-units` too. It comes whenever the project declares
-     units and no document follows them, with the files up to the version already too: in a new project, on the first
-     `rotproof init` after `rotproof create`, and again on the next run if the document is taken out.
+     read it against their rules, then pin `.rotproof/layers.md::the-units` too (with parts, the key of each stack that
+     has units: `::the-units-of-the-python-parts`). It comes whenever the project declares units and no document follows
+     them, with the files up to the version already too: in a new project, on the first `rotproof init` after
+     `rotproof create`, and again on the next run if the document is taken out.
    - `pinned .config/rotproof.toml::unit again in <document>: ...` (or `::part.unit`): the document pinned the units
      as a Rotproof before 2.0.0-rc.5 hashed them, on how their tables were written, and the declaration says of them
      what it said then, so the pin moved to how they are hashed now and the document needs no reading for it. One whose
