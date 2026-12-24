@@ -46,10 +46,25 @@ pub struct Made {
 /// What `rotproof init` did.
 #[derive(Debug)]
 pub enum Initialized {
-    /// The declaration was written, at this path
-    Declared(&'static str),
+    /// The declaration was written, at this path, with what came of the workspace of a monorepo: `None` when the
+    /// project has none that Rotproof reads
+    Declared(&'static str, Option<FromWorkspace>),
     /// Boxed: it holds what `rotproof create` made too, and is far the larger of the two
     Upgraded(Box<Upgraded>),
+}
+
+/// What a new declaration has of the packages of a workspace, from which its units are drafted.
+#[derive(Debug, PartialEq, Eq)]
+pub struct FromWorkspace {
+    /// The file that lists the packages, at the root
+    pub file: &'static str,
+    /// The names of the units drafted, in the order of their tables. Empty when there is none, and the declaration then
+    /// has the example it has in a project with no workspace
+    pub units: Vec<String>,
+    /// Each directory no unit was drafted for, from the root, and why
+    pub left: Vec<(String, String)>,
+    /// Why the file could not be read, when it could not
+    pub unread: Option<String>,
 }
 
 /// What an upgrade of the project's files did.

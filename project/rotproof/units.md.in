@@ -9,8 +9,8 @@
   `path`, as a file is under the innermost manifest) and its own `absent`. Once units are declared the
   top-level `absent` must be empty: each unit says what it lacks in its own, and an app, which holds only
   `composition` and `infrastructure`, lacks the rest. A unit sits beside the layers of the unit around it, never in
-  one, and its directory is not named like a layer. `rotproof init` writes a commented example at the end of the
-  declaration.
+  one, and its directory is not named like a layer. At the end of a new declaration, `rotproof init` drafts the units
+  of a workspace it reads, and writes an example in a comment where it reads none.
 - **Where a unit sits depends on the stack.**
   {where}
 - **The tree is checked in each unit, and a manifest belongs to a unit.** Each unit's layers are present or named in its

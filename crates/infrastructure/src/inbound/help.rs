@@ -9,7 +9,7 @@ Start a project:
   1. rotproof init --stack <stack>   write .config/rotproof.toml (python, typescript, rust, or none for records only),
      --ui-design <ui>                with python and typescript: atomic for screens, none for no screens (in python,
                                      a view may be a template the server renders)
-  2. edit it: list in absent the layers the project does not have
+  2. edit it: list in absent the layers the project does not have (in a monorepo, in each [[unit]] it drafted)
   3. rotproof create                 list the layers it would make, writing nothing (with none, it makes docs/ and
                                      the project's files: go on to 5)
   4. rotproof create --yes           once absent lists every layer the project lacks: make the layers, docs/ and the

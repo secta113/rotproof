@@ -102,7 +102,9 @@ may be templates the server renders too), `--ui-design none` for one without scr
 a server); `--ui`, the name of the field before 2.0.0-rc.2, is the same flag. Python
 and TypeScript need it named, as a project with screens and one
 without start from the same command; Rust offers `none` alone. It writes only the declaration,
-so you declare in `absent` the layers you do not want before anything is made. Then run `rotproof create`, which
+so you declare in `absent` the layers you do not want before anything is made. In a monorepo it drafts the units in it,
+one for each package of the workspace (see "The units `rotproof init` drafts"), and each has an `absent` of its own.
+Then run `rotproof create`, which
 lists the layers it would make and writes nothing, and `rotproof create --yes` once `absent` lists every layer the
 project lacks. Run on a project that has a declaration, `rotproof init` upgrades the project's files instead (see
 "Upgrading Rotproof"), and never changes the declaration's values but `files` and what `rotproof create` adds to
@@ -1343,7 +1345,8 @@ absent = ["domain"]                    # optional: the layers or levels this uni
 ```
 
 `rotproof init` writes a commented example at the end of the declaration, after `files` and `declined`, so that a
-project that takes it out of the comment leaves them above the tables. The `[[unit]]` tables come last in the file for
+project that takes it out of the comment leaves them above the tables; in a monorepo it drafts the units there instead
+(see "The units `rotproof init` drafts"). The `[[unit]]` tables come last in the file for
 that reason: a key written after one belongs to it. The order of the tables orders what is said of the units (the
 rows of `rotproof sizes`, the units one finding names) and decides nothing else: which unit a file is of, which
 manifest it counts for and what a manifest `rotproof create` writes is named come from the paths and the roots alone
@@ -1437,6 +1440,41 @@ names it (`domain of unit billing is missing: ...`), which a project that declar
 
 A knowledge document that records why the code is divided so follows the table `.config/rotproof.toml::unit` (see
 The records and "The document of the units"), and is read again when a unit changes, not when `areas` or `files` does.
+
+### The units `rotproof init` drafts
+
+In a monorepo, `rotproof init` writes a `[[unit]]` table for each package of the workspace that holds code (from
+2.0.0-rc.5), when it writes the declaration for the first time and never again: a declaration that is there is the
+project's, and once it declares a unit, `rotproof check` names each package that is in none (above). The tables are in
+force, not in a comment, so that `rotproof check` fails until a person has read them and named what each unit lacks: a
+TypeScript project that declares no unit is one package, whose code is in `src/`, and the packages beside it would pass
+unread. `rotproof create` makes no layer of a unit without `--yes`, so a draft that is wrong makes nothing.
+
+- **Where the packages are listed,** in a file at the root. TypeScript: `packages` of `pnpm-workspace.yaml` when that
+  file is there, as pnpm reads no other, and `workspaces` of `package.json` when it is not (npm, Yarn and Bun; a list,
+  or a table with the list in `packages`). Python: `members` and `exclude` of `[tool.uv.workspace]` in
+  `pyproject.toml`. Each is a list of patterns, matched as `import.meta.glob`'s are, and one that starts with `!`, in
+  the first two, leaves packages out wherever it is in the list. A package is a directory they match that holds a
+  `package.json` or a `pyproject.toml`: none in `node_modules`, none git ignores, and none out of the root.
+- **Rust has none drafted.** A unit there is a directory that holds a crate for each layer and no manifest of its own,
+  so a crate of a workspace is no unit until it is split, and `rotproof init` writes the example.
+- **What a table says** is what the tree says: `name`, `path`, `root` when it is not the `path`, and `entry` when the
+  layout's entry file is there (`src/main.tsx`; `__main__.py`, in the package or in the unit). It never says `shared`,
+  which opens a unit to every other, nor `absent`: a person adds them.
+  - In TypeScript, `path` is the `src/` of the package when code is in it, and the package itself when not. The `name`
+    is that of the package's directory, in lowercase and with `_` for what a name may not hold (`ui-kit` is `ui_kit`).
+  - In Python, there is a unit for each directory of the package's `src/` that holds code, or else for each directory
+    in the package that holds an `__init__.py`, but `tests`; a package with neither is itself the `path`, and so is a
+    directory that holds a layer already. The `name` is that of the directory, as Python imports it.
+  - The root of the workspace is a package too, and drafted where it keeps code as a package does (`src/`, or in
+    Python a directory with an `__init__.py`, or its layers): a script or a configuration beside the packages makes no
+    unit of it.
+- **What has no table** is listed in a comment under them, with why, and said by the command: a package that holds no
+  code, and one whose table would be one of the reasons a declaration cannot be read (above), such as a Python
+  directory named `my-cli` or `queue`, or a second package of one name. The declaration `rotproof init` writes is
+  always one it can read.
+- **A workspace that cannot be read** (a file that is no JSON, a pattern with a `[` left open), or that has no package
+  to draft, is said, and the declaration is written with the example, as for a project with no workspace.
 
 ### What a unit may import
 
@@ -1731,7 +1769,7 @@ says. The `[[part]]` tables come last in the file, as `[[unit]]` tables do: a ke
   directory beside the parts, not a part's root), or in a part of another stack, is no import of another part, as code
   of two stacks does not import each other: it is code no check reads, which fails until the declaration lists it (see
   "What the layers import of code no check reads" under the check of the inner layers).
-- **`rotproof init` writes one stack, and a person writes the parts,** as a person writes the units: on a directory with
+- **`rotproof init` writes one stack, and a person writes the parts:** on a directory with
   no declaration it writes the one stack it is given, at the top, and no `[[part]]`; the person moves the fields that name
   a layer into the parts and adds one `[[part]]` for each stack. Run on a project that has parts, it is the upgrade of
   its files ("Upgrading Rotproof"), which never changes a stack or a UI: `--stack` and `--ui-design` are refused with

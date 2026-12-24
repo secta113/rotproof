@@ -2,7 +2,8 @@
 //! files up to the running version of Rotproof.
 //!
 //! - **Without a declaration,** it writes only the declaration, so the project declares the layers it does not have
-//!   before `rotproof create` makes anything. The declaration is the project's from then on.
+//!   before `rotproof create` makes anything. In a monorepo, whose packages a workspace lists, it drafts a unit for
+//!   each package in it (`workspace`). The declaration is the project's from then on.
 //! - **With one,** it is the whole upgrade (`upgrade.rs` in `domain`): it applies every update of the project's files
 //!   between the declaration's `files` and the running version that the project did not decline, does what
 //!   `rotproof create` does after an upgrade without making a layer, and sets `files` to the running version. What an
@@ -17,15 +18,16 @@
 //!   parsers to read the imports between them; in a project that declares parts, the units are those of every part.
 //! - **With parts,** the project's files are made and brought up to date as `rotproof create` does for them, and what
 //!   an update or a notice asks of a stack is told of each part as of a project of its stack that starts at its root.
-//! - **The parts:** `updates` applies one update to its file, `crossing` says what a person moves when an upgrade
-//!   crosses a table that changed what the layers are (and, with the readers of the manifests, what a project that pins
-//!   Rotproof raises), `draft` writes the document of the units, and `repin` pins again the documents that pinned the
-//!   units as Rotproof hashed them before.
+//! - **The parts:** `workspace` drafts the units of a new declaration, `updates` applies one update to its file,
+//!   `crossing` says what a person moves when an upgrade crosses a table that changed what the layers are (and, with
+//!   the readers of the manifests, what a project that pins Rotproof raises), `draft` writes the document of the
+//!   units, and `repin` pins again the documents that pinned the units as Rotproof hashed them before.
 
 mod crossing;
 mod draft;
 mod repin;
 mod updates;
+mod workspace;
 
 pub use crossing::pinned;
 pub use draft::draft;
@@ -35,7 +37,7 @@ use crate::declaration::declared;
 use crate::project::map_problems;
 use crate::tree::{exactly, read_text, read_written};
 use domain::declaration::DECLARATION;
-use domain::declaration_text::declaration_text;
+use domain::declaration_text::{declaration_text, declaration_with_units};
 use domain::declaration_upgrade::{fields, renamed_ui, with_files};
 use domain::guide::{GUIDE, LAYERS};
 use domain::layers::{chosen_ui, known_stacks};
@@ -74,9 +76,19 @@ pub fn init(
         ));
     }
     let ui = chosen_ui(stack, ui)?;
-    out.write(DECLARATION, &declaration_text(stack, &ui))
+    let (text, workspace) = match workspace::drafted(tree, stack, &ui, name)? {
+        None => (declaration_text(stack, &ui), None),
+        Some((drafted, from)) if drafted.units.is_empty() => {
+            (declaration_text(stack, &ui), Some(from))
+        }
+        Some((drafted, from)) => (
+            declaration_with_units(stack, &ui, from.file, &drafted),
+            Some(from),
+        ),
+    };
+    out.write(DECLARATION, &text)
         .map_err(|e| format!("{DECLARATION}: {e}"))?;
-    Ok(Initialized::Declared(DECLARATION))
+    Ok(Initialized::Declared(DECLARATION, workspace))
 }
 
 /// Bring the project's files up to `running`.
@@ -223,7 +235,7 @@ mod tests {
         let tree = Fake::default();
         assert!(matches!(
             init(&tree, &tree, Some("none"), None, "x", "0.1.0"),
-            Ok(Initialized::Declared(_))
+            Ok(Initialized::Declared(_, None))
         ));
         let text = tree.text(DECLARATION).unwrap();
         let first = text
@@ -241,7 +253,7 @@ mod tests {
         let tree = Fake::default();
         assert!(matches!(
             init(&tree, &tree, Some("python"), Some("atomic"), "x", "0.2.0"),
-            Ok(Initialized::Declared(DECLARATION))
+            Ok(Initialized::Declared(DECLARATION, None))
         ));
         assert_eq!(
             tree.text(DECLARATION),
@@ -390,7 +402,7 @@ mod tests {
         let tree = Fake::default();
         assert!(matches!(
             init(&tree, &tree, Some("none"), None, "x", "0.2.0"),
-            Ok(Initialized::Declared(_))
+            Ok(Initialized::Declared(..))
         ));
         // Up to 0.2.0 whatever this Rotproof is: the declaration is written with its version
         let written = tree.text(DECLARATION).unwrap();

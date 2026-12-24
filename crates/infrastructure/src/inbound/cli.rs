@@ -22,8 +22,8 @@ use std::process::ExitCode;
 
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use protocol::inbound::{
-    BaselinePruned, Baselined, Commands, Initialized, LogEntry, Made, Names, NewDocument,
-    PartLines, Upgraded,
+    BaselinePruned, Baselined, Commands, FromWorkspace, Initialized, LogEntry, Made, Names,
+    NewDocument, PartLines, Upgraded,
 };
 
 use super::help::{ALARM_QUESTIONS, CHECK_HELP, QUESTIONS, START};
@@ -52,6 +52,10 @@ enum Command {
     ///
     /// Without a declaration, writes only the declaration, with every field and what it means, so the layers the
     /// project does not want are listed in absent before anything is made; then edit it and run `rotproof create`.
+    /// In a monorepo, it drafts a [[unit]] in it for each package that holds code, in force, and says which it left
+    /// out and why: with typescript the packages in packages of pnpm-workspace.yaml, or else in workspaces of
+    /// package.json, and with python those in [tool.uv.workspace] of pyproject.toml. With rust it drafts none: a unit
+    /// is a directory of crates, one for each layer, and a crate of a workspace is no unit until it is split so.
     /// With one, it is the whole upgrade of Rotproof: it applies every update a newer Rotproof brings to the files
     /// `rotproof create` wrote once (such as a hook or a rule taken out of .claude/settings.json), except the ones the
     /// declaration lists in declined, does what `rotproof create` does after an upgrade without making a layer, and
@@ -532,10 +536,19 @@ fn init(
         ..
     } = names;
     let upgraded = match commands.init(root, stack, ui)? {
-        Initialized::Declared(path) => {
+        Initialized::Declared(path, workspace) => {
             say!("wrote {path}");
+            if let Some(from) = &workspace {
+                report_workspace(path, from);
+            }
             if stack == Some(names.records_only) {
                 say!("next: run `rotproof create` to make docs/");
+            } else if workspace.is_some_and(|from| !from.units.is_empty()) {
+                say!(
+                    "next: read each [[unit]]: take out one that is to hold no layers, give shared = true to one any \
+                     other may import, and declare in its absent the layers it does not have; then run \
+                     `rotproof create`, which lists the layers it would make, and `rotproof create --yes` to make them"
+                );
             } else {
                 say!(
                     "next: declare in absent the layers this project does not have, then run `rotproof create`, \
@@ -621,6 +634,31 @@ fn init(
     }
     say!("next: run `rotproof check`");
     Ok(())
+}
+
+/// Say what came of the workspace of a monorepo in the declaration written at `path`: the units drafted, each package
+/// that is none, and why, or that there is none to draft and what is left to do by hand.
+fn report_workspace(path: &str, from: &FromWorkspace) {
+    let file = from.file;
+    if !from.units.is_empty() {
+        say!(
+            "drafted [[unit]] in {path} for the packages of the workspace in {file}: {}",
+            from.units.join(", ")
+        );
+    }
+    for (dir, why) in &from.left {
+        say!("no [[unit]] for {dir}: {why}");
+    }
+    if from.units.is_empty() {
+        let why = match &from.unread {
+            Some(why) => format!("cannot be read ({why})"),
+            None => "has no package to draft one for".to_string(),
+        };
+        say!(
+            "no [[unit]] was drafted, as the workspace in {file} {why}: declare each package that is to hold the \
+             layers by hand, after the example at the end of {path}"
+        );
+    }
 }
 
 /// Say each rule of the guide that an upgrade changed, and what to do about them, as no check asks for it.

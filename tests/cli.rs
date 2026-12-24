@@ -7215,6 +7215,186 @@ fn init_writes_a_declaration_that_create_reads() {
     }
 }
 
+/// What `rotproof init` drafts in a monorepo is in force: the check fails until a person has said what each unit lacks,
+/// and passes once they have, with the layers made.
+#[test]
+fn init_drafts_the_units_of_a_monorepo_which_pass_once_a_person_has_edited_them() {
+    let npm = [
+        (
+            "package.json",
+            "{ \"private\": true, \"workspaces\": [\"packages/*\", \"apps/*\"] }\n",
+        ),
+        ("apps/web/package.json", "{ \"name\": \"web\" }\n"),
+        ("apps/web/src/main.tsx", "export {};\n"),
+        ("packages/config/package.json", "{ \"name\": \"config\" }\n"),
+        (
+            "packages/ui-kit/package.json",
+            "{ \"name\": \"@acme/ui-kit\" }\n",
+        ),
+        (
+            "packages/ui-kit/src/domain/size.ts",
+            "export const size = 1;\n",
+        ),
+    ];
+    let manifest = |name: &str| {
+        format!(
+            "[project]\nname = \"{name}\"\nversion = \"0.1.0\"\nrequires-python = \">=3.10\"\ndependencies = []\n"
+        )
+    };
+    let workspace = manifest("acme")
+        + "\n[tool.uv.workspace]\nmembers = [\"packages/*\", \"apps/*\"]\nexclude = [\"packages/old\"]\n";
+    let (web, config, ui_kit, old) = (
+        manifest("web"),
+        manifest("config"),
+        manifest("ui-kit"),
+        manifest("old"),
+    );
+    let uv = [
+        ("pyproject.toml", workspace.as_str()),
+        ("uv.lock", ""),
+        ("apps/web/pyproject.toml", web.as_str()),
+        ("apps/web/__main__.py", "\"\"\"The entry.\"\"\"\n"),
+        ("packages/config/pyproject.toml", config.as_str()),
+        ("packages/old/pyproject.toml", old.as_str()),
+        ("packages/ui-kit/pyproject.toml", ui_kit.as_str()),
+        ("packages/ui-kit/src/ui_kit/domain/__init__.py", ""),
+        ("packages/ui-kit/src/ui_kit/domain/size.py", "SIZE = 1\n"),
+    ];
+    for (stack, files, unlisted) in [
+        ("typescript", &npm[..], vec!["packages/config"]),
+        ("python", &uv[..], vec!["packages/config", "packages/old"]),
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let (r, arg) = (root.path(), root_arg(root.path()));
+        for (path, text) in files {
+            write_file(r, path, text);
+        }
+        point_at_the_guide(r);
+        let out = run(&[
+            "--root",
+            &arg,
+            "init",
+            "--stack",
+            stack,
+            "--ui-design",
+            "none",
+        ]);
+        let said = stdout(&out);
+        assert!(out.status.success(), "{stack}: {}", error_of(&out));
+        assert!(said.contains(": web, ui_kit\n"), "{stack}: {said}");
+        assert!(
+            said.contains("no [[unit]] for packages/config: holds no code"),
+            "{stack}: {said}"
+        );
+        assert!(!said.contains("packages/old"), "{stack}: {said}");
+        assert!(said.contains("next: read each [[unit]]"), "{stack}: {said}");
+        let config = r.join(".config/rotproof.toml");
+        let drafted = fs::read_to_string(&config).unwrap();
+
+        // In force: nothing passes before a person has read them, and nothing is made without --yes
+        let out = run(&["--root", &arg, "check"]);
+        assert_eq!(out.status.code(), Some(1), "{stack}: {}", stdout(&out));
+        let checked = stdout(&out);
+        assert!(
+            checked.contains("application of unit ui_kit is missing"),
+            "{stack}: {checked}"
+        );
+        for dir in &unlisted {
+            assert!(
+                checked.contains(&format!("root = \"{dir}\"")),
+                "{stack}: {checked}"
+            );
+        }
+        let before = tree(r);
+        let out = run(&["--root", &arg, "create"]);
+        assert_eq!(out.status.code(), Some(2), "{stack}: {}", stdout(&out));
+        assert_eq!(tree(r), before, "{stack}");
+
+        // As a person would: what each lacks, which is shared, and what is no unit
+        let edited = drafted
+            .replace(
+                "name = \"web\"\n",
+                "name = \"web\"\nabsent = [\"application\", \"protocol\", \"domain\"]\n",
+            )
+            .replace(
+                "name = \"ui_kit\"\n",
+                "name = \"ui_kit\"\nshared = true\nabsent = [\"composition\", \"infrastructure\", \"application\", \"protocol\"]\n",
+            )
+            .replace(
+                "\nunchecked = []\n",
+                &format!("\nunchecked = [\"{}\"]\n", unlisted.join("\", \"")),
+            );
+        fs::write(&config, edited).unwrap();
+        let out = create(&["--root", &arg, "create", "--yes"]);
+        assert!(
+            out.status.success(),
+            "{stack}: {}{}",
+            stdout(&out),
+            error_of(&out)
+        );
+        let out = run(&["--root", &arg, "check"]);
+        assert!(out.status.success(), "{stack}: {}", stdout(&out));
+    }
+}
+
+/// A workspace `rotproof init` reads no unit from: said when it is one of the stack, and the example is written.
+#[test]
+fn init_writes_the_example_where_a_workspace_gives_no_unit_and_says_why() {
+    for (stack, file, text, why) in [
+        (
+            "typescript",
+            "package.json",
+            "{ \"workspaces\": ",
+            Some("cannot be read ("),
+        ),
+        (
+            "typescript",
+            "package.json",
+            "{ \"workspaces\": [\"packages/*\"] }",
+            Some("has no package to draft one for"),
+        ),
+        (
+            "python",
+            "pyproject.toml",
+            "[tool.uv.workspace]\nmembers = [\"packages/[a\"]\n",
+            Some("cannot be read (the pattern \"packages/[a\": "),
+        ),
+        ("typescript", "package.json", "{ \"name\": \"x\" }", None),
+        (
+            "rust",
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"crates/*\"]\n",
+            None,
+        ),
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let arg = root_arg(root.path());
+        write_file(root.path(), file, text);
+        let out = run(&[
+            "--root",
+            &arg,
+            "init",
+            "--stack",
+            stack,
+            "--ui-design",
+            "none",
+        ]);
+        let said = stdout(&out);
+        assert!(out.status.success(), "{text}: {}", error_of(&out));
+        match why {
+            Some(why) => {
+                assert!(said.contains("no [[unit]] was drafted"), "{text}: {said}");
+                assert!(said.contains(why), "{text}: {said}");
+            }
+            None => assert!(!said.contains("[[unit]]"), "{text}: {said}"),
+        }
+        assert!(said.contains("next: declare in absent"), "{text}: {said}");
+        let written = fs::read_to_string(root.path().join(".config/rotproof.toml")).unwrap();
+        assert!(written.contains("\n# [[unit]]\n"), "{text}: {written}");
+        assert!(!written.contains("\n[[unit]]\n"), "{text}: {written}");
+    }
+}
+
 #[test]
 fn init_needs_a_known_stack() {
     let root = tempfile::tempdir().unwrap();
