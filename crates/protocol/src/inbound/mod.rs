@@ -70,6 +70,13 @@ pub struct Upgraded {
     /// What `rotproof create` would have done after the upgrade, without a layer; its `added` also holds the fields
     /// added with `files` (`files` itself when the declaration lacked it, and `declined`)
     pub made: Made,
+    /// The rules Rotproof keeps in the project that it did not keep before, each by the sentence that names it in the
+    /// guide: what the project's own documents say of a rule may not hold any more, and no check reads that
+    pub rules_added: Vec<String>,
+    /// The rules that say something else than before, or say it in other words, in the same way
+    pub rules_changed: Vec<String>,
+    /// The rules Rotproof keeps in the project no more, in the same way
+    pub rules_removed: Vec<String>,
     /// Whether `files` was set to the running version
     pub files_set: bool,
     /// The knowledge document of the units, from the root, written as a draft: the project declares units, and no

@@ -11,6 +11,8 @@
 //!   empty, when the declaration lacks it, names every field it adds, and never changes the declaration's other values.
 //!   It never moves a record, and rewrites none but a pin of the units (`repin`): from 1.0, Rotproof reads no records
 //!   of work, wherever they are.
+//! - **The rules it changed** are said one by one (`domain::rule_changes`): the guide and the page on the layers are
+//!   read before they are written again, as the project's own documents may restate a rule that is another now.
 //! - **With units,** an upgrade also drafts, once, the knowledge document of the units (`draft`), which needs the
 //!   parsers to read the imports between them; in a project that declares parts, the units are those of every part.
 //! - **With parts,** the project's files are made and brought up to date as `rotproof create` does for them, and what
@@ -31,11 +33,13 @@ pub use draft::draft;
 use crate::create::refresh;
 use crate::declaration::declared;
 use crate::project::map_problems;
-use crate::tree::{exactly, read_written};
+use crate::tree::{exactly, read_text, read_written};
 use domain::declaration::DECLARATION;
 use domain::declaration_text::declaration_text;
 use domain::declaration_upgrade::{fields, renamed_ui, with_files};
+use domain::guide::{GUIDE, LAYERS};
 use domain::layers::{chosen_ui, known_stacks};
+use domain::rule_changes::{Pages, rule_changes};
 use domain::upgrade::{FIRST, pending};
 use domain::written::By;
 use protocol::inbound::{Initialized, Upgraded};
@@ -156,7 +160,9 @@ fn upgrade(
         }
     }
     upgraded.moves = crossing::moves(tree, &declared, &from, running);
+    let before = said_rules(tree);
     upgraded.made = refresh(tree, out, name)?;
+    say_rules(&before, &said_rules(tree), &mut upgraded);
     if upgraded.by_hand.is_empty() && declared.files.as_deref() != Some(running) {
         // Read again: the refresh may have added a field the declaration lacked
         let (text, was) = read_written(tree, &path).map_err(|e| format!("{DECLARATION}: {e}"))?;
@@ -169,6 +175,29 @@ fn upgrade(
         upgraded.made.added.extend(added);
     }
     Ok(upgraded)
+}
+
+/// The guide and the page on the layers as the tree holds them, each `None` when it is not there or cannot be read.
+fn said_rules(tree: &dyn Tree) -> [Option<String>; 2] {
+    [GUIDE, LAYERS].map(|path| read_text(tree, path).ok())
+}
+
+/// Put the rules that are not `now` as they were `before` into `upgraded`. Nothing for a project that had no guide yet,
+/// to which every rule is new.
+fn say_rules(before: &[Option<String>; 2], now: &[Option<String>; 2], upgraded: &mut Upgraded) {
+    fn pages(read: &[Option<String>; 2]) -> Option<Pages<'_>> {
+        let [guide, layers] = read;
+        Some(Pages {
+            guide: guide.as_deref()?,
+            layers: layers.as_deref(),
+        })
+    }
+    if let (Some(before), Some(now)) = (pages(before), pages(now)) {
+        let changes = rule_changes(before, now);
+        upgraded.rules_added = changes.added;
+        upgraded.rules_changed = changes.changed;
+        upgraded.rules_removed = changes.removed;
+    }
 }
 
 /// Put what is out of date in the map of the project's own `AGENTS.md` into `upgraded`, as `rotproof check` warns of

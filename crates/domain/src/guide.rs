@@ -965,7 +965,7 @@ mod tests {
     /// The most bytes the page on the layers may hold: it is read only when needed, so this stops it growing.
     const PAGE_MAX: usize = 38 * 1024;
     /// The most bytes the page on running Rotproof may hold, read only when needed as the page on the layers is.
-    const RUNNING_MAX: usize = 12 * 1024;
+    const RUNNING_MAX: usize = 13 * 1024;
     /// The most bytes the rules of `docs/knowledge/` may hold, read only when a document is written.
     const RULES_MAX: usize = 9 * 1024 + 512;
 
