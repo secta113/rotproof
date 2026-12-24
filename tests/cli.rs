@@ -9931,6 +9931,32 @@ fn init_drafts_the_document_of_the_units_once_and_the_check_passes_with_it() {
         ),
         "{said}"
     );
+
+    // It follows the rules of the units on the page on the layers too, which an upgrade rewrites: a rule of another
+    // section changed is no change of the document, and a rule of the units is, though the units are as they were
+    declare(r, &before);
+    let rules = ".rotproof/layers.md::the-units";
+    assert!(text.contains(&format!("\n  {rules}: \"")), "{text}");
+    let layers = r.join(".rotproof/layers.md");
+    let page = fs::read_to_string(&layers).unwrap();
+    let drift = format!("knowledge/units.md follows {rules}, which changed");
+    for (rule, changed) in [
+        ("A part goes in the layer whose concept it speaks.", false),
+        ("The inner layers do no I/O.", false),
+        (
+            "An entry file imports the `composition` of its own unit alone.",
+            true,
+        ),
+    ] {
+        assert!(page.contains(rule), "{rule}");
+        fs::write(&layers, page.replace(rule, "A rule said otherwise.")).unwrap();
+        let said = stdout(&run(&["--root", &arg, "check"]));
+        assert_eq!(said.contains(&drift), changed, "{rule}: {said}");
+        assert!(
+            !said.contains("follows .config/rotproof.toml::unit"),
+            "{said}"
+        );
+    }
 }
 
 #[test]
@@ -14801,8 +14827,13 @@ fn the_guide_of_parts_of_one_stack_says_the_parts_once_and_has_one_section_of_th
             "--layers",
         ]));
         let layers = &of_stack_page[of_stack_page.find("## The layers").unwrap()..];
+        let units = format!("### The units of the {stack} parts");
         assert!(
-            page.contains(&layers.replacen("## The layers", &section, 1)),
+            page.contains(&layers.replacen("## The layers", &section, 1).replacen(
+                "### The units",
+                &units,
+                1
+            )),
             "{stack}"
         );
         // A project that declares no part has the guide of its stack, which says no parts
@@ -15155,6 +15186,15 @@ fn init_drafts_the_document_of_the_units_of_a_project_with_parts_once_and_it_fol
         units.contains(
             "`.config/rotproof.toml::part.unit`, every `[[part.unit]]` table of the declaration"
         ),
+        "{units}"
+    );
+    // and the rules of the units of the stack whose part declares them, not of the other
+    assert!(
+        units.contains("\n  .rotproof/layers.md::the-units-of-the-python-parts: \""),
+        "{units}"
+    );
+    assert!(
+        !units.contains("the-units-of-the-typescript-parts"),
         "{units}"
     );
     assert!(units.contains("\n    app --> core\n"), "{units}");

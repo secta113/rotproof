@@ -3,8 +3,10 @@
 //!
 //! The document is the intended picture of the units, written by a person or with an agent's help: what each is
 //! responsible for, why the code is split this way, why each edge between them exists, and which edges are left out on
-//! purpose. It follows the `[[unit]]` tables of the declaration, so `rotproof check` fails when a unit changes until
-//! the picture is read against it again. What the draft holds is what the code says now, as a start to write over: the
+//! purpose. It follows the `[[unit]]` tables of the declaration and the rules of the units on the page on the layers,
+//! which Rotproof rewrites on an upgrade, so `rotproof check` fails when a unit, or what a unit may import, changes
+//! until the picture is read against them again: a picture that says an edge is left out because the rules forbid it
+//! goes stale when they no longer do. What the draft holds is what the code says now, as a start to write over: the
 //! units as nodes (a shared one and an app marked), an edge for each import found from one unit to another, and a
 //! section for each unit with its responsibility left to write.
 
@@ -12,6 +14,7 @@ use std::collections::BTreeSet;
 
 use crate::declaration::DECLARATION;
 use crate::direction::Landing;
+use crate::follows::yaml_key;
 use crate::frontmatter::yaml_quoted;
 use crate::layers::Place;
 use crate::units::Unit;
@@ -72,15 +75,33 @@ pub fn link<'a>(from: &Place, to: impl Into<Landing<'a>>) -> Option<Link> {
 }
 
 /// The text of the draft for `units` and the imports `links` found between them, tagged with `area` and pinned at
-/// `hash`, the hash of what `key` ([`KEY`], or [`PART_KEY`] in a project that declares parts) names now (`rotproof
-/// follows` writes it the same way). A link that names a unit that is not in `units` is left out, and so is a link
-/// repeated.
-pub fn draft(units: &[Unit], links: &[Link], area: &str, hash: &str, key: &str) -> String {
+/// `pins`, each key with the hash of what it names now, written as `rotproof follows` writes them: first the units of
+/// the declaration ([`KEY`], or [`PART_KEY`] in a project that declares parts), then the rules of the units on the page
+/// on the layers (`guide::units_key`, one for each stack whose parts declare units). A link that names a unit that is
+/// not in `units` is left out, and so is a link repeated.
+pub fn draft(units: &[Unit], links: &[Link], area: &str, pins: &[(String, String)]) -> String {
+    let key = pins.first().map_or(KEY, |(key, _)| key.as_str());
     let tables = if key == PART_KEY {
         "every `[[part.unit]]` table of the declaration,"
     } else {
         "every `[[unit]]` table of the declaration,"
     };
+    let rules: Vec<String> = pins
+        .iter()
+        .skip(1)
+        .map(|(key, _)| format!("`{key}`"))
+        .collect();
+    let follows: String = pins
+        .iter()
+        .map(|(key, hash)| format!("  {}: \"{hash}\"\n", yaml_key(key)))
+        .collect();
+    // The page on the layers says the rules of the units to every project that has layers, so there is one at least
+    let said = format!(
+        "and the rules of the units Rotproof keeps ({}), so `rotproof check` fails when a unit or a rule of the units \
+         changes, until the document is read against them again and pinned with `rotproof follows {NAME}` and the key \
+         the check names.",
+        rules.join(", ")
+    );
     let ids: Vec<String> = units
         .iter()
         .map(|unit| node_id(&unit.name, units))
@@ -100,7 +121,7 @@ pub fn draft(units: &[Unit], links: &[Link], area: &str, hash: &str, key: &str) 
          tags: [{}]\n\
          status: stable\n\
          follows:\n\
-         \x20 {key}: \"{hash}\"\n\
+         {follows}\
          ---\n\
          \n\
          # Units\n\
@@ -108,8 +129,7 @@ pub fn draft(units: &[Unit], links: &[Link], area: &str, hash: &str, key: &str) 
          Drafted by `rotproof init` from the units that `{DECLARATION}` declares and from the imports between them as \
          the code has them now: write over it with the picture you intend. An edge below is an import found, not a \
          decision, so one that should not be there is a defect to fix, and one that stays is to be explained. The \
-         document follows `{key}`, {tables} so `rotproof check` fails when one changes, until the document is read \
-         against it again and pinned with `rotproof follows {NAME} {key}`.\n\
+         document follows `{key}`, {tables} {said}\n\
          \n\
          An arrow runs from the unit that imports to the unit it imports. A unit that is shared, which any unit may \
          import, and an app, which has an entry, are marked.\n\
@@ -152,6 +172,7 @@ fn node_id(name: &str, units: &[Unit]) -> String {
 mod tests {
     use super::*;
     use crate::follows::{added, followed};
+    use crate::guide::units_key;
     use crate::schema::{KnowledgeDoc, Status, knowledge_doc};
 
     fn unit(name: &str, shared: bool, entry: bool) -> Unit {
@@ -194,20 +215,48 @@ mod tests {
         assert_eq!(NAME, format!("knowledge/{DOCUMENT}"));
     }
 
+    /// The units of the declaration at `hash`, then the rules of the units, as `rotproof init` pins them
+    fn pins(hash: &str) -> Vec<(String, String)> {
+        vec![
+            (KEY.to_string(), hash.to_string()),
+            (units_key(None), "1b2c3d4e".to_string()),
+        ]
+    }
+
     #[test]
-    fn the_draft_is_a_knowledge_document_in_the_area_that_follows_the_units_at_the_hash() {
-        let text = draft(&world(), &[], "design", "0a1b2c3d", KEY);
+    fn the_draft_is_a_knowledge_document_in_the_area_that_follows_the_units_and_their_rules_at_the_hashes()
+     {
+        let text = draft(&world(), &[], "design", &pins("0a1b2c3d"));
         let Ok(KnowledgeDoc::Knowledge(doc, sections)) = knowledge_doc(&text) else {
             panic!("not a knowledge document: {text}");
         };
         assert_eq!(doc.tag, "design");
         assert_eq!(doc.status, Status::Stable);
-        assert_eq!(doc.follows, [(KEY.to_string(), "0a1b2c3d".to_string())]);
+        assert_eq!(doc.follows, pins("0a1b2c3d"));
+        assert_eq!(units_key(None), ".rotproof/layers.md::the-units");
+        assert!(followed(&units_key(None)).is_ok());
         assert!(sections.contains_key("Units"));
-        // The pin is written the way `rotproof follows` writes it
-        let without = text.replacen(&format!("follows:\n  {KEY}: \"0a1b2c3d\"\n"), "", 1);
+        // The pins are written the way `rotproof follows` writes them
+        let rules = units_key(None);
+        let without = text.replacen(
+            &format!("follows:\n  {KEY}: \"0a1b2c3d\"\n  {rules}: \"1b2c3d4e\"\n"),
+            "",
+            1,
+        );
         assert_ne!(without, text);
-        assert_eq!(added(&without, &[(KEY, "0a1b2c3d")]).unwrap(), text);
+        assert_eq!(
+            added(&without, &[(KEY, "0a1b2c3d"), (&rules, "1b2c3d4e")]).unwrap(),
+            text
+        );
+        // The text names both, and how to pin them again
+        assert!(
+            text.contains(&format!(
+                "the rules of the units Rotproof keeps (`{rules}`)"
+            )) && text.contains(
+                "pinned with `rotproof follows knowledge/units.md` and the key the check names"
+            ),
+            "{text}"
+        );
     }
 
     #[test]
@@ -222,7 +271,7 @@ mod tests {
             "12",
             "true",
         ] {
-            let text = draft(&world(), &[], area, "00000000", KEY);
+            let text = draft(&world(), &[], area, &pins("00000000"));
             let Ok(KnowledgeDoc::Knowledge(doc, _)) = knowledge_doc(&text) else {
                 panic!("{area}: {text}");
             };
@@ -242,7 +291,7 @@ mod tests {
             link("core", "gone"),
             link("gone", "core"),
         ];
-        let text = draft(&world(), &links, "design", "00000000", KEY);
+        let text = draft(&world(), &links, "design", &pins("00000000"));
         let diagram: Vec<&str> = text
             .split("```mermaid\n")
             .nth(1)
@@ -269,7 +318,7 @@ mod tests {
 
     #[test]
     fn each_unit_has_a_section_with_its_responsibility_to_write_in_the_order_it_is_declared() {
-        let text = draft(&world(), &[], "design", "00000000", KEY);
+        let text = draft(&world(), &[], "design", &pins("00000000"));
         let headings: Vec<&str> = text.lines().filter(|l| l.starts_with("## ")).collect();
         assert_eq!(headings, ["## core", "## billing", "## cli"]);
         assert_eq!(text.matches(TO_WRITE).count(), 3);
@@ -278,7 +327,7 @@ mod tests {
     #[test]
     fn a_unit_named_like_a_word_of_mermaid_is_a_node_of_another_name() {
         let units = [unit("end", false, false), unit("end_", false, false)];
-        let text = draft(&units, &[link("end_", "end")], "design", "00000000", KEY);
+        let text = draft(&units, &[link("end_", "end")], "design", &pins("00000000"));
         // `end_` is a unit of its own, so the node of `end` is not named that
         assert!(
             text.contains("    end__[\"end\"]\n    end_[\"end_\"]\n"),

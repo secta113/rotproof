@@ -27,6 +27,23 @@ pub const GUIDE: &str = ".rotproof/AGENTS.md";
 /// The page that says the rules of the layers in full, from the root
 pub const LAYERS: &str = ".rotproof/layers.md";
 
+/// The heading of the rules of the units, on the page and in the guide, before whose they are in a project of parts
+const UNITS_HEADING: &str = "The units";
+
+/// Whose the section of the layers is, as its headings say it: nothing in a project that declares no part, and the
+/// parts of `stack` in one that does (" of the python parts").
+fn whose(stack: Option<&str>) -> String {
+    stack.map_or(String::new(), |stack| format!(" of the {stack} parts"))
+}
+
+/// The key of `follows` that names the rules of the units on the page on the layers ([`LAYERS`]): its section under
+/// their heading, the units of the parts of `stack` in a project that declares parts. A knowledge document that says
+/// how the units of the project are cut follows it, so that it fails when Rotproof changes what a unit may import.
+pub fn units_key(stack: Option<&str>) -> String {
+    let heading = format!("{UNITS_HEADING}{}", whose(stack));
+    format!("{LAYERS}::{}", crate::markdown::slug(&heading))
+}
+
 const GUIDE_TEXT: &str = include_str!("../../../project/rotproof/AGENTS.md.in");
 const LAYERS_PAGE_TEXT: &str = include_str!("../../../project/rotproof/layers-page.md.in");
 /// What the guide says of the page, after the first heading of its section on the layers
@@ -179,13 +196,7 @@ fn said_stacks(stacks: &[Stack]) -> String {
 fn parted_layers(stacks: &[Stack], units: impl Fn(&Stack) -> bool) -> String {
     let sections: String = stacks
         .iter()
-        .map(|stack| {
-            layers_section(
-                &stack.layout,
-                &format!(" of the {} parts", stack.name),
-                units(stack),
-            )
-        })
+        .map(|stack| layers_section(&stack.layout, &whose(Some(stack.name)), units(stack)))
         .collect();
     format!("{PARTS_TEXT}{sections}")
 }
@@ -279,7 +290,7 @@ fn layers_section(layout: &Layout, which: &str, with_units: bool) -> String {
     ]
     .concat();
     let units = if with_units {
-        units(layout)
+        units(layout, which)
     } else {
         String::new()
     };
@@ -296,8 +307,10 @@ fn layers_section(layout: &Layout, which: &str, with_units: bool) -> String {
 
 /// The rules of the units, which a project that declares `[[unit]]` is held to: the same in every stack but for where
 /// a unit sits and how one unit names another's layer, which are said in the stack's language. The guide is the same
-/// for every project of a stack, so no unit of the project is named.
-fn units(layout: &Layout) -> String {
+/// for every project of a stack, so no unit of the project is named. They are the last of the section of the layers,
+/// under a heading of their own, with `which` after it as after the section's, so that their section ends where the
+/// section of the layers does and a knowledge document follows them alone ([`units_key`]).
+fn units(layout: &Layout, which: &str) -> String {
     let (at, names) = match layout.language {
         Language::Python => (
             "Put the layers in `packages/<unit>/src/<unit>` in a monorepo, or in `<unit>` at the root in a modular\n  \
@@ -333,11 +346,15 @@ fn units(layout: &Layout) -> String {
                 .join(" and ")
         ),
     };
-    UNITS_TEXT
+    // A blank line after the rule before it, which ends with its line
+    let text = UNITS_TEXT
+        .replace("{heading}", UNITS_HEADING)
+        .replace("{which}", which)
         .replace("{where}", at)
         .replace("{names}", names)
         .replace("{own}", &own)
-        .replace("{manifest}", &layout.manifest)
+        .replace("{manifest}", &layout.manifest);
+    format!("\n{text}")
 }
 
 /// The table of the layers: each place of the layout, where it lives and what it may import, and the entry file.
@@ -680,12 +697,19 @@ mod tests {
                 assert!(text.contains(&format!("(Rotproof {VERSION}, stack \"{stack}\")")));
                 assert!(page.contains(&format!("(Rotproof {VERSION}, stack \"{stack}\")")));
                 assert!(page.contains("every path in them is from the root of the part"));
-                // What the section says is what the page of the stack says of the layers
+                // What the section says is what the page of the stack says of the layers, the rules of the units under
+                // a heading that says whose they are too
                 let layers = &of_stack[of_stack.find("## The layers").unwrap()..];
+                let units = format!("### The units of the {stack} parts");
                 assert!(
-                    page.contains(&layers.replacen("## The layers", &section, 1)),
+                    page.contains(&layers.replacen("## The layers", &section, 1).replacen(
+                        "### The units",
+                        &units,
+                        1
+                    )),
                     "{stack} {parts:?}"
                 );
+                assert_eq!(page.matches(&units).count(), 1, "{stack} {parts:?}");
             }
         }
         // A project of no part: the guide and the page of its own stack
@@ -996,6 +1020,73 @@ mod tests {
             .collect();
         let declaration = crate::declaration::parse_declaration(&format!("areas = []\n{tables}"));
         Declared::new(declaration.unwrap()).unwrap()
+    }
+
+    /// The section of `text` that the key `key` of `follows` names.
+    fn followed_section<'a>(text: &'a str, key: &str) -> Option<&'a str> {
+        let (file, anchor) = key.split_once("::").unwrap();
+        assert_eq!(file, LAYERS);
+        crate::markdown::section(text, anchor)
+    }
+
+    #[test]
+    fn the_rules_of_the_units_are_the_last_section_of_the_layers_and_a_key_names_them_alone() {
+        for (stack, ui) in [
+            ("python", "none"),
+            ("typescript", "atomic"),
+            ("rust", "none"),
+        ] {
+            let layout = layout(stack, ui).unwrap();
+            let page = layers_page(stack, &layout);
+            let units = followed_section(&page, &units_key(None)).unwrap();
+            // Every rule of the units, and no other: they end the page
+            assert!(
+                units.starts_with("### The units\n\n- **A project that holds"),
+                "{stack}"
+            );
+            assert!(
+                units.contains(
+                    "- **An entry file imports the `composition` of its own unit alone.**"
+                )
+            );
+            assert!(page.trim_end().ends_with(units), "{stack}");
+            for other in [
+                "- **The inner layers do no I/O.**",
+                "- **Only `infrastructure` reads or writes the environment variables.**",
+            ] {
+                assert!(
+                    page.contains(other) && !units.contains(other),
+                    "{stack}: {other}"
+                );
+            }
+            // The guide has the heading where it has the rules, for a project that declares units alone
+            assert!(guide(stack, Some(&layout), true).contains("\n### The units\n\n- **A project"));
+            assert!(!guide(stack, Some(&layout), false).contains("### The units"));
+        }
+        // Parts of two stacks: the units of each under a heading of their own, which ends where the section of the
+        // stack does
+        let declared = parted_with_units(&[
+            ("py", "python", "none", true),
+            ("ts", "typescript", "atomic", false),
+        ]);
+        let page = layers_page_of(&declared).unwrap();
+        assert_eq!(
+            units_key(Some("python")),
+            ".rotproof/layers.md::the-units-of-the-python-parts"
+        );
+        for stack in ["python", "typescript"] {
+            let units = followed_section(&page, &units_key(Some(stack))).unwrap();
+            assert!(
+                units.starts_with(&format!("### The units of the {stack} parts\n")),
+                "{stack}"
+            );
+            assert!(!units.contains("## The layers of"), "{stack}");
+        }
+        assert_eq!(followed_section(&page, &units_key(None)), None);
+        // The guide says the units of the stack whose parts declare them
+        let text = guide_of(&declared);
+        assert!(text.contains("\n### The units of the python parts\n"));
+        assert!(!text.contains("### The units of the typescript parts"));
     }
 
     #[test]

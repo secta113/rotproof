@@ -336,8 +336,12 @@ stacks with every UI and with units or none.
 
 `.rotproof/layers.md` is generated beside it for a project that has layers: each rule of the layers in full, of which
 the guide says the first sentence, cut from this text so that the two cannot differ: what each rule allows, how to fix
-a finding, and what is the person's decision, with the rules of units whether the project declares any or not. An
-agent reads it when it changes the layers or a check fails on one of their rules. It names the version that wrote it
+a finding, and what is the person's decision, with the rules of units whether the project declares any or not. The
+rules of units are the last of the section on the layers, under their own heading, `### The units` (`### The units of
+the python parts` in a project of parts), which the guide has too where it says them, so that a knowledge document
+follows them alone (`.rotproof/layers.md::the-units`, see "The document of the units") and fails when an upgrade
+changes what a unit may import, not when another rule changes. An agent reads it when it changes the layers or a
+check fails on one of their rules. It names the version that wrote it
 and fails `rotproof check` when missing, out of date or edited, as the guide does, and `rotproof guide --layers`
 prints it. A project with no layers (a repository of records only, `stack = "none"`) has no such page: one left from
 when the project had layers describes layers it does not have, so `rotproof check` fails it while it is there and
@@ -1542,7 +1546,13 @@ exists, are for a person to say, in a knowledge document that follows the declar
 when a unit is added, removed or changed until the document is read against it again and pinned
 (`rotproof follows knowledge/units.md .config/rotproof.toml::unit`). The key is hashed on what the declaration says
 of the units, not on how their tables are written (see "Knowledge"), so the units moved to other places in the file,
-or a list of a unit written in another order, fail no document.
+or a list of a unit written in another order, fail no document. What a unit may import is Rotproof's, and changes
+with an upgrade: a document that says an edge is left out because the rules forbid it goes stale when they no longer
+do, so the document follows the rules of the units too, their section of `.rotproof/layers.md`
+(`.rotproof/layers.md::the-units`, see "Knowledge"), which fails it when an upgrade changes them and not when another
+rule changes. A document of the units written before 2.0.0-rc.5 follows the declaration alone: add the key with
+`rotproof follows knowledge/units.md .rotproof/layers.md::the-units`, which `rotproof init` does not do, as it
+rewrites no record but the pin of the units it moves.
 
 `rotproof init` drafts that document when it runs on a project whose declaration declares units, and
 neither a document of `docs/knowledge/` follows that key (a deprecated one counts, as it was deprecated on purpose) nor
@@ -1554,7 +1564,8 @@ none, and a run after the document is taken out drafts it again. The draft is a 
 `rotproof check` as it is written:
 
 - the frontmatter has the type `Knowledge`, the title `Units`, the first of the `areas` as its tag, the status `stable`,
-  and `follows` with the key above at the hash of the tables as they are now;
+  and `follows` with the key above at the hash of the units as they are now, then the rules of the units at the hash of
+  their section of `.rotproof/layers.md` as the same run wrote it;
 - a `flowchart LR` of Mermaid has each unit as a node (a shared unit marked `(shared)`, an app `(app)`) and an arrow
   from each unit to each unit it imports, once, from the imports the direction check reads in all three stacks,
   whether or not the rules allow them: an import by the `composition` of an app of the units it wires, and the reads
@@ -1573,7 +1584,9 @@ parts (`rotproof follows knowledge/units.md .config/rotproof.toml::part.unit`), 
 root of its part: the parts moved to other places in the file fail no document, and a unit declared in another part
 does. `rotproof init` drafts it
 under the same conditions, from the units of every part: one node for each, and an arrow for each import found between
-units of one part, since parts import nothing of each other.
+units of one part, since parts import nothing of each other. It follows the rules of the units of each stack one of
+whose parts declares units, each under its heading on the page (`.rotproof/layers.md::the-units-of-the-python-parts`),
+and not of a stack whose parts declare none.
 
 ## Parts
 
