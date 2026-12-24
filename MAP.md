@@ -129,6 +129,7 @@ its table, or one in a table is not tracked, and on a longer row.
 | `readers.rs` | The list of who reads each shared unit, `.rotproof/readers.md`: `Read`, the text written from them, and `changes` between a list as written and what the code says now |
 | `structure.rs` | The structure check: the tree agrees with `.config/rotproof.toml`, either way, unit by unit when units are declared, from the paths it names and the code files it lists |
 | `glob.rs` | Patterns of paths matched against the paths of a project (`Globs`, `Dialect`, `Expansion`), with globset: the core of `import.meta.glob` and of the members of a workspace |
+| `workspace.rs` | The packages of a workspace, as `package.json`, `pnpm-workspace.yaml` or uv's table in `pyproject.toml` lists them (`Members`): the patterns read, and the directories of the project they match |
 | `frontmatter.rs` | Splitting a document into frontmatter and the sections of its body |
 | `markdown.rs` | What GitHub renders as text, headings and their anchors as GitHub computes them, and links |
 | `sentence.rs` | The first sentence of a paragraph, as the index shows it: the paragraph read as markdown reads it, in any language, with no sentence ending inside parentheses or inline code |
@@ -171,7 +172,7 @@ its table, or one in a table is not tracked, and on a longer row.
 | `code.rs` | Where a TypeScript import lands (`paths`, `baseUrl`, `imports` of `package.json`, a unit's package), whether on a test, the file no check reads, and what `import.meta.glob` imports |
 | `declaration.rs` | Reading a project's `.config/rotproof.toml`, and the parts whose root is a file or lies in one (`file_roots`), said as the declaration's own reasons are |
 | `links.rs` | Whether a link in a record resolves, read from the tree: the file it names looked up and read |
-| `glob.rs` | Patterns of paths expanded over the tree: `expand` walks the bases of `domain::glob::Globs` and gives the files, or the directories that hold them, that the patterns match |
+| `glob.rs` | Patterns of files expanded over the tree: `expand` walks the bases of `domain::glob::Globs` and gives the files that the patterns match |
 | `follows.rs` | What a knowledge document follows, read from the tree and hashed as it is now, and the pin of `rotproof follows` |
 | `environment.rs` | The environment check, read from the tree: the code of every layer but `infrastructure` and the entry file, no test, read by the reader of its language and judged by `domain` |
 | `raw_html.rs` | The check of HTML written as a string, read from the tree: the code of every layer and entry file of a TypeScript project, no test; the one file `raw_html` names is approved by key |

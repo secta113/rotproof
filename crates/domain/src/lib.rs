@@ -69,4 +69,5 @@ pub mod upgrade;
 pub mod validated_types;
 pub mod version;
 pub mod vocabulary;
+pub mod workspace;
 pub mod written;
