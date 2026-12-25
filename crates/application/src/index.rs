@@ -11,7 +11,16 @@ use protocol::outbound::{Tree, Writer};
 /// that cannot be read or written.
 pub fn index(tree: &dyn Tree, out: &dyn Writer) -> Result<Indexed, String> {
     let areas = areas(tree).map_err(|e| e.to_string())??;
-    let bundle = Bundle::new(tree, areas);
+    write_out_of_date(tree, out, &Bundle::new(tree, areas))
+}
+
+/// Write each file of `bundle` that is not as Rotproof writes it: the files written, and the documents left out. None
+/// is written when one is there only under another spelling. `Err` is a file that cannot be read or written.
+pub(crate) fn write_out_of_date(
+    tree: &dyn Tree,
+    out: &dyn Writer,
+    bundle: &Bundle,
+) -> Result<Indexed, String> {
     let (files, problems) = bundle.expected().map_err(|e| e.to_string())?;
     spelled_as_written(tree, files.iter().map(|(path, _)| path.as_str()))?;
     let mut indexed = Indexed::default();
@@ -32,7 +41,7 @@ pub fn index(tree: &dyn Tree, out: &dyn Writer) -> Result<Indexed, String> {
 /// (`Index.md`), before any of them is written. Windows would write into that file and leave its name, so `rotproof
 /// check`, which compares names exactly, would ask for `rotproof index` without end. It is refused on every machine,
 /// so that the command answers the same everywhere.
-pub(crate) fn spelled_as_written<'a>(
+fn spelled_as_written<'a>(
     tree: &dyn Tree,
     paths: impl Iterator<Item = &'a str>,
 ) -> Result<(), String> {
