@@ -39,10 +39,7 @@ pub fn problems(
     };
     // A layer's levels sit in its directory, so walking the layer reads them. A test and the entry file are not
     // judged, and what is `unchecked` or `moving` is in no layer
-    let layers = declared
-        .places
-        .iter()
-        .filter(|p| p.is_layer() && !declared.is_absent(p) && is_judged(p));
+    let layers = declared.layers().filter(|p| is_judged(p));
     let extra = declared
         .declaration
         .raw_types

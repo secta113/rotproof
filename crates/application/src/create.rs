@@ -563,9 +563,7 @@ fn write_parted_project(
 /// are there or this run makes, and the packages of the entry files.
 fn crates_in(tree: &dyn Tree, view: &Declared, made_crates: &Crates) -> Vec<String> {
     let mut crates: Vec<String> = view
-        .places
-        .iter()
-        .filter(|place| place.is_layer() && !view.is_absent(place))
+        .layers()
         .filter(|place| {
             tree.found(&place.path).is_some()
                 || made_crates

@@ -27,15 +27,11 @@ pub fn problems(
     // of Python's `tests/` (a TypeScript `*.test.ts`, a Rust test module and a crate's `tests/`), as the check of the
     // I/O of the inner layers reads them: `program_files` is the one place that says which they are, and a crate's
     // `build.rs`, which Rust runs before it compiles the crate, is outside the `src/` it reads
-    let layers = declared
-        .places
-        .iter()
-        .filter(|p| p.is_layer() && !declared.is_absent(p) && is_judged(p));
     let entries = outside_the_layers(tree, declared, layout)?;
     let files = judged_files(
         tree,
         layout,
-        layers,
+        declared.layers().filter(|p| is_judged(p)),
         &entries,
         "reads of the environment",
         &mut found,

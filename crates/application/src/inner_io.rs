@@ -258,10 +258,7 @@ fn read_layers(
     layout: &Layout,
     problems: &mut Vec<String>,
 ) -> io::Result<Vec<LayerFile>> {
-    let layers = declared
-        .places
-        .iter()
-        .filter(|p| p.is_layer() && !declared.is_absent(p) && is_judged(p));
+    let layers = declared.layers().filter(|p| is_judged(p));
     // The files of the layers that are not tests, with their text, in the byte order of their paths: the findings are
     // made file by file, so they come in that order with no sort. No entry file is judged
     let mut files = Vec::new();

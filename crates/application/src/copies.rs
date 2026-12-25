@@ -124,12 +124,8 @@ fn functions(
         // A repository of records only has no code to read
         return Ok((Vec::new(), false));
     };
-    let layers = view
-        .places
-        .iter()
-        .filter(|p| p.is_layer() && !view.is_absent(p));
     let entries = view.entries(&table());
-    let mut files = judged_files(tree, layout, layers, &entries, WHAT, problems)?;
+    let mut files = judged_files(tree, layout, view.layers(), &entries, WHAT, problems)?;
     // An entry file inside a layer comes as both
     files.dedup_by(|again, first| again.0 == first.0);
     let (mut found, mut unread) = (Vec::new(), false);
