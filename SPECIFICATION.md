@@ -332,8 +332,12 @@ that has a declaration:
   change; a sentence worded otherwise is one rule removed and one added, but one that only ends in `:` for `.` names the
   same rule. `rotproof create`, which writes the two files again after an edit of the declaration, names none, and
   neither does the first run in a project with no guide yet; `rotproof init` run after such an edit in its place names
-  what the edit brought (the rules of a UI, or of parts). It never writes the project's `AGENTS.md`, but says on every
-  run, as `note: ...` lines, what its map has gone behind on (see "The map in `AGENTS.md`").
+  what the edit brought (the rules of a UI, or of parts). A rule of the records that a version only said in fewer
+  words, and that asks for nothing new, is `rule shortened: ...` in an upgrade from the version before it, with where
+  the details it left out are, so that a rule that did change is not read past among them: 2.0.0-rc.5 shortened five,
+  and says so to a project from 2.0.0-rc.4. From an older version, whose guide may have said something else, they are
+  `rule changed`. It never writes the project's `AGENTS.md`, but says on every run, as `note: ...` lines, what its map
+  has gone behind on (see "The map in `AGENTS.md`").
 - **An update only adds, or takes out what Rotproof itself wrote and no longer keeps, matched exactly,** and does
   nothing when its file is as the update leaves it already. It writes the file back with the line endings and the
   byte order mark it had, and `.claude/settings.json` indented, with every other key and value in the order it had. What

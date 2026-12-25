@@ -690,12 +690,19 @@ fn report_rules(upgraded: &Upgraded) {
     let kinds = [
         ("added", &upgraded.rules_added),
         ("changed", &upgraded.rules_changed),
+        ("shortened", &upgraded.rules_shortened),
         ("removed", &upgraded.rules_removed),
     ];
     for (kind, rules) in kinds {
         for rule in rules {
             say!("rule {kind}: {rule}");
         }
+    }
+    if !upgraded.rules_shortened.is_empty() {
+        say!(
+            "a rule shortened asks for nothing new: the details it left out are in docs/knowledge/rules.md, and in the \
+             help of `rotproof log` and of `rotproof check`"
+        );
     }
     if kinds.iter().any(|(_, rules)| !rules.is_empty()) {
         say!(

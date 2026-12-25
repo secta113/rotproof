@@ -320,6 +320,19 @@ pub const LAYERS_PAGE_LEFT: &str = "a project with no layers has no page on the 
 /// what crossing it asks is said the same way, to the project it applies to, and rewrites nothing.
 pub const STRICTER_RC5: &str = "2.0.0-rc.5";
 
+/// The rules of the records that the guide says in fewer words from [`STRICTER_RC5`], by the sentence that names each,
+/// and that ask for nothing they did not ask before: `rotproof init` says them apart from the rules that changed. The
+/// rule on what a knowledge document holds is none of them, as it asks to read the rules before one is changed too.
+pub const SHORTENED: [&str; 5] = [
+    "Before starting work or deploying, read `docs/knowledge/index.md`, and open only the documents that concern the \
+     work",
+    "Read a day from the clock, never from memory",
+    "Keep a piece of work that can stop in the middle in an issue of its own",
+    "A finding is never left in a comment",
+    "When a task is done, add one entry to `docs/log.md` with `rotproof log`, which reads the day from the clock and \
+     writes the entry under that day's `## YYYY-MM-DD` heading, newest first",
+];
+
 /// What crossing [`STRICTER_RC5`] says to a project whose tree holds a link, of where Windows would make the target of
 /// one.
 pub const LINKS_ON_WINDOWS: &str = "on Windows, a link whose target is not there yet, given by a relative path with a \
@@ -410,7 +423,27 @@ pub fn retired(layout: &Layout) -> Vec<(&'static str, String, &'static str)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::guide::guide;
     use crate::layers::layout;
+    use crate::rule_changes::{Pages, rule_changes};
+
+    #[test]
+    fn every_rule_said_to_be_shortened_is_a_rule_of_the_guide_and_the_one_that_changed_is_none() {
+        let pages = |guide| Pages {
+            guide,
+            layers: None,
+        };
+        let text = guide("none", None, false);
+        let rules = rule_changes(pages(""), pages(&text)).added;
+        for name in SHORTENED {
+            assert!(rules.iter().any(|rule| rule == name), "{name}: {rules:?}");
+        }
+        assert!(
+            !SHORTENED
+                .iter()
+                .any(|name| name.starts_with("A knowledge document"))
+        );
+    }
 
     #[test]
     fn an_upgrade_crosses_a_version_it_starts_before_and_ends_at_or_after() {

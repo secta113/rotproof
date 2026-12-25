@@ -91,6 +91,9 @@ pub struct Upgraded {
     pub rules_added: Vec<String>,
     /// The rules that say something else than before, or say it in other words, in the same way
     pub rules_changed: Vec<String>,
+    /// The rules of the records that this upgrade only says in fewer words, in the same way; `rules_changed` holds none
+    /// of them
+    pub rules_shortened: Vec<String>,
     /// The rules Rotproof keeps in the project no more, in the same way
     pub rules_removed: Vec<String>,
     /// Whether `files` was set to the running version
