@@ -14,7 +14,7 @@ use std::io;
 
 use crate::direction::lookup::{By, Lookup};
 use crate::tree::{Resolver, is_file, judged_files, per_view, read_written};
-use domain::code::Class;
+use domain::code::{Class, python_module_files};
 use domain::declaration::{DECLARATION, Declared};
 use domain::declaration_text::with_allowed;
 use domain::dependencies::python::distribution_of;
@@ -99,7 +99,7 @@ pub fn problems(
             let (module, name) = dotted.rsplit_once('.')?;
             let parts: Vec<String> = module.split('.').map(String::from).collect();
             let at = resolver.of(&lookup.find(&file, &parts, false).path);
-            let landed = [format!("{at}.py"), join(&at, "__init__.py")]
+            let landed = python_module_files(&at)
                 .into_iter()
                 .find(|path| is_file(tree, path))?;
             let target = match landing_of(&landed, &places, &declared.units)? {

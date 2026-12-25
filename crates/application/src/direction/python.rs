@@ -28,7 +28,7 @@ use super::templates::templates;
 use super::vocabulary::Landings;
 use super::{At, Direction, layer_files, misread, test_dirs};
 use crate::tree::{Resolver, Seen, entry_files, is_dir, is_file, read_code};
-use domain::code::{Form, module_parts};
+use domain::code::{Form, module_parts, python_module_files};
 use domain::declaration::{Beside, Declared};
 use domain::direction::{Landing, Way, judged_landing, landing_of};
 use domain::file_imports::FileImport;
@@ -317,7 +317,7 @@ fn unseen_module(
 ) -> io::Result<Option<(String, Why)>> {
     let mut module = at;
     while within(module, layer) {
-        let files: Vec<String> = [format!("{module}.py"), join(module, "__init__.py")]
+        let files: Vec<String> = python_module_files(module)
             .into_iter()
             .filter(|file| within(file, layer))
             .collect();
@@ -442,18 +442,13 @@ fn named_in(
     }
     let at = resolver.of(&target);
     let in_domain = |file: &String| is_file(tree, file) && within(file, &to.path);
-    let file = [format!("{at}.py"), join(&at, "__init__.py")]
-        .into_iter()
-        .find(in_domain)?;
+    let file = python_module_files(&at).into_iter().find(in_domain)?;
     let taken = match form.name.as_deref() {
         None => Vec::new(),
         Some("*") => vec!["*".to_string()],
         Some(name) => {
             let own = join(&at, name);
-            if [format!("{own}.py"), join(&own, "__init__.py")]
-                .iter()
-                .any(in_domain)
-            {
+            if python_module_files(&own).iter().any(in_domain) {
                 Vec::new()
             } else {
                 vec![name.to_string()]

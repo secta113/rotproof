@@ -7,13 +7,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
 use crate::tree::{code_files, exactly};
-use domain::code::is_source;
+use domain::code::{is_source, python_module_files};
 use domain::declaration::Declared;
 use domain::direction::Landing;
 use domain::inner_io::Allowlist;
 use domain::layers::{Language, Layout, Place};
 use domain::moving::{Does, File, Order, order};
-use domain::paths::{file_name, join, parent};
+use domain::paths::{file_name, parent};
 use domain::rust::is_source as is_rust;
 use domain::units::Unit;
 
@@ -188,8 +188,7 @@ pub(super) fn python_files(target: &str) -> Vec<String> {
     let mut files = Vec::new();
     let mut at = target;
     while !at.is_empty() {
-        files.push(format!("{at}.py"));
-        files.push(join(at, "__init__.py"));
+        files.extend(python_module_files(at));
         at = parent(at);
     }
     files
