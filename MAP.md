@@ -119,6 +119,7 @@ its table, or one in a table is not tracked, and on a longer row.
 | `validated_types.rs` | What a Python port of `protocol.inbound` takes: a type of a kind `validated_types` names, found across files (`Target`, `findings`), and what the declaration may name |
 | `copies.rs` | When two functions are one written twice, between units or in one: the pairs of one form (`groups`), what ends each (`findings`), and what is nearly alike beside them (`near`) |
 | `templates.rs` | The templates of a Python project with screens: the references one makes to another by a literal name, the template languages and versions read, and which a manifest leaves out |
+| `python_requirements.rs` | The requirements of a Python manifest as PEP 508 writes them (`requirements`): the package each names and the versions it asks for; `version_spec`, which the pin reads too |
 | `hook.rs` | The commands of the stop hook and the time hook Rotproof wrote into Claude Code's settings before, which `rotproof init` takes out |
 | `import_glob.rs` | Vite's `import.meta.glob`: where each pattern starts (`./`, `/`, `base`, `**`, an alias through `paths` or `imports`), its dialect, and the import each file it matches makes |
 | `guide.rs` | The guide `.rotproof/AGENTS.md`, which `rotproof create` rewrites: the line to the running page, the layers and their table, the rules of units, the records; `guide_of` for parts |
@@ -126,7 +127,8 @@ its table, or one in a table is not tracked, and on a longer row.
 | `running.rs` | The page on running Rotproof, `.rotproof/running.md`, which `rotproof create` rewrites: how to upgrade and when to run which command, the same text for every project |
 | `pointer.rs` | Whether the project points its agent at the guide (`guide-pointer`): answered when `AGENTS.md` or `CLAUDE.md` names the guide's path, or `declined` does; the line to add |
 | `locked.rs` | The locked Python project: the lock files and their tool (`Locked`), and the findings for a missing manifest or lock file or a virtual environment `.gitignore` leaves out |
-| `project.rs` | The files `rotproof create` writes once outside `docs/` (`project_files`, `parted_files`: README, `.gitignore`, the workflow and its pin of Rotproof), and `stale_map` |
+| `project.rs` | The files `rotproof create` writes once outside `docs/` (`project_files`, `parted_files`: README, `.gitignore`, the workflow and its pin of Rotproof) |
+| `map.rs` | The map of the layers a project may keep in its `AGENTS.md`: what it has gone behind on (`stale_map`), and the heading of the warning (`MAP_HEADING`) |
 | `units_doc.rs` | The draft of `docs/knowledge/units.md`, which `rotproof init` writes once: the units as a Mermaid flowchart, an edge for each import between them (`Link`), a section for each unit |
 | `units_draft.rs` | The units a new declaration starts from in a monorepo: one for each package of the workspace that holds code (`drafted`), kept when `units::declared` reads it and left out with what it says when not |
 | `python_builtins.rs` | The names of Python's builtins, the union of those of Python 3.10 to 3.14, which a name no scope binds is `builtins.<name>` by |
@@ -139,7 +141,7 @@ its table, or one in a table is not tracked, and on a longer row.
 | `frontmatter.rs` | Splitting a document into frontmatter and the sections of its body |
 | `markdown.rs` | What GitHub renders as text, headings and their anchors as GitHub computes them, and links |
 | `sentence.rs` | The first sentence of a paragraph, as the index shows it: the paragraph read as markdown reads it, in any language, with no sentence ending inside parentheses or inline code |
-| `rust.rs` | Reading Rust source with a scanner of Rotproof's own: comments, code with strings blanked, tokens, paths and what `use` and `as` bind, `without_tests`; `rust/` holds outline and names |
+| `rust.rs` | Reading Rust source with a scanner of Rotproof's own: paths, what `use` and `as` bind, the items of a module and the modules of a file; `rust/` holds the scanner, the tests of a file, macros and attributes, outline and names |
 | `paths.rs` | Paths from the root with `/`: the parent, the name, a join, the path from one directory to another, whether one sits in another, and paths in messages |
 | `text.rs` | The line at a position in a text, for messages, the finding that names one (`finding`), and `Lines`, the line breaks of a text found once for a reader that asks the line of many offsets |
 | `toml_text.rs` | The edits of the text of a TOML file that keep its comments and spacing: a value replaced, and entries of an array of tables put in or taken out (approvals and baseline) |
@@ -164,8 +166,11 @@ its table, or one in a table is not tracked, and on a longer row.
 | Module of `crates/domain/src/rust/` | Content |
 |---|---|
 | `bodies.rs` | The body of each function of a Rust file outside its tests, from the scanner's tokens, with the names a string takes (`"{name}"`) as names |
+| `macros.rs` | The macros and the attributes of a Rust file: the `derives` of its enums, `invocations`, the macros whose calls or bodies hold a word (`calls_holding`, `macros_holding`), and `attributes` |
 | `outline.rs` | The outline of a Rust file from the scanner's tokens: every definition with its variants and `impl` items, the shape of each (vocabulary, trait, `impl`), `nested_impls` and `functions` |
 | `resolve.rs` | The names of a Rust crate (`Names`): its modules, what each defines and binds, and `resolve`, what a path stands for: an item, a module, an outside crate, or what cannot be told |
+| `scan.rs` | The scanner of a Rust file: its comments, the code alone with literals blanked (`code`), and its tokens (`tokens`) |
+| `test_code.rs` | What of a Rust file is a test: where an item ends (`item_end`), `without_tests`, `test_spans` and `test_modules` |
 
 | Module of `crates/application/src/` | Content |
 |---|---|

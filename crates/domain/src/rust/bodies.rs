@@ -1,4 +1,4 @@
-//! The body of each function of a Rust file, read with the scanner of `rust.rs`: what the check of copies compares
+//! The body of each function of a Rust file, read with the scanner of `rust/scan.rs`: what the check of copies compares
 //! ([`crate::bodies`]). A test gives none: a function under `#[test]`, and whatever is under `#[cfg(test)]`.
 //!
 //! A string is a literal, and a name it takes (`"{name}"`, `"{width:>3}"`) is a name between its pieces, as `format!`

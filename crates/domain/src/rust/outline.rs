@@ -1,4 +1,4 @@
-//! The outline of a Rust file, read from its tokens with the scanner of `rust.rs`: every definition in it, for a
+//! The outline of a Rust file, read from its tokens with the scanner of `rust/scan.rs`: every definition in it, for a
 //! knowledge document that follows `src/layers.rs::Table.add` (`follows.rs` picks the pieces of a name from it).
 //!
 //! - **What counts:** `fn`, `struct`, `enum` and each of its variants, `union`, `trait` and each of its items, `type`,
