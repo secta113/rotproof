@@ -516,6 +516,12 @@ pub fn module_parts(path: &str) -> Vec<String> {
     parts
 }
 
+/// The two files the Python module at `at` can be, a path from the root with the module's parts joined with `/`:
+/// `at.py` and `at/__init__.py`, in the order they are looked for.
+pub fn python_module_files(at: &str) -> [String; 2] {
+    [format!("{at}.py"), join(at, "__init__.py")]
+}
+
 /// The extensions read as source, in lower case
 pub const EXTENSIONS: [&str; 8] = ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"];
 
