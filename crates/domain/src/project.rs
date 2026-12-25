@@ -123,16 +123,7 @@ pub fn project_files<'a>(
         .fill(text)
     };
     let channel = channel(stack);
-    let (workflow, python_development) = PYPI
-        .iter()
-        .find(|(tool, _, _)| *tool == python.locked.tool)
-        .map(|(_, workflow, development)| (*workflow, *development))
-        .expect("every tool has a workflow: a test reads every tool");
-    let development = match channel {
-        Channel::Pypi => python_development,
-        Channel::Release => RELEASE_DEVELOPMENT,
-        Channel::Npm => NPM_DEVELOPMENT,
-    };
+    let (workflow, development) = texts(channel, python.locked.tool);
     let gitignore = GITIGNORE
         .iter()
         .find(|(s, _)| *s == stack)
@@ -146,37 +137,58 @@ pub fn project_files<'a>(
         (".gitignore", gitignore.to_string()),
         (".gitattributes", GITATTRIBUTES_TEXT.to_string()),
     ];
-    // What the stack's toolchain needs at the root: the workspace and the root package of a Rust project, and with
-    // units the workspace alone. The workspace lists the crates one to a line
-    if let Some(layout) = &declared.layout {
-        let members = members(crates);
-        let units = !declared.declaration.units.is_empty();
-        files.extend(layout.root_files(units).iter().map(|file| {
+    files.extend(root_files(declared, name, crates));
+    if channel == Channel::Pypi {
+        files.push((
+            "pyproject.toml",
+            fill(&PYPI_PYPROJECT.replace("{package}", &distribution(name))),
+        ));
+    }
+    files.push((WORKFLOW, fill(workflow)));
+    let left = match channel {
+        Channel::Pypi => python.not_written(&At::root()),
+        Channel::Release => None,
+        Channel::Npm => Some(npm_pin_left(&At::root())),
+    };
+    (files, left)
+}
+
+/// The workflow and the part of the README on development of a project that installs Rotproof from `channel`: from
+/// PyPI, those of `tool`, which locks it.
+fn texts(channel: Channel, tool: Tool) -> (&'static str, &'static str) {
+    match channel {
+        Channel::Pypi => PYPI
+            .iter()
+            .find(|(of, _, _)| *of == tool)
+            .map(|(_, workflow, development)| (*workflow, *development))
+            .expect("every tool has a workflow: a test reads every tool"),
+        Channel::Release => (RELEASE_WORKFLOW, RELEASE_DEVELOPMENT),
+        Channel::Npm => (NPM_WORKFLOW, NPM_DEVELOPMENT),
+    }
+}
+
+/// What the stack's toolchain needs at the root of the project `view`, named `name`: the workspace and the root package
+/// of a Rust project, and with units the workspace alone. The workspace lists `crates` one to a line.
+fn root_files<'a>(view: &'a Declared, name: &str, crates: &[String]) -> Vec<(&'a str, String)> {
+    let Some(layout) = &view.layout else {
+        return Vec::new();
+    };
+    let units = !view.declaration.units.is_empty();
+    let package = package(name);
+    let members = members(crates);
+    layout
+        .root_files(units)
+        .iter()
+        .map(|file| {
             (
                 file.path.as_str(),
                 file.text
                     .trim_start()
-                    .replace("{package}", &package(name))
+                    .replace("{package}", &package)
                     .replace("{members}", &members),
             )
-        }));
-    }
-    match channel {
-        Channel::Pypi => {
-            files.push((
-                "pyproject.toml",
-                fill(&PYPI_PYPROJECT.replace("{package}", &distribution(name))),
-            ));
-            files.push((WORKFLOW, fill(workflow)));
-            return (files, python.not_written(&At::root()));
-        }
-        Channel::Release => files.push((WORKFLOW, fill(RELEASE_WORKFLOW))),
-        Channel::Npm => {
-            files.push((WORKFLOW, fill(NPM_WORKFLOW)));
-            return (files, Some(npm_pin_left(&At::root())));
-        }
-    }
-    (files, None)
+        })
+        .collect()
 }
 
 /// What `rotproof create` leaves to a project that installs Rotproof from npm: the pin in the `package.json` at `at`,
@@ -413,34 +425,17 @@ pub fn parted_files(
     install: Option<Install>,
 ) -> Parted {
     let views = declared.views();
-    let pinned = install.and_then(|install| {
-        let stack = install.stack()?;
-        let of_stack = || {
-            views
-                .iter()
-                .enumerate()
-                .filter(|(_, v)| v.declaration.stack == stack)
-        };
-        of_stack()
-            .find(|(_, view)| view.home.is_empty())
-            .or_else(|| of_stack().next())
-            .map(|(at, _)| at)
-    });
+    let pinned = pinned_part(&views, install);
     let at = At {
         dir: pinned.map_or_else(String::new, |at| views[at].home.clone()),
     };
     let stacks = declared.stacks();
     let mut files: Vec<(String, String)> = Vec::new();
-    let mut left: Vec<String> = Vec::new();
-    // The tool of the lock of the part that holds a Python pin, whose lock file `{lock}` names
-    let tool = install.map(|install| {
-        let python = pinned
-            .filter(|_| install.channel == Channel::Pypi)
-            .map(|at| &trees[at].python);
-        (install, python)
-    });
-    let lock = match tool {
-        Some((install, Some(python))) => {
+    // The part that holds a pin in a Python manifest, whose lock file `{lock}` names and whose tool the texts are of
+    let pypi_pin = pinned.filter(|_| install.is_some_and(|i| i.channel == Channel::Pypi));
+    let lock = match install.zip(pypi_pin) {
+        Some((install, at)) => {
+            let python = &trees[at].python;
             let tool = install.tool(python);
             if python.locked.tool == tool {
                 python.locked.file.clone()
@@ -448,7 +443,7 @@ pub fn parted_files(
                 tool.lock().to_string()
             }
         }
-        _ => String::new(),
+        None => String::new(),
     };
     let stack_names = stacks.join(", ");
     let vars = Vars {
@@ -457,16 +452,12 @@ pub fn parted_files(
         lock: &lock,
         at: &at,
     };
-    if let Some(install) = install {
-        let development = match install.channel {
-            Channel::Pypi => {
-                let python = pinned.map(|at| &trees[at].python);
-                let tool = install.tool(python.unwrap_or(&PythonTree::default()));
-                python_development(tool)
-            }
-            Channel::Release => RELEASE_DEVELOPMENT,
-            Channel::Npm => NPM_DEVELOPMENT,
-        };
+    let of_channel = install.map(|install| {
+        let python = pypi_pin.map(|at| &trees[at].python);
+        let tool = install.tool(python.unwrap_or(&PythonTree::default()));
+        texts(install.channel, tool)
+    });
+    if let Some((_, development)) = of_channel {
         files.push((
             "README.md".to_string(),
             vars.fill(&README_TEXT.replace("{development}", development)),
@@ -475,20 +466,55 @@ pub fn parted_files(
     files.push((".gitignore".to_string(), gitignore(&stacks)));
     files.push((".gitattributes".to_string(), GITATTRIBUTES_TEXT.to_string()));
     for (view, tree) in views.iter().zip(trees) {
-        let Some(layout) = &view.layout else { continue };
-        let part = part_name(view, name);
-        let members = members(&tree.crates);
-        let units = !view.declaration.units.is_empty();
-        files.extend(layout.root_files(units).iter().map(|file| {
-            (
-                file.path.clone(),
-                file.text
-                    .trim_start()
-                    .replace("{package}", &package(&part))
-                    .replace("{members}", &members),
-            )
-        }));
+        let at_root = root_files(view, &part_name(view, name), &tree.crates);
+        files.extend(
+            at_root
+                .into_iter()
+                .map(|(path, text)| (path.to_string(), text)),
+        );
     }
+    let (manifests, mut left) = python_manifests(&views, trees, name, pypi_pin, &vars);
+    files.extend(manifests);
+    if let Some((workflow, _)) = of_channel {
+        files.push((WORKFLOW.to_string(), vars.fill(workflow)));
+    }
+    if install.is_some_and(|i| i.channel == Channel::Npm) {
+        left.push(npm_pin_left(&at));
+    }
+    Parted {
+        files,
+        not_written: (!left.is_empty()).then(|| left.join("; and ")),
+    }
+}
+
+/// The part whose manifest holds the pin of `install`, by its place among `views`: of the parts of the stack the
+/// channel pins in, the one at the root, or else the first. `None` when no manifest is to hold one.
+fn pinned_part(views: &[&Declared], install: Option<Install>) -> Option<usize> {
+    let stack = install?.stack()?;
+    let of_stack = || {
+        views
+            .iter()
+            .enumerate()
+            .filter(|(_, v)| v.declaration.stack == stack)
+    };
+    of_stack()
+        .find(|(_, view)| view.home.is_empty())
+        .or_else(|| of_stack().next())
+        .map(|(at, _)| at)
+}
+
+/// The manifest of each Python part that is written one, path from the root of the repository -> text, and what is left
+/// to the project in each. `views` and `trees` are the parts, in one order; `pin_at` is the place among them of the
+/// part whose manifest holds the pin, written with `vars`.
+fn python_manifests(
+    views: &[&Declared],
+    trees: &[PartTree],
+    name: &str,
+    pin_at: Option<usize>,
+    vars: &Vars,
+) -> (Vec<(String, String)>, Vec<String>) {
+    let mut files = Vec::new();
+    let mut left = Vec::new();
     for (i, (view, tree)) in views.iter().zip(trees).enumerate() {
         let Some(layout) = &view.layout else { continue };
         if layout.language != Language::Python {
@@ -499,7 +525,7 @@ pub fn parted_files(
         };
         let path = join(&view.home, &layout.manifest);
         let part = distribution(&part_name(view, name));
-        let holds_pin = pinned == Some(i) && install.is_some_and(|i| i.channel == Channel::Pypi);
+        let holds_pin = pin_at == Some(i);
         let text = match (&layout.unit_manifest, holds_pin) {
             (_, true) => vars.fill(&PYPI_PYPROJECT.replace("{package}", &part)),
             (Some(text), false) => text.trim_start().replace("{package}", &part),
@@ -512,36 +538,7 @@ pub fn parted_files(
         };
         left.extend(python.not_written(&here));
     }
-    if let Some(install) = install {
-        let workflow = match install.channel {
-            Channel::Pypi => {
-                let python = pinned.map(|at| &trees[at].python);
-                let tool = install.tool(python.unwrap_or(&PythonTree::default()));
-                PYPI.iter()
-                    .find(|(of, _, _)| *of == tool)
-                    .map(|(_, workflow, _)| *workflow)
-                    .expect("every tool has a workflow: a test reads every tool")
-            }
-            Channel::Release => RELEASE_WORKFLOW,
-            Channel::Npm => NPM_WORKFLOW,
-        };
-        files.push((WORKFLOW.to_string(), vars.fill(workflow)));
-        if install.channel == Channel::Npm {
-            left.push(npm_pin_left(&at));
-        }
-    }
-    Parted {
-        files,
-        not_written: (!left.is_empty()).then(|| left.join("; and ")),
-    }
-}
-
-/// The part of the README on development for a project that locks with `tool`.
-fn python_development(tool: Tool) -> &'static str {
-    PYPI.iter()
-        .find(|(of, _, _)| *of == tool)
-        .map(|(_, _, development)| *development)
-        .expect("every tool has a workflow: a test reads every tool")
+    (files, left)
 }
 
 /// The name a part has as a project: the project's own for the part at the root, and for any other the name of its
@@ -1076,6 +1073,60 @@ ui_design = \"none\"\n[[unit]]\nname = \"a\"\npath = \"crates/a\"\n",
                 .unwrap()
                 .contains("rotproof")
         );
+    }
+
+    #[test]
+    fn the_texts_of_parts_are_of_the_tool_and_the_lock_file_of_the_part_that_holds_the_pin() {
+        let one = parted(&[("api", "python", "none"), ("jobs", "python", "none")]);
+        // Only a project of several stacks chooses a tool
+        let several = parted(&[("ui", "typescript", "atomic"), ("api", "python", "none")]);
+        for (declared, lock, chosen, command, named) in [
+            (&one, "poetry.lock", None, "poetry install", "poetry.lock"),
+            (
+                &one,
+                "pylock.dev.toml",
+                None,
+                "pip install -r pylock.dev.toml",
+                "pylock.dev.toml",
+            ),
+            // The tool chosen locks another file than the one that is there, so its own is named
+            (
+                &several,
+                "poetry.lock",
+                Some("pip"),
+                "pip install -r pylock.toml",
+                "pylock.toml",
+            ),
+            // Its own lock file under another name is named as it is there
+            (
+                &several,
+                "pylock.dev.toml",
+                Some("pip"),
+                "pip install -r pylock.dev.toml",
+                "pylock.dev.toml",
+            ),
+        ] {
+            let locked = PartTree {
+                python: PythonTree {
+                    locked: Locked::of_names(&[lock.to_string()]),
+                    has_lock: true,
+                    unpinned: false,
+                },
+                ..PartTree::default()
+            };
+            let install = parted_install(declared, chosen).unwrap();
+            // The pin is in the first Python part, and the lock file with it
+            let trees = if chosen.is_none() {
+                [locked, PartTree::default()]
+            } else {
+                [PartTree::default(), locked]
+            };
+            let made = parted_files(declared, "x", &trees, install);
+            for (path, expected) in [(WORKFLOW, command), ("README.md", named)] {
+                let (_, text) = made.files.iter().find(|(file, _)| file == path).unwrap();
+                assert!(text.contains(expected), "{lock} {chosen:?} {path}: {text}");
+            }
+        }
     }
 
     #[test]
