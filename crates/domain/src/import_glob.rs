@@ -25,8 +25,9 @@
 //! What it imports of each file is what `import` names, or the whole module (`*` when `eager`, as `import * as`). The
 //! `query` (`?raw`, `?url`) is no part of the path, as for any import, so it changes nothing here.
 
-use crate::code::{Aliases, GlobImport, Through, is_source};
+use crate::code::{GlobImport, is_source};
 use crate::glob::{Dialect, Globs, escaped, written_base, written_whole};
+use crate::landing::{Aliases, Through};
 use crate::paths::{file_name, join, normalize, parent, relative};
 
 /// The patterns of one call, read from the root and ready to be matched.
@@ -335,7 +336,7 @@ pub fn specifier(file: &str, matched: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::code::{Alias, SubpathImports, Target};
+    use crate::landing::{Alias, SubpathImports, Target};
 
     fn call(patterns: &[&str]) -> GlobImport {
         GlobImport {

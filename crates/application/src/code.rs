@@ -5,10 +5,9 @@ use std::io;
 
 use crate::glob::expand;
 use crate::tree::Seen;
-use domain::code::{
-    Aliases, GlobImport, Import, Reach, SpecifierLanding, Through, is_source, module_files,
-};
+use domain::code::{GlobImport, Import, is_source};
 use domain::import_glob::{Unresolved, resolved, specifier};
+use domain::landing::{Aliases, Reach, SpecifierLanding, Through, module_files};
 use domain::layers::Layout;
 use domain::outside::Why;
 use domain::paths::{file_name, join};
@@ -299,7 +298,7 @@ pub fn module_candidates(path: &str) -> Vec<String> {
 mod tests {
     use super::*;
     use crate::tree::fake::Fake;
-    use domain::code::{Alias, Package, SubpathImports, Target};
+    use domain::landing::{Alias, Package, SubpathImports, Target};
 
     #[test]
     fn under_a_base_url_a_specifier_lands_only_where_a_module_is() {

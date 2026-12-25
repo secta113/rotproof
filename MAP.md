@@ -54,6 +54,7 @@ its table, or one in a table is not tracked, and on a longer row.
 | `raw_html.rs` | Where a TypeScript or JavaScript file writes a string as HTML, for `domain::raw_html`: a JSX attribute, an object key, an assigned property, a call and its first argument |
 | `typing.rs` | What a TypeScript file says of types, for `domain::raw_types`: each `any`, the parameters with no annotation, and the import each type reference takes; none from JavaScript |
 | `aliases.rs` | The aliases of the project: the `tsconfig*.json` files at its root (a part's root) and what they extend, read as JSON with comments; each `paths` entry is an alias |
+| `imports.rs` | What a TypeScript or JavaScript file imports: each form that names a module with a literal string, and each call of `import.meta.glob` |
 | `globs.rs` | A call of Vite's `import.meta.glob` as its arguments are written: the patterns and options, or why it cannot be read (not literals, an option Vite does not know) |
 | `dependencies.rs` | What a `package.json` lists as dependencies and its package's name: runtime, optional and development, each with its line and `Requirement` |
 | `packages.rs` | The packages of the units: each unit's `package.json` (`name`, `exports`, `types`, `main`) and the `imports` a `#name` resolves through, with what cannot be read |
@@ -87,7 +88,8 @@ its table, or one in a table is not tracked, and on a longer row.
 | `scaffold.rs` | A new knowledge document as `rotproof new` starts it: the slug (`slug_problem`), the area (`pick_area`), a title from the slug, and the text, with `description` left empty |
 | `log.rs` | The log: its structure and its days not yet come (`log_problems`, `log_days_to_come`), and an entry as `rotproof log` writes it (`entry`, `one_line`) and places in the text (`inserted`) |
 | `tree.rs` | How Rotproof reads a file's text, how it writes the text back as the file was written (its line endings and byte order mark), and how Windows reads a name |
-| `code.rs` | What the readers give, as plain values (`Form`, `Use`, `Typing`, `Method`, `Import`), and the rules on them: TypeScript sources, `paths` aliases, where an import lands, `package.json`, the files a Python module can be |
+| `code.rs` | What the readers give, as plain values (`Form`, `Use`, `Typing`, `Method`, `Import`), and the rules on them: TypeScript sources, the files a Python module can be |
+| `landing.rs` | Where a TypeScript import lands: `paths` aliases, `baseUrl`, the `imports` of `package.json`, a unit's package (`Aliases`, `Reach`), and what a specifier is (`scheme`, a query, an alias spelling) |
 | `upgrade.rs` | Upgrading a project's files: the named updates a later version brings, which a project takes (`pending`), what each does, `declined`, and what `check` finds in `files` |
 | `settings.rs` | The edits an update makes to Claude Code's `.claude/settings.json`: the hooks and the deny rule Rotproof wrote, taken out by exact match, with the other keys and their order kept |
 | `version.rs` | A version as SemVer writes and orders it, the version of Rotproof that runs, and a version as PEP 440 writes it (`pep440`, `pep440_spelling`) |

@@ -1,21 +1,21 @@
 //! The packages of a TypeScript project's units: the `package.json` at each unit's `root` (the project's root for the
 //! implicit unit, whose package is the project's own), with the `name` an import of the package starts with, its
 //! `exports` (a string, a map of subpaths, a pattern with one `*`, conditions), `types` and `main`. Where an import
-//! lands through them is the rule of `code.rs` ([`Aliases::package`](domain::code::Aliases::package)); this reads the
-//! files that say it.
+//! lands through them is the rule of `landing.rs` ([`Aliases::package`](domain::landing::Aliases::package)); this
+//! reads the files that say it.
 //!
 //! The same files, and the `package.json` at the project's root, give the `imports` a specifier that starts with `#`
-//! resolves through ([`Aliases::through_imports`](domain::code::Aliases::through_imports)).
+//! resolves through ([`Aliases::through_imports`](domain::landing::Aliases::through_imports)).
 //!
-//! As the aliases are, a file that cannot be read is a problem of the [`Aliases`](domain::code::Aliases), not an error,
-//! so the check can name it; an error is a file the tree cannot read at all. A `package.json` that is not there is no
-//! problem, and one with no `name` is not a package an import names.
+//! As the aliases are, a file that cannot be read is a problem of the [`Aliases`](domain::landing::Aliases), not an
+//! error, so the check can name it; an error is a file the tree cannot read at all. A `package.json` that is not there
+//! is no problem, and one with no `name` is not a package an import names.
 
 use std::io;
 
 use serde_json::Value;
 
-use domain::code::{Package, SubpathImports, Target};
+use domain::landing::{Package, SubpathImports, Target};
 use domain::paths::join;
 use domain::tree::with_lf;
 use protocol::outbound::Tree;
@@ -184,7 +184,7 @@ fn target(value: &Value) -> Result<Target, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use domain::code::Reach;
+    use domain::landing::Reach;
 
     fn read(files: &[(&str, &str)], roots: &[&str]) -> (Vec<Package>, Vec<String>) {
         let found = read_in(files, roots, "");

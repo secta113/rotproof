@@ -1,6 +1,6 @@
 //! The aliases of a TypeScript project: `compilerOptions.paths` and `baseUrl` of the `tsconfig*.json` files at the
 //! root and at the root of each unit, and the local files they extend. Where an import lands through them is the
-//! rule of `code.rs` ([`Aliases::resolve`](domain::code::Aliases::resolve)); this reads the files that say it.
+//! rule of `landing.rs` ([`Aliases::resolve`](domain::landing::Aliases::resolve)); this reads the files that say it.
 //!
 //! No parser of oxc is in it: a config is JSON with comments, made into JSON by [`strip_jsonc`] and read with
 //! `serde_json`. What cannot be read is a problem of the [`Aliases`] and not an error, so the check can name it; an
@@ -10,7 +10,7 @@ use std::io;
 
 use serde_json::Value;
 
-use domain::code::{Alias, Aliases, UnitAliases};
+use domain::landing::{Alias, Aliases, UnitAliases};
 use domain::paths::{join, normalize, parent};
 use domain::tree::with_lf;
 use protocol::outbound::Tree;
@@ -327,7 +327,7 @@ mod tests {
 
     use super::*;
     use crate::outbound::disk::Disk;
-    use domain::code::SpecifierLanding;
+    use domain::landing::SpecifierLanding;
 
     fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
         let root = tempfile::tempdir().unwrap();

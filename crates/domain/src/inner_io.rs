@@ -55,7 +55,8 @@ pub use table::listing;
 
 use std::collections::BTreeSet;
 
-use crate::code::{How, Import, Method, Use, scheme, split_typescript_name};
+use crate::code::{How, Import, Method, Use, split_typescript_name};
+use crate::landing::scheme;
 use crate::layers::{Language, Place};
 use crate::rust::{Item, Token, code, items, paths, tokens, without_tests};
 use crate::text::line_of;

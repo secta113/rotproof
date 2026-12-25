@@ -15,13 +15,12 @@ use crate::code::{
     unseen_module,
 };
 use crate::tree::{Seen, entry_files, read_code, resolved};
-use domain::code::{
-    Aliases, Import, Reach, Source, is_alias_spelling, is_source, without_extension,
-};
+use domain::code::{Import, Source, is_source, without_extension};
 use domain::declaration::Declared;
 use domain::definitions::Shape;
 use domain::direction::{Landing, Way, judged_landing, landing_of};
 use domain::file_imports::FileImport;
+use domain::landing::{Aliases, Reach, is_alias_spelling};
 use domain::layers::{Language, Layout, Place};
 use domain::paths::{join, parent, relative};
 use domain::readers::read_of;

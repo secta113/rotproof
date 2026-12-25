@@ -6,7 +6,7 @@
 //! package when the manifest lists it ([`Specifier::Bare`]). A specifier that names a package is its name and not its
 //! subpath: `lodash/fp` is `lodash`, and `@shop/kernel/utils` is `@shop/kernel`.
 
-use crate::code::{scheme, without_query};
+use crate::landing::{scheme, without_query};
 
 /// What a specifier of an import needs.
 #[derive(Debug, Clone, PartialEq, Eq)]
