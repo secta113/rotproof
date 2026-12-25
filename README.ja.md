@@ -2,7 +2,7 @@
 
 [English](https://github.com/secta113/rotproof/blob/main/README.md) | 日本語
 
-<!-- Translated from README.md at 6eb02ccf. `cargo xtask ci` fails when README.md is another text: bring this file to
+<!-- Translated from README.md at 482e3f04. `cargo xtask ci` fails when README.md is another text: bring this file to
 it, then write the hash the failure names here. -->
 
 Rotproof は、LLM と人がコードを変えていくあいだにプロジェクトの構造がずれて腐っていくのを防ぎます。言語のランタイムを
@@ -57,8 +57,9 @@ Rotproof は、LLM と人がコードを変えていくあいだにプロジェ�
   スタックに合わせて `.rotproof/AGENTS.md` に書かれます。エージェントにそれを読ませるかは、あなたが決めます。
   `rotproof create` が問いを出し、エージェントが最初に読むファイルに足す 1 行を示します。足すか断るまで
   `rotproof check` は失敗します。エージェントは毎回のセッションでガイドを読むので、ガイドは短くしてあります。層の
-  規則はガイドでは 1 文ずつで、全文は `.rotproof/layers.md` にあります。Rotproof の上げ方と、コマンドをいつ走らせ
-  るかは `.rotproof/running.md` にあります。どちらもガイドが名指します。
+  規則はガイドでは 1 文ずつで、全文は `.rotproof/layers.md` にあり、規則が破られたときは `rotproof check` がその行を
+  名指します。Rotproof の上げ方と、コマンドをいつ走らせるかは `.rotproof/running.md` にあります。どちらもガイドが
+  名指します。
 - **規則は、固定した版のものです。** プロジェクトは Rotproof の版を 1 つ、厳密に固定します。規則が変わるのは、
   プロジェクト自身のコミットの中だけです（「互換性」を参照）。
 
@@ -209,7 +210,8 @@ the layers import only what the layer table in .rotproof/AGENTS.md allows:
   domain/price.py:1: imports infrastructure.outbound.db.load_rate, in infrastructure.outbound; domain imports no other layer
 ```
 
-終了コードは 1 で、ファイルと行と規則を名指します。ここで名前の出る表は Rotproof に組み込まれていて、
+終了コードは 1 で、ファイルと行と規則を名指します。その下には、規則の全文が `.rotproof/layers.md` の何行目にあるかも
+出ます（ここでは省きました）。ここで名前の出る表は Rotproof に組み込まれていて、
 `.rotproof/AGENTS.md` に載っています。層が求めるとおりに直します。`domain` はレートを引数で受け取り、外側の層の
 呼び出す側がレートを読みます。`domain/price.py` を置き換えます。
 

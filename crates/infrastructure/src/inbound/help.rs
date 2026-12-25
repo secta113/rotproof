@@ -57,6 +57,9 @@ answer rather than a heading with nothing under it:
   4. What outside the code does one need to know (what a service promises, the data in production, how to run or
      operate it)?";
 
+/// What `rotproof new` says before what it asks: the page that says how a document is written, read before one is.
+pub(super) const RULES_FIRST: &str = "Before you write, read docs/knowledge/rules.md, which says what a document holds and how it is written.";
+
 /// What `rotproof new --alarm` asks: the two headings an alarm has, in the words they are searched by.
 pub(super) const ALARM_QUESTIONS: &str = "\
 Write the two headings from what was seen, as it was seen, not in other words (whoever meets the message searches
@@ -136,7 +139,8 @@ the check red. Warns, too, of every comment that may make a Python type checker 
 of a row for a layer declared absent, and fails nothing for it: the file is the project's. With todo_link in the declaration (\"number\" or \"key\"), a \
 comment that holds TODO(#123): what is left (\"number\") or TODO(ABC-123): what is left (\"key\"), on one line, with the \
 number or key of the issue that tracks the work, is not a finding: every one is printed on every run under `linked \
-TODO`, as `path:line` and the reference, and fails nothing. Whether the issue exists or is open is not checked. With \
+TODO`, as `path:line` and the reference, and fails nothing. Whether the issue exists or is open is not checked. \
+Whether the project has todo_link is a person's decision: never add, change or take it out to pass the check. With \
 paths in moving in the declaration (the project's code that is not in a layer yet, which no check reads), prints on \
 every run how many files are left and which to move next, those that import no other file still moving first, each \
 with the layers it could go in (where the direction check would pass it, and, in Python and TypeScript, where the \

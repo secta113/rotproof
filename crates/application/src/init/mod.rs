@@ -19,6 +19,7 @@ use crate::create::refresh;
 use crate::declaration::declared;
 use crate::project::map_problems;
 use crate::tree::{exactly, read_text, read_written};
+use domain::crossing::{SHORTENED, STRICTER_RC4, STRICTER_RC5, crosses};
 use domain::declaration::DECLARATION;
 use domain::declaration_text::{declaration_text, declaration_with_units};
 use domain::declaration_upgrade::{fields, renamed_ui, with_files};
@@ -157,7 +158,7 @@ fn upgrade(
     upgraded.moves = crossing::moves(tree, &declared, &from, running);
     let before = said_rules(tree);
     upgraded.made = refresh(tree, out, name)?;
-    say_rules(&before, &said_rules(tree), &mut upgraded);
+    say_rules(&before, &said_rules(tree), running, &mut upgraded);
     if upgraded.by_hand.is_empty() && declared.files.as_deref() != Some(running) {
         // Read again: the refresh may have added a field the declaration lacked
         let (text, was) = read_written(tree, &path).map_err(|e| format!("{DECLARATION}: {e}"))?;
@@ -179,8 +180,14 @@ fn said_rules(tree: &dyn Tree) -> [Option<String>; 2] {
 }
 
 /// Put the rules that are not `now` as they were `before` into `upgraded`. Nothing for a project that had no guide yet,
-/// to which every rule is new.
-fn say_rules(before: &[Option<String>; 2], now: &[Option<String>; 2], upgraded: &mut Upgraded) {
+/// to which every rule is new. The rules the upgrade to `running` only shortened are told apart from those it changed,
+/// from the version before the one that shortened them alone: an older guide may have said something else.
+fn say_rules(
+    before: &[Option<String>; 2],
+    now: &[Option<String>; 2],
+    running: &str,
+    upgraded: &mut Upgraded,
+) {
     fn pages(read: &[Option<String>; 2]) -> Option<Pages<'_>> {
         let [guide, layers] = read;
         Some(Pages {
@@ -191,7 +198,12 @@ fn say_rules(before: &[Option<String>; 2], now: &[Option<String>; 2], upgraded: 
     if let (Some(before), Some(now)) = (pages(before), pages(now)) {
         let changes = rule_changes(before, now);
         upgraded.rules_added = changes.added;
-        upgraded.rules_changed = changes.changed;
+        let shortened = crosses(STRICTER_RC5, &upgraded.from, running)
+            && !crosses(STRICTER_RC4, &upgraded.from, running);
+        (upgraded.rules_shortened, upgraded.rules_changed) = changes
+            .changed
+            .into_iter()
+            .partition(|rule| shortened && SHORTENED.contains(&rule.as_str()));
         upgraded.rules_removed = changes.removed;
     }
 }
@@ -229,6 +241,50 @@ mod tests {
         tree.write(DECLARATION, &format!("{first}\n")).unwrap();
         tree.write(SETTINGS, "{\n  \"hooks\": {}\n}\n").unwrap();
         tree
+    }
+
+    #[test]
+    fn a_rule_only_shortened_is_said_apart_and_only_from_the_version_before_the_one_that_did() {
+        let page = |clock: &str, holds: &str| {
+            [
+                Some(format!(
+                    "- **Read a day from the clock, never from memory.** {clock}\n- **A knowledge document holds only \
+                     what the code cannot tell:** {holds}\n"
+                )),
+                None,
+            ]
+        };
+        let (before, now) = (page("A long why.", "why."), page("Why.", "read the rules."));
+        let clock = "Read a day from the clock, never from memory".to_string();
+        let holds = "A knowledge document holds only what the code cannot tell".to_string();
+        let said = |from: &str, running: &str| {
+            let mut upgraded = Upgraded {
+                from: from.to_string(),
+                ..Upgraded::default()
+            };
+            say_rules(&before, &now, running, &mut upgraded);
+            (upgraded.rules_shortened, upgraded.rules_changed)
+        };
+        for running in ["2.0.0-rc.5", "2.0.0"] {
+            assert_eq!(
+                said("2.0.0-rc.4", running),
+                (vec![clock.clone()], vec![holds.clone()]),
+                "{running}"
+            );
+        }
+        // An older guide may have said something else, and an upgrade that does not cross it shortened nothing
+        for (from, running) in [
+            ("2.0.0-rc.3", "2.0.0-rc.5"),
+            ("1.1.0", "2.0.0"),
+            ("2.0.0-rc.5", "2.0.0"),
+            ("2.0.0-rc.4", "2.0.0-rc.4"),
+        ] {
+            assert_eq!(
+                said(from, running),
+                (vec![], vec![clock.clone(), holds.clone()]),
+                "{from} to {running}"
+            );
+        }
     }
 
     #[test]

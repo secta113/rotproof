@@ -27,6 +27,7 @@ pub mod glob;
 pub mod guide;
 pub mod hook;
 pub mod import_glob;
+pub mod in_full;
 pub mod inner_io;
 pub mod kept_copies;
 pub mod landing;

@@ -2649,7 +2649,7 @@ fn a_python_name_is_read_as_python_scopes_read_it_by_the_environment_check() {
     assert_eq!(out.status.code(), Some(1), "{said}");
     let star = "(a star import: the names it brings in cannot be read, so name them: `from os import path`)";
     assert!(
-        said.ends_with(&format!(
+        without_the_page(&said).ends_with(&format!(
             "  application/star.py:1: os.* {star}\n    from os import *\n\
              \x20 domain/forbidden.py:3: os.getenv\n    from os import getenv as g\n\
              \x20 domain/forbidden.py:9: os.environ\n    os.environ['A'],\n\
@@ -7797,7 +7797,9 @@ fn the_help_of_check_names_the_markers_of_the_check() {
         assert!(
             said.contains("todo_link in the declaration")
                 && said.contains("under `linked TODO`")
-                && said.contains("Whether the issue exists or is open is not checked"),
+                && said.contains("Whether the issue exists or is open is not checked")
+                // The guide of a project without the key does not name it: the help says who may declare it
+                && said.contains("Whether the project has todo_link is a person's decision"),
             "{args:?}: {said}"
         );
     }
@@ -7811,12 +7813,281 @@ fn declare_todo_link(root: &Path, link: &str) {
             "stack = \"python\"\nareas = [\"a\"]\nui_design = \"none\"\ntodo_link = \"{link}\"\n"
         ),
     );
+    // The guide says the form in a project that declares it
+    write_the_guide(root);
 }
 
 fn write_file(root: &Path, path: &str, text: &str) {
     let full = root.join(path);
     fs::create_dir_all(full.parent().unwrap()).unwrap();
     fs::write(full, text).unwrap();
+}
+
+/// The lines of the page on the layers in `root` that `line` of a check names, and the rule it says is there.
+fn lines_named(root: &Path, line: &str) -> (String, String) {
+    let rest = line.strip_prefix(IN_FULL).expect(line);
+    let (lines, rule) = rest.split_once(" of .rotproof/layers.md: ").unwrap();
+    let (first, last) = lines.split_once('-').unwrap();
+    let (first, last): (usize, usize) = (first.parse().unwrap(), last.parse().unwrap());
+    let page = fs::read_to_string(root.join(".rotproof/layers.md")).unwrap();
+    let held: Vec<&str> = page.lines().collect();
+    (held[first - 1..last].join("\n"), rule.to_string())
+}
+
+#[test]
+fn a_finding_of_the_layers_is_followed_by_the_lines_of_the_page_that_say_its_rule_in_full() {
+    let root = clean_repo();
+    let r = root.path();
+    write_file(
+        r,
+        "domain/price.py",
+        "import infrastructure\nimport socket\n",
+    );
+    write_file(r, "domain/song.py", "import socket  # NOTE a note\n");
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    // After the findings of its heading, and before the next heading
+    let lines: Vec<&str> = said.lines().collect();
+    let io = lines
+        .iter()
+        .position(|line| line.starts_with("the inner layers do no I/O"))
+        .unwrap();
+    assert!(lines[io + 1].starts_with("  domain/price.py:2: "), "{said}");
+    let named: Vec<usize> = (0..lines.len())
+        .filter(|at| lines[*at].starts_with(IN_FULL))
+        .collect();
+    // The table and how the layers meet for the import, and the I/O and the packages for the socket; nothing for the
+    // comment, whose rule the guide says in full
+    assert_eq!(named.len(), 4, "{said}");
+    assert!(
+        named[..2].iter().all(|at| *at < io) && named[2..].iter().all(|at| *at > io),
+        "{said}"
+    );
+    let marked = lines
+        .iter()
+        .position(|line| line.starts_with("no comment holds NOTE"))
+        .unwrap();
+    assert!(!lines[marked..].iter().any(|line| line.starts_with(IN_FULL)));
+    for (at, starts) in named.iter().zip([
+        "- **Each layer imports only what this table allows",
+        "- **`application` and `infrastructure` meet only in",
+        "- **The inner layers do no I/O.**",
+        "- **The inner layers import only the packages",
+    ]) {
+        let (held, rule) = lines_named(r, lines[*at]);
+        assert!(held.starts_with(starts), "{}: {held}", lines[*at]);
+        let on_one_line = held.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(
+            on_one_line.starts_with(&format!("- **{rule}")),
+            "{rule}: {held}"
+        );
+    }
+
+    // The lines are those of the page this version writes: a page that is another text is named no line of
+    let page = r.join(".rotproof/layers.md");
+    let text = fs::read_to_string(&page).unwrap();
+    fs::write(&page, format!("A line before.\n{text}")).unwrap();
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains("out of date, run `rotproof create`: .rotproof/layers.md")
+            && said.contains("the inner layers do no I/O"),
+        "{said}"
+    );
+    assert!(!said.contains(IN_FULL), "{said}");
+}
+
+/// The headings of a check of `root` that name lines of the page on the layers, each by its start up to " (" or its
+/// end, with the start of each rule it names.
+fn rules_named(root: &Path) -> Vec<(String, Vec<String>)> {
+    let (_, said) = checked(root);
+    let mut named: Vec<(String, Vec<String>)> = Vec::new();
+    let mut heading = "";
+    for line in said.lines() {
+        if line.starts_with(IN_FULL) {
+            let (held, rule) = lines_named(root, line);
+            let on_one_line = held.split_whitespace().collect::<Vec<_>>().join(" ");
+            assert!(on_one_line.contains(&rule), "{line}: {held}");
+            let rule = rule
+                .split_whitespace()
+                .take(5)
+                .collect::<Vec<_>>()
+                .join(" ");
+            match named.last_mut() {
+                Some((last, rules)) if last == heading => rules.push(rule),
+                _ => named.push((heading.to_string(), vec![rule])),
+            }
+        } else if !line.starts_with(' ') {
+            heading = line.split(" (").next().unwrap().trim_end_matches(':');
+        }
+    }
+    named
+}
+
+#[test]
+fn each_check_of_the_layers_names_the_lines_of_its_own_rule() {
+    let named = |root: &Path, files: &[(&str, &str)], expected: &[(&str, &[&str])]| {
+        for (path, text) in files {
+            write_file(root, path, text);
+        }
+        let expected: Vec<(String, Vec<String>)> = expected
+            .iter()
+            .map(|(heading, rules)| {
+                let rules = rules.iter().map(|rule| rule.to_string()).collect();
+                (heading.to_string(), rules)
+            })
+            .collect();
+        assert_eq!(rules_named(root), expected);
+    };
+    let copied = "def total(rows, rate, limit):\n    out = []\n    for row in rows:\n        if row.price > limit:\n            \
+                  out.append(row.price * rate + row.tax)\n        else:\n            out.append(row.price - row.tax)\n    \
+                  return sum(out) / len(out)\n";
+    let python = clean_repo();
+    declare(
+        python.path(),
+        "stack = \"python\"\nareas = [\"a\"]\nui_design = \"none\"\nvalidated_types = [\"pydantic.BaseModel\"]\n\
+         approved_max = 0\n",
+    );
+    fs::remove_file(python.path().join("uv.lock")).unwrap();
+    named(
+        python.path(),
+        &[
+            ("helpers/x.py", "X = 1\n"),
+            ("domain/price.py", "import infrastructure\nimport socket\n"),
+            ("domain/a.py", copied),
+            ("application/b.py", copied),
+            (
+                "application/run.py",
+                "import os\nimport requests\nA = os.environ['A']\nB = os.getcwd()  # type: ignore\n",
+            ),
+            (
+                "protocol/inbound/ports.py",
+                "from typing import Any, Protocol\n\n\nclass Query:\n    text: str\n\n\nclass Search(Protocol):\n    \
+                 def run(self, q: Query) -> Any: ...\n",
+            ),
+            (
+                "pyproject.toml",
+                "[project]\nname = \"x\"\nversion = \"0\"\ndependencies = []\n",
+            ),
+            (
+                ".config/rotproof-approved.toml",
+                "[[kept]]\nfrom = \"domain/gone.py\"\nimport = \"infrastructure\"\nreason = \"x\"\n\
+                 approved = { by = \"someone\", at = \"2026-10-06T09:00:00+09:00\" }\n",
+            ),
+            (
+                ".config/rotproof-baseline.toml",
+                "count = 0\n\n[[entry]]\nfrom = \"domain/gone.py\"\nimport = \"infrastructure\"\n",
+            ),
+        ],
+        &[
+            (
+                "the tree matches .config/rotproof.toml",
+                &["The structure is declared in"],
+            ),
+            (
+                "the layers import only what the layer table in .rotproof/AGENTS.md allows",
+                &[
+                    "Each layer imports only what",
+                    "`application` and `infrastructure` meet only",
+                ],
+            ),
+            (
+                "the inner layers do no I/O",
+                &["The inner layers do no", "The inner layers import only"],
+            ),
+            (
+                "the protocol layer and its levels write no raw type",
+                &["The `protocol` layer and its"],
+            ),
+            (
+                "a port of protocol.inbound takes only types that check their fields when they are made",
+                &["A port of `protocol.inbound` takes"],
+            ),
+            (
+                "no function is a copy of another, in two units or in one",
+                &["No function is a copy"],
+            ),
+            (
+                "the manifests list the dependencies the code imports",
+                &["`pyproject.toml` lists what the code"],
+            ),
+            (
+                "a Python project lists its dependencies in pyproject.toml, commits a lock file, and keeps its virtual \
+                 environment in .venv beside it",
+                &["A Python project is locked,"],
+            ),
+            (
+                "every approval matches a forbidden import or a copy",
+                &["A new import the table"],
+            ),
+            (
+                "the approvals stay within approved_max",
+                &["A new import the table"],
+            ),
+            (
+                "every baseline entry matches a forbidden import or a copy",
+                &["A baseline is written once,"],
+            ),
+            (
+                "the baseline stays within its count",
+                &["A baseline is written once,"],
+            ),
+            (
+                "only infrastructure reads the environment",
+                &["Only `infrastructure` reads or writes"],
+            ),
+            (
+                "no comment switches the type checker off",
+                &["Never switch the type checker"],
+            ),
+        ],
+    );
+    let typescript = repo_with_ui("typescript", "");
+    named(
+        typescript.path(),
+        &[(
+            "src/ui/atoms/a.ts",
+            "export function f(e: HTMLElement) {\n  e.innerHTML = 'x';\n}\n",
+        )],
+        &[(
+            "no code writes a string into the page as HTML",
+            &["Never put a string into"],
+        )],
+    );
+    let rust = repo_with_ui("rust", "");
+    named(
+        rust.path(),
+        &[(
+            "crates/domain/src/a.rs",
+            "pub fn f() {\n    unsafe { std::hint::unreachable_unchecked() }\n}\n",
+        )],
+        &[(
+            "every unsafe says why it is sound",
+            &["Say beside every `unsafe` why"],
+        )],
+    );
+}
+
+#[test]
+fn the_guide_of_a_project_that_declares_todo_link_says_its_form_and_create_and_guide_agree() {
+    let root = clean_repo();
+    let r = root.path();
+    let said = |args: &[&str]| stdout(&run(&[&["--root", &root_arg(r)][..], args].concat()));
+    assert!(!said(&["guide"]).contains("todo_link"));
+    declare(
+        r,
+        "stack = \"python\"\nareas = [\"a\"]\nui_design = \"none\"\ntodo_link = \"key\"\n",
+    );
+    // The guide the project has does not say the form yet, and `rotproof create` writes it
+    assert!(said(&["check"]).contains("out of date, run `rotproof create`: .rotproof/AGENTS.md"));
+    assert!(said(&["create"]).contains("wrote .rotproof/AGENTS.md"));
+    let written = fs::read_to_string(r.join(".rotproof/AGENTS.md")).unwrap();
+    assert!(
+        written.contains("`TODO(ABC-123): what is left`"),
+        "{written}"
+    );
+    assert_eq!(said(&["guide"]), written);
+    assert!(!said(&["check"]).contains("out of date"));
 }
 
 #[test]
@@ -8113,6 +8384,7 @@ fn a_comment_tied_to_an_issue_is_read_in_typescript_and_rust_too() {
         ts.path(),
         "stack = \"typescript\"\nareas = [\"a\"]\nui_design = \"atomic\"\nabsent = [\"ui\"]\ntodo_link = \"key\"\n",
     );
+    write_the_guide(ts.path());
     write_file(
         ts.path(),
         "src/domain/song.ts",
@@ -8130,6 +8402,7 @@ fn a_comment_tied_to_an_issue_is_read_in_typescript_and_rust_too() {
         rust.path(),
         "stack = \"rust\"\nareas = [\"a\"]\nui_design = \"none\"\nabsent = []\ntodo_link = \"number\"\n",
     );
+    write_the_guide(rust.path());
     write_file(
         rust.path(),
         "crates/domain/src/song.rs",
@@ -11415,6 +11688,12 @@ fn new_starts_a_document_that_fails_the_check_until_it_is_written() {
         said.starts_with("wrote docs/knowledge/rates-are-cached.md (area: operations)\n"),
         "{said}"
     );
+    // The page that says how a document is written comes before the questions: it is read before one is written
+    let first = said
+        .find("Before you write, read docs/knowledge/rules.md")
+        .unwrap();
+    assert!(first < said.find("Why is it so").unwrap(), "{said}");
+    assert!(root.path().join("docs/knowledge/rules.md").is_file());
     // The questions to ask are the command's output: where an agent reads what to do next
     for question in [
         "Why is it so, and not another way?",
@@ -12848,7 +13127,7 @@ fn the_guide_says_what_is_allowed_in_an_inner_layer_and_that_the_list_is_the_per
             "**The inner layers import only the packages they are allowed.**",
             "`allowed = { domain = [\"pydantic\"], protocol = [\"pydantic\"], \"presentation.models\" = [\"zustand\"] }`",
             "**Write a dotted key in quotes:**",
-            "**Allowing a package is a decision of the person.** Never add, change or take out a name of `allowed` to pass the check, as with `todo_link` and `approved_max`",
+            "**Allowing a package is a decision of the person.** Never add, change or take out a name of `allowed` to pass the check, as with `approved_max`",
             "nothing drafts it from the code",
         ] {
             assert!(guide.contains(said), "{stack}: {said}");
@@ -13838,11 +14117,24 @@ fn as_part(
 }
 
 /// What a check of a repository with parts says, as a project of one stack would say it: the name of the part and its
-/// directory taken out of every line.
+/// directory taken out of every line. Compared with [`without_the_page`] of the project, as the page of a repository
+/// with parts has its rules on other lines.
 fn without_the_part(said: &str, part: &str, directory: &str) -> String {
-    said.replace(&format!("part {part}: "), "")
+    without_the_page(said)
+        .replace(&format!("part {part}: "), "")
         .replace(directory, "")
 }
+
+/// `said` without the lines that name where the page on the layers says a rule in full, for a test of what is found.
+fn without_the_page(said: &str) -> String {
+    said.lines()
+        .filter(|line| !line.starts_with(IN_FULL))
+        .map(|line| format!("{line}\n"))
+        .collect()
+}
+
+/// What a line starts with that names where the page on the layers says a rule in full.
+const IN_FULL: &str = "before you fix or approve it, read lines ";
 
 #[test]
 fn a_typescript_project_under_the_root_of_a_part_has_the_same_findings_naming_the_part() {
@@ -13900,7 +14192,10 @@ fn a_typescript_project_under_the_root_of_a_part_has_the_same_findings_naming_th
         parted.contains("  part ui: ui/src/domain/a.ts:2\n"),
         "{parted}"
     );
-    assert_eq!(without_the_part(&parted, "ui", "ui/"), one);
+    assert_eq!(
+        without_the_part(&parted, "ui", "ui/"),
+        without_the_page(&one)
+    );
     // The same declaration with the part's code at the root is not the same project: no part, no prefix
     assert!(!one.contains("part "), "{one}");
 }
@@ -14053,7 +14348,10 @@ fn a_python_project_under_the_root_of_a_part_has_the_same_findings_naming_the_pa
         "{parted}"
     );
     // A bare module name is looked up from the part's root: `infrastructure.db` is in the layer of the part
-    assert_eq!(without_the_part(&parted, "server", "server/"), one);
+    assert_eq!(
+        without_the_part(&parted, "server", "server/"),
+        without_the_page(&one)
+    );
 }
 
 /// A Python project at the root and a TypeScript project in `ui/`: a server beside its front end.
@@ -14299,6 +14597,7 @@ fn what_is_said_on_every_run_of_the_code_comes_from_every_part_and_the_listed_to
         ),
     )
     .unwrap();
+    write_the_guide(r);
     plant(
         r,
         &[
@@ -15081,7 +15380,7 @@ fn a_python_file_of_a_part_is_a_module_from_the_root_of_the_part_as_in_a_project
     assert_eq!(code, Some(1), "{part_said}");
     assert_eq!(
         without_the_part(&part_said, "apps/web", "apps/web/"),
-        one_said
+        without_the_page(&one_said)
     );
     // What `rotproof sizes` reads of the imports is the same, as the part's table
     let sizes_of = |r: &Path| stdout(&run(&["--root", &root_arg(r), "sizes"]));

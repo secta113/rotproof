@@ -20,7 +20,7 @@ use protocol::inbound::{
     Names, NewDocument, PartLines, Upgraded,
 };
 
-use super::help::{ALARM_QUESTIONS, CHECK_HELP, QUESTIONS, START};
+use super::help::{ALARM_QUESTIONS, CHECK_HELP, QUESTIONS, RULES_FIRST, START};
 use super::lines::{
     linked_lines, moving_lines, outside_lines, template_lines, test_line, warnings,
 };
@@ -339,11 +339,12 @@ enum Command {
     /// against the code and there is no body yet to review: once the body says what the code does, `rotproof follows`
     /// pins the keys. --alarm writes what an alarm needs: `# When` and `# Do`, empty so that the check fails until each
     /// is written, and --match STRING, repeated for more, the strings of `match` (each as it appears in what is seen;
-    /// with none, the field is left out). Prints the file written and the questions to ask to write the body. It never
-    /// writes over a document, and does not write the index: run `rotproof index` once the description is written.
-    /// Exits 2, writing nothing, when the slug is not one, a document of that name is there already (by Windows'
-    /// reading of names too), the area is not one the declaration lists or is left out when it lists more than one,
-    /// docs/knowledge/ is not there, or --match is given without --alarm or holds a string that cannot be written.
+    /// with none, the field is left out). Prints the file written, the page to read first (docs/knowledge/rules.md) and
+    /// the questions to ask to write the body. It never writes over a document, and does not write the index: run
+    /// `rotproof index` once the description is written. Exits 2, writing nothing, when the slug is not one, a document
+    /// of that name is there already (by Windows' reading of names too), the area is not one the declaration lists or
+    /// is left out when it lists more than one, docs/knowledge/ is not there, or --match is given without --alarm or
+    /// holds a string that cannot be written.
     New {
         /// The file's name in docs/knowledge/ without .md: lower-case words joined by hyphens
         slug: String,
@@ -362,7 +363,7 @@ enum Command {
     /// Run it when a task is done, in place of writing the entry by hand: it reads today from the clock of the machine
     /// (the day there, in its own zone), puts the entry at the top under the heading `## YYYY-MM-DD` of that day, makes
     /// the heading in its place when the log has none (the days stay newest first), so that the log need not be read
-    /// first to place the entry. The entry has the form the guide gives:
+    /// first to place the entry. The entry has the form `rotproof check` holds the log to:
     /// `* **<task>**`, and under it `**Issue**`, `**Problems**` and `**Lessons**`. --title is the task; --issue, which
     /// may be left out when the task has none, is its issue as `owner/repo#n`. --problem and --lesson are each needed
     /// at least once, so that a field forgotten is told from one with nothing to say: write `--problem None` when
@@ -689,12 +690,19 @@ fn report_rules(upgraded: &Upgraded) {
     let kinds = [
         ("added", &upgraded.rules_added),
         ("changed", &upgraded.rules_changed),
+        ("shortened", &upgraded.rules_shortened),
         ("removed", &upgraded.rules_removed),
     ];
     for (kind, rules) in kinds {
         for rule in rules {
             say!("rule {kind}: {rule}");
         }
+    }
+    if !upgraded.rules_shortened.is_empty() {
+        say!(
+            "a rule shortened asks for nothing new: the details it left out are in docs/knowledge/rules.md, and in the \
+             help of `rotproof log` and of `rotproof check`"
+        );
     }
     if kinds.iter().any(|(_, rules)| !rules.is_empty()) {
         say!(
@@ -823,14 +831,16 @@ fn check(commands: &dyn Commands, names: &Names, root: &Path) -> Result<bool, St
         }
     }
     let found = report.findings;
-    let mut last = "";
-    for finding in &found {
-        if finding.check != last {
-            say!("{}:", finding.check);
-            last = &finding.check;
+    for of_one in found.chunk_by(|one, next| one.check == next.check) {
+        let check = &of_one[0].check;
+        say!("{check}:");
+        for finding in of_one {
+            // A detail of several lines (an example to write, the line a marker sits on) stays under its finding
+            say!("  {}", finding.detail.replace('\n', "\n    "));
         }
-        // A detail of several lines (an example to write, the line a marker sits on) stays under its finding
-        say!("  {}", finding.detail.replace('\n', "\n    "));
+        for line in report.in_full.get(check.as_ref()).into_iter().flatten() {
+            say!("{line}");
+        }
     }
     if found.is_empty() {
         if report.layers_checked {
@@ -1111,6 +1121,8 @@ fn new_document(
 ) -> Result<(), String> {
     let started = commands.start(root, document)?;
     say!("wrote {} (area: {})", started.path, started.area);
+    say!();
+    say!("{RULES_FIRST}");
     say!();
     say!(
         "{}",

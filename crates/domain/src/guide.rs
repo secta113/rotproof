@@ -13,6 +13,7 @@ use crate::layers::{
     Language, Layout, NO_UI, RECORDS_ONLY, chosen_ui, fullest_ui, importable, known_stacks, layout,
     listed, table,
 };
+use crate::markers::TodoLink;
 use crate::version::VERSION;
 
 /// Rotproof's guide, from the root
@@ -38,6 +39,10 @@ pub fn units_key(stack: Option<&str>) -> String {
 }
 
 const GUIDE_TEXT: &str = include_str!("../../../project/rotproof/AGENTS.md.in");
+/// What the guide says of the comments of the code, at the end of the rule on a finding, to a project that has code
+const COMMENTS_TEXT: &str = include_str!("../../../project/rotproof/comments.md.in");
+/// What follows it in a project that declares `todo_link`
+const TODO_LINK_TEXT: &str = include_str!("../../../project/rotproof/todo-link.md.in");
 const LAYERS_PAGE_TEXT: &str = include_str!("../../../project/rotproof/layers-page.md.in");
 /// What the guide says of the page, after the first heading of its section on the layers
 const LAYERS_POINTER: &str = include_str!("../../../project/rotproof/layers-pointer.md.in");
@@ -54,11 +59,16 @@ const DIRECTION_CARGO: &str = include_str!("../../../project/rotproof/direction-
 
 /// The guide for the stack named `stack`, with the layers of the UI `ui` when it is named, and of the fullest one the
 /// stack offers when it is not, as `rotproof create` writes it for a project that declares units when `units` and for
-/// one that declares none when not. `Err` when the stack is unknown, or the UI is one `rotproof init` would refuse for
-/// it.
-pub fn guide_named(stack: &str, ui: Option<&str>, units: bool) -> Result<String, String> {
+/// one that declares none when not, and whose `todo_link` is `link`. `Err` when the stack is unknown, or the UI is one
+/// `rotproof init` would refuse for it.
+pub fn guide_named(
+    stack: &str,
+    ui: Option<&str>,
+    units: bool,
+    link: Option<TodoLink>,
+) -> Result<String, String> {
     let layout = named_layout(stack, ui)?;
-    Ok(guide(stack, layout.as_ref(), units))
+    Ok(guide_with(stack, layout.as_ref(), units, link))
 }
 
 /// The page on the layers for the stack named `stack`, with the layers of the UI `ui` as [`guide_named`] has them.
@@ -126,16 +136,18 @@ fn stacks_of(declared: &Declared) -> Option<Vec<Stack<'_>>> {
 /// The guide of the project `declared`: the text `rotproof create` writes and `rotproof check` compares.
 pub fn guide_of(declared: &Declared) -> String {
     match stacks_of(declared) {
-        None => guide(
+        None => guide_with(
             &declared.declaration.stack,
             declared.layout.as_ref(),
             !declared.declaration.units.is_empty(),
+            declared.todo_link,
         ),
         Some(stacks) => {
             let full = parted_layers(&stacks, |stack| stack.units);
             filled(GUIDE_TEXT, &said_stacks(&stacks))
                 .replace("{kept}", KEPT)
                 .replace("{layers}", &headlines(&full))
+                .replace("{comments}", &comments(declared.todo_link))
         }
     }
 }
@@ -195,23 +207,42 @@ const KEPT: &str = "Rotproof keeps two things in this project: the layers (where
                     records in `docs/`.";
 
 /// The guide for a project of `stack`, whose layout is `layout` (`None` for a repository of records only), with the
-/// rules of the units when `units`.
+/// rules of the units when `units`, and no `todo_link`.
 pub fn guide(stack: &str, layout: Option<&Layout>, units: bool) -> String {
-    let (kept, layers) = match layout {
+    guide_with(stack, layout, units, None)
+}
+
+/// [`guide`] for a project whose declaration has the `todo_link` `link`.
+fn guide_with(stack: &str, layout: Option<&Layout>, units: bool, link: Option<TodoLink>) -> String {
+    let (kept, layers, comments) = match layout {
         None => (
             format!(
                 "Rotproof keeps the records in `docs/` in this project. It has no layers: its stack is \"{stack}\"."
             ),
             String::new(),
+            String::new(),
         ),
         Some(layout) => (
             KEPT.to_string(),
             headlines(&layers_section(layout, "", units)),
+            comments(link),
         ),
     };
     filled(GUIDE_TEXT, &format!("stack \"{stack}\""))
         .replace("{kept}", &kept)
         .replace("{layers}", &layers)
+        .replace("{comments}", &comments)
+}
+
+/// What the guide says of the comments of the code to a project that has code: what `rotproof check` fails on, and the
+/// form that may stay when the declaration has the `todo_link` `link`.
+fn comments(link: Option<TodoLink>) -> String {
+    let form = link.map_or_else(String::new, |link| {
+        TODO_LINK_TEXT
+            .replace("{example}", link.example())
+            .replace("{reference}", link.reference_name())
+    });
+    format!("{COMMENTS_TEXT}{form}")
 }
 
 /// The guide's text of the layers `full`, which the page says in full: its headings and tables as they are, and of each
@@ -510,6 +541,9 @@ mod tests {
                 "{names}",
                 "{own}",
                 "{manifest}",
+                "{comments}",
+                "{example}",
+                "{reference}",
             ] {
                 assert!(
                     !text.contains(placeholder),
@@ -525,35 +559,38 @@ mod tests {
      {
         let of = |ui: &str| guide("typescript", layout("typescript", ui).as_ref(), false);
         assert_eq!(
-            guide_named("typescript", Some("none"), false),
+            guide_named("typescript", Some("none"), false, None),
             Ok(of("none"))
         );
         assert_eq!(
-            guide_named("typescript", Some("atomic"), false),
+            guide_named("typescript", Some("atomic"), false, None),
             Ok(of("atomic"))
         );
-        assert_eq!(guide_named("typescript", None, false), Ok(of("atomic")));
+        assert_eq!(
+            guide_named("typescript", None, false, None),
+            Ok(of("atomic"))
+        );
         assert_ne!(of("none"), of("atomic"));
         assert_eq!(
-            guide_named("rust", Some("none"), false),
-            guide_named("rust", None, false)
+            guide_named("rust", Some("none"), false, None),
+            guide_named("rust", None, false, None)
         );
         assert_eq!(
-            guide_named("none", None, false),
+            guide_named("none", None, false, None),
             Ok(guide(RECORDS_ONLY, None, false))
         );
         // The checks of `rotproof init --ui-design`, in its words
         for (stack, ui) in [("typescript", "x"), ("python", ""), ("rust", "atomic")] {
-            let said = guide_named(stack, Some(ui), false).unwrap_err();
+            let said = guide_named(stack, Some(ui), false, None).unwrap_err();
             assert!(said.starts_with("unknown UI"), "{stack} {ui}: {said}");
         }
         assert!(
-            guide_named("none", Some("none"), false)
+            guide_named("none", Some("none"), false, None)
                 .unwrap_err()
                 .contains("has no layers")
         );
         assert!(
-            guide_named("cobol", Some("none"), false)
+            guide_named("cobol", Some("none"), false, None)
                 .unwrap_err()
                 .starts_with("unknown stack")
         );
@@ -582,12 +619,12 @@ mod tests {
         assert!(!layers_page("rust", &layout("rust", NO_UI).unwrap()).contains("holds no view"));
         // The guide says the sentence in bold, and not how to fix a finding
         assert!(
-            guide_named("typescript", None, false)
+            guide_named("typescript", None, false, None)
                 .unwrap()
                 .contains(said)
         );
         assert!(
-            !guide_named("typescript", None, false)
+            !guide_named("typescript", None, false, None)
                 .unwrap()
                 .contains("move the component")
         );
@@ -605,13 +642,15 @@ mod tests {
             let page = layers_page(stack, &layout(stack, &fullest_ui(stack)).unwrap());
             assert!(page.contains(said) && page.contains(counts), "{stack}");
             assert!(
-                guide_named(stack, None, false).unwrap().contains(said),
+                guide_named(stack, None, false, None)
+                    .unwrap()
+                    .contains(said),
                 "{stack}"
             );
         }
         // A repository of records only has no layer to judge
         assert!(
-            !guide_named("none", None, false)
+            !guide_named("none", None, false, None)
                 .unwrap()
                 .contains("raw type")
         );
@@ -776,7 +815,12 @@ mod tests {
             let layout = layout(stack, &fullest_ui(stack)).unwrap();
             let text = guide(stack, Some(&layout), true);
             let page = layers_page(stack, &layout);
-            assert!(text.contains(&format!("Read `{LAYERS}`")), "{stack}");
+            assert!(
+                text.contains(&format!("in full in `{LAYERS}`"))
+                    && text.contains("read the lines of that page it names")
+                    && text.contains("and read that rule alone"),
+                "{stack}"
+            );
             // Every sentence in bold that starts a rule on the page is in the guide, and nothing of the page past it
             let bold: Vec<&str> = page
                 .split("\n- **")
@@ -944,14 +988,49 @@ mod tests {
         assert!(text.contains("## The records"));
     }
 
-    /// The most bytes the guide of a project of one stack may hold, with every UI and with units or none. An agent
-    /// loads it into every session.
-    const GUIDE_MAX: usize = 12 * 1024;
+    #[test]
+    fn the_guide_says_what_fails_in_a_comment_only_where_comments_are_read_and_todo_link_only_where_declared()
+     {
+        let fails = "`rotproof check` fails on `TODO`, `FIXME`, `XXX`, `HACK` and `NOTE`";
+        let of = |declaration: &str| {
+            let declaration = crate::declaration::parse_declaration(declaration).unwrap();
+            guide_of(&Declared::new(declaration).unwrap())
+        };
+        // No comment is read in a repository of records only, so nothing fails there
+        let none = of("stack = \"none\"\nareas = []\n");
+        assert!(none.contains("**A finding is never left in a comment.**"));
+        assert!(!none.contains("`TODO`") && !none.contains("todo_link"));
+        for start in [
+            "areas = []\nstack = \"rust\"\nui_design = \"none\"\n{link}",
+            "areas = []\n{link}[[part]]\nroot = \"a\"\nstack = \"rust\"\nui_design = \"none\"\n",
+        ] {
+            let plain = of(&start.replace("{link}", ""));
+            assert!(plain.contains(fails));
+            // The key is a person's to declare, so a project without it is not told of it
+            assert!(!plain.contains("todo_link"), "{plain}");
+            for (value, form) in [
+                ("number", "`TODO(#123): what is left`"),
+                ("key", "`TODO(ABC-123): what is left`"),
+            ] {
+                let linked = of(&start.replace("{link}", &format!("todo_link = \"{value}\"\n")));
+                assert!(linked.contains(fails) && linked.contains(form));
+                assert!(linked.contains(&format!("Write only the {value} of an issue")));
+                assert!(linked.contains("never change `todo_link`"));
+            }
+        }
+    }
+
+    /// The most bytes the guide of a project of one stack may hold, with every UI, with units or none, and with a
+    /// `todo_link` or none. An agent loads it into every session. This bound, and the two of the other guides, are the
+    /// largest when they were set plus about 10%, to stop the guide growing.
+    const GUIDE_MAX: usize = 9 * 1024 + 512;
+    /// The most bytes the guide of a repository of records only may hold: little but the rules of the records, which
+    /// every other guide says too.
+    const RECORDS_GUIDE_MAX: usize = 3 * 1024 + 768;
     /// The most bytes the guide's section on the layers of one stack may hold.
     const SECTION_MAX: usize = 5 * 1024;
-    /// The most bytes the guide of a project of parts may hold, in every combination of the three stacks: the largest
-    /// when it was set plus about 10%, to stop it growing.
-    const PARTS_GUIDE_MAX: usize = 20 * 1024;
+    /// The most bytes the guide of a project of parts may hold, in every combination of the three stacks.
+    const PARTS_GUIDE_MAX: usize = 18 * 1024 + 512;
     /// The most bytes the page on the layers may hold: it is read only when needed, so this stops it growing.
     const PAGE_MAX: usize = 40 * 1024;
     /// The most bytes the page on running Rotproof may hold, read only when needed as the page on the layers is.
@@ -974,15 +1053,18 @@ mod tests {
     fn the_guide_and_the_page_on_the_layers_stay_within_their_size_in_every_stack_ui_and_units() {
         let mut over = Vec::new();
         let none = guide(RECORDS_ONLY, None, false);
-        over.extend(within("the guide of none", &none, GUIDE_MAX).err());
+        over.extend(within("the guide of none", &none, RECORDS_GUIDE_MAX).err());
         for (stack, _) in STACKS {
             for ui in uis(stack).unwrap() {
                 let layout = layout(stack, &ui).unwrap();
                 for units in [false, true] {
-                    let what = format!("the guide of {stack}, ui {ui}, units {units}");
-                    over.extend(
-                        within(&what, &guide(stack, Some(&layout), units), GUIDE_MAX).err(),
-                    );
+                    for link in [None, Some(TodoLink::Number), Some(TodoLink::Key)] {
+                        let text = guide_with(stack, Some(&layout), units, link);
+                        let what = format!(
+                            "the guide of {stack}, ui {ui}, units {units}, todo_link {link:?}"
+                        );
+                        over.extend(within(&what, &text, GUIDE_MAX).err());
+                    }
                     let section = headlines(&layers_section(&layout, "", units));
                     let what =
                         format!("the section on the layers of {stack}, ui {ui}, units {units}");
@@ -995,7 +1077,8 @@ mod tests {
         assert!(over.is_empty(), "{}", over.join("\n"));
     }
 
-    /// The project whose parts are `parts` (each `root stack ui_design`, and whether the part declares a unit).
+    /// The project whose parts are `parts` (each `root stack ui_design`, and whether the part declares a unit), with a
+    /// `todo_link`, whose form the guide says then.
     fn parted_with_units(parts: &[(&str, &str, &str, bool)]) -> Declared {
         let tables: String = parts
             .iter()
@@ -1008,7 +1091,9 @@ mod tests {
                 )
             })
             .collect();
-        let declaration = crate::declaration::parse_declaration(&format!("areas = []\n{tables}"));
+        let declaration = crate::declaration::parse_declaration(&format!(
+            "areas = []\ntodo_link = \"number\"\n{tables}"
+        ));
         Declared::new(declaration.unwrap()).unwrap()
     }
 

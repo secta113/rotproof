@@ -23,7 +23,7 @@ on a longer row.
 |---|---|
 | `mod.rs` | The level's role |
 | `cli.rs` | The command line: each command a call of `protocol::inbound::Commands`; what `rotproof check` prints, in what order, and how it exits are decided here, as are the removed `stop-hook` and `time-hook` |
-| `help.rs` | The help text: what every help says after the commands, what `rotproof new` asks, and the long help of `rotproof check`, whose `{markers}` `cli.rs` fills in |
+| `help.rs` | The help text: what every help says after the commands, what `rotproof new` says to read and asks, and the long help of `rotproof check`, whose `{markers}` `cli.rs` fills in |
 | `lines.rs` | The lines `rotproof check` prints besides its findings: `linked TODO`, the code that is moving, what the inner layers read outside the layers, templates, tests, and the warnings |
 | `out.rs` | Where the command line writes: `say!` and `tell!` keep the first failed write and stop writing rather than panic; `failed` says what was lost, nothing for a closed pipe |
 | `sizes.rs` | What `rotproof check` and `rotproof sizes` print of the size of the code: `summary`, one line a unit, and `detail`, its tables of layers, imports and longest files |
@@ -125,7 +125,8 @@ on a longer row.
 | `python_requirements.rs` | The requirements of a Python manifest as PEP 508 writes them (`requirements`): the package each names and the versions it asks for; `version_spec`, which the pin reads too |
 | `hook.rs` | The commands of the stop hook and the time hook Rotproof wrote into Claude Code's settings before, which `rotproof init` takes out |
 | `import_glob.rs` | Vite's `import.meta.glob`: where each pattern starts (`./`, `/`, `base`, `**`, an alias through `paths` or `imports`), its dialect, and the import each file it matches makes |
-| `guide.rs` | The guide `.rotproof/AGENTS.md`, which `rotproof create` rewrites: the line to the running page, the layers and their table, the rules of units, the records; `guide_of` for parts |
+| `guide.rs` | The guide `.rotproof/AGENTS.md`, which `rotproof create` rewrites: the line to the running page, the layers and their table, the rules of units, the records, the form of `todo_link` where it is declared; `guide_of` for parts |
+| `in_full.rs` | Where the page on the layers says a rule in full: the lines `rotproof check` names after what a check of the layers found (`in_full`), counted in the page it writes; the rules a check names (`Said`) |
 | `rule_changes.rs` | The rules of the guide and of the page on the layers that are not as they were before an upgrade: each named by its sentence in bold, its text read from the page, the table a rule too |
 | `running.rs` | The page on running Rotproof, `.rotproof/running.md`, which `rotproof create` rewrites: how to upgrade and when to run which command, the same text for every project |
 | `pointer.rs` | Whether the project points its agent at the guide (`guide-pointer`): answered when `AGENTS.md` or `CLAUDE.md` names the guide's path, or `declined` does; the line to add |

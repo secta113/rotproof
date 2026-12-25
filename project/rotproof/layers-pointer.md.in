@@ -1,3 +1,3 @@
-Each rule is said here in its first sentence. **Read `.rotproof/layers.md`, which says each in full, before you add a
-layer, change what one holds or imports, declare units or parts, or ask for an approval or a baseline, and whenever
-`rotproof check` fails on a rule of the layers.**
+Each rule is said here in its first sentence, and in full in `.rotproof/layers.md`. **When `rotproof check` fails on a
+rule, read the lines of that page it names. Before you add or remove a layer, declare units or parts, or ask for an
+approval or a baseline, search the page for the first words of the rule, and read that rule alone.**

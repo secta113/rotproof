@@ -2,6 +2,7 @@
 //! That data is plain (text, numbers and lists), with no `domain` type, so an entry point knows nothing of `domain`.
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::path::Path;
 
 /// What an entry point names in its help and its messages, as the rules give them.
@@ -90,6 +91,9 @@ pub struct Upgraded {
     pub rules_added: Vec<String>,
     /// The rules that say something else than before, or say it in other words, in the same way
     pub rules_changed: Vec<String>,
+    /// The rules of the records that this upgrade only says in fewer words, in the same way; `rules_changed` holds none
+    /// of them
+    pub rules_shortened: Vec<String>,
     /// The rules Rotproof keeps in the project no more, in the same way
     pub rules_removed: Vec<String>,
     /// Whether `files` was set to the running version
@@ -272,6 +276,10 @@ pub struct Sizes {
 #[derive(Debug, Default)]
 pub struct Report {
     pub findings: Vec<Finding>,
+    /// Where the page on the layers says in full the rules a finding breaks, one line for each rule, by the heading the
+    /// finding is printed under: said once, after the findings of the heading. Only the checks of the layers have
+    /// them, and only while the page is the one the running version writes, whose lines they count
+    pub in_full: BTreeMap<String, Vec<String>>,
     /// The check that did not run, and why: the structure check says it of the layers of a repository of records only
     pub skipped: Option<String>,
     /// Whether the tree was checked against a stack's layers (not for `stack = "none"`)

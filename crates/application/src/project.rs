@@ -9,6 +9,7 @@ use domain::declaration::{DECLARATION, Declared, unreadable};
 use domain::guide::{guide_named, guide_of, layers_page_named, layers_page_of};
 use domain::layers::known_stacks;
 use domain::map::stale_map;
+use domain::markers::TodoLink;
 use domain::pointer;
 use protocol::outbound::Tree;
 
@@ -24,9 +25,10 @@ pub fn guide_for(
     ui: Option<&str>,
     layers: bool,
 ) -> Result<String, String> {
-    // Whether the project declares units: a stack named is a project's that declares none, as `rotproof init` writes it
-    let (stack, ui, units) = match stack {
-        Some(stack) => (stack.to_string(), ui.map(str::to_string), false),
+    // Whether the project declares units, and its `todo_link`: a stack named is a project's that declares neither, as
+    // `rotproof init` writes it. A `todo_link` of no known value is none here: `rotproof check` names it
+    let (stack, ui, units, link) = match stack {
+        Some(stack) => (stack.to_string(), ui.map(str::to_string), false, None),
         None => {
             let stacks = known_stacks().join(", ");
             match parsed(tree).map_err(|e| e.to_string())? {
@@ -46,6 +48,7 @@ pub fn guide_for(
                     declaration.stack,
                     declaration.ui,
                     !declaration.units.is_empty(),
+                    declaration.todo_link.as_deref().and_then(TodoLink::parse),
                 ),
                 None => {
                     return Err(format!(
@@ -64,7 +67,7 @@ pub fn guide_for(
     if layers {
         layers_page_named(&stack, ui.as_deref())
     } else {
-        guide_named(&stack, ui.as_deref(), units)
+        guide_named(&stack, ui.as_deref(), units, link)
     }
 }
 
