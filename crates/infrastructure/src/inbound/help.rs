@@ -112,8 +112,9 @@ the declaration names, the person's decision, by a decorator or a base; not a pl
 approved or frozen as an import is, by its file and the parameter), that no function is a copy of another (the bodies \
 of 30 tokens or more, in every layer and the entry files, not in a test or moving code: between two units, or two \
 parts of one stack, but for strings and numbers or but for names, or one whole in the other; within a unit, the same to \
-the last string; frozen by each file it stands in and its key, copy: and a hash, and never approved: keep one and call \
-it), that no \
+the last string; frozen by each file it stands in and its key, copy: and a hash: keep one and call it; \
+kept by `rotproof approve --apart` in the units it is in, when the user says that each may change alone), that the \
+functions `rotproof approve --together` named, one in each of two parts, are the same to the last name and string, that no \
 comment holds {markers}, that no comment switches the type checker off (# type: ignore, # pyright: ignore and the \
 like in Python, @ts-ignore, @ts-expect-error and @ts-nocheck in TypeScript), that every unsafe of Rust says why it is \
 sound (a // SAFETY: comment with the reason just above an unsafe block, impl, extern block or attribute, a # Safety \

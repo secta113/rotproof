@@ -3,6 +3,9 @@
 //! finds is a [`Forbidden`] of its own rule, one for each file a copy stands in: the baseline freezes it as it does an
 //! import, and no approval of an import covers it.
 //!
+//! What the project keeps of them (`domain::kept_copies`) is judged here too, as it takes every function: the copies
+//! left are the ones that are forbidden.
+//!
 //! The parts are read one by one, each through the tree as that part reads it, and judged at once, as a copy between
 //! two parts is a copy. A test, and the code that is `unchecked` or `moving`, are not read, as in the check of HTML
 //! written as a string. A file whose reader gives up is left out without a word: the direction check says so of it, but
@@ -20,8 +23,8 @@ use crate::tree::{judged_files, per_view, resolved};
 use domain::copies::{Function, Group, Home, findings, groups, near};
 use domain::declaration::Declared;
 use domain::forbidden::Forbidden;
-use domain::layers::Language;
-use domain::layers::table;
+use domain::kept_copies::{Judged, KeptCopies, judge};
+use domain::layers::{Language, table};
 use domain::text::line_of;
 use protocol::outbound::Parsers;
 use protocol::outbound::Tree;
@@ -32,9 +35,12 @@ const WHAT: &str = "copies";
 /// What the check found.
 #[derive(Debug, Default)]
 pub struct Copies {
-    functions: Vec<Function>,
-    groups: Vec<Group>,
-    /// A copy, for each file it stands in, to be frozen by the baseline or to fail
+    pub(crate) functions: Vec<Function>,
+    /// Every copy, those the project keeps too
+    pub(crate) groups: Vec<Group>,
+    /// What the entries of the approvals file that keep a copy leave, and what is wrong with them
+    pub judged: Judged,
+    /// A copy that no entry keeps, for each file it stands in, to be frozen by the baseline or to fail
     pub forbidden: Vec<Forbidden>,
     /// A file that is not UTF-8, or one of Rust that leaves something open, which cannot be read
     pub problems: Vec<String>,
@@ -48,7 +54,8 @@ impl Copies {
     pub fn said(&self, left: &[&Forbidden]) -> Vec<String> {
         let keys: BTreeSet<&str> = left.iter().map(|f| f.import.as_str()).collect();
         let groups: Vec<Group> = self
-            .groups
+            .judged
+            .left
             .iter()
             .filter(|group| keys.contains(group.key().as_str()))
             .cloned()
@@ -64,8 +71,14 @@ impl Copies {
     }
 }
 
-/// Every copy in the project of `declared`, all its parts together. An error is a directory that could not be walked.
-pub fn problems(tree: &dyn Tree, parsers: &dyn Parsers, declared: &Declared) -> io::Result<Copies> {
+/// Every copy in the project of `declared`, all its parts together, against the ones it keeps, `kept`. An error is a
+/// directory that could not be walked.
+pub fn problems(
+    tree: &dyn Tree,
+    parsers: &dyn Parsers,
+    declared: &Declared,
+    kept: &KeptCopies,
+) -> io::Result<Copies> {
     let mut found = Copies::default();
     let mut shared = Vec::new();
     for (view, ((functions, unread), problems)) in per_view(tree, declared, |tree, view| {
@@ -95,7 +108,8 @@ pub fn problems(tree: &dyn Tree, parsers: &dyn Parsers, declared: &Declared) -> 
     if without_links(tree, &mut found.functions, &found.groups) {
         found.groups = groups(&found.functions);
     }
-    found.forbidden = findings(&found.functions, &found.groups, &shared);
+    found.judged = judge(&found.functions, &found.groups, kept, found.unread);
+    found.forbidden = findings(&found.functions, &found.judged.left, &shared);
     Ok(found)
 }
 
@@ -203,7 +217,7 @@ mod tests {
             .unwrap()
             .declared
             .expect("the declaration is read");
-        let found = problems(&tree, &Readers, &declared).unwrap();
+        let found = problems(&tree, &Readers, &declared, &KeptCopies::default()).unwrap();
         assert!(found.problems.is_empty(), "{:?}", found.problems);
         found
             .groups
@@ -311,7 +325,7 @@ mod tests {
                 ("crates/domain/src/b.rs", file),
             ]);
             let declared = crate::structure::problems(&tree).unwrap().declared.unwrap();
-            let found = problems(&tree, &Readers, &declared).unwrap();
+            let found = problems(&tree, &Readers, &declared, &KeptCopies::default()).unwrap();
             (found.groups.len(), found.unread, found.problems)
         };
         assert_eq!(read(&source("total")), (1, false, Vec::new()));
@@ -387,7 +401,7 @@ mod tests {
             ),
         ]);
         let declared = crate::structure::problems(&tree).unwrap().declared.unwrap();
-        let found = problems(&tree, &Readers, &declared).unwrap();
+        let found = problems(&tree, &Readers, &declared, &KeptCopies::default()).unwrap();
         assert_eq!(found.forbidden.len(), 2);
         let all: Vec<&Forbidden> = found.forbidden.iter().collect();
         let said = found.said(&all);

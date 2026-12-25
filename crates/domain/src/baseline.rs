@@ -21,6 +21,7 @@ use std::collections::BTreeSet;
 use serde::Deserialize;
 use toml_edit::DocumentMut;
 
+use crate::approvals::APPROVALS;
 use crate::copies;
 use crate::entries::{Key, empty_fields, two_entries};
 use crate::forbidden::{Forbidden, Rule};
@@ -166,8 +167,8 @@ impl Sorted<'_> {
 pub fn stale(entry: &Entry) -> String {
     if entry.import.starts_with(copies::KEY) {
         return format!(
-            "{BASELINE}: baselined, but no such copy: {} in {} (one of its functions was taken out, moved or changed). \
-             Run `rotproof baseline --prune`",
+            "{BASELINE}: baselined, but no such copy: {} in {} (one of its functions was taken out, moved or changed, \
+             or {APPROVALS} keeps it now). Run `rotproof baseline --prune`",
             entry.import, entry.from
         );
     }
@@ -182,7 +183,8 @@ pub fn stale(entry: &Entry) -> String {
 pub fn of_two(entry: &Entry, copies: &BTreeSet<&str>) -> String {
     format!(
         "{BASELINE}: {} in {} freezes nothing now, as another copy of its form came beside it: {} here. Join the one \
-         that came, and the entry holds again",
+         that came, and the entry holds again; or, when the user says that both may stay, keep each by its own key \
+         (`rotproof approve --apart`)",
         entry.import,
         entry.from,
         copies::listed(copies.iter().map(|key| key.to_string()).collect())
@@ -242,7 +244,10 @@ pub fn without(text: &str, gone: &[&Entry]) -> Result<String, String> {
         .iter()
         .map(|g| (g.from.as_str(), g.import.as_str()))
         .collect();
-    remove_entries(&mut document, "entry", &keys);
+    if !keys.is_empty() {
+        remove_entries(&mut document, "entry", &keys)
+            .map_err(|why| format!("{BASELINE}: {why}"))?;
+    }
     let left = document
         .get("entry")
         .and_then(|item| item.as_array_of_tables())

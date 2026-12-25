@@ -8346,7 +8346,7 @@ fn an_approved_import_passes_and_is_printed_and_a_stale_approval_fails() {
     let (code, said) = check();
     assert_eq!(code, Some(1), "{said}");
     assert!(said.contains(
-        "every approval matches a forbidden import:\n  .config/rotproof-approved.toml: approved, but no such \
+        "every approval matches a forbidden import or a copy:\n  .config/rotproof-approved.toml: approved, but no such \
          forbidden import: infrastructure.db in domain/model.py"
     ), "{said}");
 
@@ -8373,7 +8373,7 @@ fn an_approved_import_passes_and_is_printed_and_a_stale_approval_fails() {
     fs::write(&path, "[[kept]]\nfrom = \"domain/model.py\"\n").unwrap();
     let (code, said) = check();
     assert_eq!(code, Some(1), "{said}");
-    assert!(said.contains("every approval matches a forbidden import:\n  .config/rotproof-approved.toml: missing field"), "{said}");
+    assert!(said.contains("every approval matches a forbidden import or a copy:\n  .config/rotproof-approved.toml: missing field"), "{said}");
 }
 
 #[test]
@@ -8773,11 +8773,12 @@ fn fee(name: &str, text: &str) -> String {
     )
 }
 
-/// The lines of `said` that name a copy, each as its key and what follows it.
+/// The lines of `said` that find a copy, each as its key and what follows it: one that is kept is said otherwise.
 fn copies(said: &str) -> Vec<(String, String)> {
     said.lines()
         .filter_map(|line| line.strip_prefix("  copy:"))
-        .map(|rest| rest.split_once(": ").expect("a key and what it is of"))
+        .filter_map(|rest| rest.split_once(": "))
+        .filter(|(_, rest)| rest.starts_with("one body"))
         .map(|(form, rest)| (form.to_string(), rest.to_string()))
         .collect()
 }
@@ -8872,7 +8873,7 @@ fn a_link_from_one_unit_into_another_moves_no_function_to_the_unit_that_has_the_
 }
 
 #[test]
-fn a_copy_is_frozen_for_each_file_it_is_in_and_never_approved() {
+fn a_copy_is_frozen_for_each_file_it_is_in_and_never_approved_as_an_import_is() {
     let named = Some("[user]\n\tname = Someone Else\n");
     let root = clean_repo();
     let r = root.path();
@@ -8998,6 +8999,215 @@ fn a_copy_in_two_parts_is_one_finding_that_names_no_part_and_a_link_to_a_file_is
         found[0].1.contains("admin/src/domain/b.ts:1 total")
             && found[0].1.contains("a part imports nothing of another"),
         "{said}"
+    );
+}
+
+#[test]
+fn a_copy_the_user_calls_two_rules_is_kept_apart_until_one_changes_and_fails_in_one_more_unit() {
+    let named = Some("[user]\n\tname = Someone Else\n");
+    let root = modular_monolith();
+    let r = root.path();
+    let said = |out: &Output| String::from_utf8_lossy(&out.stderr).into_owned();
+    put(
+        r,
+        "modules/billing/domain/fee.py",
+        &fee("total", "too dear"),
+    );
+    put(
+        r,
+        "modules/app/composition/cost.py",
+        &fee("cost", "over the limit"),
+    );
+    let key = format!("copy:{}", copies(&checked(r).1)[0].0);
+
+    // A reason and a name are needed, as for an import, and one way at a time
+    for (config, args, why) in [
+        (named, vec!["--apart", &key], "--reason"),
+        (
+            named,
+            vec!["--apart", &key, "--reason", " "],
+            "--reason is empty",
+        ),
+        (None, vec!["--apart", &key, "--reason", "r"], "user.name"),
+        (
+            named,
+            vec!["--apart", &key, "--together", &key, "--reason", "r"],
+            "cannot be used with",
+        ),
+        (
+            named,
+            vec!["a.py", "b", "--apart", &key, "--reason", "r"],
+            "cannot be used with",
+        ),
+        (
+            named,
+            vec!["--together", &key, "--reason", "r"],
+            "more than once in one part",
+        ),
+    ] {
+        let out = approve_with_git(r, config, &args);
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        assert!(said(&out).contains(why), "{args:?}: {}", said(&out));
+    }
+    let path = r.join(".config/rotproof-approved.toml");
+    assert!(!path.exists());
+
+    let args = ["--apart", &key, "--reason", "each has its own price"];
+    let out = approve_with_git(r, named, &args);
+    assert_eq!(out.status.code(), Some(0), "{}", said(&out));
+    assert!(
+        stdout(&out).contains(&format!(
+            "{key} kept apart in app, billing by Someone Else: each may change alone, and one more unit with it fails;"
+        )),
+        "{}",
+        stdout(&out)
+    );
+    let (code, text) = checked(r);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(
+        text.contains("approved in .config/rotproof-approved.toml (1):")
+            && text.contains(&format!(
+                "  {key} apart in app and billing: each has its own price (Someone Else, "
+            ))
+            && text.contains("now modules/app/composition/cost.py:1 cost and modules/billing"),
+        "{text}"
+    );
+    // It is an approval that `approved_max` counts
+    let declaration = fs::read_to_string(r.join(".config/rotproof.toml")).unwrap();
+    declare(r, &format!("approved_max = 0\n{declaration}"));
+    let (code, text) = checked(r);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("1 approvals, and approved_max"), "{text}");
+    declare(r, &declaration);
+
+    // One more unit is a finding that names all three
+    put(r, "packages/core/src/core/domain/fee.py", &fee("fee", "no"));
+    let (code, text) = checked(r);
+    assert_eq!(code, Some(1), "{text}");
+    let found = copies(&text);
+    assert_eq!(found.len(), 1, "{text}");
+    for place in [
+        "cost.py:1 cost",
+        "billing/domain/fee.py:1 total",
+        "core/domain/fee.py:1 fee",
+    ] {
+        assert!(found[0].1.contains(place), "{text}");
+    }
+    fs::remove_file(r.join("packages/core/src/core/domain/fee.py")).unwrap();
+
+    // One changed alone, as the entry says it may be: the entry matches nothing, and a prune takes it out
+    put(
+        r,
+        "modules/billing/domain/fee.py",
+        "def total(items):\n    return 0\n",
+    );
+    let (code, text) = checked(r);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(
+        text.contains(&format!(
+            "{key} is kept apart in app and billing, but no two functions there are that copy"
+        )),
+        "{text}"
+    );
+    let out = approve_with_git(r, None, &["--prune"]);
+    assert_eq!(out.status.code(), Some(0), "{}", said(&out));
+    assert!(
+        stdout(&out).contains(&format!(
+            "removed from .config/rotproof-approved.toml: {key} in app, billing"
+        )),
+        "{}",
+        stdout(&out)
+    );
+    let (code, text) = checked(r);
+    assert_eq!(code, Some(0), "{text}");
+
+    // Two functions of one unit: one more there passes by the entry, which the command says
+    put(
+        r,
+        "modules/app/composition/price.py",
+        &fee("price", "over the limit"),
+    );
+    let key = format!("copy:{}", copies(&checked(r).1)[0].0);
+    let args = ["--apart", &key, "--reason", "each has its own price"];
+    let out = approve_with_git(r, named, &args);
+    assert!(
+        stdout(&out).contains("and so may one more in that unit, and another unit with it fails;"),
+        "{}",
+        stdout(&out)
+    );
+}
+
+#[test]
+fn functions_of_two_parts_that_change_together_fail_when_one_is_changed_alone() {
+    let repository = server_and_front_end();
+    let r = repository.path();
+    let said = |out: &Output| String::from_utf8_lossy(&out.stderr).into_owned();
+    fs::write(
+        r.join(".config/rotproof.toml"),
+        parts_declaration(
+            "[[part]]\nroot = \"ui\"\nstack = \"typescript\"\nui_design = \"atomic\"\n\n\
+             [[part]]\nroot = \"admin\"\nstack = \"typescript\"\nui_design = \"none\"\n",
+        ),
+    )
+    .unwrap();
+    let source = |text: &str| {
+        format!(
+            "export function total(items, limit) {{\n  let total = 0;\n  for (const item of items) {{\n    if \
+             (item.price > limit) throw new Error('{text}');\n    total += item.price * item.count;\n  }}\n  return \
+             total;\n}}\n"
+        )
+    };
+    put(r, "ui/src/domain/a.ts", &source("no"));
+    put(r, "admin/src/domain/b.ts", &source("no"));
+    let (_, text) = checked(r);
+    let found = copies(&text);
+    let key = format!("copy:{}", found[0].0);
+    assert!(
+        found[0]
+            .1
+            .contains(&format!("`rotproof approve --together {key} --reason")),
+        "{text}"
+    );
+    // No name is needed: nobody approves anything
+    let args = ["--together", &key, "--reason", "built and shipped apart"];
+    let out = approve_with_git(r, None, &args);
+    assert_eq!(out.status.code(), Some(0), "{}", said(&out));
+    let written = fs::read_to_string(r.join(".config/rotproof-approved.toml")).unwrap();
+    assert!(
+        written.contains(
+            "[[together]]\nplaces = [\n    \"ui/src/domain/a.ts::total\",\n    \"admin/src/domain/b.ts::total\",\n]\n\
+             reason = \"built and shipped apart\"\n"
+        ) && !written.contains("by ="),
+        "{written}"
+    );
+    let heading = "two functions that change together are the same";
+    let (_, text) = checked(r);
+    assert!(
+        copies(&text).is_empty()
+            && !text.contains(heading)
+            && text.contains("change together: built"),
+        "{text}"
+    );
+    // One is changed alone: a finding of its own, which no prune takes away
+    put(r, "admin/src/domain/b.ts", &source("never"));
+    let (code, text) = checked(r);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(
+        text.contains(heading) && text.contains("differ now in a string or a number"),
+        "{text}"
+    );
+    let out = approve_with_git(r, None, &["--prune"]);
+    assert!(
+        stdout(&out).contains("nothing to prune"),
+        "{}",
+        stdout(&out)
+    );
+    // The other is changed as the one was
+    put(r, "ui/src/domain/a.ts", &source("never"));
+    let (_, text) = checked(r);
+    assert!(
+        copies(&text).is_empty() && !text.contains(heading),
+        "{text}"
     );
 }
 

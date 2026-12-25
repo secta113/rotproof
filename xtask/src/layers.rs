@@ -151,8 +151,9 @@ pub fn problems(root: &Path) -> Result<Vec<String>, String> {
             .map(|why| format!("raw types: {}", why.replace('\n', "\n    "))),
     );
     // Nor a copy of a function: one in several files is one finding, as `rotproof check` prints it
-    let copies =
-        application::copies::problems(&tree, &Readers, &declared).map_err(|e| e.to_string())?;
+    let kept = domain::kept_copies::KeptCopies::default();
+    let copies = application::copies::problems(&tree, &Readers, &declared, &kept)
+        .map_err(|e| e.to_string())?;
     let all: Vec<_> = copies.forbidden.iter().collect();
     found.extend(
         copies

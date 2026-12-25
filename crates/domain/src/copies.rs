@@ -22,6 +22,9 @@
 //! differ in names and in strings both), so one form can have two copies that have nothing to do with each other: while
 //! it has, each goes by a key of its own ([`CopyKey`]), and neither passes under what was kept of the other.
 //!
+//! Two that are written alike and are two all the same are kept by the project ([`crate::kept_copies`]): no rule can
+//! tell.
+//!
 //! What ends a copy is said in the finding ([`findings`]), and functions that were copied and then changed are named
 //! beside it ([`near`]), as no rule can tell them from two that were never one.
 
@@ -31,6 +34,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use crate::bodies::{Body, Token};
 use crate::follows::content_hash;
 use crate::forbidden::{Forbidden, Rule};
+use crate::kept_copies::may_change_together;
 use crate::layers::Language;
 
 /// What the key of a copy starts with, before the hash: `copy:ed67102f`.
@@ -71,7 +75,12 @@ impl CopyKey {
 
     /// Whether `key` names this copy.
     pub fn is(&self, key: &str) -> bool {
-        self.own.iter().any(|own| own == key) || (!self.beside && key == self.form)
+        self.is_own(key) || (!self.beside && key == self.form)
+    }
+
+    /// Whether `key` is one of this copy's own, and not that of its form.
+    pub fn is_own(&self, key: &str) -> bool {
+        self.own.iter().any(|own| own == key)
     }
 
     /// Whether `key` is that of the form, and another copy has it too: it was kept of one of them.
@@ -122,7 +131,7 @@ pub struct Function {
 
 impl Function {
     /// How a finding names it: `shop/price.py:12 Cart.total`.
-    fn said(&self) -> String {
+    pub(crate) fn said(&self) -> String {
         format!("{}:{} {}", self.file, self.line, self.body.names.join("."))
     }
 }
@@ -559,11 +568,11 @@ pub fn findings(functions: &[Function], groups: &[Group], shared: &[Home]) -> Ve
         .collect()
 }
 
-/// Why `rotproof approve` keeps no copy, whose key it was given as an import.
+/// Why `rotproof approve <file> <import>` keeps no copy, whose key it was given as an import.
 pub fn not_approved(key: &str) -> String {
     format!(
-        "{key} is a copy, not an import: keep one function and call it, as `rotproof check` says where. What was there \
-         before the rule is frozen by `rotproof baseline`"
+        "{key} is a copy, not an import: keep one function and call it, as `rotproof check` says where. When the user \
+         says that each of the functions may change alone, `rotproof approve --apart {key} --reason \"<why>\"` keeps them"
     )
 }
 
@@ -613,28 +622,42 @@ fn detail(functions: &[Function], group: &Group, shared: &[Home]) -> String {
         .filter(|function| !functions.iter().any(|outer| is_in(function, outer)))
         .map(|function| &function.home)
         .collect();
+    format!(
+        "{}: one body{but} in {one}{held}: {}",
+        group.key(),
+        advice(functions, group, &callable, shared)
+    )
+}
+
+/// What ends the copy `group`, which is a function of its own in the units `callable`.
+fn advice(
+    functions: &[Function],
+    group: &Group,
+    callable: &BTreeSet<&Home>,
+    shared: &[Home],
+) -> String {
     let homes: BTreeSet<&Home> = group
         .places()
         .into_iter()
         .map(|at| &functions[at].home)
         .collect();
-    format!(
-        "{}: one body{but} in {one}{held}: {}",
-        group.key(),
-        advice(&homes, &callable, shared)
-    )
-}
-
-/// What ends a copy that stands in `homes`, in `callable` of which it is a function of its own.
-fn advice(homes: &BTreeSet<&Home>, callable: &BTreeSet<&Home>, shared: &[Home]) -> String {
     let parts: BTreeSet<&Option<String>> = homes.iter().map(|home| &home.part).collect();
     if homes.len() == 1 {
         return "keep one, and call it from the others".to_string();
     }
     if parts.len() > 1 {
-        return "a part imports nothing of another: make them one part, with units, and keep the function in a shared \
-                one"
-        .to_string();
+        let together = match may_change_together(functions, group) {
+            Ok(()) => "say",
+            Err(_) => {
+                "make the functions the same to the last name and string, one in each part, and say"
+            }
+        };
+        return format!(
+            "a part imports nothing of another: make them one part, with units, and keep the function in a shared one; \
+             or, when they stay two parts, {together} that the functions change together, with `rotproof approve \
+             --together {} --reason \"<why they cannot be one>\"`",
+            group.key()
+        );
     }
     let named = |homes: &[&Home]| listed(homes.iter().map(|home| home.unit.clone()).collect());
     let (having, others): (Vec<&Home>, Vec<&Home>) = homes
@@ -1477,7 +1500,8 @@ mod tests {
         };
         let said = |shared: &[Home]| said(&[of("ui"), of("api")], shared)[0].clone();
         let end = "in ui/a.ts:1 f and api/a.ts:1 f: a part imports nothing of another";
-        assert!(said(&[]).contains(end));
+        let way = "two parts, say that the functions change together, with `rotproof approve --together copy:";
+        assert!(said(&[]).contains(end) && said(&[]).contains(way));
         // A shared unit of one of them is none of the other's
         let shared = |part: &str| Home {
             shared: true,
@@ -1504,6 +1528,22 @@ mod tests {
             said[0]
                 .detail
                 .ends_with(": move it into a shared unit (core), and call it from mail and orders"),
+            "{said:?}"
+        );
+        // Two that differ in a string are made the same first
+        let saying = |part: &str, text: &str| Function {
+            body: Body {
+                tokens: tokens(&format!("{text} {body}")),
+                ..of(part).body
+            },
+            ..of(part)
+        };
+        let functions = [saying("ui", "\"x\""), saying("api", "\"y\"")];
+        let said = findings(&functions, &groups(&functions), &[]);
+        assert!(
+            said[0]
+                .detail
+                .contains("make the functions the same to the last name and string"),
             "{said:?}"
         );
     }

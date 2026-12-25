@@ -2,7 +2,7 @@
 
 [English](https://github.com/secta113/rotproof/blob/main/README.md) | 日本語
 
-<!-- Translated from README.md at ccf61b78. `cargo xtask ci` fails when README.md is another text: bring this file to
+<!-- Translated from README.md at 4a61eb98. `cargo xtask ci` fails when README.md is another text: bring this file to
 it, then write the hash the failure names here. -->
 
 Rotproof は、LLM と人がコードを変えていくあいだにプロジェクトの構造がずれて腐っていくのを防ぎます。言語のランタイムを
@@ -515,7 +515,7 @@ unit を持つ 1 つの part です。`rotproof create` は各 part の層を作
   言っている間だけです。読み直した中身は何も変わっていません。`rotproof new` は、書き間違えやすい frontmatter と、
   check が失敗する空の description だけを書いて文書を始め、本文は書きません。`rotproof log` は、今日の日付を時計から読み、
   その日の見出しの下に記録を足します。`rotproof approve --prune` は、
-  どの禁じられた import にも合わない承認を取り除きます。`rotproof check` はそういう承認があると失敗します。
+  どの禁じられた import にもコピーにも合わない承認を取り除きます。`rotproof check` はそういう承認があると失敗します。
   取り除くだけなので、前に落ちていたものが通ることはありません。`rotproof baseline` は、今ある違反を一度だけ書きます。
   `rotproof check` はそれを通して件数を数え、その `--prune` も、エントリを取り除くだけです。Rotproof はコードを動かしません。層の表が変わるとき
   （0.4.0、1.0.0-rc.3）、`rotproof init` は各層のコードの行き先を言い、動かすのは人です。

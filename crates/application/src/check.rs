@@ -220,14 +220,14 @@ fn code(
         });
         report.io_net = run.io.excluded.line();
     }
-    // Across the parts, as a copy in two of them is one
-    let mut copies = crate::copies::problems(tree, parsers, declared)?;
     let reads: Vec<_> = runs
         .iter()
         .flat_map(|(_, run)| run.direction.reads.iter().cloned())
         .collect();
     let listed = crate::readers::problems(tree, declared, &reads);
     let approvals = crate::approvals::read(tree)?;
+    // Across the parts, as a copy in two of them is one, and against the ones the project keeps
+    let mut copies = crate::copies::problems(tree, parsers, declared, &approvals.copies)?;
     // What the layer table forbids and the I/O of the inner layers are kept the same way: one approval for a file and
     // what it imports, or the entry of the table of I/O it uses. So is a raw type of the protocol layer, by its file
     // and what it is (`typing.Any`, `any`), and the one file that writes HTML as a string, by the file and the key of
@@ -320,6 +320,10 @@ fn code(
             .chain(copied),
     ));
     report.findings.extend(under(
+        domain::kept_copies::HEADING,
+        std::mem::take(&mut copies.judged.differing),
+    ));
+    report.findings.extend(under(
         crate::dependencies::HEADING,
         runs.iter_mut()
             .flat_map(|(view, run)| said(view, std::mem::take(&mut run.manifests.found))),
@@ -339,15 +343,20 @@ fn code(
         crate::pin::problems(tree, parsers, declared, &listings)?,
     ));
     report.findings.extend(under(
-        "every approval matches a forbidden import",
+        "every approval matches a forbidden import or a copy",
         approvals
             .problems
-            .into_iter()
-            .chain(sorted.stale.iter().map(|entry| stale(entry))),
+            .iter()
+            .cloned()
+            .chain(sorted.stale.iter().map(|entry| stale(entry)))
+            .chain(std::mem::take(&mut copies.judged.of_two))
+            .chain(copies.judged.loose.iter().map(|(at, units)| {
+                domain::kept_copies::loose(&approvals.copies.apart[*at], units)
+            })),
     ));
     report.findings.extend(under(
         "the approvals stay within approved_max",
-        over_limit(approvals.entries.len(), declared.declaration.approved_max),
+        over_limit(approvals.count(), declared.declaration.approved_max),
     ));
     report.findings.extend(under(
         baseline::HEADING,
@@ -377,6 +386,9 @@ fn code(
         .findings
         .extend(under(domain::readers::HEADING, listed));
     report.approved = shown_all(&sorted);
+    report
+        .approved
+        .append(&mut std::mem::take(&mut copies.judged.shown));
     report.approved.sort();
     report.approved.dedup();
     // The markers of every part, as one check: the heading says the words found in any of them
@@ -711,7 +723,7 @@ mod tests {
         };
         (
             under(domain::raw_types::HEADING),
-            under("every approval matches a forbidden import"),
+            under("every approval matches a forbidden import or a copy"),
             report.approved,
             report.baseline,
         )

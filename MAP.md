@@ -73,7 +73,8 @@ its table, or one in a table is not tracked, and on a longer row.
 | Module of `crates/domain/src/` | Content |
 |---|---|
 | `lib.rs` | The layer's role, and its modules |
-| `approvals.rs` | The approvals file `.config/rotproof-approved.toml`: forbidden imports approved with a reason, keyed by file and import (`sort`, `shown_all`, `over_limit`, `with_kept`, `without`) |
+| `approvals.rs` | The approvals file `.config/rotproof-approved.toml`: forbidden imports approved with a reason, keyed by file and import (`sort`, `shown_all`, `over_limit`, `with_kept`, `without`), and the text of the copies it keeps |
+| `kept_copies.rs` | The copies of a function a project keeps: `Apart` (each may change alone, in the units named) and `Together` (the same in each part, on every run), judged against the copies found (`judge`) |
 | `baseline.rs` | The baseline file `.config/rotproof-baseline.toml`, written once by `rotproof baseline`: violations no approval covers, keyed like approvals, copies of a function too, with a `count` (`sort`, `over_count`) |
 | `entries.rs` | What approval and baseline entries share: the key (file and import), the imports an entry covers, and findings on one file's entries (empty field, key twice, covers nothing) |
 | `forbidden.rs` | `Forbidden`, the finding of an import that a rule forbids and an approval can cover (layer table, I/O, raw type, vocabulary, raw HTML), or a copy, which the baseline alone keeps, and the `Rule` that found it |
@@ -141,7 +142,7 @@ its table, or one in a table is not tracked, and on a longer row.
 | `rust.rs` | Reading Rust source with a scanner of Rotproof's own: comments, code with strings blanked, tokens, paths and what `use` and `as` bind, `without_tests`; `rust/` holds outline and names |
 | `paths.rs` | Paths from the root with `/`: the parent, the name, a join, the path from one directory to another, whether one sits in another, and paths in messages |
 | `text.rs` | The line at a position in a text, for messages, and `Lines`, the line breaks of a text found once for a reader that asks the line of many offsets |
-| `toml_text.rs` | The edits of the text of a TOML file that keep its comments and spacing: a value replaced, and entries of an array of tables taken out (approvals and baseline) |
+| `toml_text.rs` | The edits of the text of a TOML file that keep its comments and spacing: a value replaced, and entries of an array of tables put in or taken out (approvals and baseline) |
 | `written.rs` | The places Rotproof writes in every project, with the commands that write each (`places`), and what is said of one a link takes out of the root (`Outside`, `stopped`) |
 
 | Module of `crates/domain/src/dependencies/` | Content |
@@ -168,7 +169,7 @@ its table, or one in a table is not tracked, and on a longer row.
 | Module of `crates/application/src/` | Content |
 |---|---|
 | `lib.rs` | The layer's role, and its modules |
-| `approvals.rs` | The approvals file, read from the tree, and `rotproof approve`: entries added for forbidden imports, those that match nothing removed (`--prune`), the file written back as it was |
+| `approvals.rs` | The approvals file, read from the tree, and `rotproof approve`: entries added for forbidden imports and for copies kept, those that match nothing removed (`--prune`), the file written back as it was |
 | `baseline.rs` | The baseline file, read from the tree, and `rotproof baseline`: every violation no approval covers written once, entries that match nothing removed (`--prune`) |
 | `bundle.rs` | Reading `docs/knowledge/` from the tree |
 | `check.rs` | `rotproof check`: every check run against one repository, each with its floor, what each found under its heading, and for a project with parts each code check run on every part |

@@ -510,7 +510,7 @@ rule is in [Parts](https://github.com/secta113/rotproof/blob/main/SPECIFICATION.
   and only while the declaration says of them what it said then: nothing the review read has changed.
   `rotproof new` starts a document with the
   frontmatter, which is easy to write wrongly, and an empty description that the check fails on, and no body.
-  `rotproof log` adds an entry to the log under today's heading, read from the clock. And `rotproof approve --prune` removes the approvals that match no forbidden import, which
+  `rotproof log` adds an entry to the log under today's heading, read from the clock. And `rotproof approve --prune` removes the approvals that match no forbidden import and no copy, which
   `rotproof check` fails on: it only takes away, so nothing passes that failed before. `rotproof baseline` writes once the
   violations there are, which `rotproof check` then lets pass and counts, and its `--prune` only takes entries away too.
   Code it never moves: when the

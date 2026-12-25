@@ -22,8 +22,8 @@ use std::process::ExitCode;
 
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use protocol::inbound::{
-    BaselinePruned, Baselined, Commands, FromWorkspace, Initialized, LogEntry, Made, Names,
-    NewDocument, PartLines, Upgraded,
+    BaselinePruned, Baselined, Commands, FromWorkspace, Initialized, KeptCopy, LogEntry, Made,
+    Names, NewDocument, PartLines, Upgraded,
 };
 
 use super::help::{ALARM_QUESTIONS, CHECK_HELP, QUESTIONS, START};
@@ -202,7 +202,8 @@ enum Command {
         #[arg(long)]
         layers: bool,
     },
-    /// Keep a forbidden import for a reason (--reason), or remove the approvals that match nothing (--prune)
+    /// Keep a forbidden import, or a copy of a function, for a reason (--reason), or remove the approvals that match
+    /// nothing (--prune)
     ///
     /// `rotproof approve <file> <import>... --reason "<why>"` keeps an import the layer table forbids, as
     /// `rotproof check` names it: the file from the root, and the import as the check writes it (a Python dotted name,
@@ -218,21 +219,43 @@ enum Command {
     /// which keeps a byte order mark and its line endings (CRLF on every line when one line had it), as does --prune.
     /// It asks nothing and needs no terminal, but it takes no approval without a reason, and `rotproof check` prints
     /// every approval on every run. Run it only when the user asked for the exception, and say that you ran it.
+    ///
+    /// A copy of a function is no import, and is kept by its key as `rotproof check` names it (copy:ed67102f), in one
+    /// of two ways. `rotproof approve --apart <copy> --reason "<why>"` says that each of its functions may change
+    /// alone: two rules that are written alike. It names the units the copy stands in, so in one more unit it fails,
+    /// and so it does when every one of them is changed alike. A copy that stands twice in one of two units is made one
+    /// there first. Run it only when the user says so of the copy, and say that you ran it. `rotproof approve
+    /// --together <copy> --reason "<why>"` says that the functions change as one and cannot be one, as they are in two
+    /// parts of one stack, one in each: it names the functions, and `rotproof check` fails when the body of one is not
+    /// as the others are, to the last name and string. An agent may run it itself; it is not signed.
+    ///
     /// `rotproof approve --prune` removes every entry of .config/rotproof-approved.toml that matches no forbidden
-    /// import, and never lets anything pass that failed before. Exits 2 when --reason is empty, git's user.name is not
-    /// set, an import is not forbidden, is approved already or is named twice, or a file cannot be read or written.
+    /// import, and from a copy kept apart the units that hold it no more (none while a file of the code cannot be
+    /// read), and never lets anything pass that failed before; it removes no entry of functions that change together.
+    /// Exits 2 when --reason is empty, git's user.name is not set, an import is not forbidden, is approved already or
+    /// is named twice, a copy is not there, is kept already or cannot be kept so, or a file cannot be read or written.
     Approve {
         /// The file that imports, from the root, as `rotproof check` names it
-        #[arg(required_unless_present = "prune", conflicts_with = "prune")]
+        #[arg(
+            required_unless_present_any = ["prune", "apart", "together"],
+            conflicts_with_all = ["prune", "apart", "together"]
+        )]
         file: Option<String>,
         /// What it imports, as `rotproof check` names it: one or more, each approved by an entry of its own
         #[arg(
             value_name = "IMPORT",
-            required_unless_present = "prune",
-            conflicts_with = "prune"
+            required_unless_present_any = ["prune", "apart", "together"],
+            conflicts_with_all = ["prune", "apart", "together"]
         )]
         imports: Vec<String>,
-        /// Why the import is kept: it is written in the entry and printed on every run
+        /// Keep a copy of a function, by its key (copy:ed67102f): each of its functions may change alone
+        #[arg(long, value_name = "COPY", conflicts_with_all = ["prune", "together"])]
+        apart: Option<String>,
+        /// Say of a copy in two parts of one stack, by its key, that its functions change together: `rotproof check`
+        /// fails when they are not the same
+        #[arg(long, value_name = "COPY", conflicts_with = "prune")]
+        together: Option<String>,
+        /// Why the import or the copy is kept: it is written in the entry and printed on every run
         #[arg(
             long,
             value_name = "WHY",
@@ -240,7 +263,7 @@ enum Command {
             conflicts_with = "prune"
         )]
         reason: Option<String>,
-        /// Remove the entries that match no forbidden import
+        /// Remove the entries that match no forbidden import and no copy
         #[arg(long)]
         prune: bool,
     },
@@ -409,16 +432,24 @@ pub fn run(commands: &dyn Commands) -> ExitCode {
         Command::Approve {
             file,
             imports,
+            apart,
+            together,
             reason,
             prune,
-        } => match (prune, file, reason) {
-            (true, _, _) => approve_prune(commands, &names, root),
-            (false, Some(file), Some(reason)) if !imports.is_empty() => {
+        } => match (prune, file, apart, together, reason) {
+            (true, ..) => approve_prune(commands, &names, root),
+            (false, Some(file), None, None, Some(reason)) if !imports.is_empty() => {
                 approve(commands, root, &file, &imports, &reason)
+            }
+            (false, None, Some(copy), None, Some(reason)) => {
+                keep_apart(commands, root, &copy, &reason)
+            }
+            (false, None, None, Some(copy), Some(reason)) => {
+                keep_together(commands, root, &copy, &reason)
             }
             _ => {
                 unreachable!(
-                    "clap requires the file and the import when --prune is not given, and no more"
+                    "clap requires a file and an import, a copy, or --prune, and only one of them"
                 )
             }
         },
@@ -929,6 +960,66 @@ fn approve(
     Ok(())
 }
 
+/// Keep a copy whose functions each may change alone, signed, and say where it was.
+fn keep_apart(
+    commands: &dyn Commands,
+    root: &Path,
+    copy: &str,
+    reason: &str,
+) -> Result<(), String> {
+    let reason = given(reason, copy)?;
+    let by = signer(commands, root)?;
+    let kept = commands.keep_apart(root, copy, reason, &by)?;
+    was_a_copy(&kept);
+    let one_more = if kept.named.len() == 1 {
+        "so may one more in that unit, and another unit with it fails"
+    } else {
+        "one more unit with it fails"
+    };
+    say!(
+        "wrote {}: {copy} kept apart in {} by {by}: each may change alone, and {one_more}; `rotproof check` prints it \
+         on every run",
+        kept.path,
+        kept.named.join(", ")
+    );
+    Ok(())
+}
+
+/// Say of a copy that its functions change together, and name them.
+fn keep_together(
+    commands: &dyn Commands,
+    root: &Path,
+    copy: &str,
+    reason: &str,
+) -> Result<(), String> {
+    let kept = commands.keep_together(root, copy, given(reason, copy)?)?;
+    was_a_copy(&kept);
+    say!(
+        "wrote {}: these change together, and `rotproof check` fails when the body of one is not as the others are:",
+        kept.path
+    );
+    for place in &kept.named {
+        say!("  {place}");
+    }
+    Ok(())
+}
+
+/// `reason` without the spaces around it, or that there is none for `copy`.
+fn given<'a>(reason: &'a str, copy: &str) -> Result<&'a str, String> {
+    match reason.trim() {
+        "" => Err(format!("--reason is empty: say why {copy} is kept")),
+        reason => Ok(reason),
+    }
+}
+
+/// Say the copy as `rotproof check` found it.
+fn was_a_copy(kept: &KeptCopy) {
+    say!("found by `rotproof check`:");
+    for line in &kept.was {
+        say!("  {line}");
+    }
+}
+
 /// Freeze the violations there are, once, and say what was written and what stays to fix.
 fn baseline(commands: &dyn Commands, root: &Path) -> Result<(), String> {
     let Baselined { path, entries } = commands.baseline(root)?;
@@ -986,14 +1077,11 @@ fn signer(commands: &dyn Commands, root: &Path) -> Result<String, String> {
     })
 }
 
-/// Remove the approvals that match no forbidden import, and say which.
+/// Remove the approvals that match no forbidden import and no copy, and say which.
 fn approve_prune(commands: &dyn Commands, names: &Names, root: &Path) -> Result<(), String> {
     let removed = commands.prune(root)?;
     if removed.is_empty() {
-        say!(
-            "nothing to prune: every approval in {} matches a forbidden import",
-            names.approvals
-        );
+        say!("nothing to prune in {}", names.approvals);
     }
     for entry in &removed {
         say!(

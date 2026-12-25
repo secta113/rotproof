@@ -28,6 +28,7 @@ pub mod guide;
 pub mod hook;
 pub mod import_glob;
 pub mod inner_io;
+pub mod kept_copies;
 pub mod layers;
 pub mod links;
 pub mod locked;

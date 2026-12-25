@@ -371,7 +371,9 @@ pub const COPIES_FAIL: &str = "a function that is a copy of another fails now, i
                                each copy: keep one function and call it, in a shared unit when units share it, with \
                                what differs as an argument, and never write a copy in other words to pass the check. \
                                What cannot be joined now is frozen by `rotproof baseline`, when the project has no \
-                               baseline yet";
+                               baseline yet; two that are two rules and may each change alone are kept by `rotproof \
+                               approve --apart`, when the person says so of that copy; and functions of two parts \
+                               that stay two are said to change together by `rotproof approve --together`";
 
 /// Whether an upgrade from `files` to `running` crosses the version `at`.
 pub fn crosses(at: &str, files: &str, running: &str) -> bool {
