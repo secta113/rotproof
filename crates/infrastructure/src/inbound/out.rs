@@ -1,10 +1,8 @@
-//! Where the command line writes: standard output and standard error, a line at a time. A write that fails ends
-//! nothing: a reader that stops reading early (`rotproof check | head -n 3`, `grep -q`) closes the pipe while the
-//! command is still writing, and the command goes on to its end without writing more there, so that it exits as its
-//! work went rather than with a panic. [`failed`] says afterwards what could not be written, for the exit code: nothing
-//! for a closed pipe, which changes no exit code, and one line for any other failure, which `cli.rs` turns into exit 2.
-//! Every line the command prints goes through `say!` and `tell!`, which take the arguments of `println!` and
-//! `eprintln!`.
+//! Where the command line writes: standard output and standard error, a line at a time, through `say!` and `tell!`,
+//! which take the arguments of `println!` and `eprintln!`. A write that fails ends nothing, where those two would
+//! panic; [`failed`] says afterwards what could not be written, for the exit code.
+//!
+//! The rule: "Usage" in SPECIFICATION.md.
 
 use std::fmt;
 use std::io::{self, ErrorKind, Write};

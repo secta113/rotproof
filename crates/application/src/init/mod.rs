@@ -1,27 +1,10 @@
 //! `rotproof init`: write a project's declaration, `.config/rotproof.toml`, or, when it exists, bring the project's
-//! files up to the running version of Rotproof.
+//! files up to the running version of Rotproof. `workspace` drafts the units of a new declaration, `updates` applies
+//! one update to its file, `crossing` says what a person moves when an upgrade crosses a version that asks for it,
+//! `draft` writes the document of the units, and `repin` pins again the documents that pinned the units as Rotproof
+//! hashed them before.
 //!
-//! - **Without a declaration,** it writes only the declaration, so the project declares the layers it does not have
-//!   before `rotproof create` makes anything. In a monorepo, whose packages a workspace lists, it drafts a unit for
-//!   each package in it (`workspace`). The declaration is the project's from then on.
-//! - **With one,** it is the whole upgrade (`upgrade.rs` in `domain`): it applies every update of the project's files
-//!   between the declaration's `files` and the running version that the project did not decline, does what
-//!   `rotproof create` does after an upgrade without making a layer, and sets `files` to the running version. What an
-//!   update cannot do without a person it says, and then `files` stays where it was, so `rotproof check` keeps
-//!   failing until it is done or declined. An update whose file is missing has nothing to do. It adds `declined`,
-//!   empty, when the declaration lacks it, names every field it adds, and never changes the declaration's other values.
-//!   It never moves a record, and rewrites none but a pin of the units (`repin`): from 1.0, Rotproof reads no records
-//!   of work, wherever they are.
-//! - **The rules it changed** are said one by one (`domain::rule_changes`): the guide and the page on the layers are
-//!   read before they are written again, as the project's own documents may restate a rule that is another now.
-//! - **With units,** an upgrade also drafts, once, the knowledge document of the units (`draft`), which needs the
-//!   parsers to read the imports between them; in a project that declares parts, the units are those of every part.
-//! - **With parts,** the project's files are made and brought up to date as `rotproof create` does for them, and what
-//!   an update or a notice asks of a stack is told of each part as of a project of its stack that starts at its root.
-//! - **The parts:** `workspace` drafts the units of a new declaration, `updates` applies one update to its file,
-//!   `crossing` says what a person moves when an upgrade crosses a table that changed what the layers are (and, with
-//!   the readers of the manifests, what a project that pins Rotproof raises), `draft` writes the document of the
-//!   units, and `repin` pins again the documents that pinned the units as Rotproof hashed them before.
+//! The rules: "Usage", "Upgrading Rotproof" and "The units `rotproof init` drafts" in SPECIFICATION.md.
 
 mod crossing;
 mod draft;
@@ -190,6 +173,7 @@ fn upgrade(
 }
 
 /// The guide and the page on the layers as the tree holds them, each `None` when it is not there or cannot be read.
+/// Read before the upgrade writes them again, to tell what it changed.
 fn said_rules(tree: &dyn Tree) -> [Option<String>; 2] {
     [GUIDE, LAYERS].map(|path| read_text(tree, path).ok())
 }
@@ -213,9 +197,8 @@ fn say_rules(before: &[Option<String>; 2], now: &[Option<String>; 2], upgraded: 
 }
 
 /// Put what is out of date in the map of the project's own `AGENTS.md` into `upgraded`, as `rotproof check` warns of
-/// it: an upgrade says nothing of the file, which is the project's, so a map left behind when a layer was declared
-/// absent and made later, or a unit added, would be told of nowhere else when the project is up to date. Nothing for a
-/// declaration that cannot be read.
+/// it: a run on a project that is up to the version would tell of it nowhere else. Nothing for a declaration that
+/// cannot be read.
 pub fn note_map(tree: &dyn Tree, upgraded: &mut Upgraded) {
     if let Ok(Ok(declared)) = declared(tree) {
         upgraded.stale_map = map_problems(tree, &declared);

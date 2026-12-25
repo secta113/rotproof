@@ -1,20 +1,7 @@
-//! The baseline: the violations a project had when it froze them, kept in one file, `.config/rotproof-baseline.toml`,
-//! which `rotproof baseline` writes once.
+//! The baseline: the violations a project had when it froze them, in `.config/rotproof-baseline.toml`, which `rotproof
+//! baseline` writes once. An entry is keyed as an approval is (`entries.rs`).
 //!
-//! - **An entry is keyed as an approval is,** by the file that imports and what it imports as `rotproof check` names it
-//!   (the entry of Rotproof's table, for the I/O of the inner layers; the raw type, for the `protocol` layer), never by
-//!   the line. A copy of a function is an entry for each file it stands in, with the key of the copy ([`copies`]). An
-//!   entry has no reason and no name: nobody decided to keep it, it was there. While a second copy has the form of a
-//!   frozen one, the entry names neither: both fail, and the entry stays for when one of them is joined.
-//! - **A baselined violation passes, and nothing is printed for it** but one line with how many entries remain. A new
-//!   violation fails.
-//! - **The baseline only shrinks.** An entry that matches nothing fails, and `rotproof baseline --prune` removes
-//!   it. The file records how many entries it was written with (`count`), and `rotproof check` fails on more. That is
-//!   a count that detects an increase, not a barrier, as `approved_max` is for approvals: a file written again larger
-//!   shows in the diff.
-//!
-//! A forbidden import an approval covers is the approval's: the baseline is looked at for what the approvals left, so
-//! an entry for it matches nothing.
+//! The rules: "Freezing the violations there are" and "The approvals and the baseline" in SPECIFICATION.md.
 
 use std::collections::BTreeSet;
 
@@ -191,8 +178,7 @@ pub fn of_two(entry: &Entry, copies: &BTreeSet<&str>) -> String {
     )
 }
 
-/// What `rotproof check` finds when the baseline holds more entries than the `count` it was written with. Only a person
-/// who asked for it raises it, and the baseline is written once: the file is not written again, nor an entry added.
+/// What `rotproof check` finds when the baseline holds `entries` entries against the `count` it was written with.
 pub fn over_count(entries: usize, count: usize) -> Option<String> {
     (entries > count).then(|| {
         format!(
@@ -233,9 +219,8 @@ pub fn written(found: &[&Forbidden]) -> Option<(String, usize)> {
     Some((text, keys.len()))
 }
 
-/// The baseline file `text` without the entries in `gone`, and with `count` the number of entries left. Every other
-/// entry is kept, and every comment: the ones above a removed entry go above the next entry, or to the end of the file
-/// when none is left.
+/// The baseline file `text` without the entries in `gone`, with `count` set to the number of entries left. The rest of
+/// the file stays, comments included.
 pub fn without(text: &str, gone: &[&Entry]) -> Result<String, String> {
     let mut document = text
         .parse::<DocumentMut>()

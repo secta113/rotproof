@@ -4,6 +4,8 @@
 //! Rotproof moves none of it. A layer that was split or renamed has code in it that no machine can place, so an
 //! upgrade says where each part goes and leaves it to the project, and `rotproof check` fails until it is done. The
 //! updates that change a file are in `upgrade.rs`.
+//!
+//! The rule: "Upgrading Rotproof" in SPECIFICATION.md.
 
 use crate::layers::Layout;
 use crate::version::version;
@@ -31,8 +33,8 @@ pub const RETIRED: [(&str, &str); 2] = [
 pub const PORTS_MOVED: &str = "the ports (the interfaces to the outside) move from domain to protocol.outbound, and \
                                the use cases the entry points call get interfaces in protocol.inbound, with plain data";
 
-/// The first version that reads no record of work. Crossing it, a project that has a `docs/work/` is told what that
-/// directory is now, and nothing in it moves: whether its open items become issues or stay as history is the project's.
+/// The first version that reads no record of work. A project's `docs/work/` is told of and left as it is: whether its
+/// open items become issues or stay as history is the project's.
 pub const WORK_STOPPED: &str = "1.0.0-rc.1";
 
 /// What crossing [`WORK_STOPPED`] means for a project whose `docs/work/` is there.
@@ -64,10 +66,8 @@ pub const UI_SPLIT: &str = "ui imports neither application nor domain any more: 
                             domain values that organisms and templates show become plain values in \
                             presentation.display";
 
-/// The version from which a Python project is locked: its dependencies are in `pyproject.toml`, a lock file is
-/// committed, and Rotproof is pinned in the `dev` group of `[dependency-groups]` instead of `requirements-dev.txt`.
-/// Crossing it, `rotproof init` says what the project does, and edits none of its files: which tool locks the project
-/// is the project's to choose.
+/// The version from which a Python project is locked (`locked.rs`). Crossing it, `rotproof init` says what the project
+/// is to do, and edits none of its files: which tool locks the project is the project's to choose.
 pub const LOCKED: &str = "2.0.0-rc.2";
 
 /// What crossing [`LOCKED`] asks of a Python project, in the order to do it.
@@ -84,15 +84,11 @@ pub const LOCKED_REQUIREMENTS: &str = "Rotproof is pinned in dev of [dependency-
                                        .github/workflows/ci.yml to the lock (a new project's README says it for each \
                                        tool, as `rotproof create` writes it)";
 
-/// The version from which `rotproof check` fails what it passed before, where it read a record or the code less
-/// strictly than the specification says. Crossing it, `rotproof init` says each of them to the project it applies
-/// to, so that a tree that passed and now fails is told why, and rewrites nothing: a record and the code are the
-/// project's, and `rotproof check` names each file that fails.
+/// The version from which `rotproof check` fails what it passed before. Crossing it, `rotproof init` says each of them
+/// to the project it applies to.
 pub const STRICTER: &str = "2.0.0-rc.3";
 
-/// What crossing [`STRICTER`] asks of a project that keeps knowledge documents, of a day in the frontmatter (the `at`
-/// of `verified`, and `stale_after`): it is read by its form, as a heading of the log is, `YYYY-MM-DD` with every
-/// digit.
+/// What crossing [`STRICTER`] asks of a project that keeps knowledge documents, of a day in their frontmatter.
 pub const DAYS_WRITTEN: &str = "a day in the frontmatter of a knowledge document (the at of verified, and \
                                 stale_after) is written YYYY-MM-DD with every digit now, as a heading of the log \
                                 is: `rotproof check` fails on 2026-9-5, and names the document, so write it \
@@ -112,14 +108,12 @@ pub const INDEX_SPELLED: &str = "`rotproof index` and `rotproof create` write no
                                  only under another spelling (Index.md, Rules.md), on Linux too, where they wrote \
                                  the file beside it: they name it and exit 2, so rename it as they say";
 
-/// What crossing [`STRICTER`] asks of a project that keeps knowledge documents, of a deprecated one: `# Resolution`
-/// comes before a heading of any level, where one of a lower level above it passed.
+/// What crossing [`STRICTER`] asks of a project that keeps knowledge documents, of a deprecated one.
 pub const RESOLUTION_FIRST: &str = "a deprecated knowledge document opens with # Resolution before every heading \
                                     of any level now, where a ## heading above it passed: `rotproof check` names \
                                     each document that fails, so move # Resolution above it";
 
-/// What crossing [`STRICTER`] asks of a Python project, of a comment of a type checker that holds `ignore-errors`
-/// after another option, which mypy reads as one of its options.
+/// What crossing [`STRICTER`] asks of a Python project, of `ignore-errors` among several options of one comment.
 pub const IGNORE_AFTER_OPTION: &str = "a comment of a type checker that holds ignore-errors after another option (# \
                                        mypy: warn-unreachable, ignore-errors) switches the checker off for the \
                                        file, as mypy splits its options at the commas, and fails now where it \
@@ -168,8 +162,7 @@ pub const UNREAD_FAILS: &str = "an import by a layer or an entry file of code th
                                 decides unless git ignores it (code a build generates, which may be listed before \
                                 the build makes it)";
 
-/// What crossing [`STRICTER`] asks of a project with code: an import by a layer of a file inside a layer that no check
-/// reads fails.
+/// What crossing [`STRICTER`] asks of a project with code, of what a layer imports of a file no check reads.
 pub const UNSEEN_FAILS: &str = "an import by a layer or an entry file of a file inside a layer that no check reads \
                                 fails now, where it passed with no trace: a file that a .gitignore of the project \
                                 excludes, or whose path below the layer holds a name that starts with a dot, is left \
@@ -193,8 +186,7 @@ pub const OWN_NAME_JUDGED: &str = "an import by the name of the project's own pa
                                    is judged now in the layer it lands in, as an import by the path of the file is; \
                                    in Python one that lands in no layer fails, as its layer cannot be judged";
 
-/// What crossing [`STRICTER`] does to a Rust project: a crate inside the directory of a layer is read as that layer's
-/// code.
+/// What crossing [`STRICTER`] says to a Rust project, of a crate inside a layer.
 pub const NESTED_CRATES_READ: &str = "a crate of its own inside the directory of a layer (crates/domain/helper with its \
                                       Cargo.toml, in tests/ or examples/ too) is read now as that layer's code: the \
                                       environment check, the check of the I/O of the inner layers and of raw types \
@@ -247,8 +239,7 @@ pub const SUBPATH_IMPORTS: &str = "an import that starts with # is resolved thro
                                    `rotproof check` fails one a layer may not import, and one the imports do not map, \
                                    which Node and tsc fail too. Map it there, or import the file by its relative path";
 
-/// What crossing [`STRICTER_RC4`] asks of a TypeScript project: each file a call of Vite's `import.meta.glob` matches
-/// is an import of the file that calls it, where it passed every check unread.
+/// What crossing [`STRICTER_RC4`] asks of a TypeScript project, of its calls of Vite's `import.meta.glob`.
 pub const GLOB_IMPORTS: &str = "each file a call of Vite's import.meta.glob matches is an import of the file that \
                                 calls it now, judged as an import of that file by its relative path is, where it \
                                 passed every check unread: `rotproof check` fails one a layer may not import, a \
@@ -256,8 +247,8 @@ pub const GLOB_IMPORTS: &str = "each file a call of Vite's import.meta.glob matc
                                 call whose patterns or options are not literals, which Rotproof cannot read. Fix the \
                                 pattern, map the alias in paths, or write the call in literals";
 
-/// What crossing [`STRICTER_RC4`] asks of a TypeScript project that declares a part below the root: a pattern or a
-/// `base` of Vite's `import.meta.glob` that starts with `/` is read from the root of the part, not of the repository.
+/// What crossing [`STRICTER_RC4`] asks of a TypeScript project that declares a part below the root, of a pattern of
+/// such a call that starts with `/`.
 pub const GLOB_PART_ROOT: &str = "a pattern or a base of Vite's import.meta.glob that starts with / is read from the \
                                   root of the part now, as Vite reads it from its root (in the part ui, \
                                   /src/domain/*.ts is ui/src/domain/*.ts), where it was read from the root of the \
@@ -300,9 +291,7 @@ pub const RUST_RC4: &str = "two readings of Rust are closer to the compiler now:
                             by the level it lands in, where it was read as the module it was written in: `rotproof \
                             check` names each that fails";
 
-/// What crossing [`STRICTER_RC4`] asks of a Python project: the direction check and the dependencies check look a
-/// module up the same way, a directory with no `.py` file is no module, and a relative import that climbs to the root
-/// is judged.
+/// What crossing [`STRICTER_RC4`] asks of a Python project, of how a module is looked up.
 pub const PYTHON_LOOKUP: &str = "the direction check and the dependencies check look a module up the same way now: \
                                  one found from a directory above the file or a unit's root (src.billing.domain from \
                                  packages/billing, a bare domain inside a unit) is judged in the layer it lands in, \
@@ -322,8 +311,7 @@ pub const PYTHON_OTHER_UNITS: &str = "a bare module name is no longer looked up 
                                       names each import that fails";
 
 /// What crossing [`STRICTER_RC4`] says to a repository of records only (stack none) that still has the page on the
-/// layers `.rotproof/layers.md`: it has no layers, so the page is left over, and `rotproof check` fails it while it
-/// is there. The upgrade removes it, as `rotproof create` does.
+/// layers, `.rotproof/layers.md`.
 pub const LAYERS_PAGE_LEFT: &str = "a project with no layers has no page on the layers: `rotproof check` fails \
                                     .rotproof/layers.md while it is there, left from when the project had layers, \
                                     and `rotproof create` removes it. This upgrade has removed it";
@@ -332,9 +320,8 @@ pub const LAYERS_PAGE_LEFT: &str = "a project with no layers has no page on the 
 /// what crossing it asks is said the same way, to the project it applies to, and rewrites nothing.
 pub const STRICTER_RC5: &str = "2.0.0-rc.5";
 
-/// What crossing [`STRICTER_RC5`] says to a project whose tree holds a link: on Windows, a link whose target is not
-/// there is judged where the system would make it, where one behind a symbolic link to a directory was judged
-/// elsewhere.
+/// What crossing [`STRICTER_RC5`] says to a project whose tree holds a link, of where Windows would make the target of
+/// one.
 pub const LINKS_ON_WINDOWS: &str = "on Windows, a link whose target is not there yet, given by a relative path with a \
                                     .. in it, is judged now where Windows would make the file, when a symbolic link \
                                     to a directory is on the way to it: from where that one leads, where it was \
@@ -351,8 +338,7 @@ pub const RAW_HTML_CALLS: &str = "setAttribute(\"srcdoc\", x) and execCommand(\"
                                   check` names each. Build the elements instead, or, where the string must be written \
                                   so, ask the person whether the one file raw_html names writes it, cleaned first";
 
-/// What crossing [`STRICTER_RC5`] asks of a Python project: a port of `protocol.inbound` takes only types of a kind
-/// `validated_types` names, where it took any type.
+/// What crossing [`STRICTER_RC5`] asks of a Python project, of the types its ports take.
 pub const VALIDATED_TYPES_FAIL: &str = "a port of protocol.inbound (a class with Protocol among its bases and a \
                                         method) takes only types that check their fields when they are made now: \
                                         each type of data a method of a port takes (str, int, an Enum and a \
@@ -393,8 +379,7 @@ pub fn crosses(at: &str, files: &str, running: &str) -> bool {
 }
 
 /// What a project does after it has moved the code of the layers that are gone, said with the directories `paths` of
-/// those it still had: the files no check reads (documents, scripts, configuration, comments) keep naming them, and
-/// nothing fails when they do.
+/// those it still had.
 pub fn old_paths(paths: &[String]) -> String {
     let named = match paths {
         [] => String::new(),

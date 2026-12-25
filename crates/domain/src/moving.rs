@@ -1,24 +1,8 @@
-//! The code that is moving into the layers: which files to move first.
-//!
-//! The paths a project lists in `moving` hold code that is not in a layer yet, which no check judges. `rotproof check`
-//! counts it and says what to move next, so that the count falls only when a file is moved.
-//!
-//! - **The order is the import graph's, from its leaves.** A file imports files that are moving too, and cannot go
-//!   into a layer before what it imports is where it belongs: the onion is built from the inside. A file that imports
-//!   no other file still moving comes first. A file that imports one still moving waits for it, and an import of a
-//!   file in a layer or of a package outside the project is no wait.
-//! - **Files that import each other are one group.** Neither goes first: they are moved together, and shown together.
-//! - **Each file is given the layers it could go in,** those in which the direction check would pass it, from what it
-//!   imports of the layers and from what the layers import of it, and, in Python and TypeScript, those in which the
-//!   check of the I/O of the inner layers would pass it ([`Does`]): the layers' rules decide it, never what the code is
-//!   about. A file that does I/O the check fails, or imports a package no list allows for a place, is not offered
-//!   `domain`, `protocol`, `application` or `presentation` there. Where a file may go among the layers that pass is for
-//!   the person who moves it, as what a part means (`domain` or `application`) is decided by reading it: Rotproof
-//!   narrows by the I/O it sees, and never says that a file belongs in one of the layers that pass (see `candidates`).
-//! - **No date is set,** and nothing fails: the count and the next files stay as long as the files do.
-//!
-//! The graph is built by `application`, which reads the code and resolves each import to a file or a place; the rules
+//! The code that is moving into the layers: which files to move first, and the layers each could go in. The graph of
+//! the files is built by `application`, which reads the code and resolves each import to a file or a place; the rules
 //! here take it as plain values.
+//!
+//! The rule: "The code that is moving" in SPECIFICATION.md.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -150,17 +134,9 @@ pub fn order(files: &[File], places: &[&Place], units: &[Unit], allowed: &Allowl
     }
 }
 
-/// The layers `file` could go in: the places of its home unit (the unit whose directory holds it, else every unit's)
-/// that are not a layer with levels, which holds only its levels, and in which every import it makes, as an import
-/// from there, and every import of it by a file in a layer, as an import of there, passes the direction check. What
-/// the project's own rules say of an import between units applies as it does to any other.
-///
-/// The one place for what a file does beyond what it imports of the layers: a file that does I/O the check of the
-/// inner layers fails (`does.io`) is not offered a place that check judges (`domain`, `protocol`, `application`,
-/// `presentation`, and their levels), nor is one that imports a package `allowed` does not list for that place and
-/// unit. That is the check's own verdict, asked of the file as if it were already in the place: nothing here reads
-/// what the code is about, and a file that opens a socket is not said to belong in `infrastructure`, only left out of
-/// the places that would fail it.
+/// The layers `file` could go in: those of the places of its home unit (every unit's when no unit's directory holds
+/// it) where the check of the direction, and that of the I/O of the inner layers, asked as if the file were there
+/// already, would pass it.
 fn candidates(file: &File, places: &[&Place], units: &[Unit], allowed: &Allowlist) -> Candidates {
     let home = holding(units, &file.path);
     let possible: Vec<&&Place> = places

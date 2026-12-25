@@ -1,7 +1,6 @@
-//! Rotproof's own layers, checked by Rotproof's library as `rotproof check` checks a project's: every layer of the Rust
-//! layout is a crate in `crates/`, each crate depends only on the layers the table allows and lists no dependency its
-//! code does not name, and no comment in `crates/`
-//! or in `xtask/` holds a marker (xtask is outside the layers, where the Rust layout does not look).
+//! Rotproof's own layers, checked by Rotproof's library as `rotproof check` checks the code of a project ([`problems`]
+//! calls each check), with the comments of `xtask/` read for markers too: xtask is outside the layers, where the Rust
+//! layout does not look.
 //!
 //! Rotproof keeps no `.config/rotproof.toml` and no `docs/`: its records are kept outside the repository. So the
 //! declaration is [`DECLARATION_TEXT`] below, put in place of the file on the tree the checks read, and the records
@@ -156,8 +155,8 @@ fn indented(why: &str) -> String {
     why.replace('\n', "\n    ")
 }
 
-/// The findings in the comments, in `crates/` and in `xtask/`: the markers, and the `unsafe` whose reason no comment
-/// gives. Each stands under its heading.
+/// What the files of `crates/`, read for their comments, are found to hold: the markers, those of `xtask/` with them,
+/// the `unsafe` whose reason no comment gives, and code that nests too deep. Each stands under its heading.
 fn comment_findings(tree: &dyn Tree, declared: &Declared) -> Result<Vec<String>, String> {
     // Rust has no comment that switches the type checker off, so the markers and the reasons of `unsafe` are read here
     let comments =
@@ -175,6 +174,7 @@ fn comment_findings(tree: &dyn Tree, declared: &Declared) -> Result<Vec<String>,
             domain::safety::HEADING.to_string(),
             &comments.unsafe_unsaid,
         ),
+        ("nesting", domain::nesting::heading(), &comments.deep),
     ] {
         if !under.is_empty() {
             found.extend(named(check, [heading]));
@@ -185,8 +185,7 @@ fn comment_findings(tree: &dyn Tree, declared: &Declared) -> Result<Vec<String>,
 }
 
 /// The markers in the comments of the `.rs` files in [`XTASK`], read as the marker check reads a Rust layout's, added
-/// to `markers`. xtask sits outside the layers, where the Rust layout does not look, and is Rotproof's code all the
-/// same (user, 2026-10-05). The floor: at least one file is read.
+/// to `markers`: xtask is Rotproof's code all the same. The floor: at least one file is read.
 fn xtask_markers(tree: &dyn Tree, markers: &mut Markers) -> Result<(), String> {
     let mut read = 0;
     let paths = tree.files(XTASK).map_err(|e| format!("{XTASK}: {e}"))?;
@@ -262,6 +261,11 @@ mod tests {
              pub fn raw() {{\n    unsafe {{ home() }}\n}}\n{copied}"
         );
         let application = format!("use domain::total as _;\n{copied}");
+        let deep = format!(
+            "pub fn deep() {{\n{}{}}}\n",
+            "{\n".repeat(60),
+            "}\n".repeat(60)
+        );
         let files = [
             (
                 "Cargo.toml",
@@ -302,6 +306,7 @@ mod tests {
                 "[package]\nname = \"composition\"\n\n[dependencies\n",
             ),
             ("crates/composition/src/lib.rs", "pub fn run() {}\n"),
+            ("crates/composition/src/deep.rs", deep.as_str()),
             ("xtask/src/main.rs", "// FIXME: now\nfn main() {}\n"),
         ];
         let root = tempfile::tempdir().unwrap();
@@ -343,6 +348,8 @@ mod tests {
                 "  crates/domain/src/lib.rs:7\n    // NOTE: elsewhere",
                 "unsafe: every unsafe says why it is soun",
                 "  crates/domain/src/lib.rs:9: no `// SAF\n    unsafe { home() }",
+                "nesting: no file of code nests deeper th",
+                "  crates/composition/src/deep.rs:61: the",
             ]
         );
     }

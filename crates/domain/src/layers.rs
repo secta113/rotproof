@@ -724,8 +724,8 @@ impl Layout {
     }
 
     /// Whether a file name is code in the directory `dir`, one of `also_code`'s, or in any other this layout reads. A
-    /// template of the UI the layout is for is code here, so that one outside the levels of `ui` fails as code outside
-    /// the layers; it is no code for the readers of the language ([`Layout::is_code`])
+    /// template of the UI the layout is for is code here, and no code for the readers of the language
+    /// ([`Layout::is_code`]).
     pub fn is_code_in(&self, dir: &str, file_name: &str) -> bool {
         match self.also_code.iter().find(|also| also.scope == dir) {
             Some(also) => named_by(&also.code, file_name),

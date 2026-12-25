@@ -161,6 +161,13 @@ The project's files are written once, as a starting point, and are the project's
 | `Cargo.toml` | `rust`: the workspace, whose members are the crates of the layers present, each named on a line of its own (no glob: see "Units"), so `cargo build` builds every layer present, and its root package, which holds the entry file and lists no dependency until the entry file names one (`composition`, which it calls). A project that declares units has the workspace alone |
 | `src/main.rs` | `rust`: the entry file, which calls `composition` and starts the program, written only with the `Cargo.toml` that holds its package: where a `Cargo.toml` is there, the root is the project's, and a workspace with no package (the form of a Tauri app) or a package of a library gets no entry file, which the check does not ask for. A project that declares units has none: an entry file is a unit's own |
 
+A name that goes into a manifest is made one the package manager takes. In the name of a distribution (the
+`pyproject.toml` above, and the manifest of a unit that is named for the project, the part or a directory) every
+character but an ASCII letter, a digit, `-`, `_` and `.` becomes `-`, what is no letter or digit is trimmed from both
+ends, and `app` stands where nothing is left (a directory `My App!` gives `My-App`, and `my-app` in a `package.json`).
+In the name of the root package of the `Cargo.toml` above every character but an ASCII letter, a digit, `-` and `_`
+becomes `_`, and `app_` is put before a name that does not start with a letter (`2048` gives `app_2048`).
+
 A project that declares parts ("Parts") gets these files too: `README.md`, `.gitignore`, `.gitattributes` and the
 workflow once for the repository, and the files of the layout of each part's stack at the part's root, with Rotproof
 installed from the channel of the stack when the parts are all of one, and from the one `rotproof create --install`
@@ -246,30 +253,33 @@ that has a declaration:
   checker that holds `ignore-errors` after another option fails, whether or not one is there. To a project with
   code (any stack but `none`): that the `protocol` layer and its levels write no raw type, what counts, and how to resolve a finding
   (give the value a type, `rotproof approve` with a reason the user gave, or `rotproof baseline`, with `raw_types` in
-  the declaration for a library's own raw type), whether or not a raw type is there; and that an import by a layer of a
-  file inside a layer that no check reads (one a `.gitignore` of the project excludes, or one under a name that starts
-  with a dot) fails, and the two ways out, whether or not one is there. To a Python or TypeScript project:
-  that an import by the name of the project's own package is judged in the layer it lands in, and in Python fails where
-  it lands in none, whether or not one is written. To a Rust project: that a crate inside the directory of a layer is
-  read as that layer's code, whether or not one is there; and that the comments of the root package's `src/` are
-  read for markers. To a project that pins Rotproof,
-  in a manifest or in `ROTPROOF_VERSION` of its workflow (read as `rotproof check` reads them, so a manifest that cannot
-  be read is told too): that `rotproof check` fails a pin of another version than the Rotproof that runs, and one that is
-  no one exact version, so each pin is raised to the version that runs, in the forms it names, and installed;
-  `rotproof init` edits none of those files, as it edits no lock file, and none of its updates rewrites
-  `ROTPROOF_VERSION`; and that no binary is released for macOS from that version, so a Mac that installs the pin
-  finds none. Crossing 2.0.0-rc.4, which fails more of what passed before, it says the same way, to a project that has
-  `docs/`: that a link is cut into its file and its fragment before it is decoded, so `%23` is part of a file's name
-  and a link written `x.md%23how` fails; and, to a project with code, that a file whose code nests more than 50
-  levels deep fails, with the ways out, whether or not one is there; and, to a TypeScript project, that an import that
-  starts with `#` is resolved through the `imports` of the nearest `package.json` and judged where it lands, so one a
-  layer may not import fails, and so does one the `imports` do not map; and, to a TypeScript project, that each file a
-  call of Vite's `import.meta.glob` matches is an import of the file that calls it, so one a layer may not import
-  fails, and so do a pattern that matches no file, one whose alias no `paths` maps and a call not written in literals,
-  whether or not one is there; and, to a TypeScript project that declares a part below the root, that a pattern or a
-  `base` of `import.meta.glob` that starts with `/` is read from the root of the part, as Vite reads it from its root,
-  so one written from the root of the repository (`/ui/src/*.ts` in the part `ui`) matches no file and fails, whether
-  or not one is there; and, to a Rust project, that an `unsafe` that
+  the declaration for a library's own raw type), whether or not a raw type is there; that an import by a layer or an
+  entry file of code no check reads, which neither `unchecked` nor `moving` lists, fails (see "What the layers import of
+  code no check reads"), whether or not one is there; and that an import by a layer of a file inside a layer that no
+  check reads (one a `.gitignore` of the project excludes, or one under a name that starts with a dot) fails, and the
+  two ways out, whether or not one is there. To a TypeScript project: that the `paths` and `baseUrl` of the
+  `tsconfig*.json` files at the root of each unit are read, before those at the project's root, and that an import
+  written `@/...` or `~/...` that no `paths` maps fails, whether or not one is written. To a Python or TypeScript
+  project: that an import by the name of the project's own package is judged in the layer it lands in, and in Python
+  fails where it lands in none, whether or not one is written. To a Rust project: that a crate inside the directory of a
+  layer is read as that layer's code, whether or not one is there; and that the comments of the root package's `src/`
+  are read for markers. To a project that pins Rotproof, in a manifest or in `ROTPROOF_VERSION` of its workflow (read as
+  `rotproof check` reads them, so a manifest that cannot be read is told too): that `rotproof check` fails a pin of
+  another version than the Rotproof that runs, and one that is no one exact version, so each pin is raised to the
+  version that runs, in the forms it names, and installed; `rotproof init` edits none of those files, as it edits no
+  lock file, and none of its updates rewrites `ROTPROOF_VERSION`; and that no binary is released for macOS from that
+  version, so a Mac that installs the pin finds none. Crossing 2.0.0-rc.4, which fails more of what passed before, it
+  says the same way, to a project that has `docs/`: that a link is cut into its file and its fragment before it is
+  decoded, so `%23` is part of a file's name and a link written `x.md%23how` fails; and, to a project with code, that a
+  file whose code nests more than 50 levels deep fails, with the ways out, whether or not one is there; and, to a
+  TypeScript project, that an import that starts with `#` is resolved through the `imports` of the nearest
+  `package.json` and judged where it lands, so one a layer may not import fails, and so does one the `imports` do not
+  map; and, to a TypeScript project, that each file a call of Vite's `import.meta.glob` matches is an import of the file
+  that calls it, so one a layer may not import fails, and so do a pattern that matches no file, one whose alias no
+  `paths` maps and a call not written in literals, whether or not one is there; and, to a TypeScript project that
+  declares a part below the root, that a pattern or a `base` of `import.meta.glob` that starts with `/` is read from the
+  root of the part, as Vite reads it from its root, so one written from the root of the repository (`/ui/src/*.ts` in
+  the part `ui`) matches no file and fails, whether or not one is there; and, to a Rust project, that an `unsafe` that
   does not say beside it why it is sound fails, whether or not one is there, and that `core::any::Any` is a raw type
   as `std::any::Any` is and a name `extern crate self as me;` binds is the crate, whether or not either is written; and,
   to a Python project, that the direction check and the dependencies check look a module up the same way, so one found
@@ -319,17 +329,17 @@ that has a declaration:
   bold, so a project that declares no units is told nothing of theirs; what a rule says is its text on the page, up to
   the next item, table or heading, and the table of the layers is a rule of its own. A rule that moved, lines wrapped
   otherwise, and a rule that came into the guide or left it because the project declares units now, or no more, are no
-  change; a sentence worded otherwise is one rule removed and one added. `rotproof create`, which writes the two files
-  again after an edit of the declaration, names none, and neither does the first run in a project with no guide yet;
-  `rotproof init` run after such an edit in its place names what the edit brought (the rules of a UI, or of parts).
-  It never writes the project's `AGENTS.md`, but says on every run, as `note: ...` lines, what its map has gone behind on (see "The map in
-  `AGENTS.md`").
+  change; a sentence worded otherwise is one rule removed and one added, but one that only ends in `:` for `.` names the
+  same rule. `rotproof create`, which writes the two files again after an edit of the declaration, names none, and
+  neither does the first run in a project with no guide yet; `rotproof init` run after such an edit in its place names
+  what the edit brought (the rules of a UI, or of parts). It never writes the project's `AGENTS.md`, but says on every
+  run, as `note: ...` lines, what its map has gone behind on (see "The map in `AGENTS.md`").
 - **An update only adds, or takes out what Rotproof itself wrote and no longer keeps, matched exactly,** and does
   nothing when its file is as the update leaves it already. It writes the file back with the line endings and the
-  byte order mark it had. What it cannot do without a person (its file is not in a form Rotproof can read),
-  `rotproof init` says, exits 2 and leaves `files` as it was: do it by hand, or decline the update by its name in
-  `declined`, and run `rotproof init` again. When its file is missing, the update has nothing to take out, and
-  asks for nothing.
+  byte order mark it had, and `.claude/settings.json` indented, with every other key and value in the order it had. What
+  it cannot do without a person (its file is not in a form Rotproof can read), `rotproof init` says, exits 2 and leaves
+  `files` as it was: do it by hand, or decline the update by its name in `declined`, and run `rotproof init` again. When
+  its file is missing, the update has nothing to take out, and asks for nothing.
 
 | Update | Version | File | What it does |
 |---|---|---|---|
@@ -479,7 +489,8 @@ approved = { by = "someone", at = "2026-10-06T09:00:00+09:00" }
   approval on every run.
 - **An approval follows the code.** An entry that matches no forbidden import fails: the import moved away, was
   fixed, or became allowed. `rotproof approve --prune` removes those entries. It needs no terminal, since it only
-  takes approvals away and never lets anything pass that failed before.
+  takes approvals away and never lets anything pass that failed before. Every other entry is kept, and every comment
+  outside a removed one: those above it go above the next entry, or to the end of the file when none is left.
 - **The one file that writes HTML as a string is approved as it is.** A TypeScript project that names such a file
   as `raw_html` in the declaration (see "What `rotproof check` checks") approves it with the same command, in the
   same file and with a reason: `rotproof approve src/ui/atoms/RawHtml.tsx raw-html:18156ac1 --reason "..."`. The
@@ -642,8 +653,9 @@ says so.
   counts the entries of the file, an entry that matches nothing included, which fails on its own. A file that cannot
   be read fails, with a missing `count`, an unknown field, an entry with a field empty and two entries for one import
   among its reasons, and a file named otherwise (`Rotproof-Baseline.toml`) freezes nothing, and fails.
-- **The file keeps its line endings and its byte order mark** when `--prune` writes it, as the approvals file does.
-  `rotproof init` and `rotproof create` write and mention nothing of it: it is a decision to freeze, and the user's.
+- **The file keeps its line endings and its byte order mark** when `--prune` writes it, as the approvals file does, and
+  its comments as `rotproof approve --prune` keeps them. `rotproof init` and `rotproof create` write and mention nothing
+  of it: it is a decision to freeze, and the user's.
 
 ## The layers
 
@@ -673,33 +685,31 @@ allowed = { domain = ["pydantic"], "presentation.models" = ["zustand"] }  # Pyth
 ```
 
 `todo_link`, `approved_max`, `raw_html`, `raw_types`, `validated_types` and `allowed` (under `[dependencies]`, below)
-are the keys of the
-declaration that `rotproof init` and `rotproof create` never write: a project that wants one adds it by hand, and
-everything else is as without it. Without `todo_link` the marker
-check below fails on every `TODO`; without `approved_max` the number of approvals has no limit; without `raw_html` no
-file may write a string into the page as HTML; without `raw_types` only the raw types of the language fail in the
-protocol layer. `raw_types` is a list of names, each the full name a library's raw type is written with in the code:
-in Python the dotted name its import resolves to (`pydantic.JsonValue`), in TypeScript the specifier of the import and
-the export (`type-fest.JsonValue`, `@prisma/client.Prisma.JsonValue`), in Rust the path of the item
-(`serde_json::Value`). The declaration fails on a name that is empty, holds a space, or is not written so (Python: at
-least two dotted parts, none empty; TypeScript: a dot in it, and not at its start or end; Rust: at least two parts
-joined by `::`, none empty), and with `stack = "none"`, which has no code to read, whether the list holds names or is
-empty. A name that no code writes passes: the
-list says what the project holds raw, and is no list of what exists. `validated_types` (Python only) lists the kinds of
-type that check their fields when a value is made, which a port of `protocol.inbound` takes: each a base class or a
-decorator, by the dotted name its import resolves to (`pydantic.BaseModel`, `pydantic.dataclasses.dataclass`, or a base
-class of the project's own that checks the fields); without it no class is of such a kind, so every type of data a port
-takes fails ("What `rotproof check` checks"). Which kind checks is the user's to say, and Rotproof never reads whether
-it does. The declaration fails on a name that holds a space or is not two dotted parts or more, none empty; on a kind of
-the standard library that checks nothing (`dataclasses.dataclass`, `typing.TypedDict`, `typing_extensions.TypedDict`,
-`typing.NamedTuple`, `typing_extensions.NamedTuple`, `collections.namedtuple`); in a project that is not Python; and
-with `stack = "none"`, whether the list holds names or is empty. `todo_link` is `"number"` for `TODO(#123): what is
-left`, or `"key"`
-for `TODO(ABC-123): what is left`; any other value fails, naming
-the two, and so does the key with `stack = "none"`, which has no code to read. The declaration is read strictly, with
-a field Rotproof does not know failing it, so a Rotproof older than the one that brought `todo_link` cannot read a
-declaration that holds it: a project pins an exact version of Rotproof, and moves it before it adds the key. Whether a
-project declares any of them is a person's decision, which an agent never makes to pass the check, and the guide says so.
+are the keys of the declaration that `rotproof init` and `rotproof create` never write, but for the package of a kind
+`validated_types` names in `allowed` (below): a project that wants one adds it by hand, and everything else is as
+without it. Without `todo_link` the marker check below fails on every `TODO`; without `approved_max` the number of
+approvals has no limit; without `raw_html` no file may write a string into the page as HTML; without `raw_types` only
+the raw types of the language fail in the protocol layer. `raw_types` is a list of names, each the full name a library's
+raw type is written with in the code: in Python the dotted name its import resolves to (`pydantic.JsonValue`), in
+TypeScript the specifier of the import and the export (`type-fest.JsonValue`, `@prisma/client.Prisma.JsonValue`), in
+Rust the path of the item (`serde_json::Value`). The declaration fails on a name that is empty, holds a space, or is not
+written so (Python: at least two dotted parts, none empty; TypeScript: a dot in it, and not at its start or end; Rust:
+at least two parts joined by `::`, none empty), and with `stack = "none"`, which has no code to read, whether the list
+holds names or is empty. A name that no code writes passes: the list says what the project holds raw, and is no list of
+what exists. `validated_types` (Python only) lists the kinds of type that check their fields when a value is made, which
+a port of `protocol.inbound` takes: each a base class or a decorator, by the dotted name its import resolves to
+(`pydantic.BaseModel`, `pydantic.dataclasses.dataclass`, or a base class of the project's own that checks the fields);
+without it no class is of such a kind, so every type of data a port takes fails ("What `rotproof check` checks"). Which
+kind checks is the user's to say, and Rotproof never reads whether it does. The declaration fails on a name that holds a
+space or is not two dotted parts or more, none empty; on a kind of the standard library that checks nothing
+(`dataclasses.dataclass`, `typing.TypedDict`, `typing_extensions.TypedDict`, `typing.NamedTuple`,
+`typing_extensions.NamedTuple`, `collections.namedtuple`); in a project that is not Python; and with `stack = "none"`,
+whether the list holds names or is empty. `todo_link` is `"number"` for `TODO(#123): what is left`, or `"key"` for
+`TODO(ABC-123): what is left`; any other value fails, naming the two, and so does the key with `stack = "none"`, which
+has no code to read. The declaration is read strictly, with a field Rotproof does not know failing it, so a Rotproof
+older than the one that brought `todo_link` cannot read a declaration that holds it: a project pins an exact version of
+Rotproof, and moves it before it adds the key. Whether a project declares any of them is a person's decision, which an
+agent never makes to pass the check, and the guide says so.
 
 `moving` lists the paths of the project's own code that is not in a layer yet, in a project that adopts Rotproof in the
 middle of a refactoring. It is no `unchecked`: `unchecked` is for code that is never moved (generated or vendored
@@ -790,15 +800,16 @@ Presentation Model (Fowler) held to the inward direction of the onion: a model c
 returns to the screen that opened it, a picker) does not decide where to go next: whatever opens it passes the
 destination in (guidance in the role of `presentation.models` and in the guide; no check reads it). `ui_design` says
 whether the project has screens, and `absent` which of the layers and levels it has it leaves out: with `ui_design =
-"atomic"` the two come, and a project with `ui_design = "none"` has neither. A project with screens may declare
-`presentation` absent (a screen that holds no state of its own, as a template the server renders), or a level of `ui`,
-but not both `ui` and `presentation`: that says `ui_design = "none"` a second way, and the declaration fails, naming it.
-A unit has no `ui_design` of its own, so a unit with no screens in a project that has them lists both in its own
-`absent`. In TypeScript, `presentation` also holds no view: a `.tsx` or `.jsx` file there fails `rotproof check`, so the
-state and the hooks of a screen are `.ts` files and a component goes in `ui` or `composition` (a provider keeps its
-context and state hook in `presentation` and its thin component in `ui.pages`, or in `composition` for the whole
-program). The entry file is no layer, and may import `composition` alone. No layer holds general-purpose parts: a part
-goes in the layer whose concept it speaks.
+"atomic"` the two come, and a project with `ui_design = "none"` has neither. A name in `absent` of a layer that the UI
+leaves out fails `rotproof check` and does not stop `rotproof create`, so that an upgrade which adds `ui_design` to a
+declaration still runs. A project with screens may declare `presentation` absent (a screen that holds no state of its
+own, as a template the server renders), or a level of `ui`, but not both `ui` and `presentation`: that says `ui_design =
+"none"` a second way, and the declaration fails, naming it. A unit has no `ui_design` of its own, so a unit with no
+screens in a project that has them lists both in its own `absent`. In TypeScript, `presentation` also holds no view: a
+`.tsx` or `.jsx` file there fails `rotproof check`, so the state and the hooks of a screen are `.ts` files and a
+component goes in `ui` or `composition` (a provider keeps its context and state hook in `presentation` and its thin
+component in `ui.pages`, or in `composition` for the whole program). The entry file is no layer, and may import
+`composition` alone. No layer holds general-purpose parts: a part goes in the layer whose concept it speaks.
 
 Where they live is written once per stack:
 
@@ -811,7 +822,9 @@ Where they live is written once per stack:
 `stack = "none"` declares a repository that keeps records only: `rotproof create` makes no layer, only `docs/`, the
 guide and the project's files, and `rotproof check` checks only the records and prints that it did not check the
 layers. It is a line in the declaration, not a flag, so the structure check is never switched off where the
-declaration still declares layers.
+declaration still declares layers. Such a declaration has no layer and no code to judge, so a field that speaks of them
+fails it: a list in `absent`, `unchecked` or `moving` that is not empty, `ui_design`, `todo_link`, `raw_html`,
+`raw_types`, `validated_types`, `approved_max`, a `[[unit]]` table, or a `[dependencies]` that holds anything.
 
 What is declared absent is imported by no layer of the project (of the unit, once units are declared), though the
 table allows it: the row of a layer is read without it, in the direction check, in the finding, which says that the
@@ -1311,9 +1324,10 @@ of Node, and not a module of the project, whether the unit has a manifest or not
   makes of it. A package named as one of Node's modules (`fs` listed in `package.json`) is two findings under one
   key, the table's and this one, and one approval covers both.
 - **Allowing is a person's decision.** The guide says, as for `todo_link` and `approved_max`, that an agent never adds,
-  changes or takes out a name to pass the check; `rotproof init` and `rotproof create` never write `allowed`, and
-  nothing drafts it from the code. A finding is fixed by moving the code that needs the package to `infrastructure`,
-  behind a port, or, when the package does no I/O, by asking the person whether to allow it for the layer.
+  changes or takes out a name to pass the check; `rotproof init` and `rotproof create` never write `allowed` but for the
+  package of a kind `validated_types` names (see "The layers"), and nothing drafts it from the code. A finding is fixed
+  by moving the code that needs the package to `infrastructure`, behind a port, or, when the package does no I/O, by
+  asking the person whether to allow it for the layer.
 - **The list keeps nothing that is gone:** a name that no manifest of the project lists, or that no file of the layer or
   level it is allowed for imports, fails, and so do the other forms of the declaration that cannot be kept (see "The
   layers"). A `@types/*` package is no exception: a package the code names is a package.
@@ -1477,9 +1491,10 @@ names it (`domain of unit billing is missing: ...`), which a project that declar
 - No code sits outside the layers of a unit: every code file in its `path` is in a layer, or is one of its own entry
   files, or sits in a path the layout says is no layer (`tests/` in Python), or in a path `unchecked` or `moving` keeps, or in the
   `path` of a unit inside it, which is that unit's to judge. A Python unit whose `path` is not the root may hold an
-  `__init__.py` directly in it, read as a place that imports no layer; no other file, and none in a TypeScript or a
-  Rust unit (`index.ts` at the top of a unit is code outside its layers). What the layout says of where code goes
-  (a screen goes in `src/ui/pages`) is left out of a finding about a unit, whose directories are its own.
+  `__init__.py` directly in it, read as a place that imports no layer, of its own unit or of another; no other file, and
+  none in a TypeScript or a Rust unit (`index.ts` at the top of a unit is code outside its layers). What the layout says
+  of where code goes (a screen goes in `src/ui/pages`) is left out of a finding about a unit, whose directories are its
+  own.
 - Code in no unit's path fails too, as code outside the layers (`code outside the layers: helper.py (it is in no
   unit: ...)`), so that moving a file out of every unit does not escape the checks: the layout's scope is walked as in
   a project of one unit (Python: the whole project, TypeScript: `src/`, Rust: `crates/` and the `src/` of the root
@@ -1492,9 +1507,10 @@ names it (`domain of unit billing is missing: ...`), which a project that declar
 - A manifest (`pyproject.toml` in Python, `package.json` in TypeScript, `Cargo.toml` in Rust, in any case: the one
   kind of the stack) belongs to the unit whose `root` holds its directory, and a manifest elsewhere is a package no
   unit says it is: `apps/x/package.json is a manifest outside every unit's root: declare the unit whose root is apps/x
-  (root = "apps/x"), or list apps/x in unchecked`. The manifest at the root of the project (a workspace's), one in a
-  layer (a Rust layer is a crate of its own), and one in a path `unchecked` or `moving` keeps are not counted. A project that
-  declares no unit is not asked, so a project that is one package with others of tooling in it is read as before.
+  (root = "apps/x"), or ask the person whether to list apps/x in unchecked in .config/rotproof.toml`. The manifest at
+  the root of the project (a workspace's), one in a layer (a Rust layer is a crate of its own), and one in a path
+  `unchecked` or `moving` keeps are not counted. A project that declares no unit is not asked, so a project that is one
+  package with others of tooling in it is read as before.
 
 A knowledge document that records why the code is divided so follows the table `.config/rotproof.toml::unit` (see
 The records and "The document of the units"), and is read again when a unit changes, not when `areas` or `files` does.
@@ -1512,21 +1528,25 @@ unread. `rotproof create` makes no layer of a unit without `--yes`, so a draft t
   file is there, as pnpm reads no other, and `workspaces` of `package.json` when it is not (npm, Yarn and Bun; a list,
   or a table with the list in `packages`). Python: `members` and `exclude` of `[tool.uv.workspace]` in
   `pyproject.toml`. Each is a list of patterns, matched as `import.meta.glob`'s are, and one that starts with `!`, in
-  the first two, leaves packages out wherever it is in the list. A package is a directory they match that holds a
-  `package.json` or a `pyproject.toml`: none in `node_modules`, none git ignores, and none out of the root.
+  the first two, leaves packages out wherever it is in the list (two of them cancel out, as npm counts them). A package
+  is a directory they match that holds a `package.json` or a `pyproject.toml`: none in `node_modules`, none git ignores,
+  and none out of the root.
 - **Rust has none drafted.** A unit there is a directory that holds a crate for each layer and no manifest of its own,
   so a crate of a workspace is no unit until it is split, and `rotproof init` writes the example.
 - **What a table says** is what the tree says: `name`, `path`, `root` when it is not the `path`, and `entry` when the
-  layout's entry file is there (`src/main.tsx`; `__main__.py`, in the package or in the unit). It never says `shared`,
-  which opens a unit to every other, nor `absent`: a person adds them.
+  layout's entry file is there (`src/main.tsx`, `__main__.py`): where a project of one unit has it, in a package of one
+  unit, or directly in the directory of the unit. It never says `shared`, which opens a unit to every other, nor
+  `absent`: a person adds them.
   - In TypeScript, `path` is the `src/` of the package when code is in it, and the package itself when not. The `name`
-    is that of the package's directory, in lowercase and with `_` for what a name may not hold (`ui-kit` is `ui_kit`).
+    is that of the package's directory, in lowercase and with `_` for what a name may not hold, none at either end
+    (`ui-kit` is `ui_kit`).
   - In Python, there is a unit for each directory of the package's `src/` that holds code, or else for each directory
     in the package that holds an `__init__.py`, but `tests`; a package with neither is itself the `path`, and so is a
     directory that holds a layer already. The `name` is that of the directory, as Python imports it.
   - The root of the workspace is a package too, and drafted where it keeps code as a package does (`src/`, or in
     Python a directory with an `__init__.py`, or its layers): a script or a configuration beside the packages makes no
-    unit of it.
+    unit of it. In TypeScript the unit of the root is named for the project, made a name as that of a directory is; in
+    Python a unit that is the root itself is.
 - **What has no table** is listed in a comment under them, with why, and said by the command: a package that holds no
   code, and one whose table would be one of the reasons a declaration cannot be read (above), such as a Python
   directory named `my-cli` or `queue`, or a second package of one name. The declaration `rotproof init` writes is
@@ -1914,7 +1934,8 @@ A declaration fails, from the declaration and the layouts alone, with:
 - `[[part]]` beside `stack`, `ui_design`, `absent`, `raw_html`, `raw_types`, `validated_types`, `[dependencies]` or
   `[[unit]]` at the top;
 - a `root` not written from the root as `unchecked` is, and two parts with one `root`;
-- a part with no `stack`, with `stack = "none"`, or with a `ui_design` its stack does not offer or with none;
+- a part with no `stack`, with `stack = "none"`, or with a `ui_design` its stack does not offer or with none (neither
+  `rotproof create` nor `rotproof init` adds it to a part);
 - a unit whose `path`, `root` or `entry` is outside its part's `root`, and two units with one name in two parts;
 - every reason a unit of the part's stack fails with, in that part.
 
@@ -2163,18 +2184,19 @@ entry can be told, is one.
   with `ui_design = "none"`, fails until it is taken out, and so does a project with screens whose top `absent` lists
   both `ui` and `presentation`, which is `ui_design = "none"` written another way). Without a declaration nothing is checked, and `rotproof check`
   exits 2, not 1: CI tells a project that has not adopted Rotproof from one that breaks a rule. Every layer of the stack is present or declared
-  absent, and no layer declared absent is present. No code sits outside the layers, the stack's own paths (`tests/`),
-  the entry file, `unchecked` and `moving`. In Rust, the root package's `src/` holds the entry file and nothing else: a `.rs`
-  file there (`src/pricing.rs`, `src/lib.rs`, `src/bin/`, a module of `main.rs`) fails as code outside the layers,
-  and the finding says where code goes, while what Cargo keeps outside `src/` in the root package (`build.rs`,
-  `tests/`, `benches/`, `examples/`) and `xtask/` are not looked at. A path in `unchecked` or `moving` exists (or, in `unchecked`, is left out by the project's own `.gitignore`
-  files: code a build generates) and neither holds nor sits in a layer, so a layer cannot be switched off by listing
-  it. At least one layer is present: with every layer declared absent, nothing would be checked.
-  A project that declares units (see "Units") is checked unit by unit: each unit's `path` and entry files are there, and
-  each of its layers is present or in its own `absent`, with at least one present; its code outside the layers is
-  looked for in its `path` up to the units inside it, and in the scope of the stack outside every unit's `path`; and
-  every manifest of the stack outside the root of every unit fails.
-  A layer with levels holds only its levels: code beside them fails, apart from the layer's own file
+  absent, and no layer declared absent is present. A layer that is missing, or that is declared absent, is judged no
+  further here: the finding of the layer stands for its levels and for the views in it. No code sits outside the layers,
+  the stack's own paths (`tests/`), the entry file, `unchecked` and `moving`. In Rust, the root package's `src/` holds
+  the entry file and nothing else: a `.rs` file there (`src/pricing.rs`, `src/lib.rs`, `src/bin/`, a module of
+  `main.rs`) fails as code outside the layers, and the finding says where code goes, while what Cargo keeps outside
+  `src/` in the root package (`build.rs`, `tests/`, `benches/`, `examples/`) and `xtask/` are not looked at. A path in
+  `unchecked` or `moving` exists (or, in `unchecked`, is left out by the project's own `.gitignore` files: code a build
+  generates) and neither holds nor sits in a layer, so a layer cannot be switched off by listing it. At least one layer
+  is present: with every layer declared absent, nothing would be checked. A project that declares units (see "Units") is
+  checked unit by unit: each unit's `path` and entry files are there, and each of its layers is present or in its own
+  `absent`, with at least one present; its code outside the layers is looked for in its `path` up to the units inside
+  it, and in the scope of the stack outside every unit's `path`; and every manifest of the stack outside the root of
+  every unit fails. A layer with levels holds only its levels: code beside them fails, apart from the layer's own file
   (`ui/__init__.py`). What the whole UI shares goes in a level: a part that knows no project concept, visible or not
   (a design value, one behaviour, a provider of a theme), is an atom, and what a screen holds and decides goes in
   `presentation.models`. A directory of a layer of the table before 0.4.0 (`handler`, `utils`) is named with where
@@ -2953,12 +2975,12 @@ entry can be told, is one.
 #### The version the files are up to
 
 - **The project's files are up to this version of Rotproof** (see "Upgrading Rotproof"): `files` in the declaration
-  (0.1.0 when it is missing) is a version as SemVer writes it, a pre-release such as `2.0.0-rc.1` included, neither
-  older nor newer than the running Rotproof,
-  and every name in `declined` is an update or `guide-pointer`. `files` older says to run `rotproof init`; `files`
-  newer says that an older Rotproof than the project's files is running, and to run the one the project pins
-  (`uv run rotproof`, `npx rotproof`, the one its CI installs), as an older one on the `PATH` may be what ran. The
-  versions are compared as versions, so `2.0.0-rc.10` is newer than `2.0.0-rc.9`.
+  (0.1.0 when it is missing) is a version as SemVer writes it, with no `v` before it and no build metadata (`+...`), a
+  pre-release such as `2.0.0-rc.1` included, neither older nor newer than the running Rotproof, and every name in
+  `declined` is an update or `guide-pointer`. `files` older says to run `rotproof init`; `files` newer says that an
+  older Rotproof than the project's files is running, and to run the one the project pins (`uv run rotproof`, `npx
+  rotproof`, the one its CI installs), as an older one on the `PATH` may be what ran. The versions are compared as
+  versions, so `2.0.0-rc.10` is newer than `2.0.0-rc.9`.
 
 #### The pin of Rotproof
 
@@ -2977,9 +2999,9 @@ entry can be told, is one.
   - **`ROTPROOF_VERSION`** in `.github/workflows/ci.yml`, in every project that has the file, whatever its stack (the
     workflow is the project's, and a project of any stack may install Rotproof from the GitHub Release; `rotproof
     create` writes the key for `rust` and `none`, and for parts that choose the Release): the line that starts with the
-    key, past its indentation, whose value is the version as SemVer writes it, quoted or not, followed by a comment or
-    not. The file is read by its lines, as text, and no YAML: a workflow the project wrote again without that key is
-    not followed, and a project with no such line pins nothing there.
+    key, past its indentation, whose value is the version as SemVer writes it (no `v` before it, and no build metadata),
+    quoted or not, followed by a comment or not. The file is read by its lines, as text, and no YAML: a workflow the
+    project wrote again without that key is not followed, and a project with no such line pins nothing there.
 
   A range (`>=2`, `~=2.0`, `^2.0.0`, `~2.0.0`, `*`, `==2.*`, `x`), a tag (`latest`), a URL, a path, a source (`git`) and
   a list of requirements are no one exact version, and fail, with the exact way to write the version that runs. A
@@ -3438,6 +3460,12 @@ words of the hint of a missing dependency, and the environments the lock rule fi
 environment of a Python project"). The list of linked `TODO` comments keeps the order it had (path, then line), which
 this order agrees with.
 
+`rotproof check` prints in this order: for a repository of records only, the line that says the layers are not checked;
+the approvals; the line of the baseline; the list of linked `TODO` comments; what it says of the code on every run (the
+code that is moving, what the inner layers read of the code outside the layers, how the templates were read, the files
+read as tests, the shares of the lines of code, and the names the I/O net leaves out), for a project that declares parts
+once for each part that has it; the warnings; and the findings.
+
 One thing is a warning and fails nothing, besides the comments that may make a type checker check less and the map in
 `AGENTS.md` (below): **a knowledge document whose `stale_after` has come** (the day in the time
 zone of the machine that runs the check) is printed on every run from that day, with what to do: measure again what it
@@ -3524,7 +3552,9 @@ sizes: domain defines 14 types and no function
   and not a test. A line that holds code and a trailing comment is a line of code, and so is a line inside a string.
   Comments are read by the readers of the language (`#` in Python, `//` and `/* */` in TypeScript, `//`, `///`, `//!`
   and `/* */` in Rust), and a docstring (a string that stands first in a module, a class or a function) is
-  documentation, as a doc comment is in Rust. A file that is not code (a template, JSON) is not counted.
+  documentation, as a doc comment is in Rust. A file that is not code (a template, JSON) is not counted. A code file
+  that is not UTF-8 is left out of the count, and `rotproof sizes` does not say so: `rotproof check` names one in a
+  layer, and none in `moving` or `unchecked`.
 - **Tests are left out as the checks of the code leave them out:** in Python what is in `tests/`, in TypeScript the
   files the layout names as tests (`*.test.*`, `*.spec.*`, `__tests__/`), in Rust the items under `#[cfg(test)]` and
   the files of a `#[cfg(test)] mod x;`. A file is counted once: one that is in `moving` is not also in `unchecked`.

@@ -1,10 +1,7 @@
-//! The project's declaration, `.config/rotproof.toml`: what it says and how it is read.
+//! The project's declaration, `.config/rotproof.toml`: what the file says ([`Declaration`]) and that read against the
+//! layout it names ([`Declared`]), which fails with every reason the two do not fit.
 //!
-//! - **The declaration is the project's.** Rotproof reads it, and writes into it only what a project lacks (a field of
-//!   [`ADDED`], `files`, `declined`), each under a comment that says what the field is, and never changes a value the
-//!   project wrote.
-//! - **A declaration is read in two steps.** [`Declaration`] is what the file says; [`Declared`] is the declaration
-//!   together with the layout it names, which fails with every reason the two do not fit.
+//! The rules: "The layers", "Units" and "Parts" in SPECIFICATION.md.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -53,61 +50,45 @@ pub struct Declaration {
     /// The areas the records are grouped by, in this order. Required, so a declaration written before areas existed
     /// fails with the field it lacks rather than with every record's tag
     pub areas: Vec<String>,
-    /// The UI, which picks the layers of the screens: one of [`uis`] of the stack. Required with a stack that has
-    /// layers, and `rotproof create` adds it ([`ADDED`]); never set for a repository of records only. Read as optional
-    /// so that a declaration without it reaches the check that names it, rather than failing to read
+    /// The UI, which picks the layers of the screens: one of [`uis`] of the stack. Read as optional so that a
+    /// declaration without it reaches the check that names it, rather than failing to read
     #[serde(default, rename = "ui_design")]
     pub ui: Option<String>,
     #[serde(default)]
     pub absent: Vec<String>,
     #[serde(default)]
     pub unchecked: Vec<String>,
-    /// Paths of the project's own code that is not in a layer yet. Rotproof does not check it, as it does not check
-    /// `unchecked`, and no deadline is set for it; it is a field of its own because `unchecked` is for what is never
-    /// moved (generated or vendored code), and what is still to move is counted. Optional, and never written by
-    /// `rotproof create`
+    /// The code of the project that is still to be moved into a layer, by its paths: no check reads it, as none reads
+    /// `unchecked`
     #[serde(default)]
     pub moving: Vec<String>,
     /// How the reference of an issue is written in a comment that keeps the first marker of the marker check, one of
-    /// [`TodoLink::KNOWN`]. Optional, and never written by `rotproof init` or `rotproof create`: absent, every marker
-    /// fails. Read as a string so that an unknown value reaches the check that names it. A declaration that holds the
-    /// key fails to read in a Rotproof that lacks it, as it does for any field it does not know
+    /// [`TodoLink::KNOWN`]. Read as a string so that an unknown value reaches the check that names it
     #[serde(default)]
     pub todo_link: Option<String>,
-    /// The most approvals, entries of the approvals file (`approvals.rs`), the project holds: `rotproof check` fails
-    /// above it. Optional, and never written by `rotproof init` or `rotproof create`: absent, there is no limit.
-    /// Raising it is the project's decision, which shows in the diff of this file
+    /// The most approvals, entries of the approvals file (`approvals.rs`), the project may hold
     #[serde(default)]
     pub approved_max: Option<u32>,
     /// The one file, from the root, that may put a string into the page as HTML (`raw_html.rs`), once it is approved
-    /// as it is. Optional, and never written by `rotproof init` or `rotproof create`: absent, no file may. One path
-    /// and never a list, so that a second place shows in the diff of this file
+    /// as it is
     #[serde(default)]
     pub raw_html: Option<String>,
-    /// The project's own raw types, by the full name its code writes (`raw_types.rs`): a type of a library that holds
-    /// any value, which the `protocol` layer may not write as it may not write `Any`. In Python the dotted name an
-    /// import resolves to (`pydantic.JsonValue`), in TypeScript the specifier of the import and the export
-    /// (`type-fest.JsonValue`), in Rust the path of the item (`serde_json::Value`). Optional, and never written by
-    /// `rotproof init` or `rotproof create`: absent, only the raw types of the language fail. `None` and an empty
-    /// list are told apart, so that the field in a project with no code fails however it is written
+    /// The raw types the project adds to those of the language (`raw_types.rs`). `None` and an empty list are told
+    /// apart, so that the field in a project with no code fails however it is written
     #[serde(default)]
     pub raw_types: Option<Vec<String>>,
-    /// The kinds of type that check their fields when a value is made (`validated_types.rs`), which a port of
-    /// `protocol.inbound` takes: a base class or a decorator, by the dotted name an import resolves to
-    /// (`pydantic.BaseModel`). Python only. Optional, and never written by `rotproof init` or `rotproof create`: which
-    /// kind checks is the user's to say. Absent, no class is of such a kind
+    /// The kinds a port takes its data in (`validated_types.rs`), each a base class or a decorator by the dotted name
+    /// an import resolves to
     #[serde(default)]
     pub validated_types: Option<Vec<String>>,
-    /// The version of Rotproof the project's files are up to (`upgrade.rs`). `None` is the first release; only
-    /// `rotproof init` writes it
+    /// The version of Rotproof the project's files are up to (`upgrade.rs`). `None` is the first release
     #[serde(default)]
     pub files: Option<String>,
     /// The updates of the project's files it declines, by name (`upgrade.rs`)
     #[serde(default)]
     pub declined: Vec<String>,
     /// What the declaration says of the dependencies the manifests list (`dependencies.rs`): the distribution each
-    /// import of Python is of, and the dependencies the code uses without importing them. Optional, and never written
-    /// by `rotproof init` or `rotproof create`
+    /// import of Python is of, and the dependencies the code uses without importing them
     #[serde(default)]
     pub dependencies: DependenciesDeclaration,
     /// The units the code is made of, each a `[[unit]]` table. None: the whole project is one unit. Read as the file
@@ -150,8 +131,7 @@ pub struct PartDeclaration {
     pub units: Vec<UnitDeclaration>,
 }
 
-/// What is wrong with the `[dependencies]` of a declaration of a stack with code: `imports` is Python's, since an
-/// import and a dependency are one name in the others, and a name is written once as the manifest lists it.
+/// What is wrong with the `[dependencies]` of a declaration of a stack with code, as lines for the declaration.
 fn dependency_problems(declaration: &Declaration) -> Vec<String> {
     let dependencies = &declaration.dependencies;
     let mut found = Vec::new();
@@ -183,23 +163,18 @@ fn dependency_problems(declaration: &Declaration) -> Vec<String> {
 }
 
 /// The `[dependencies]` table of the declaration: what the manifests and the tree cannot say, which the check of the
-/// dependencies reads (`dependencies.rs`). The verdict is decided from this and the tree alone.
+/// dependencies reads (`dependencies.rs`).
 #[derive(Debug, Default, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DependenciesDeclaration {
-    /// Python only: the distribution each import is of, by the name the code imports (`dotenv = "python-dotenv"`).
-    /// A name may be dotted, and covers the modules below it (`google.cloud.storage`). An import that is not here is of
-    /// the distribution named like its first part
+    /// Python only: the distribution each import is of, by the name the code imports, which may be dotted
     #[serde(default)]
     pub imports: std::collections::BTreeMap<String, String>,
-    /// The dependencies the code uses without importing them, by the name the manifest lists: a package another one
-    /// loads (`openpyxl` for `pandas`), a driver chosen by name, a `-sys` crate. They are never unused
+    /// The dependencies the code uses without importing them, by the name the manifest lists
     #[serde(default)]
     pub without_import: Vec<String>,
     /// The packages the inner layers may import, by the layer or level that may (`domain`, `presentation.models`), as
-    /// the manifest lists them: a person's decision, which `rotproof create` writes only for the package of a kind of
-    /// `validated_types`, for `protocol.inbound` (`inner_io/allowed.rs`). Python and
-    /// TypeScript only
+    /// the manifest lists them
     #[serde(default)]
     pub allowed: BTreeMap<String, Allowed>,
 }
@@ -243,10 +218,8 @@ pub struct UnitDeclaration {
     pub allowed: BTreeMap<String, Allowed>,
 }
 
-/// The `entry` of a unit: an array of paths, which is the one way to write it. A string reads as `One` only so that the
-/// declaration can be refused with how to write it (`entry = ["x"]`), naming the unit, as `Unit` does; a project
-/// would otherwise hold two ways to write one thing, and a document that follows the units would fail when one was
-/// changed for the other.
+/// The `entry` of a unit. A string reads as `One` only so that the declaration can be refused with how to write it
+/// (`entry = ["x"]`), naming the unit, as `Unit` does.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(untagged)]
 pub enum Entries {
@@ -270,12 +243,8 @@ impl Entries {
     }
 }
 
-/// What a knowledge document that follows the units is hashed on (`follows.rs`): the `[[unit]]` tables of the
-/// declaration, or the `[[part.unit]]` tables of every part (`in_parts`), as what they say and not as they are written.
-/// Each unit is a block of lines, `key = value`, of every field it has, the blocks in the order of the names of the
-/// units: a path as it is compared (`.` and a `/` at its end as `units::written` reads them), the root a unit leaves
-/// out as the path it defaults to, and the strings of `absent`, `entry` and each list of `allowed` as sets, in order.
-/// A unit of a part says which part it is of, by its root, so that one moved to another part is another unit. `None`
+/// The text that a key of `follows` naming the units is hashed on (`follows.rs`): a block for each `[[unit]]` table of
+/// the declaration, or for each `[[part.unit]]` table of every part (`in_parts`), the blocks ordered by name. `None`
 /// when there is no unit there.
 pub fn units_followed(declaration: &Declaration, in_parts: bool) -> Option<String> {
     let mut blocks: Vec<(&str, String)> = if in_parts {
@@ -372,8 +341,7 @@ fn followed_allowed(value: &Allowed) -> String {
     }
 }
 
-/// What is wrong with a list of areas. An area becomes a heading, so it has text, no space at either end, and no other
-/// area differs from it only in case.
+/// What is wrong with a list of areas, each of which becomes a heading of the index.
 pub fn area_problems(areas: &[String]) -> Vec<String> {
     let mut found = Vec::new();
     for (i, area) in areas.iter().enumerate() {
@@ -454,10 +422,8 @@ fn compared(list: &[String]) -> impl Iterator<Item = &str> {
     list.iter().map(|path| path.trim_end_matches('/'))
 }
 
-/// A layer that holds only its levels, with every one of them in the `absent` of a unit and the layer itself not: the
-/// layer would be made as a directory with nothing in it, and `rotproof create` would list it as missing. The layer is
-/// what is absent, and one way to say so, as `rotproof check` pins a unit's table on what it says, so the declaration
-/// is refused and says which to write.
+/// A line for each layer whose levels are all in the `absent` of a unit while the layer is not: it would be made as a
+/// directory with nothing in it, and `rotproof create` would list it as missing.
 fn levels_without_their_layer(units: &[Unit], places: &[Place]) -> Vec<String> {
     let mut found = Vec::new();
     for unit in units {
@@ -481,10 +447,8 @@ fn levels_without_their_layer(units: &[Unit], places: &[Place]) -> Vec<String> {
     found
 }
 
-/// A project with screens that lists both `ui` and `presentation` in its `absent` has none: that is what
-/// `ui_design = "none"` says, and a second way to write it would let two declarations of one project differ. Only the
-/// `absent` of a project without units is judged: a unit has no `ui_design` of its own, so a unit with no screens in a
-/// project that has them says so in its `absent`.
+/// The line for a project with screens whose `absent` lists both `ui` and `presentation`, or `None`. A project that
+/// declares units is not judged, as a unit has no `ui_design` of its own.
 fn screens_absent(declaration: &Declaration, layout: &Layout) -> Option<String> {
     let lists = |name: &str| declaration.absent.iter().any(|a| a == name);
     (declaration.units.is_empty() && layout.ui != NO_UI && lists("ui") && lists("presentation")).then(|| {
@@ -607,8 +571,7 @@ fn stack_problem(part: &PartDeclaration, said: &str) -> Option<String> {
     }
 }
 
-/// What a declaration says of a part that names no `ui_design`: the part says it itself, as the top does in a project
-/// of one stack, but no command adds it, so it names the values the stack offers.
+/// What a declaration says of a part that names no `ui_design`, with the values its stack offers.
 fn part_without_ui(part: &PartDeclaration) -> String {
     let offered = uis(&part.stack).unwrap_or_default();
     unreadable(&format!(
@@ -628,8 +591,7 @@ fn in_part(said: &str, line: &str) -> String {
     }
 }
 
-/// The units that two parts name alike: what `.rotproof/readers.md` and the document of the units say of a unit is
-/// by its name, so a name is one unit of the repository. Each name is said once, with the parts that declare it.
+/// A line for each name that units of two parts have, with the parts that declare it.
 fn units_named_alike(views: &[Declared]) -> Vec<String> {
     let mut named: Vec<(&str, Vec<&str>)> = Vec::new();
     for view in views {
@@ -716,9 +678,8 @@ pub struct Declared {
     pub units: Vec<Unit>,
     /// The places of every unit, a unit's together, in the order of `units`
     pub places: Vec<Place>,
-    /// What `absent` names in a layer the declared UI leaves out (`ui` with `ui_design = "none"`): it says nothing, and
-    /// the structure check fails on it. It does not stop `rotproof create`, so an upgrade that adds `ui` still runs.
-    /// Each is the name of the unit that lists it ("" for the implicit unit) and the name it lists
+    /// What `absent` names in a layer the declared UI leaves out (`ui` with `ui_design = "none"`), for the structure
+    /// check. Each is the name of the unit that lists it ("" for the implicit unit) and the name it lists
     pub left_out: Vec<(String, String)>,
     /// How a comment that keeps the first marker names its issue, from `todo_link`: `None` when it is not declared
     pub todo_link: Option<TodoLink>,
@@ -769,8 +730,8 @@ impl Everywhere {
 }
 
 impl Declared {
-    /// The declaration with the layout or layouts it names. A declaration with parts is read part by part, each as a
-    /// project of its stack that starts at the part's root, and fails with every reason any of them does.
+    /// The declaration with the layout or layouts it names, or every reason it cannot be read, those of every part
+    /// among them.
     pub fn new(declaration: Declaration) -> Result<Self, Vec<String>> {
         if declaration.parts.is_empty() {
             Self::of_one(declaration, "", Vec::new())
@@ -855,9 +816,7 @@ impl Declared {
         ((!own || holder.home.len() > self.home.len()) && same_stack).then_some(holder)
     }
 
-    /// `path`, from the root of the repository, as the project this is the view of reads it: from where the project
-    /// starts. A part is a project that starts at its root, so a Python file of it is the module its path from there
-    /// says (`apps/web/domain/m.py` is `domain.m`), and the file is read under that path, whatever the check. The path
+    /// `path`, from the root of the repository, as the project this is the view of reads it: from `home`. The path
     /// itself for a project of one stack, and for one that is not under `home`.
     pub fn in_project<'p>(&self, path: &'p str) -> &'p str {
         if self.home.is_empty() {
@@ -947,9 +906,9 @@ impl Declared {
         })
     }
 
-    /// A declaration with parts: each part read as a project of its stack that starts at its root
-    /// ([`Declared::of_one`]), so that a check of a project of one stack runs on it as it is. The project itself has
-    /// no layer: it holds the views of the parts, and what is the repository's alone (`areas`, `files`, `declined`,
+    /// A declaration with parts: a view of each part ([`Declared::of_one`], rooted at the part's `root`), so that a
+    /// check of a project of one stack runs on it as it is. The project itself has no
+    /// layer: it holds the views of the parts, and what is the repository's alone (`areas`, `files`, `declined`,
     /// `unchecked`, `moving`, `todo_link` and `approved_max`).
     fn parted(declaration: Declaration) -> Result<Self, Vec<String>> {
         let mut found = held_at_the_top(&declaration);
@@ -1090,8 +1049,8 @@ impl Declared {
         })
     }
 
-    /// A repository that keeps records only (`stack = "none"`) has no layers, units or code to judge: every field that
-    /// says otherwise is a problem, and when none does the declaration is kept with no layout, unit or place.
+    /// The declaration of a repository that keeps records only (`stack = "none"`), with no layout, unit or place, or a
+    /// line for each field of it that speaks of layers or code.
     fn records_only(declaration: Declaration) -> Result<Self, Vec<String>> {
         let mut found = Vec::new();
         for (field, values) in [
@@ -1279,8 +1238,8 @@ impl Declared {
     }
 
     /// Whether `path` is, or lies in, a place the layout reads as tests: a path that is not a layer and holds tests
-    /// (Python's `tests/`, at the root of the project and in the directory and the root of each unit), or a test the
-    /// layout tells by its name (TypeScript's `*.test.*`, `__tests__/`). A test is no code to move into a layer.
+    /// (Python's `tests/`, of the project and of each unit), or a test the layout tells by its name (TypeScript's
+    /// `*.test.*`, `__tests__/`). A test is no code to move into a layer.
     pub fn is_tests(&self, path: &str) -> bool {
         let Some(layout) = &self.layout else {
             return false;

@@ -1,12 +1,8 @@
-//! The pin of Rotproof, read from the tree and judged by `domain::pin`: the dependency named `rotproof` in the manifest
-//! at the root of the project (of each part, for a project that declares parts) and at the root of each unit (Python
-//! and TypeScript), and `ROTPROOF_VERSION` in the workflow, whatever the stack or stacks of the project are: the
-//! project chooses where it installs Rotproof from, and the workflow is the repository's, read once.
+//! The pin of Rotproof, read from the tree and judged by `domain::pin`. A unit's manifest is the one the dependencies
+//! check read (`known`), so a run reads each once; the root's, of a project that declares units, is read here. `pins`
+//! is also what `rotproof init` asks whether the project pins anything.
 //!
-//! A manifest of a unit is the one the dependencies check read, taken from what it read (`known`), so a run reads each
-//! once; the manifest at the root of a project that declares units, which is no unit's, is read here. A lock file is
-//! never read. The workflow is `.github/workflows/ci.yml`, in every project that has it. `pins` is also what
-//! `rotproof init` asks whether the project pins anything.
+//! The rule: "The pin of Rotproof" in SPECIFICATION.md.
 
 use std::collections::BTreeMap;
 use std::io;
@@ -54,8 +50,7 @@ pub fn pins(
     Ok(found)
 }
 
-/// The pin in the workflow, whenever the workflow is there: it is the project's, and whatever the stack, a project may
-/// install Rotproof from the GitHub Release and pin it there. A workflow with no such line pins nothing.
+/// Add to `found` the pin in the workflow, when the workflow is there, whatever the stack of the project.
 fn read_workflow(tree: &dyn Tree, found: &mut Found) -> io::Result<()> {
     if is_file(tree, WORKFLOW)
         && let Some(text) = read_code(tree, WORKFLOW, "pin of Rotproof", &mut found.unread)?

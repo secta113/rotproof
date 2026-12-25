@@ -1,20 +1,8 @@
-//! The units a new declaration starts from in a monorepo: one for each package of its workspace that holds code
-//! ([`drafted`]), which `rotproof init` writes as `[[unit]]` tables in force, for a person to edit.
+//! The units a new declaration starts from in a monorepo ([`drafted`]). The rules a unit is read by are not written
+//! here again: a package is drafted only when [`declared`] reads the declaration with it, so a declaration
+//! `rotproof init` writes is never one it cannot read.
 //!
-//! A draft says only what the tree says: the name, where the layers go (`path`), where the manifest is (`root`), and
-//! the layout's entry file when it is there. It never says `shared`, which opens a unit to all the others, nor
-//! `absent`: both are what a person decides. The rules a unit is read by are not written here again: a package is
-//! drafted only when [`declared`] reads the declaration with it, and is left out with what that says otherwise, so a
-//! declaration `rotproof init` writes is never one it cannot read.
-//!
-//! - **In TypeScript** the layers go in the `src/` of the package when it holds code, and in the package itself when
-//!   not. The unit is named for the directory of the package.
-//! - **In Python** they go in each import package of the package: a directory of its `src/` that holds code, or else a
-//!   directory in it that holds an `__init__.py`. A package with neither (an app of a few files) is itself the
-//!   directory. A directory that holds a layer already is where the layers sit. The unit is named for that directory,
-//!   as Python imports it.
-//! - **The root** of the workspace is a package too, but holds code of no package as well (a script, a configuration):
-//!   it is drafted only for what sits where a package keeps its code, and `rotproof check` names the rest.
+//! The rule: "The units `rotproof init` drafts" in SPECIFICATION.md.
 
 use crate::declaration::{DECLARATION, Entries, UnitDeclaration};
 use crate::layers::{Language, Layout, Table};
@@ -199,8 +187,7 @@ fn entries(layout: &Layout, package: &str, path: &str, only: bool, code: &[&str]
     found
 }
 
-/// The name of a directory, or of the project, as a unit is named: in lowercase, every other character than a letter,
-/// a digit or `_` an `_`, and none at the ends.
+/// `name`, of a directory or of the project, made into the name of a unit.
 fn named(name: &str) -> String {
     let name: String = name
         .to_ascii_lowercase()

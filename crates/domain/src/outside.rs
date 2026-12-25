@@ -5,8 +5,8 @@
 //! The imports of a listed path are kept from the code of every layer and entry file, as `rotproof sizes` counts how
 //! many files of each layer make one; `rotproof check` lists only those of the layers the check of the I/O judges.
 //!
-//! The rules: "The inner layers do no I/O", "What the layers import of code no check reads" and "What the layers import
-//! of a file inside a layer that no check reads" in SPECIFICATION.md.
+//! The rules: "What the layers import of code no check reads", "What the layers import of a file inside a layer that no
+//! check reads" and "The inner layers do no I/O" in SPECIFICATION.md.
 
 use crate::declaration::{Declared, MOVING, UNCHECKED};
 use crate::file_imports::Site;

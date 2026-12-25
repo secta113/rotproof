@@ -1,9 +1,6 @@
-//! The size of code: how many lines of code a file holds. The counts are facts and no verdict: what a number says of
-//! the design is for the reader to judge.
+//! The size of code: how many lines of code a file holds.
 //!
-//! A line of code is a line with something on it that is neither white space, nor a comment, nor documentation (a
-//! Python docstring), nor a test: a line that holds code and a trailing comment is a line of code, and a line inside a
-//! string is too, as it is part of the program.
+//! The rule: "The size of the code" in SPECIFICATION.md.
 
 /// How many lines of `source` hold code: those with a byte that is not white space outside every range of `skipped`
 /// (byte ranges of comments, docstrings and tests, which are not code). A range past the end of the source is cut.

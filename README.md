@@ -574,10 +574,10 @@ The reference is [SPECIFICATION.md](https://github.com/secta113/rotproof/blob/ma
 misses a tracked top-level path, or `MAP.md` a module of a crate in `crates/` (or either names one that is gone), when
 `rust-toolchain.toml`, the `Dockerfile` and the CI workflow name different toolchain versions, and when
 `THIRD-PARTY-LICENSES.txt` does not list the crates the binary links (below), and when Rotproof's own crates break
-the rules of the Rust layout it keeps: a crate outside the layers, a dependency the table does not allow, I/O in
-`domain`, `protocol` or `application`, or a marker in a comment of `crates/` or `xtask/`. On Windows the host needs Visual
-Studio's C++ tools and the Windows SDK. Everything also runs in the container (`compose.yaml`), where the host needs
-only Docker: `docker compose run --rm dev cargo xtask ci`.
+a rule `rotproof check` holds the code of a Rust project to, or a comment of `xtask/` holds a marker, and when a comment
+repeats the specification or names a heading it lacks. On Windows the host needs Visual Studio's C++ tools and the
+Windows SDK. Everything also runs in the container (`compose.yaml`), where the host needs only Docker: `docker compose
+run --rm dev cargo xtask ci`.
 
 The same run fails when a version the README or the specification installs is not the one in `Cargo.toml`, and when a
 link in the README to another file is not a full URL (the README is the page on PyPI and npm, where a relative one

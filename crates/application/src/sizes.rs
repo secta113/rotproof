@@ -1,18 +1,9 @@
-//! The size of the code of a project, read from the tree: for each unit, how many files and lines of code each layer
-//! and level holds, the entry files (with the package file of a unit, which is counted as one), and the code in the
-//! paths `moving` and `unchecked` list, and the files of a layer with the most lines. `rotproof sizes` prints it, and
-//! `rotproof check` sums it up in a line. Given what the direction check read, it also counts for each layer how many
-//! of its files import another layer, or code that no check reads: `rotproof sizes` alone gives it, so that
-//! `rotproof check` reads nothing more for it.
+//! The size of the code of a project, read from the tree, for `rotproof sizes` and the line of `rotproof check`. A line
+//! is counted by `domain::sizes`; the files are those of `tree::program_files`; the shares of the files of a layer that
+//! import another come from `domain::file_imports::shares` (in Rust the facts are read here, from the code the row
+//! counts, its tests blanked). Without a `direction` they are `None`, so that `rotproof check` reads nothing for them.
 //!
-//! A line of code is counted by `domain::sizes`. The files are the ones the checks of what the program does read
-//! (`tree::program_files`): a test is none, and no file is counted twice. Nothing here fails: a file that cannot be
-//! read as UTF-8 is left out, as the checks that read it say.
-//!
-//! The shares of the files of each layer that import another (`UnitSizes::imports`) come from
-//! `domain::file_imports::shares`, counted by path on the files of the layer's own row that hold a line of code; in
-//! Rust the facts of each file are read here from the code the row counts, its tests blanked
-//! (`domain::file_imports::of_rust_file`). Without a `direction` they are `None`.
+//! The rule: "The size of the code" in SPECIFICATION.md.
 
 use std::collections::BTreeSet;
 use std::io;
@@ -236,8 +227,7 @@ fn outside_parts(
     parts
 }
 
-/// The unit the file at `path` is of ([`owner`]), by its place in the declaration: none for a file outside every unit's
-/// path that is under no unit's root, or under a root that units share, whatever order declares them.
+/// The unit the file at `path` is of ([`owner`]), by its place in the declaration, or none.
 fn belongs(declared: &Declared, path: &str) -> Option<usize> {
     let unit = owner(&declared.units, path)?;
     declared
@@ -330,8 +320,7 @@ fn definitions(parsers: &dyn Parsers, layout: &Layout, files: &[(String, String)
     found
 }
 
-/// The code in the paths the declaration lists in `moving` or in `unchecked` (`part`), as the files `moving` and
-/// `unchecked` hold: each code file once, a test none, and a file that is moving not `unchecked` too. A path that is
+/// The code files of the paths the declaration lists in `moving` or in `unchecked` (`part`), counted. A path that is
 /// not there, or holds or sits in a layer, has none, as it is the structure check's to say.
 fn outside(
     tree: &dyn Tree,

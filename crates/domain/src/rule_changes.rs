@@ -1,22 +1,8 @@
 //! What an upgrade changed in the rules Rotproof keeps in a project: the rules of the guide and of the page on the
-//! layers as they were, against the ones Rotproof writes now, which `rotproof init` says one by one as it rewrites
-//! the two files.
+//! layers as they were against the ones written now, which `rotproof init` names one by one. `crossing` tells of what
+//! the checks fail now and passed before.
 //!
-//! A project's own documents restate rules ("the app may not import the kernel"), and nothing fails when the rule they
-//! restate changes, least of all when it is loosened: `crossing` tells of what the checks fail now and passed before.
-//! So every rule that is not as it was is named, whichever way it changed.
-//!
-//! - **A rule is a list item that starts with a sentence in bold, and that sentence names it.** Its text runs to the
-//!   next item, table or heading. A rule whose sentence is worded otherwise is one removed and one added; one that ends
-//!   in another mark (`:` for `.`) is not.
-//! - **The table of the layers is a rule too,** with a name of its own ([`TABLE`]), as a layer that may import another
-//!   now is a rule changed, and the rule it stands under is another one in each stack.
-//! - **The rules are the guide's, and their text is the page's.** The guide says the rules the project is held to, each
-//!   by its sentence alone, and the page says every rule in full, those of units to a project that declares none too:
-//!   such a project is not told of them. A rule that comes into the guide from the page, as those of units do once a
-//!   unit is declared, or leaves it for the page, is no rule added or removed: it is Rotproof's as it was.
-//! - **Where a rule stands, and how its lines are wrapped, is no change.** In a project of parts a rule is said once
-//!   for each stack: its text is that of all of them.
+//! The rule: "Upgrading Rotproof" in SPECIFICATION.md.
 
 use std::collections::BTreeSet;
 

@@ -1,5 +1,5 @@
 //! A line that holds a comment is at most 120 characters, in every `.rs` file of the repository. rustfmt wraps code but
-//! not comments, so nothing else keeps them in step: 8 lines had run past it while the rule was written nowhere.
+//! not comments, so nothing else keeps them in step.
 //!
 //! The comments are found by the scanner the marker check uses, so text in a string is not a comment. A line is counted
 //! whole, the code before a comment on it included, in characters, not bytes.

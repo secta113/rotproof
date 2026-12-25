@@ -1,18 +1,12 @@
-//! Rotproof's guide, `.rotproof/AGENTS.md`, which every `rotproof create` rewrites and `rotproof check` compares, as it
-//! does the generated files in `docs/`, and the page beside it that says the rules of the layers in full,
-//! `.rotproof/layers.md`. The guide says the rules Rotproof keeps in the project's stack: the layers (their table is
-//! written from `layers/table.toml`, so the two cannot disagree) and the records, which every session needs, and where
-//! the page is that says how to run Rotproof (`running.rs`). It names the version that wrote it, so an upgrade fails
-//! `rotproof check` until `rotproof init` has run.
-//!
-//! An agent loads the guide into every session, so the guide says each rule of the layers in its first sentence alone,
-//! the sentence in bold, and the page says it in full, read when the agent changes the layers or a check fails on one.
-//! The guide's section is cut from the page's text, never written apart, so the two cannot say different things. The
-//! rules of the units are said in the guide only to a project that declares `[[unit]]`, and on the page to every one.
+//! Rotproof's guide, `.rotproof/AGENTS.md`, and the page beside it with the rules of the layers in full,
+//! `.rotproof/layers.md`. The guide's section is cut from the page's text and the table written from
+//! `layers/table.toml`, so that none of them can say otherwise than the others.
 //!
 //! The texts are in `project/rotproof/`, built into the binary. A rule that says something of its own in the section on
 //! the layers keeps its text beside it, and gives it for a language (`environment::guide`, `suppressions::guide`): this
 //! module puts the section together, and knows no rule but the layers'.
+//!
+//! The rules: "Upgrading Rotproof" and "The pages Rotproof writes" in SPECIFICATION.md.
 
 use crate::declaration::Declared;
 use crate::layers::{
@@ -37,8 +31,7 @@ fn whose(stack: Option<&str>) -> String {
 }
 
 /// The key of `follows` that names the rules of the units on the page on the layers ([`LAYERS`]): its section under
-/// their heading, the units of the parts of `stack` in a project that declares parts. A knowledge document that says
-/// how the units of the project are cut follows it, so that it fails when Rotproof changes what a unit may import.
+/// their heading, that of the parts of `stack` in a project that declares parts.
 pub fn units_key(stack: Option<&str>) -> String {
     let heading = format!("{UNITS_HEADING}{}", whose(stack));
     format!("{LAYERS}::{}", crate::markdown::slug(&heading))
@@ -130,11 +123,7 @@ fn stacks_of(declared: &Declared) -> Option<Vec<Stack<'_>>> {
     Some(stacks)
 }
 
-/// The guide of the project `declared`, which is the text `rotproof create` writes and `rotproof check` compares: the
-/// guide of its stack for a project that declares no part, and for one that declares parts, what is said of the parts
-/// once and then one section of the layers for each stack the parts use, in the order of the parts: parts of one stack
-/// are told what a part is as parts of several are, with one section. The layers of a stack are those of the first part
-/// of it, with the UI that part declares.
+/// The guide of the project `declared`: the text `rotproof create` writes and `rotproof check` compares.
 pub fn guide_of(declared: &Declared) -> String {
     match stacks_of(declared) {
         None => guide(

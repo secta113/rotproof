@@ -1,28 +1,9 @@
-//! What `rotproof init` tells a project that an upgrade crosses a table that changed what the layers are
-//! (`domain::crossing` names the versions and the words): where the code of each retired layer goes, and what the
-//! screens move out of `ui`; for a project that has a `docs/work/`, what that directory is now; and, for a Python
-//! project, what locking it asks; and what `rotproof check` fails that it passed before, each said to the project it
-//! applies to. It reads the tree and the declaration to say which of it applies, and moves nothing.
+//! What `rotproof init` tells a project that an upgrade crosses a version that moved code or that fails what passed
+//! before. The words are constants of `domain::crossing`; which of them apply is read from the tree and the
+//! declaration, and nothing is moved. What needs the readers of the manifests is said apart ([`pinned`]), after the
+//! upgrade, as the document of the units is drafted.
 //!
-//! What it says to a project that pins Rotproof needs the readers of the manifests, which the rest does not, so it is
-//! said apart ([`pinned`]), after the upgrade, as the document of the units is drafted.
-//!
-//! The words of each notice are constants of `domain::crossing`. Which of them applies is read from the tree and the
-//! declaration: a project with code is told what its checks now fail (that the `protocol` layer writes no raw type,
-//! that an import of code no check reads, or of a file inside a layer that no check reads, fails); a Python project,
-//! that `ignore-errors` after another option of a checker's comment fails; a Rust project, that the comments of the
-//! root package's `src/` are read for markers. From 2.0.0-rc.4 a project that has `docs/` is told that `%23` in a link
-//! is part of a file's name, a TypeScript project that a `#name` is resolved through the `imports` of the nearest
-//! `package.json` and judged and that each file a call of `import.meta.glob` matches is an import (and, to one that
-//! declares a part below the root, that a `/` of the call is read from the part's root), and a Rust project
-//! that an `unsafe` that does not say why it is sound fails, that `core::any::Any` is a raw type and that a name
-//! `extern crate self` binds is the crate; a project with knowledge documents, that a day of `verified` to come and a
-//! key of `follows` naming a directory with no code fail; a repository of records only that still has the page on the
-//! layers, that `rotproof check` fails it and the upgrade removes it. From 2.0.0-rc.5 a TypeScript project is told
-//! that `setAttribute("srcdoc", x)` and `execCommand("insertHTML", ...)` write HTML and fail, a Python project that a
-//! port of `protocol.inbound` takes only types of a kind `validated_types` names, and a project with code that a
-//! function that is a copy of another fails. A project that pins Rotproof is told that a pin of another version than
-//! the one that runs fails, and that no binary is released for macOS.
+//! The rule: "Upgrading Rotproof" in SPECIFICATION.md.
 
 use crate::create::ui_in_tree;
 use crate::declaration::declared;
@@ -45,12 +26,9 @@ use domain::paths::join;
 use protocol::inbound::Upgraded;
 use protocol::outbound::{Parsers, Tree};
 
-/// What an upgrade from `upgraded.from` to `running` tells a project that pins Rotproof, in any of the forms
-/// `rotproof check` reads: two more lines of `upgraded.moves`, when the upgrade crosses [`STRICTER`], that a pin of
-/// another version fails and that no binary is released for macOS. A project that
-/// pins nothing is told nothing, and one whose manifest or workflow cannot be read is told, as it may pin there and
-/// `rotproof check` says why it cannot be read. Nothing for a declaration that cannot be read (the other checks say
-/// why). It edits no manifest and no workflow.
+/// Add to `upgraded.moves` what an upgrade from `upgraded.from` to `running` tells a project that pins Rotproof, when
+/// it crosses [`STRICTER`]. A manifest or a workflow that cannot be read counts as one that may pin; a declaration that
+/// cannot be read gets nothing, as the other checks say why.
 pub fn pinned(
     tree: &dyn Tree,
     parsers: &dyn Parsers,
@@ -71,8 +49,7 @@ pub fn pinned(
     Ok(())
 }
 
-/// A project of one stack as an upgrade reads it: the project itself, or, when it declares parts, each part, which an
-/// upgrade treats as a project of its stack that starts at the part's root.
+/// A project of one stack as an upgrade reads it: the project itself, or, when it declares parts, one of them.
 struct Project<'a> {
     /// Where it starts, from the root of the repository: "" for the root itself
     home: String,
@@ -129,8 +106,7 @@ fn add(moves: &mut Vec<String>, said: impl IntoIterator<Item = String>) {
 }
 
 /// What a person is told to move for the tables an upgrade from `from` to `running` crosses, in the order the tables
-/// came. Nothing when it crosses none. A project that declares parts is told what each part is told as a project of
-/// its stack, with the paths under the part's root, and what holds for the whole repository once.
+/// came. Nothing when it crosses none.
 pub(super) fn moves(tree: &dyn Tree, declared: &Fields, from: &str, running: &str) -> Vec<String> {
     let projects = projects(declared);
     let mut moves = Vec::new();
@@ -395,10 +371,9 @@ fn onion_moves(tree: &dyn Tree, project: &Project) -> Vec<String> {
     moves
 }
 
-/// What a project does on the table that splits the UI, by the UI it declares, or the one the refresh is about to add
-/// from the tree: with `ui_design = "atomic"`, make the new layer `presentation` and move what a page holds and decides
-/// out of `ui`; with `ui_design = "none"`, take `ui` out of absent, where it says nothing any more. Nothing for a
-/// repository of records only. A part declares its `ui_design` itself, so none is made up for it.
+/// What a project is told of the table that splits the UI, by the `ui_design` it declares, or the one the refresh is
+/// about to add from the tree. Nothing for a repository of records only. A part declares its own, so none is made up
+/// for it.
 fn presentation_moves(tree: &dyn Tree, project: &Project) -> Vec<String> {
     let Some(stack) = project.stack else {
         return Vec::new();

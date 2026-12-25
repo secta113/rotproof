@@ -1,16 +1,7 @@
-//! How to run Rotproof, `.rotproof/running.md`, which `rotproof create` writes and `rotproof check` compares, as it
-//! does the guide `.rotproof/AGENTS.md`. The guide holds the rules every session needs; this page holds how to upgrade
-//! Rotproof and when to run which command, which an agent needs only then, so the guide names it in one line and the
-//! agent reads it when it upgrades or runs a command. It judges what the commands print and never says which command
-//! comes next: `rotproof check` and `rotproof init` say that, and a second place that did would drift from them.
+//! How to run Rotproof, `.rotproof/running.md`, which `rotproof create` writes and `rotproof check` compares. The text
+//! is in `project/rotproof/`, built into the binary.
 //!
-//! It is written to `.rotproof/` alone, beside the guide, and to no place an agent loads by itself (a directory of
-//! skills): whether an agent reads Rotproof's text is the project's choice, made by the line that points it at the
-//! guide.
-//!
-//! The text is in `project/rotproof/`, built into the binary. It is the same for every project, whatever its stack, and
-//! it carries no version: the project's `files` says which version wrote it, and a project upgrades through
-//! `rotproof init` as for the guide.
+//! The rules: "Upgrading Rotproof" and "The pages Rotproof writes" in SPECIFICATION.md.
 
 /// The text of the page, as it is written to [`PATH`].
 pub const RUNNING: &str = include_str!("../../../project/rotproof/running.md.in");

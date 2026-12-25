@@ -2,6 +2,8 @@
 //! which, and what each does that the check of the I/O of the inner layers fails. No finding comes of it: a file that
 //! cannot be read, or whose imports are misread, only leaves out what it would have said, since no check judges the
 //! code that is moving.
+//!
+//! The rule: "The code that is moving" in SPECIFICATION.md.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;

@@ -1,17 +1,9 @@
 //! `rotproof create`: make what `.config/rotproof.toml` declares and the tree does not have yet. What it makes and
-//! rewrites is listed for a person in the help of `rotproof create` (`cli.rs`).
+//! rewrites is listed for a person in the help of `rotproof create` (`cli.rs`). A project that declares parts is made
+//! part by part (the views of `Declared::views`, which are the project itself when it declares none), and the files the
+//! repository has once are written for all of them.
 //!
-//! A present layer (its path exists) is the project's, and nothing in it is touched. Layers are made only with `--yes`:
-//! a project that ran `rotproof create` straight after `rotproof init`, never listing in absent what it lacks, would
-//! otherwise get every layer of the stack (`ui` and its five levels in a command-line tool), and `rotproof create`
-//! never deletes them again. A run that makes no layer, as after an upgrade, needs no `--yes`.
-//!
-//! A project that declares parts is made part by part, each as a project of its stack that starts at the part's root
-//! (the views of `Declared::views`, which are the project itself when it declares none), and the files the repository
-//! has once are written for all of them. A project of parts of several stacks chooses where Rotproof is installed from
-//! with `--install`, and a run that needs the choice and has none writes nothing.
-//!
-//! It never runs by itself, so a layer removed by mistake fails the check instead of coming back.
+//! The rules: "Usage", "The layers" and "Parts" in SPECIFICATION.md.
 
 use crate::bundle::Bundle;
 use crate::declaration::{Source, source};
@@ -70,10 +62,8 @@ pub fn create(
     )
 }
 
-/// What `rotproof create` does after an upgrade, never making a layer: the fields the declaration lacks, the files
-/// Rotproof generates, and the records skeleton and the project's files where they are missing. A layer that is
-/// missing stays missing, for `rotproof check` to name. The workflow and the `README.md` of a project of several
-/// stacks, which say where Rotproof is installed from, are left to `rotproof create --install` when they are not there.
+/// What `rotproof init` does of `rotproof create` on an upgrade: all of it but making a layer and choosing where
+/// Rotproof is installed from.
 pub fn refresh(tree: &dyn Tree, out: &dyn Writer, name: &str) -> Result<Made, String> {
     make(tree, out, name, Layers::Leave, None)
 }
@@ -81,8 +71,7 @@ pub fn refresh(tree: &dyn Tree, out: &dyn Writer, name: &str) -> Result<Made, St
 /// Make what is missing, in the order a project is built: the declaration completed and the layers it declares, the
 /// records skeleton, the guide and the page on running Rotproof, the project's files written once, and the index
 /// files. Nothing is written before the declaration reads and fits its stack, and before the layers to make are known
-/// to be wanted. A project that declares parts has each part's layers and files made as for a project of its stack
-/// that starts at the part's root.
+/// to be wanted.
 fn make(
     tree: &dyn Tree,
     out: &dyn Writer,
@@ -156,10 +145,9 @@ struct Installed<'a> {
     needed: bool,
 }
 
-/// Where the project installs Rotproof from, and whether a channel is needed that nobody chose: a project that declares
-/// parts of more than one stack, and has no workflow or no `README.md` yet, was not told by `--install`. A project that
-/// declares no part takes no `--install`, and installs from the channel of its stack. `Err` is a choice that does not
-/// fit the project.
+/// Where the project installs Rotproof from, and whether a channel is needed that nobody chose: none is named by
+/// `--install` or follows from the parts, and the workflow or the `README.md` is yet to be written. A project that
+/// declares no part gives `(None, false)`. `Err` is a choice that does not fit the project.
 fn installation(
     tree: &dyn Tree,
     declared: &Declared,
@@ -267,11 +255,9 @@ fn plan_entries(tree: &dyn Tree, declared: &Declared, code: &mut Vec<(String, St
     }
 }
 
-/// The manifest at the root of each declared unit that has none, in a stack whose units have one of their own, as the
-/// layout writes it, added to `code`: never over one that is there, once for a root units share, and named by the root
-/// whatever order declares the units ([`manifest_package`]). A manifest the project's files write (a Python project's
-/// at its root, with the pin of Rotproof) is the project's, written with them. An upgrade, which makes no layer, writes
-/// none either.
+/// The manifest of each declared unit's root that has none, in a stack whose units have one of their own, as the layout
+/// writes it, added to `code` under the name [`manifest_package`] gives. One the project's files write (a Python
+/// project's at its root, with the pin of Rotproof) is left to them. For a run that makes layers only.
 fn plan_unit_manifests(
     tree: &dyn Tree,
     declared: &Declared,
@@ -370,9 +356,8 @@ fn write_records(tree: &dyn Tree, out: &dyn Writer, made: &mut Made) -> Result<(
     Ok(())
 }
 
-/// The guide and the page on the layers beside it, each when it is not what Rotproof writes for the project: for the
-/// stack, or for the stacks of its parts. A repository of records only has no page on the layers, and one that is
-/// there, left from when the project had layers, is taken away, as the list of who reads the shared units is.
+/// The guide and the page on the layers beside it, each written when it is not what Rotproof writes for the project; a
+/// page the project is not to have is removed.
 fn write_guide(
     tree: &dyn Tree,
     out: &dyn Writer,
@@ -406,10 +391,8 @@ fn write_running(tree: &dyn Tree, out: &dyn Writer, made: &mut Made) -> Result<(
     Ok(())
 }
 
-/// The project's files written once, outside `docs/`, each where it is not there yet; and what the stack does not have
-/// Rotproof write yet. The crates a workspace lists are the layers that are there and those this run makes, and the
-/// packages of the entry files. A project that declares parts has the files of each part written for it as for a
-/// project of its stack, and the files that are the repository's once, for all of them.
+/// The project's files written once, outside `docs/`, each where it is not there yet. What is left to the project is
+/// put in `made.not_written`.
 fn write_project(
     tree: &dyn Tree,
     out: &dyn Writer,
@@ -449,9 +432,8 @@ pub fn written_once(declared: &Declared) -> Vec<String> {
     paths
 }
 
-/// The files among [`written_once`] that `rotproof create` changes when they are there, which no other file of them
-/// is: the manifest of a Rust project's or part's workspace, whose `members` it edits (`write_members`). Such a file is
-/// a place Rotproof writes whether or not it is there.
+/// The files among [`written_once`] that `rotproof create` changes when they are there (Rust's `Cargo.toml`, in
+/// `write_members`), which makes each a place Rotproof writes, there or not.
 pub fn edited_when_there(declared: &Declared) -> Vec<String> {
     declared
         .views()
@@ -490,11 +472,9 @@ fn all_written_once(declared: &Declared) -> Vec<String> {
     paths
 }
 
-/// The entry files the root files of a layout hold (Rust's `src/main.rs`) that are not written, in each part: such an
-/// entry is the root package's, and goes only with the manifest beside it. A manifest that is there is the project's,
-/// and so is that root: a workspace with no package (the form of a Tauri app) would get an entry with no package,
-/// which the check fails, and a package of a library a binary it never had. The implicit unit's entry is optional, so
-/// the check asks for none.
+/// The entry files among the root files of a layout (Rust's `src/main.rs`) that are not to be written, in each part:
+/// those beside a manifest that is there already, so that a root that is the project's gets no source file it has no
+/// package for.
 fn entries_kept_out(tree: &dyn Tree, declared: &Declared) -> Vec<String> {
     declared
         .views()
@@ -601,12 +581,8 @@ fn python_tree(tree: &dyn Tree, home: &str) -> PythonTree {
     }
 }
 
-/// In a Rust project, the workspace in the `Cargo.toml` at the root, when the project has one and this run did not
-/// write it, gets the crates of the layers and the entry packages this run made among its members, and loses a glob
-/// that would match a unit's directory, which has no `Cargo.toml` (`domain::members`). It is said, in `made.changed`.
-/// A workspace whose members already match every crate made, as the glob an older Rotproof wrote does in a project
-/// with no unit, is left as it is. In a project that declares parts, each Rust part's workspace is that at its root,
-/// which lists the crates of the part from there.
+/// Add the crates and packages this run made to the `members` of a workspace `Cargo.toml` that was there before it, in
+/// each Rust part (`domain::members`), and say what changed in `made.changed`.
 fn write_members(
     tree: &dyn Tree,
     out: &dyn Writer,
@@ -742,9 +718,8 @@ fn complete(tree: &dyn Tree, raw: &str) -> Result<Option<Completed>, String> {
     Ok(Some((was.restore(&text), added)))
 }
 
-/// The UI whose layers `tree` holds: the first UI `stack` offers with a layer of the table there, or
-/// [`NO_UI`] when none is. The first value of `ui`, so a project keeps the layers it made: one with `ui/` keeps it,
-/// and one without, which had declared it absent or never made it, is checked for no screens.
+/// The UI whose layers `tree` holds, [`NO_UI`] when it holds none: the first value of `ui_design`, so that a project
+/// keeps the layers it made.
 pub fn ui_in_tree(tree: &dyn Tree, stack: &str) -> String {
     let Some(base) = layout(stack, NO_UI) else {
         return NO_UI.to_string();

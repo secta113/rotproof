@@ -1,8 +1,7 @@
-//! The tree on the file system: [`Tree`], [`Writer`] and [`Files`] for a project's root directory. `Tree::files`
-//! gives the paths in the byte order of the whole path, which a check does not sort again, and leaves out what the
-//! project's own `.gitignore` files exclude; `Tree::ignored` and `Tree::ignores` say whether they exclude a path, the
-//! second whether it is there or not. `Tree::outside` says where a link takes a path Rotproof would write out of the
-//! root, and the writer refuses such a path. `Files::name` is the name of the root directory.
+//! The tree on the file system: [`Tree`], [`Writer`] and [`Files`] for a project's root directory. What each method
+//! gives is said on the port (`protocol::outbound`).
+//!
+//! The rules: "Usage", "Links in the tree" and "Links out of the root" in SPECIFICATION.md.
 
 use std::cell::RefCell;
 use std::collections::HashMap;

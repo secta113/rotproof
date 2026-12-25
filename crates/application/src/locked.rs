@@ -1,13 +1,7 @@
-//! The locked-project check of a Python project, read from the tree: each unit's manifest is there, a lock file is
-//! committed at its root or above it, and every virtual environment on disk is the `.venv` beside a lock file that no
-//! `.gitignore` leaves to be committed (`domain::locked` has the rules).
+//! The locked-project check of a Python project, read from the tree and judged by `domain::locked`. It is the one check
+//! that reads what the project's `.gitignore` hides.
 //!
-//! The virtual environments are looked for in the direct children of each directory the walk of `Tree::files` reaches,
-//! the ignored and hidden children too, which is where `.venv` and `venv` are: a child is one when it holds a
-//! `pyvenv.cfg`, and the search never goes into a child the walk leaves out, so a tree of `node_modules` or a `.tox`
-//! is not read, and an environment is found at any depth the walk reaches. This is the one place a check reads what
-//! the project's `.gitignore` hides, and what it finds is on the machine it runs on and not in the commit: CI, which
-//! has no environment, never fails on one, and a machine that has one fails where it can do harm.
+//! The rule: "The lock file and the environment of a Python project" in SPECIFICATION.md.
 
 use std::collections::BTreeSet;
 use std::io;

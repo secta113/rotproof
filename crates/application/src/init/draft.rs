@@ -1,5 +1,7 @@
 //! The knowledge document of the units, `docs/knowledge/units.md`, which `rotproof init` drafts once for a project
 //! that declares units, from the imports the direction check reads between them (`domain::units_doc` writes the text).
+//!
+//! The rule: "The document of the units" in SPECIFICATION.md.
 
 use crate::bundle::Bundle;
 use crate::declaration::declared;
@@ -12,15 +14,10 @@ use domain::units_doc::{self, DOCUMENT, KEY, PART_KEY};
 use protocol::inbound::Upgraded;
 use protocol::outbound::{Parsers, Tree, Writer};
 
-/// Draft the knowledge document of the units into `upgraded`, once: the project declares units, no document of
-/// `docs/knowledge/` follows them (a deprecated one counts, as the person deprecated it on purpose) and none is named
-/// `units.md` in any case, so a person's picture is never written over and a second run changes nothing. The draft is
-/// tagged with the first of the declared areas and pinned at the declaration's units as they are now, and at the rules
-/// of the units on the page on the layers as the upgrade wrote it (of each stack whose parts declare units, in a
-/// project of parts), so that it fails when Rotproof changes what a unit may import; its edges are the imports the
-/// direction check reads between the units. The index of `docs/knowledge/` is written again with it, so that
-/// `rotproof check` passes right after. Nothing for a project that declares no unit, or whose declaration cannot
-/// be read (the other checks say why); with no area to tag it with, nothing is written and `not_drafted` says why.
+/// Draft the knowledge document of the units into `upgraded`, when it is due: write it and the index of
+/// `docs/knowledge/`, or say in `not_drafted` why it cannot be written. Nothing for a project that declares no unit,
+/// that has such a document, or whose declaration cannot be read (the other checks say why). The page on the layers
+/// must be written already, as the draft is pinned at it.
 pub fn draft(
     tree: &dyn Tree,
     parsers: &dyn Parsers,

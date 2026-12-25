@@ -1,12 +1,8 @@
-//! The edits an update makes to Claude Code's settings, `.claude/settings.json`, as a JSON object. The commands
-//! of the hooks Rotproof wrote, which `rotproof create` no longer writes, are in `hook.rs`; which update asks for which
-//! edit, and what a person is told when one cannot be made, is in `upgrade.rs`.
+//! The edits an update makes to Claude Code's settings, `.claude/settings.json`, as a JSON object. An edit says what it
+//! came to and nothing about the update that asked for it: the new text, `None` when the file has it already, or why a
+//! person has to make it. The hooks' commands are in `hook.rs`; which update asks for which edit is in `upgrade.rs`.
 //!
-//! - **An edit only takes out what Rotproof wrote and no longer keeps (the hooks, the rule that denied editing the
-//!   approvals file),** matched exactly, and keeps every other key and value of the project's, and the order of the
-//!   keys.
-//! - **An edit says what it came to and nothing about the update that asked for it.** It gives the settings' new text,
-//!   `None` when they have it already, or why a person has to make the edit.
+//! The rules: "Upgrading Rotproof" and "The hooks Rotproof no longer writes" in SPECIFICATION.md.
 
 use serde_json::{Map, Value};
 
@@ -25,9 +21,8 @@ pub fn deny_rule() -> String {
     format!("Edit(/{APPROVALS})")
 }
 
-/// Take the rule that denied editing the approvals file ([`deny_rule`]) out of Claude Code's settings, `text`: each
-/// copy of it in `permissions.deny`, `deny` when no rule is left, and `permissions` when no key is left. A rule the
-/// project wrote itself (another text) stays, and so does everything else, in its order.
+/// Take the rule that denied editing the approvals file ([`deny_rule`]) out of Claude Code's settings, `text`, matched
+/// exactly, with what is left empty by that.
 pub fn remove_deny_approvals(text: Option<&str>) -> Edited {
     let Some(text) = text else {
         return Ok(None);
@@ -55,18 +50,13 @@ pub fn remove_deny_approvals(text: Option<&str>) -> Edited {
 }
 
 /// Take the stop hook ([`hook::STOP_COMMAND`]) and the hook beside it ([`hook::ON_PATH`]) out of Claude Code's
-/// settings, `text`: each hook that runs one of them exactly, a group left with no hook, `Stop` when no group is left,
-/// and `hooks` when no event is left. A hook the project changed (another command that runs `rotproof stop-hook`) is
-/// not Rotproof's text, and stays: the command fails with exit 1 on every stop, saying it was removed.
+/// settings, `text`, matched exactly, with what is left empty by that.
 pub fn remove_stop_hook(text: Option<&str>) -> Edited {
     remove(text, &["Stop"], &[hook::STOP_COMMAND, hook::ON_PATH])
 }
 
-/// Take the time hook ([`hook::TIME_COMMAND`]) out of Claude Code's settings, `text`: each hook that runs it exactly
-/// on `SessionStart` and `UserPromptSubmit`, a group left with no hook, an event left with no group, and `hooks` when
-/// no event is left. A hook the project changed (another command that runs `rotproof time-hook`, such as a path to
-/// the binary) is not Rotproof's text, and stays: the command fails with exit 1 at the start of every session and on
-/// every prompt, saying it was removed.
+/// Take the time hook ([`hook::TIME_COMMAND`]) out of Claude Code's settings, `text`, matched exactly on the events it
+/// was written for, with what is left empty by that.
 pub fn remove_time_hook(text: Option<&str>) -> Edited {
     remove(text, &hook::TIME_EVENTS, &[hook::TIME_COMMAND])
 }

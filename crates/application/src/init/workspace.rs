@@ -1,5 +1,7 @@
 //! The units of a new declaration, drafted from the workspace of a monorepo: the file that lists the packages and the
 //! files of the project read from the tree, and judged by `domain::workspace` and `domain::units_draft`.
+//!
+//! The rule: "The units `rotproof init` drafts" in SPECIFICATION.md.
 
 use crate::tree::{is_file, read_text};
 use domain::layers::{layout, table};
@@ -9,9 +11,8 @@ use protocol::inbound::FromWorkspace;
 use protocol::outbound::Tree;
 
 /// The units drafted for a declaration of `stack` and `ui`, in the project named `project`, and what to say of them:
-/// `None` when the project has no workspace, or the stack has none that is read. A file that lists the packages and
-/// cannot be read drafts nothing, which is said: the declaration is written all the same. `Err` when the project's
-/// files cannot be listed.
+/// `None` when the project has no workspace, or the stack has none that is read. A file that cannot be read gives no
+/// unit, and `unread` says why. `Err` when the project's files cannot be listed.
 pub(super) fn drafted(
     tree: &dyn Tree,
     stack: &str,

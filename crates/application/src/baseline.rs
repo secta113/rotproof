@@ -1,8 +1,7 @@
 //! The baseline file, `.config/rotproof-baseline.toml`, read from the tree and judged by the rules in `domain`, and
 //! `rotproof baseline`: the violations there are written once, and the entries that match nothing removed.
 //!
-//! It is kept as the approvals file is: the same findings are matched by the same key, and what an approval covers is
-//! left out first.
+//! The rule: "Freezing the violations there are" in SPECIFICATION.md.
 
 use std::io;
 
@@ -150,8 +149,7 @@ fn freezable(found: Vec<Forbidden>) -> Vec<Forbidden> {
 }
 
 /// Remove every entry that matches no forbidden import and no copy from the baseline of `tree` through `out`, and lower
-/// `count` to the entries left. It only takes entries away, so it lets nothing pass that failed before. The file keeps
-/// its line endings and its byte order mark. The entry of a copy stays while a file of the code cannot be read.
+/// `count` to the entries left.
 pub fn prune(tree: &dyn Tree, parsers: &dyn Parsers, out: &dyn Writer) -> Result<Pruned, String> {
     let frozen = read(tree).map_err(|e| e.to_string())?;
     let (Some(text), Some(baseline)) = (&frozen.text, &frozen.baseline) else {

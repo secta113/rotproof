@@ -1,17 +1,7 @@
-//! Who reads each shared unit: `.rotproof/readers.md`, which `rotproof index` and `rotproof create` write from the
-//! imports of the code and `rotproof check` compares with what they would write now.
+//! Who reads each shared unit: `.rotproof/readers.md`, written from what the imports of the code name, as the readers
+//! in `application` give it, and what changed between the list as written and as it would be now.
 //!
-//! A shared unit is a part that any unit may import, and nothing stops it from collecting what no one needs. The file
-//! lists, for each shared unit in the order the project declares them, the names that the other units import of it
-//! and the units that import each, by their names alone (no file is named, so a change of a line moves nothing in
-//! it). A name that exactly one unit reads is listed apart, so that what a shared unit holds for a single reader
-//! stands out, and a new one shows in a diff. No rule fails for it: a library that one unit uses may be shared on
-//! purpose.
-//!
-//! What a name is depends on what the language imports, and is given by the reader (`application`): in Python the
-//! dotted module as resolved (`from m import n` is `m.n`); in TypeScript the path the import lands in, from the root
-//! and without its extension, with `: name` for each name the import takes; in Rust the path a crate writes through its
-//! dependency on a crate of the unit (`core_domain::score::count`), a whole module imported being the module.
+//! The rule: "Who reads the shared units" in SPECIFICATION.md.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -39,8 +29,8 @@ pub struct Read {
     pub by: String,
 }
 
-/// The read of `name`, by a file that sits in `from`, when it lands in a place of a shared unit other than its own. An
-/// import of a unit's code outside its layers is no read of a name: it fails by the rules between units.
+/// The read of `name` by a file that sits in `from`, or `None` when the import lands elsewhere than in a place of a
+/// shared unit other than its own.
 pub fn read_of<'a>(from: &Place, to: impl Into<Landing<'a>>, name: &str) -> Option<Read> {
     match to.into() {
         Landing::Place(to) if to.unit.shared && to.unit.name != from.unit.name => Some(Read {
@@ -123,12 +113,9 @@ fn table(rows: &[(&String, &BTreeSet<String>)]) -> String {
 /// How many changes are said before the rest is counted
 const SAID: usize = 10;
 
-/// What changed in the names of the shared units between `written`, the text of `.rotproof/readers.md` as it is, and
-/// what Rotproof would write now for `units` and `reads`: a line for each name that is read now and was not listed,
-/// one for each name listed that is read by no one, and one for each name whose readers are not the ones listed, with
-/// the shared unit it belongs to, in the order of the unit's name and then the name's. The list is read as the table
-/// rows it holds, so what else was edited in it says nothing here. Empty when `written` lists what is read now, and
-/// the first `SAID` lines and a count otherwise.
+/// The lines that say what changed in the names of the shared units between `written`, the text of
+/// `.rotproof/readers.md` as it is, and what Rotproof would write now for `units` and `reads`, cut to `SAID` of them
+/// and a count of the rest. Empty when `written` lists what is read now.
 pub fn changes(units: &[Unit], reads: &[Read], written: &str) -> Vec<String> {
     let now = listed(units, reads);
     let was = parse(written);

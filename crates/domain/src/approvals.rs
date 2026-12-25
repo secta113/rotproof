@@ -1,17 +1,9 @@
-//! The approvals: imports the layer table forbids that were approved with a reason, kept in one file,
-//! `.config/rotproof-approved.toml`.
+//! The approvals: imports the layer table forbids that were approved with a reason, in
+//! `.config/rotproof-approved.toml`. The file holds the kept copies of a function too ([`crate::kept_copies`]), read
+//! and written here and judged there. The rules take the file's text and the forbidden imports `application` found,
+//! and give back what passes and what fails.
 //!
-//! - **An entry is keyed by the file that imports and what it imports,** never by the line, so moving an import does
-//!   not undo its approval, and importing something else is not covered.
-//! - **An approved import passes, and is printed on every run.** An approval never hides.
-//! - **An entry that matches no forbidden import fails.** The import moved away, was fixed, or became allowed: the
-//!   approval goes with it, through `rotproof approve --prune`, instead of waiting for the next import to cover.
-//!
-//! The file holds, too, the copies of a function that are kept ([`crate::kept_copies`]), which are no import: they are
-//! read and written here, and judged there.
-//!
-//! `rotproof approve` adds an entry, with the reason it is given by `--reason`. The rules here take the file's text
-//! and the forbidden imports `application` found, and give back what passes and what fails.
+//! The rules: "Approving a forbidden import" and "The approvals and the baseline" in SPECIFICATION.md.
 
 use std::collections::BTreeSet;
 
@@ -108,8 +100,7 @@ pub(crate) fn unsigned(name: &str, reason: &str, approved: &Approved) -> Vec<Str
     found
 }
 
-/// What is wrong with the entries, each said once: a field left empty, a time that is not a datetime with a time
-/// zone, and two entries for one import.
+/// What is wrong with `entries`, each said once.
 pub fn problems(entries: &[Kept]) -> Vec<String> {
     let mut found = Vec::new();
     let mut seen = BTreeSet::new();
@@ -166,9 +157,8 @@ pub fn sort<'a>(found: &'a [Forbidden], entries: &'a [Kept]) -> Sorted<'a> {
     sorted
 }
 
-/// What `rotproof check` finds when the project holds more approvals than `approved_max` of the declaration lets it
-/// (`None`: no limit). Every entry counts, an entry that matches nothing too, which fails on its own as well. Only the
-/// project raises the limit, in the declaration, where the diff shows it.
+/// What `rotproof check` finds when the approvals file holds `count` entries that count and `approved_max` of the
+/// declaration is `max` (`None`: no limit).
 pub fn over_limit(count: usize, max: Option<u32>) -> Option<String> {
     let max = max?;
     (count > usize::try_from(max).unwrap_or(usize::MAX)).then(|| {
@@ -318,8 +308,7 @@ pub fn tightened(text: &str, loose: &[(&Apart, &BTreeSet<String>)]) -> Result<St
     Ok(document.to_string())
 }
 
-/// The approvals file `text` without the entries in `gone`. Every other entry is kept, and every comment: the ones
-/// above a removed entry go above the next entry, or to the end of the file when none is left.
+/// The approvals file `text` without the entries in `gone`. The rest of the file stays, comments included.
 pub fn without(text: &str, gone: &[&Kept]) -> Result<String, String> {
     let mut document = text
         .parse::<DocumentMut>()
