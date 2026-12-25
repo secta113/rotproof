@@ -23,7 +23,6 @@ use domain::declaration::Declared;
 use domain::dependencies::rust::normalize;
 use domain::direction::{Landing, Way, judged_landing, landing_of};
 use domain::file_imports::{Crate, CrateName, Site, Target};
-use domain::forbidden::Forbidden;
 use domain::layers::{Layout, Place};
 use domain::members::workspace_dirs;
 use domain::modules::{Dependency, judged_crate};
@@ -48,11 +47,7 @@ pub(super) fn rust<'a>(
     entries: &'a [Place],
 ) -> io::Result<Direction> {
     let mut direction = Direction::default();
-    let units = &declared.units;
     let mut manifests = Manifests::new(parsers);
-    let seen = Seen::new(tree);
-    // Each manifest's dependencies that land in a place, by the name the crate's code uses
-    let mut depends: BTreeMap<String, Vec<(String, &Place)>> = BTreeMap::new();
     let crates = crates(
         tree,
         layout,
@@ -61,6 +56,17 @@ pub(super) fn rust<'a>(
         &mut manifests,
         &mut direction.problems,
     )?;
+    let mut walk = Walk {
+        tree,
+        parsers,
+        declared,
+        layout,
+        places,
+        manifests,
+        seen: Seen::new(tree),
+        depends: BTreeMap::new(),
+        direction,
+    };
     // The layers whose levels are judged with their crate, below
     let mut judged: Vec<&Place> = Vec::new();
     for (path, from) in crates {
@@ -72,146 +78,224 @@ pub(super) fn rust<'a>(
             .find(|p| p.is_layer() && join(&p.path, "Cargo.toml") == path)
             .filter(|layer| !judged.iter().any(|done| done.is_same(layer)));
         judged.extend(layer);
-        let Some(manifest) = manifests.read(tree, &path, &mut direction.problems)? else {
-            if let Some(layer) = layer {
-                direction.forbidden.extend(levels(
-                    tree,
-                    parsers,
-                    layout,
-                    layer,
-                    places,
-                    &depends,
-                    &mut direction.problems,
-                )?);
-            }
-            continue;
+        walk.file(&path, from)?;
+        if let Some(layer) = layer {
+            walk.levels(layer)?;
+        }
+    }
+    walk.finish(&judged)
+}
+
+/// The walk of the crates of a Rust project: what it has found, and what every dependency is judged with.
+struct Walk<'a, 'r> {
+    tree: &'r dyn Tree,
+    parsers: &'r dyn Parsers,
+    declared: &'a Declared,
+    layout: &'r Layout,
+    places: &'r [&'a Place],
+    manifests: Manifests<'r>,
+    seen: Seen<'r>,
+    /// Each manifest's dependencies that land in a place, by the name the crate's code uses
+    depends: BTreeMap<String, Vec<(String, &'a Place)>>,
+    direction: Direction,
+}
+
+/// What the dependencies of one crate come to together, said once all of them are taken.
+#[derive(Default)]
+struct Reached<'a> {
+    /// The crates of other shared units this crate depends on, by the name its code uses, and where each lands
+    shared: Vec<(String, &'a Place)>,
+    /// What the code of a crate of a layer may name, for the files of the layer that name it
+    names: Vec<CrateName>,
+}
+
+impl<'a> Walk<'a, '_> {
+    /// The crate whose manifest is at `path`: each of its dependencies, then what its code reads through them. A
+    /// manifest that cannot be read has its finding, and gives nothing else here.
+    fn file(&mut self, path: &str, from: &'a Place) -> io::Result<()> {
+        let problems = &mut self.direction.problems;
+        let Some(manifest) = self.manifests.read(self.tree, path, problems)? else {
+            return Ok(());
         };
-        // The crates of other shared units this crate depends on, by the name its code uses, and where each lands
-        let mut shared: Vec<(String, &Place)> = Vec::new();
-        // What the code of a crate of a layer may name, for the files of the layer that name it
-        let mut names: Vec<CrateName> = Vec::new();
+        let mut reached = Reached::default();
         for dependency in &manifest.dependencies {
-            let written_at = At {
-                path: &path,
+            let at = At {
+                path,
                 line: dependency.line,
                 from,
                 name: &dependency.name,
             };
-            let landed =
-                manifests.lands(tree, &path, &manifest, dependency, &mut direction.problems)?;
-            // A crate inside a layer that no check reads, judged by the path the manifest writes where it is not there
-            let written = match (&landed, &dependency.origin) {
-                (Some((target, _)), _) => Some(target.clone()),
-                (None, Origin::Path(rel)) => normalized(&join(parent(&path), rel)),
-                _ => None,
-            };
-            if let Some(at) = written
-                && let Some(Landing::Place(layer)) = landing_of(&at, places, units)
-                && let Some(found) = unseen_crate(&seen, &layer.path, &at)?
-            {
-                direction.unseen(written_at, layer, found);
-            }
-            let Some((target, through)) = landed else {
-                continue;
-            };
-            // Before the place it lands in, whatever that is: no part imports another, and `unchecked` and `moving`,
-            // which leave out what a part checks, leave no dependency on a crate of another part out
-            if let Some(other) = declared.elsewhere(&target) {
-                direction.of_another_part(
-                    written_at,
-                    &format!("depends on {} ({target}{through})", dependency.name),
-                    other,
-                );
-                continue;
-            }
-            // What a layer reads of a crate that no check reads, which the direction check lets through
-            let listed = direction.listed(declared, written_at, places, || vec![target.clone()]);
-            let landing = landing_of(&target, places, units);
-            if landing.is_some() || listed.is_some() {
-                names.push(CrateName {
-                    name: normalize(&dependency.name),
-                    to: landing.map(Target::of),
-                    listed,
-                });
-            }
-            let Some(to) = landing else {
-                // A crate outside every unit, which no check reads: it passes only where the declaration lists it. Its
-                // manifest is what it lands in, so the finding names the crate's own directory
-                if listed.is_none() {
-                    direction.unread(written_at, join(&target, "Cargo.toml"));
-                }
-                continue;
-            };
-            let name = &dependency.name;
-            // What the levels of a crate are judged by is a crate of a place, not the code of a unit beside its layers
-            if let Landing::Place(to) = to {
-                depends
-                    .entry(path.clone())
-                    .or_default()
-                    .push((name.clone(), to));
-            }
-            direction.forbidden.extend(judged_landing(
-                &path,
-                dependency.line,
-                name,
-                &format!("depends on {name} ({target}{through})"),
-                from,
-                to,
-                &Way::Crate,
-            ));
-            direction.linked(written_at, to);
-            if let Landing::Place(to) = to
-                && read_of(from, to, name).is_some()
-            {
-                shared.push((name.replace('-', "_"), to));
-            }
+            self.import(at, &manifest, dependency, &mut reached)?;
         }
-        if !shared.is_empty() {
-            direction.reads.extend(read_of_crate(
-                tree,
-                &path,
+        if !reached.shared.is_empty() {
+            self.direction.reads.extend(read_of_crate(
+                self.tree,
+                path,
                 from,
-                &shared,
-                &mut direction.problems,
+                &reached.shared,
+                &mut self.direction.problems,
             )?);
         }
         // The package of an entry file is no layer, whose files no share counts
-        if !names.is_empty() && !Site::of(from, places).entry {
-            direction.crates.push(Crate {
-                dir: parent(&path).to_string(),
-                names,
+        if !reached.names.is_empty() && !Site::of(from, self.places).entry {
+            self.direction.crates.push(Crate {
+                dir: parent(path).to_string(),
+                names: reached.names,
             });
         }
-        if let Some(layer) = layer {
-            direction.forbidden.extend(levels(
-                tree,
-                parsers,
-                layout,
-                layer,
-                places,
-                &depends,
-                &mut direction.problems,
-            )?);
+        Ok(())
+    }
+
+    /// One dependency, through the steps [`At`] lists. What is said of the crate as a whole goes into `reached`.
+    fn import(
+        &mut self,
+        at: At,
+        manifest: &Manifest,
+        dependency: &ManifestDependency,
+        reached: &mut Reached<'a>,
+    ) -> io::Result<()> {
+        let (declared, places) = (self.declared, self.places);
+        let Some((target, through)) = self.resolve(at, manifest, dependency)? else {
+            return Ok(());
+        };
+        let what = format!("depends on {} ({target}{through})", at.name);
+        // Before the place it lands in, whatever that is: no part imports another, and `unchecked` and `moving`,
+        // which leave out what a part checks, leave no dependency on a crate of another part out
+        if let Some(other) = declared.elsewhere(&target) {
+            self.direction.of_another_part(at, &what, other);
+            return Ok(());
         }
+        // What a layer reads of a crate that no check reads, which the direction check lets through
+        let listed = self
+            .direction
+            .listed(declared, at, places, || vec![target.clone()]);
+        let landing = landing_of(&target, places, &declared.units);
+        if landing.is_some() || listed.is_some() {
+            reached.names.push(CrateName {
+                name: normalize(at.name),
+                to: landing.map(Target::of),
+                listed,
+            });
+        }
+        let Some(to) = landing else {
+            // A crate outside every unit, which no check reads: it passes only where the declaration lists it. Its
+            // manifest is what it lands in, so the finding names the crate's own directory
+            if listed.is_none() {
+                self.direction.unread(at, join(&target, "Cargo.toml"));
+            }
+            return Ok(());
+        };
+        // What the levels of a crate are judged by is a crate of a place, not the code of a unit beside its layers
+        if let Landing::Place(to) = to {
+            self.depends
+                .entry(at.path.to_string())
+                .or_default()
+                .push((at.name.to_string(), to));
+        }
+        self.direction.forbidden.extend(judged_landing(
+            at.path,
+            at.line,
+            at.name,
+            &what,
+            at.from,
+            to,
+            &Way::Crate,
+        ));
+        self.direction.linked(at, to);
+        if let Landing::Place(to) = to
+            && read_of(at.from, to, at.name).is_some()
+        {
+            reached.shared.push((at.name.replace('-', "_"), to));
+        }
+        Ok(())
     }
-    // A layer whose crate has no manifest in the tree is still read for its levels
-    for layer in places
-        .iter()
-        .copied()
-        .filter(|p| p.is_layer() && !judged.iter().any(|done| done.is_same(p)))
-    {
-        direction.forbidden.extend(levels(
-            tree,
-            parsers,
-            layout,
-            layer,
+
+    /// Where the dependency comes from, from the root, and what the message says of the way there
+    /// ([`Manifests::lands`]). Whether a check reads a crate it names inside a layer is asked here too, by the path
+    /// the manifest writes: a crate that is not there lands nowhere, and no later step would ask.
+    fn resolve(
+        &mut self,
+        at: At,
+        manifest: &Manifest,
+        dependency: &ManifestDependency,
+    ) -> io::Result<Option<(String, &'static str)>> {
+        let landed = self.manifests.lands(
+            self.tree,
+            at.path,
+            manifest,
+            dependency,
+            &mut self.direction.problems,
+        )?;
+        // A crate inside a layer that no check reads, judged by the path the manifest writes where it is not there
+        let written = match (&landed, &dependency.origin) {
+            (Some((target, _)), _) => Some(target.clone()),
+            (None, Origin::Path(rel)) => normalized(&join(parent(at.path), rel)),
+            _ => None,
+        };
+        if let Some(dir) = written
+            && let Some(Landing::Place(layer)) = landing_of(&dir, self.places, &self.declared.units)
+            && let Some(found) = unseen_crate(&self.seen, &layer.path, &dir)?
+        {
+            self.direction.unseen(at, layer, found);
+        }
+        Ok(landed)
+    }
+
+    /// The levels inside the crate of `layer`, when it has them, which its manifest cannot tell apart: its code is
+    /// read, and judged with what the crate depends on in other layers (`depends`). A `protocol` crate that depends on
+    /// the `domain` of its own unit has that crate read too, whole, so that its `inbound` module can import the
+    /// vocabularies of it by name ([`domain_crate`]).
+    fn levels(&mut self, layer: &Place) -> io::Result<()> {
+        let places = self.places;
+        let levels: Vec<&Place> = places
+            .iter()
+            .copied()
+            .filter(|p| p.is_level_of(layer))
+            .collect();
+        if levels.is_empty() {
+            return Ok(());
+        }
+        let mut files = Vec::new();
+        for path in code_files(self.tree, &join(&layer.path, "src"), is_rust)? {
+            let problems = &mut self.direction.problems;
+            if let Some(source) = read_code(self.tree, &path, "paths", problems)? {
+                files.push((path, source));
+            }
+        }
+        let mut dependencies = dependencies_of(layer, places, &self.depends);
+        for dependency in &mut dependencies {
+            if levels.iter().any(|level| applies(level, dependency.layer)) {
+                dependency.vocabularies =
+                    domain_crate(self.tree, self.parsers, self.layout, dependency.layer)?;
+            }
+        }
+        let inside = judged_crate(&files, layer, &levels, &dependencies);
+        self.direction.problems.extend(inside.problems);
+        self.direction.forbidden.extend(inside.forbidden);
+        Ok(())
+    }
+
+    /// What the walk says once every crate is read: the levels of the layers not in `judged`, then the modules that no
+    /// check reads.
+    fn finish(mut self, judged: &[&Place]) -> io::Result<Direction> {
+        let places = self.places;
+        // A layer whose crate has no manifest in the tree is still read for its levels
+        for layer in places
+            .iter()
+            .copied()
+            .filter(|p| p.is_layer() && !judged.iter().any(|done| done.is_same(p)))
+        {
+            self.levels(layer)?;
+        }
+        unseen_modules(
+            self.tree,
+            self.layout,
+            &self.seen,
             places,
-            &depends,
-            &mut direction.problems,
-        )?);
+            &mut self.direction,
+        )?;
+        Ok(self.direction)
     }
-    unseen_modules(tree, layout, &seen, places, &mut direction)?;
-    Ok(direction)
 }
 
 /// The crate at `dir`, from the root, that a manifest of a layer depends on by a path inside the directory `layer`,
@@ -387,44 +471,6 @@ fn no_package(entry: &Place) -> String {
          cannot be judged: give it a package, or take the entry file out",
         entry.path
     )
-}
-
-/// The levels inside the crate of `layer`, when it has them, which its manifest cannot tell apart: its code is read,
-/// and judged with what the crate depends on in other layers (`depends`, by the path of each manifest). A `protocol`
-/// crate that depends on the `domain` of its own unit has that crate read too, whole, so that its `inbound` module can
-/// import the vocabularies of it by name ([`domain_crate`]). Every file that could not be read goes into `found`.
-fn levels(
-    tree: &dyn Tree,
-    parsers: &dyn Parsers,
-    layout: &Layout,
-    layer: &Place,
-    places: &[&Place],
-    depends: &BTreeMap<String, Vec<(String, &Place)>>,
-    found: &mut Vec<String>,
-) -> io::Result<Vec<Forbidden>> {
-    let levels: Vec<&Place> = places
-        .iter()
-        .copied()
-        .filter(|p| p.is_level_of(layer))
-        .collect();
-    if levels.is_empty() {
-        return Ok(Vec::new());
-    }
-    let mut files = Vec::new();
-    for path in code_files(tree, &join(&layer.path, "src"), is_rust)? {
-        if let Some(source) = read_code(tree, &path, "paths", found)? {
-            files.push((path, source));
-        }
-    }
-    let mut dependencies = dependencies_of(layer, places, depends);
-    for dependency in &mut dependencies {
-        if levels.iter().any(|level| applies(level, dependency.layer)) {
-            dependency.vocabularies = domain_crate(tree, parsers, layout, dependency.layer)?;
-        }
-    }
-    let inside = judged_crate(&files, layer, &levels, &dependencies);
-    found.extend(inside.problems);
-    Ok(inside.forbidden)
 }
 
 /// What the crate of `layer` depends on in other layers, by the name its code uses, from what the manifest of the crate
