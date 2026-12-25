@@ -26,7 +26,7 @@ use crate::paths::within;
 use crate::readers::FILE as READERS;
 use crate::running::PATH as RUNNING;
 use crate::settings::SETTINGS;
-use crate::units_doc::FILE as UNITS_DOC;
+use crate::units_doc;
 
 /// The heading `rotproof check` names a link under that takes a place Rotproof writes out of the root.
 pub const HEADING: &str = "no file Rotproof writes lies behind a link out of the root (Rotproof writes nothing outside \
@@ -82,7 +82,7 @@ pub fn places() -> Vec<(String, &'static [By])> {
         (in_docs("index.md"), &[By::Init, By::Create, By::Index]),
         (in_knowledge("index.md"), &[By::Init, By::Create, By::Index]),
         (in_knowledge("rules.md"), &[By::Init, By::Create, By::Index]),
-        (UNITS_DOC.to_string(), &[By::Init]),
+        (units_doc::file(), &[By::Init]),
         (in_docs(KNOWLEDGE), &[By::Init, By::Create, By::New]),
     ]
 }

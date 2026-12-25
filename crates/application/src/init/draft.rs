@@ -8,7 +8,7 @@ use crate::follows::hash_now;
 use crate::tree::per_view;
 use domain::declaration::DECLARATION;
 use domain::guide::units_key;
-use domain::units_doc::{self, DOCUMENT, FILE, KEY, PART_KEY};
+use domain::units_doc::{self, DOCUMENT, KEY, PART_KEY};
 use protocol::inbound::Upgraded;
 use protocol::outbound::{Parsers, Tree, Writer};
 
@@ -38,7 +38,8 @@ pub fn draft(
         .filter(|unit| unit.declared)
         .cloned()
         .collect();
-    if units.is_empty() || !declared.has_layers() || tree.found(FILE).is_some() {
+    let file = units_doc::file();
+    if units.is_empty() || !declared.has_layers() || tree.found(&file).is_some() {
         return Ok(());
     }
     // The units of a project that declares parts are `[[part.unit]]` tables, which the table of a part holds
@@ -60,7 +61,7 @@ pub fn draft(
     }
     let Some(area) = areas.first() else {
         upgraded.not_drafted = Some(format!(
-            "{FILE} is not drafted: {DECLARATION} declares no areas, and a knowledge document is tagged with one: add \
+            "{file} is not drafted: {DECLARATION} declares no areas, and a knowledge document is tagged with one: add \
              an area to areas, then run `rotproof init` again"
         ));
         return Ok(());
@@ -100,8 +101,8 @@ pub fn draft(
     {
         links.extend(found.links);
     }
-    out.write(FILE, &units_doc::draft(&units, &links, area, &pins))
-        .map_err(|e| format!("{FILE}: {e}"))?;
+    out.write(&file, &units_doc::draft(&units, &links, area, &pins))
+        .map_err(|e| format!("{file}: {e}"))?;
     // The document is in the index now. The upgrade may have written the index already, and a file written twice is
     // said once
     for path in crate::index::index(tree, out)?.written {
@@ -109,7 +110,7 @@ pub fn draft(
             upgraded.made.written.push(path);
         }
     }
-    upgraded.drafted = Some(FILE.to_string());
+    upgraded.drafted = Some(file);
     Ok(())
 }
 
@@ -167,11 +168,12 @@ mod tests {
 
     #[test]
     fn the_units_are_drafted_once_with_the_imports_between_them_and_a_second_run_writes_nothing() {
+        let file = units_doc::file();
         let tree = units_project("[\"design\", \"ops\"]");
         let upgraded = upgrade_and_draft(&tree);
-        assert_eq!(upgraded.drafted.as_deref(), Some(FILE));
+        assert_eq!(upgraded.drafted.as_deref(), Some(file.as_str()));
         assert_eq!(upgraded.not_drafted, None);
-        let text = tree.text(FILE).unwrap();
+        let text = tree.text(&file).unwrap();
         // Tagged with the first area, pinned at the units as the declaration has them now, the edges the imports found
         assert!(text.contains("\ntags: [\"design\"]\n"), "{text}");
         // and at the rules of the units on the page on the layers the upgrade wrote
@@ -209,21 +211,21 @@ mod tests {
         );
 
         // A second run writes nothing, and a document a person rewrote is left as it is
-        let before = tree.text(FILE).unwrap();
+        let before = tree.text(&file).unwrap();
         let again = upgrade_and_draft(&tree);
         assert_eq!((again.drafted, again.not_drafted), (None, None));
         assert!(again.made.written.is_empty(), "{:?}", again.made.written);
-        assert_eq!(tree.text(FILE).unwrap(), before);
+        assert_eq!(tree.text(&file).unwrap(), before);
         let mine = text.replace("_Not written yet", "Written, and not");
-        tree.write(FILE, &mine).unwrap();
+        tree.write(&file, &mine).unwrap();
         let again = upgrade_and_draft(&tree);
         assert_eq!(again.drafted, None);
-        assert_eq!(tree.text(FILE).unwrap(), mine);
+        assert_eq!(tree.text(&file).unwrap(), mine);
 
         // Taken away, it is drafted again; the index, which the upgrade writes too, is said to be written once
-        tree.remove(FILE).unwrap();
+        tree.remove(&file).unwrap();
         let again = upgrade_and_draft(&tree);
-        assert_eq!(again.drafted.as_deref(), Some(FILE));
+        assert_eq!(again.drafted.as_deref(), Some(file.as_str()));
         assert_eq!(
             again
                 .made
@@ -257,6 +259,7 @@ mod tests {
 
     #[test]
     fn a_document_that_follows_the_units_is_not_written_beside() {
+        let file = units_doc::file();
         for status in ["stable", "deprecated"] {
             let tree = units_project("[\"design\"]");
             let closed = if status == "deprecated" {
@@ -278,7 +281,7 @@ mod tests {
                 (None, None),
                 "{status}"
             );
-            assert_eq!(tree.text(FILE), None, "{status}");
+            assert_eq!(tree.text(&file), None, "{status}");
         }
         // A document that follows something else does not stand in for it
         let tree = units_project("[\"design\"]");
@@ -288,11 +291,15 @@ mod tests {
              follows:\n  core/domain/score.py: \"0a1b2c3d\"\n---\n\n# Why\n\nIt is.\n",
         )
         .unwrap();
-        assert_eq!(upgrade_and_draft(&tree).drafted.as_deref(), Some(FILE));
+        assert_eq!(
+            upgrade_and_draft(&tree).drafted.as_deref(),
+            Some(file.as_str())
+        );
     }
 
     #[test]
     fn a_document_of_that_name_is_never_written_over_in_any_case() {
+        let file = units_doc::file();
         for name in ["units.md", "Units.md"] {
             let tree = units_project("[\"design\"]");
             let path = format!("docs/knowledge/{name}");
@@ -303,17 +310,18 @@ mod tests {
             assert_eq!(tree.text(&path).as_deref(), Some("not a document\n"));
             if name != "units.md" {
                 // A file of the same name in another case would not check out on every system
-                assert_eq!(tree.text(FILE), None, "{name}");
+                assert_eq!(tree.text(&file), None, "{name}");
             }
         }
     }
 
     #[test]
     fn with_no_area_nothing_is_written_and_the_reason_is_said() {
+        let file = units_doc::file();
         let tree = units_project("[]");
         let upgraded = upgrade_and_draft(&tree);
         assert_eq!(upgraded.drafted, None);
-        assert_eq!(tree.text(FILE), None);
+        assert_eq!(tree.text(&file), None);
         let why = upgraded.not_drafted.unwrap();
         assert!(
             why.contains("declares no areas") && why.contains("add an area"),
@@ -328,12 +336,13 @@ mod tests {
         )
         .unwrap();
         let upgraded = upgrade_and_draft(&tree);
-        assert_eq!(upgraded.drafted.as_deref(), Some(FILE));
+        assert_eq!(upgraded.drafted.as_deref(), Some(file.as_str()));
         assert_eq!(upgraded.not_drafted, None);
     }
 
     #[test]
     fn units_written_inline_are_the_units_the_key_follows_and_are_drafted() {
+        let file = units_doc::file();
         let tree = units_project("[\"design\"]");
         tree.write(
             DECLARATION,
@@ -345,11 +354,11 @@ mod tests {
         )
         .unwrap();
         let upgraded = upgrade_and_draft(&tree);
-        assert_eq!(upgraded.drafted.as_deref(), Some(FILE));
+        assert_eq!(upgraded.drafted.as_deref(), Some(file.as_str()));
         assert_eq!(upgraded.not_drafted, None);
         let hash = hash_now(&tree, &Readers, KEY).unwrap().unwrap();
         assert!(
-            tree.text(FILE)
+            tree.text(&file)
                 .unwrap()
                 .contains(&format!("  {KEY}: \"{hash}\"\n"))
         );
@@ -357,6 +366,7 @@ mod tests {
 
     #[test]
     fn a_project_that_declares_no_unit_has_no_draft_and_no_word_about_it() {
+        let file = units_doc::file();
         let tree = Fake::new(&UNIT_CODE);
         tree.write(
             DECLARATION,
@@ -368,7 +378,7 @@ mod tests {
         .unwrap();
         let upgraded = upgrade_and_draft(&tree);
         assert_eq!((upgraded.drafted, upgraded.not_drafted), (None, None));
-        assert_eq!(tree.text(FILE), None);
+        assert_eq!(tree.text(&file), None);
         // Nor one whose declaration cannot be read: the checks say why
         tree.write(DECLARATION, "stack = ").unwrap();
         let mut upgraded = Upgraded::default();

@@ -12,6 +12,7 @@
 
 use std::collections::BTreeSet;
 
+use crate::bundle::{KNOWLEDGE, in_knowledge};
 use crate::declaration::DECLARATION;
 use crate::direction::Landing;
 use crate::follows::yaml_key;
@@ -19,14 +20,13 @@ use crate::frontmatter::yaml_quoted;
 use crate::layers::Place;
 use crate::units::Unit;
 
-/// Where the draft is written, from the root
-pub const FILE: &str = "docs/knowledge/units.md";
-
-/// The document as `rotproof check` and `rotproof follows` name it
-pub const NAME: &str = "knowledge/units.md";
-
-/// The name of its file in `docs/knowledge/`
+/// The name of the draft's file in `docs/knowledge/`
 pub const DOCUMENT: &str = "units.md";
+
+/// Where the draft is written, from the root
+pub fn file() -> String {
+    in_knowledge(DOCUMENT)
+}
 
 /// What the document follows: every `[[unit]]` table of the declaration, and not its other fields
 pub const KEY: &str = ".config/rotproof.toml::unit";
@@ -98,8 +98,8 @@ pub fn draft(units: &[Unit], links: &[Link], area: &str, pins: &[(String, String
     // The page on the layers says the rules of the units to every project that has layers, so there is one at least
     let said = format!(
         "and the rules of the units Rotproof keeps ({}), so `rotproof check` fails when a unit or a rule of the units \
-         changes, until the document is read against them again and pinned with `rotproof follows {NAME}` and the key \
-         the check names.",
+         changes, until the document is read against them again and pinned with `rotproof follows \
+         {KNOWLEDGE}/{DOCUMENT}` and the key the check names.",
         rules.join(", ")
     );
     let ids: Vec<String> = units
@@ -211,8 +211,7 @@ mod tests {
     fn the_key_is_the_unit_tables_of_the_declaration() {
         assert_eq!(KEY, format!("{DECLARATION}::unit"));
         assert!(followed(KEY).is_ok());
-        assert_eq!(FILE, format!("docs/{NAME}"));
-        assert_eq!(NAME, format!("knowledge/{DOCUMENT}"));
+        assert_eq!(file(), "docs/knowledge/units.md");
     }
 
     /// The units of the declaration at `hash`, then the rules of the units, as `rotproof init` pins them
