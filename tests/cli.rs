@@ -2127,9 +2127,35 @@ fn a_declaration_that_names_ui_is_renamed_by_init_and_check_says_so_until_then()
         stdout(&check)
     );
     // A UI named on the command line is set against the value the field holds, under either name
-    let out = create(&["--root", &arg, "init", "--ui", "atomic"]);
-    assert_eq!(out.status.code(), Some(2), "{}", stdout(&out));
+    let refused = |out: &Output, held: &str| {
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{said}");
+        let why = format!("declares ui_design = \"{held}\", and rotproof init never changes it");
+        assert!(said.contains(&why), "{said}");
+    };
+    refused(&create(&["--root", &arg, "init", "--ui", "atomic"]), "none");
     assert_eq!(fs::read_to_string(&path).unwrap(), older);
+    // The value the field holds is taken
+    let same = declared(older);
+    let same_arg = root_arg(same.path());
+    let out = create(&["--root", &same_arg, "init", "--ui", "none"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        stdout(&out).contains("renamed in .config/rotproof.toml: ui to ui_design"),
+        "{}{}",
+        stdout(&out),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    // "none" is a value too: it is refused where the field holds another
+    let screens = declared(&older.replace("\"none\"", "\"atomic\""));
+    refused(
+        &create(&["--root", &root_arg(screens.path()), "init", "--ui", "none"]),
+        "atomic",
+    );
     // The upgrade renames it, and keeps the value, the comments and the line endings
     let out = create(&["--root", &arg, "init"]);
     assert!(
@@ -2153,6 +2179,18 @@ fn a_declaration_that_names_ui_is_renamed_by_init_and_check_says_so_until_then()
     // Once renamed, nothing is renamed again
     let out = create(&["--root", &arg, "init"]);
     assert!(!stdout(&out).contains("renamed in"), "{}", stdout(&out));
+    let renamed = fs::read_to_string(&path).unwrap();
+    let out = create(&["--root", &arg, "init", "--ui-design", "none"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    refused(
+        &create(&["--root", &arg, "init", "--ui-design", "atomic"]),
+        "none",
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), renamed);
 }
 
 #[test]
@@ -6988,6 +7026,7 @@ fn an_agent_with_only_the_binary_finds_its_way_to_a_checked_project() {
         "--ui-design <ui>",
         "list in absent",
         "rotproof create   ",
+        "list the layers it would make, writing nothing",
         "rotproof create --yes",
         "answer what create asks",
         "rotproof check",
@@ -6995,11 +7034,24 @@ fn an_agent_with_only_the_binary_finds_its_way_to_a_checked_project() {
     let start = &help[help
         .find("Start a project:")
         .expect("the help says how to start")..];
+    // The section alone: the paragraphs after it name some of the commands too
+    let start = start.split("\n\n").next().unwrap();
     let at: Vec<usize> = steps
         .iter()
-        .map(|s| start.find(s).unwrap_or(usize::MAX))
+        .map(|s| {
+            start
+                .find(s)
+                .unwrap_or_else(|| panic!("the step {s:?} is not in:\n{start}"))
+        })
         .collect();
-    assert!(at.windows(2).all(|w| w[0] < w[1]), "{help}");
+    assert!(at.windows(2).all(|w| w[0] < w[1]), "{start}");
+    assert!(
+        start
+            .lines()
+            .last()
+            .is_some_and(|line| line.contains("rotproof check")),
+        "{start}"
+    );
     assert!(
         help.contains(".rotproof/AGENTS.md") && help.contains("Exit codes"),
         "{help}"
@@ -7065,11 +7117,6 @@ fn an_agent_with_only_the_binary_finds_its_way_to_a_checked_project() {
         "{}",
         stderr(&out)
     );
-    fs::write(
-        root.path().join("docs/log.md"),
-        "# Log\n\n## 2026-10-04\n\n* Started\n",
-    )
-    .unwrap();
     // The check fails on it too, so that it cannot be skipped
     let out = run(&["--root", &arg, "check"]);
     assert_eq!(out.status.code(), Some(1), "{}", stdout(&out));
@@ -8925,12 +8972,18 @@ fn a_baseline_freezes_what_fails_once_a_new_violation_fails_and_a_line_says_how_
     );
 
     // What it froze passes, and the one line says how many remain, without naming any
+    let baseline_lines = |text: &str| {
+        text.lines()
+            .filter(|line| line.starts_with("baseline:"))
+            .count()
+    };
     let (code, text) = checked(r);
     assert_eq!(code, Some(0), "{text}");
     assert!(
         text.contains("baseline: 3 entries remain in .config/rotproof-baseline.toml\n"),
         "{text}"
     );
+    assert_eq!(baseline_lines(&text), 1, "{text}");
     assert!(!text.contains("infrastructure.db"), "{text}");
 
     // A new violation fails: another import in the file, and the same import in another file
@@ -8941,6 +8994,9 @@ fn a_baseline_freezes_what_fails_once_a_new_violation_fails_and_a_line_says_how_
         text.contains("uses `tempfile`") && !text.contains("uses `shutil`"),
         "{text}"
     );
+    // A failing run says it too
+    assert!(text.contains("baseline: 3 entries remain"), "{text}");
+    assert_eq!(baseline_lines(&text), 1, "{text}");
     put(r, "domain/model.py", THREE);
     put(r, "domain/other.py", "import infrastructure.db\n");
     let (code, text) = checked(r);
@@ -9022,12 +9078,17 @@ fn a_baseline_freezes_what_fails_once_a_new_violation_fails_and_a_line_says_how_
 
     // A count above the entries leaves room, which pruning takes away though it removes no entry
     fs::write(&path, left.replace("count = 2\n", "count = 5\n")).unwrap();
+    // The line counts the entries, whatever count says
+    let (code, text) = checked(r);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("baseline: 2 entries remain"), "{text}");
     let out = baseline_in(r, &["--prune"]);
     assert!(
         stdout(&out).contains("is 2 now, from 5"),
         "{}",
         stdout(&out)
     );
+    assert_eq!(fs::read_to_string(&path).unwrap(), left);
 
     // The file is spent once everything in it is fixed
     put(r, "domain/model.py", "x = 1\n");
@@ -10354,6 +10415,15 @@ fn a_declaration_of_units_that_cannot_be_read_says_every_reason() {
                 "units \"core\" and \"Bad Name\" both have path \"packages/billing/src/billing\"",
             ],
         ),
+        // One reason from reading the units, and one from holding their absent against the layout
+        (
+            two_units("false").replace("name = \"billing\"", "name = \"Bad Name\"")
+                + "absent = [\"domainx\"]\n",
+            vec![
+                "unit name \"Bad Name\" is not a name",
+                "unit \"Bad Name\" names \"domainx\" in absent, which the python layout does not have",
+            ],
+        ),
         (
             two_units("true").replace(
                 "shared = true\n",
@@ -10391,7 +10461,7 @@ fn a_declaration_of_units_that_cannot_be_read_says_every_reason() {
         // No manifest or lock file: `create` makes no directory of a declaration that cannot be read
         let root = unlocked(&declaration);
         let arg = root_arg(root.path());
-        for command in [&["create"][..], &["check"]] {
+        for command in [&["create"][..], &["create", "--yes"], &["check"]] {
             let mut args = vec!["--root", &arg];
             args.extend(command);
             let out = run(&args);
@@ -10403,7 +10473,12 @@ fn a_declaration_of_units_that_cannot_be_read_says_every_reason() {
             }
             assert!(!out.status.success(), "{command:?}: {declaration}");
         }
-        assert!(!root.path().join("packages").exists(), "{declaration}");
+        let mut there: Vec<String> = fs::read_dir(root.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        there.sort();
+        assert_eq!(there, [".config", POINTER_FILE], "{declaration}");
     }
     // A repository of records only has no units
     let root = declared(&format!(
@@ -14575,20 +14650,52 @@ fn a_declaration_of_parts_that_cannot_be_read_says_every_reason_before_the_tree_
 
 #[test]
 fn the_sizes_of_a_project_with_parts_are_a_table_for_each_part_and_the_approvals_are_one_file() {
-    let repository = server_and_front_end();
-    let r = repository.path();
-    let out = run(&["--root", &root_arg(r), "sizes"]);
+    // Code whose lines are counted here, so that each table has numbers of its own
+    let (_parent, measured) = parted(
+        "[[part]]\nroot = \".\"\nstack = \"python\"\nui_design = \"none\"\n\n\
+         [[part]]\nroot = \"ui\"\nstack = \"typescript\"\nui_design = \"none\"\n",
+    );
+    plant(
+        &measured,
+        &[
+            ("domain/a.py", "def f():\n    return 1\n"),
+            (
+                "ui/src/domain/a.ts",
+                "export function g() {\n  return 1;\n}\n",
+            ),
+            ("ui/src/domain/b.ts", "export const b = 1;\n"),
+        ],
+    );
+    let out = run(&["--root", &root_arg(&measured), "sizes"]);
     assert_eq!(out.status.code(), Some(0));
     let said = stdout(&out);
-    let at = |text: &str| said.find(text).unwrap_or_else(|| panic!("{text}: {said}"));
-    assert!(at("part .:") < at("part ui:"), "{said}");
     assert_eq!(
-        said.lines()
-            .filter(|line| line.starts_with("part "))
-            .count(),
-        2,
-        "{said}"
+        said.lines().collect::<Vec<_>>(),
+        [
+            "lines of code (not counted: blank lines, comments, tests); share: of the total row",
+            "",
+            "part .:",
+            "        files  lines  share",
+            "domain      1      2   100%",
+            "total       1      2",
+            "",
+            "longest files:",
+            "  domain",
+            "    2  domain/a.py",
+            "",
+            "part ui:",
+            "        files  lines  share",
+            "domain      2      4   100%",
+            "total       2      4",
+            "",
+            "longest files:",
+            "  domain",
+            "    3  ui/src/domain/a.ts",
+            "    1  ui/src/domain/b.ts",
+        ]
     );
+    let repository = server_and_front_end();
+    let r = repository.path();
     // An approval is by a file of the repository and what it imports, whichever part holds the file
     plant(
         r,
@@ -15287,57 +15394,67 @@ fn a_rust_crate_that_depends_on_a_crate_of_another_part_fails_and_the_sizes_stil
 
 #[test]
 fn a_part_whose_root_is_a_file_is_named_with_the_reason_and_the_code_of_no_part_is_read() {
-    for (stack, ui) in [("typescript", "none"), ("python", "none"), ("rust", "none")] {
+    // Beside two parts whose root is a file, a third whose root is a directory, with a marker that shows if it is read
+    for (stack, file, comment) in [
+        ("typescript", "app/src/domain/a.ts", "// TODO: later\n"),
+        ("python", "app/domain/a.py", "# TODO: later\n"),
+        ("rust", "app/crates/domain/src/lib.rs", "// TODO: later\n"),
+    ] {
         let repository = tempfile::tempdir().unwrap();
         let r = repository.path();
+        let marked = format!("  part app: {file}:1\n");
         plant(
             r,
             &[
                 (
                     ".config/rotproof.toml",
                     &parts_declaration(&format!(
-                        "[[part]]\nroot = \"web\"\nstack = \"{stack}\"\nui_design = \"{ui}\"\n\n\
-                         [[part]]\nroot = \"tools/inner\"\nstack = \"{stack}\"\nui_design = \"{ui}\"\n"
+                        "[[part]]\nroot = \"web\"\nstack = \"{stack}\"\nui_design = \"none\"\n\n\
+                         [[part]]\nroot = \"tools/inner\"\nstack = \"{stack}\"\nui_design = \"none\"\n\n\
+                         [[part]]\nroot = \"app\"\nstack = \"{stack}\"\nui_design = \"none\"\n"
                     )),
                 ),
                 ("web", "not a directory\n"),
                 ("tools", "nor is this\n"),
+                (file, comment),
             ],
         );
         point_at_the_guide(r);
         let (code, said) = checked(r);
         assert_eq!(code, Some(1), "{stack}: {said}");
         // The path and the part, in the words of the other reasons a declaration is refused for, one for each part
-        for line in [
+        let reasons = [
             ".config/rotproof.toml: part web: root \"web\" is a file, not a directory: a part starts at a directory",
             ".config/rotproof.toml: part tools/inner: root \"tools/inner\" is in tools, which is a file, not a directory: a part starts at a directory",
-        ] {
+        ];
+        for line in reasons {
             assert!(said.contains(line), "{stack}: {line}: {said}");
         }
         assert!(
             said.contains("the tree matches .config/rotproof.toml:\n"),
             "{said}"
         );
-        // Nothing is said of layers, which no part has to read
+        // Nothing is said of layers, which no part has to read, nor of the code of the part that could be read
         assert!(!said.contains("is missing"), "{said}");
+        assert!(!said.contains("part app") && !said.contains(file), "{said}");
         // A command that reads the parts says the same and exits 2, as it does for a declaration it cannot read
         let out = run(&["--root", &root_arg(r), "sizes"]);
         assert_eq!(out.status.code(), Some(2), "{stack}");
-        assert!(
-            String::from_utf8_lossy(&out.stderr).contains(
-                ".config/rotproof.toml: part web: root \"web\" is a file, not a directory"
-            ),
-            "{stack}: {}{}",
-            stdout(&out),
-            String::from_utf8_lossy(&out.stderr)
-        );
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        for line in reasons {
+            assert!(stderr.contains(line), "{stack}: {line}: {stderr}");
+        }
         // A root that is not there is no file: it says what is missing, as before
         fs::remove_file(r.join("web")).unwrap();
         fs::remove_file(r.join("tools")).unwrap();
         let (code, said) = checked(r);
         assert_eq!(code, Some(1), "{stack}: {said}");
         assert!(!said.contains("is a file"), "{said}");
-        assert!(said.contains("part web: "), "{stack}: {said}");
+        assert!(
+            said.contains("part web: domain is missing"),
+            "{stack}: {said}"
+        );
+        assert!(said.contains(&marked), "{stack}: {said}");
     }
 }
 
