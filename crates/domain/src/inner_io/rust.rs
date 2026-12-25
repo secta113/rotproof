@@ -615,8 +615,8 @@ fn a(p: &Path) {
 }
 fn b(p: &Path, f: F) {
     p.exists(1); p.is_file(x, y); p.metadata(|a, b| a); p.is_dir(f());
-    p.canonicalize(1, 2); a..exists(); p.exists::<>();
-    p.get(); p.exist(); exists(); self.is_file;
+    p.canonicalize(1, 2); p.exists::<>();
+    a..exists(); p.get(); p.exist(); exists(); self.is_file;
 }
 ";
         assert_eq!(

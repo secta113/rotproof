@@ -390,13 +390,19 @@ mod tests {
             ("src/domain/.gen/x.ts", true),
             ("src/domain/sub/.x/y.ts", true),
             ("src/domain/sub/y.d.ts", false),
-            // Above the layer is the project's: the walk starts at the layer's directory
             (".src/domain/a.ts", false),
             ("src/domain", false),
             ("src/other/.x.ts", false),
             ("src/domain2/.x.ts", false),
         ] {
             assert_eq!(hidden_below("src/domain", path), hidden, "{path}");
+        }
+        // Above the layer is the project's: the walk starts at the layer's directory
+        for (path, hidden) in [
+            (".apps/web/domain/a.ts", false),
+            (".apps/web/domain/.gen.ts", true),
+        ] {
+            assert_eq!(hidden_below(".apps/web/domain", path), hidden, "{path}");
         }
         assert!(hidden_below("", ".x/y.ts"));
     }

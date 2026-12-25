@@ -135,34 +135,44 @@ mod tests {
 
     #[test]
     fn a_map_that_is_far_behind_lists_the_first_rows_and_counts_the_rest() {
-        let units: String = (0..8)
-            .map(|n| {
-                format!(
-                    "[[unit]]\nname = \"u{n}\"\npath = \"packages/u{n}/src/u{n}\"\n\
-                     absent = [\"composition\", \"infrastructure\", \"application\", \"protocol\"]\n"
-                )
-            })
-            .collect();
-        let declared = Declared::new(
-            crate::declaration::parse_declaration(&format!(
-                "stack = \"python\"
+        // Each unit has `domain` alone, so it lacks one row
+        let behind = |count: usize| {
+            let units: String = (0..count)
+                .map(|n| {
+                    format!(
+                        "[[unit]]\nname = \"u{n}\"\npath = \"packages/u{n}/src/u{n}\"\n\
+                         absent = [\"composition\", \"infrastructure\", \"application\", \"protocol\"]\n"
+                    )
+                })
+                .collect();
+            let declared = Declared::new(
+                crate::declaration::parse_declaration(&format!(
+                    "stack = \"python\"
 areas = []
 ui_design = \"none\"
 {units}"
-            ))
-            .unwrap(),
-        )
-        .unwrap();
-        let found = stale_map(
-            &declared,
-            "## Map\n\n| Path | Content |\n|---|---|\n| `docs/` | Records |\n",
-        );
-        assert_eq!(found.len(), LISTED + 1, "{found:?}");
-        assert!(
-            found[..LISTED]
-                .iter()
-                .all(|line| line.starts_with("AGENTS.md has no row in its map for "))
-        );
-        assert!(found[LISTED].starts_with("and "), "{found:?}");
+                ))
+                .unwrap(),
+            )
+            .unwrap();
+            stale_map(
+                &declared,
+                "## Map\n\n| Path | Content |\n|---|---|\n| `docs/` | Records |\n",
+            )
+        };
+        for (count, rest) in [
+            (6, vec![]),
+            (7, vec!["and 1 more"]),
+            (8, vec!["and 2 more"]),
+        ] {
+            let found = behind(count);
+            for (n, line) in found[..6].iter().enumerate() {
+                assert!(
+                    line.contains(&format!(" packages/u{n}/src/u{n}/domain/,")),
+                    "{line}"
+                );
+            }
+            assert_eq!(found[6..], rest, "{count}");
+        }
     }
 }

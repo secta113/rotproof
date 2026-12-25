@@ -642,6 +642,8 @@ mod tests {
             "sys.getrecursionlimit",
             "logging.basicConfig",
             "logging.info",
+            // `exception` is pure as a name of `sys`, not of `logging`
+            "logging.exception",
             "logging.StreamHandler",
             "logging.disable",
             "logging.shutdown",
@@ -1134,29 +1136,46 @@ mod tests {
     #[test]
     fn every_name_of_every_list_is_in_the_guides_listing() {
         let listing = listing();
-        for name in OS_PURE
-            .iter()
-            .chain(&PATH_PURE)
-            .chain(&SYS_PURE)
-            .chain(&TIME_PURE)
-            .chain(&TIME_CLOCK)
-            .chain(&TIME_WITH_ARGUMENT)
-            .chain(&LOGGING_PURE)
-            .chain(&BUILTINS_TERMINAL)
-            .chain(&NET_ALWAYS)
-            .chain(&NET_NO_ARGUMENT)
-            .chain(&NET_OPEN_KEYWORDS)
-            .chain(&UUID_RANDOM)
-            .chain(&STAR_MODULES)
+        // As one row: many of the names stand elsewhere in the text too
+        for names in [
+            &OS_PURE[..],
+            &PATH_PURE,
+            &SYS_PURE,
+            &TIME_PURE,
+            &TIME_CLOCK,
+            &LOGGING_PURE,
+            &BUILTINS_TERMINAL,
+            &NET_ALWAYS,
+            &NET_NO_ARGUMENT,
+            &NET_OPEN_KEYWORDS,
+            &UUID_RANDOM,
+            &RANDOM_FUNCTIONS,
+            &STAR_MODULES,
+        ] {
+            let row = backticked(names);
+            assert!(listing.contains(&row), "{row}");
+        }
+        let with = |module: &str, names: &[&str]| -> Vec<String> {
+            names.iter().map(|name| format!("{module}{name}")).collect()
+        };
+        // The streams with underscores are printed as one pattern
+        let streams: Vec<&str> = SYS_TERMINAL
+            .into_iter()
+            .filter(|name| !name.starts_with("__std"))
+            .collect();
+        let clock = DATETIME_CLOCK.map(|(class, name)| format!("datetime.{class}.{name}"));
+        for name in [
+            with("", &TIME_WITH_ARGUMENT),
+            with("os.", &OS_RANDOM),
+            with("sys.", &SYS_ARGV),
+            with("sys.", &streams),
+            with("io.", &IO_OPEN),
+            with("pathlib.", &PATHLIB_CLASSES),
+            clock.to_vec(),
+        ]
+        .concat()
         {
             assert!(listing.contains(&format!("`{name}`")), "{name}");
         }
-        for name in RANDOM_FUNCTIONS {
-            assert!(listing.contains(&format!("`{name}`")), "{name}");
-        }
-        assert!(
-            listing.contains("`datetime.datetime.now`")
-                && listing.contains("`datetime.date.today`")
-        );
     }
 }

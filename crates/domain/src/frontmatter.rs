@@ -318,16 +318,38 @@ mod tests {
                 crate::schema::knowledge_doc(&document).err()
             );
         }
-        // The block is indented under a list item
-        let follows = format!(
-            "---\n{}\n---\n",
-            follows
-                .split_once("```")
-                .unwrap()
-                .0
-                .replace("\n  ", "\n")
-                .trim_end()
+        // The block is indented under a list item. It is the field of a document, so it is read in one
+        let follows = follows
+            .split_once("```")
+            .unwrap()
+            .0
+            .lines()
+            .map(|line| line.strip_prefix("  ").unwrap_or(line))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let document = format!(
+            "---\ntype: Knowledge\ntitle: T\ndescription: D.\ntags: [a]\nstatus: stable\n\
+             {follows}\n---\n"
         );
-        assert!(split(&follows).is_ok(), "{follows}: {:?}", split(&follows));
+        let Ok(crate::schema::KnowledgeDoc::Knowledge(doc, _)) =
+            crate::schema::knowledge_doc(&document)
+        else {
+            panic!(
+                "{document}: {:?}",
+                crate::schema::knowledge_doc(&document).err()
+            );
+        };
+        assert_eq!(
+            doc.follows
+                .iter()
+                .map(|(key, _)| key.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "src/api/routes.py",
+                "src/api/routes.py::create_user",
+                "src/api/routes.py::Router.add",
+                "src/api/",
+            ]
+        );
     }
 }

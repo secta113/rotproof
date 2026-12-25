@@ -306,16 +306,19 @@ mod tests {
                         positional: 1,
                         unpacked: false,
                     },
+                    // `new Map()`
+                    How::Constructed {
+                        positional: 0,
+                        unpacked: false,
+                    },
                 ]
             };
             for how in hows {
                 assert_eq!(said(&used(name, how)), None, "{name}");
             }
-            assert_eq!(
-                said(&used(&format!("{name}.x"), How::Value)),
-                None,
-                "{name}"
-            );
+            let member = format!("{name}.x");
+            assert_eq!(said(&used(&member, How::Value)), None, "{member}");
+            assert_eq!(said(&called(&member, 0)), None, "{member}()");
         }
         for name in [
             "fetch",

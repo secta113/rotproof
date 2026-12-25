@@ -382,16 +382,53 @@ mod tests {
         // An alarm whose title a comment cuts: missing from the alarms, a reader of the index would never watch for it
         let alarm = "---\ntype: Knowledge\ntitle: Publish #403\ndescription: D.\ntags: [billing]\nstatus: stable\n\
                      ---\n\n# When\n\nThe publish job prints 403.\n\n# Do\n\nRenew the token.\n";
-        let read = knowledge(
-            &[("publish.md".to_string(), alarm.to_string())].into(),
-            &areas(),
-        );
+        // A document for the guides and for each list, so that where the section stands among them shows
+        let doc = |title: &str| {
+            format!(
+                "---\ntype: Knowledge\ntitle: {title}\ndescription: D.\ntags: [billing]\nstatus: stable\n---\n"
+            )
+        };
+        let docs: Docs = [
+            ("publish.md".to_string(), alarm.to_string()),
+            (
+                "renew.md".to_string(),
+                doc("Renew") + "\n# When\n\nX.\n\n# Do\n\nY.\n",
+            ),
+            ("api.md".to_string(), doc("API")),
+            (
+                "old.md".to_string(),
+                crate::schema::closed_record(&doc("Old"), "Gone."),
+            ),
+            ("rules.md".to_string(), KNOWLEDGE_RULES.to_string()),
+        ]
+        .into();
+        let read = knowledge(&docs, &areas());
         let index = render_knowledge(&read.documents, &read.guides, &read.problems, &areas());
         assert!(
             index.contains(
                 "\n# Left out\n\n* [publish.md](publish.md) - Not listed or counted below until it is fixed: line 3: \
                  the frontmatter holds a YAML comment"
             ),
+            "{index}"
+        );
+        assert_eq!(
+            index
+                .lines()
+                .filter(|l| l.contains("](") || l.starts_with('#'))
+                .map(|l| l.split(" - ").next().unwrap())
+                .collect::<Vec<_>>(),
+            [
+                "# Guides",
+                "* [Knowledge rules](rules.md)",
+                "# Left out",
+                "* [publish.md](publish.md)",
+                "# When something happens",
+                "* [Renew](renew.md)",
+                "# billing",
+                "* [API](api.md)",
+                "# Closed",
+                "* [Old](old.md)",
+            ],
             "{index}"
         );
         // Nothing left out, no heading

@@ -185,11 +185,19 @@ mod tests {
         );
         // The description first, as the scaffold fails on both until they are written
         let described = text.replace("description: \"\"", "description: D.");
-        let why = knowledge_doc(&described).unwrap_err();
-        assert!(
-            why.contains("missing or empty") && why.contains("When") && why.contains("Do"),
-            "{why}"
-        );
+        let when_written = described.replace("# When\n", "# When\n\nA 403.\n");
+        let do_written = described.replace("# Do\n", "# Do\n\nOpen an issue.\n");
+        for (text, empty) in [
+            (&described, "[\"When\", \"Do\"]"),
+            (&when_written, "[\"Do\"]"),
+            (&do_written, "[\"When\"]"),
+        ] {
+            let why = knowledge_doc(text).unwrap_err();
+            assert!(
+                why.ends_with(&format!("missing or empty: {empty}")),
+                "{why}"
+            );
+        }
         match knowledge_doc(&filled(&text)) {
             Ok(KnowledgeDoc::Knowledge(doc, sections)) => {
                 assert_eq!(doc.matches, ["403", "trusted publisher"]);
@@ -200,6 +208,12 @@ mod tests {
         // No strings: no `match`, which an empty list would fail
         let bare = document("pypi-403", "ops", Some(&[])).unwrap();
         assert!(!bare.contains("match:"), "{bare}");
+        // It is an alarm all the same
+        let why = knowledge_doc(&bare.replace("description: \"\"", "description: D.")).unwrap_err();
+        assert!(
+            why.ends_with("missing or empty: [\"When\", \"Do\"]"),
+            "{why}"
+        );
         assert!(knowledge_doc(&filled(&bare)).is_ok());
     }
 

@@ -227,5 +227,17 @@ mod tests {
             renamed_ui("stack = \"python\"\n[[unit]]\nname = \"a\"\nui = \"none\"\n"),
             None
         );
+        // The field is renamed past a key that only starts so, and the keys of the tables below it stay as they are
+        assert_eq!(
+            renamed_ui(
+                "stack = \"python\"\nuix = 1\nui = \"none\"\n[dependencies.imports]\nui = \"react\"\n\
+                 [[unit]]\nui = \"a\"\n"
+            )
+            .as_deref(),
+            Some(
+                "stack = \"python\"\nuix = 1\nui_design = \"none\"\n[dependencies.imports]\nui = \"react\"\n\
+                 [[unit]]\nui = \"a\"\n"
+            )
+        );
     }
 }
