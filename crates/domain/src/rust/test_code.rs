@@ -1,5 +1,7 @@
 //! What of a Rust file is a test: where an item ends, the items under `#[cfg(test)]` blanked out of the code, and
 //! the modules a file declares under it.
+//!
+//! The rule: "Tests" in SPECIFICATION.md.
 
 #[cfg(doc)]
 use super::code;
@@ -57,19 +59,17 @@ pub fn item_end(code: &str, start: usize) -> usize {
     b.len()
 }
 
-/// The text a test item is marked with: the one form `rustfmt` writes. `cfg(all(test, ...))` and `cfg(any(test, ...))`
-/// are not read as tests.
+/// The text a test item is marked with: the one form `rustfmt` writes.
 const CFG_TEST: &str = "#[cfg(test)]";
 
-/// The code alone ([`code`]) with every item under `#[cfg(test)]` blanked with spaces, its line breaks kept (`mod
-/// tests { ... }`, a function, a `use`, a `mod tests;`), and the whole of it for a file that starts with
-/// `#![cfg(test)]`: what a test compiles and the program does not. The same offsets and lines as `code`.
+/// The code alone ([`code`]) with every test in it ([`test_spans`]) blanked with spaces, its line breaks kept: the
+/// same offsets and lines as `code`, without what a test compiles and the program does not.
 pub fn without_tests(code: &str) -> String {
     blanked(code, &test_spans(code))
 }
 
 /// The byte ranges of the code alone ([`code`]) that are a test: each item under `#[cfg(test)]`, from its attribute to
-/// its end, and the whole of a file that starts with `#![cfg(test)]`. What [`without_tests`] blanks.
+/// its end, or the whole of a file that is a test by its inner attribute. What [`without_tests`] blanks.
 pub fn test_spans(code: &str) -> Vec<(usize, usize)> {
     if code.contains("#![cfg(test)]") {
         return vec![(0, code.len())];

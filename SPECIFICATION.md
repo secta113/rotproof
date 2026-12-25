@@ -1428,14 +1428,16 @@ Cargo refuses two crates of one name; the unit's directory holds the crates and 
 of a unit is `<dir>/src/main.rs` in Rust, and `rotproof create` makes with it the package that holds it, `<dir>/Cargo.toml`
 (named for the unit, and for the unit and its directory from its second entry on, and so outside the unit's own
 directory, which holds no manifest: an app keeps its crates in a directory of their own, as the example `rotproof init`
-writes does, `path = "apps/cli/crates"`, `root = "apps/cli"`, `entry = ["apps/cli/src/main.rs"]`), which lists no dependency, since the
-dependencies check fails one the code does not name, and which `members` names; an entry file declared in another form, that is not there, fails the
-run before anything is written, and one that is there is the project's, with its package. When the root `Cargo.toml` is
-there already, `rotproof create` changes `members` and nothing else of it, only to add the crates and packages it made
-that no member names, and to replace the member `crates/*`, the glob Rotproof wrote before units, with the crates it
-matched once it would match a directory that has no `Cargo.toml`; it says each change (`changed Cargo.toml: ...`). A
-project made by an older Rotproof that declares no unit keeps its glob, and `rotproof create` leaves its `Cargo.toml`
-as it is.
+writes does, `path = "apps/cli/crates"`, `root = "apps/cli"`, `entry = ["apps/cli/src/main.rs"]`), which lists no
+dependency until the entry file names one (the unit's `composition`, which it calls), since the dependencies check fails
+one the code does not name, and which `members` names; an entry file declared in another form, that is not there, fails
+the run before anything is written, and one that is there is the project's, with its package. When the root `Cargo.toml`
+is there already, `rotproof create` changes `members` and nothing else of it, only to add the crates and packages it
+made that no member names or matches (a member is read part by part, where `*` is any run of characters and `?` any one,
+within the part; the `[...]` and `**` of Cargo are not read, so a crate that such a member names already is added beside
+it), and to replace the member `crates/*`, the glob Rotproof wrote before units, with the crates it matched once it
+would match a directory that has no `Cargo.toml`; it says each change (`changed Cargo.toml: ...`). A project made by an
+older Rotproof that declares no unit keeps its glob, and `rotproof create` leaves its `Cargo.toml` as it is.
 
 A declaration that cannot be read as it is written fails every check, saying every reason at once, from the
 declaration and the layout alone, before the tree is looked at:
@@ -1628,8 +1630,8 @@ the reader sees it:
 - in TypeScript, the path the import lands in, from the root and without its extension, and `: name` for each name it
   takes (`default`, `*` for `import * as ns` and `export * from`, the name as the module exports it for `{ a as b }`);
   an import that takes none (`import "x"`, `require("x")`, `import("x")`, `import.meta.resolve("x")`) is the path alone;
-- in Rust, the path the crate writes through its dependency on a crate of the unit, from the crate
-  (`core_domain::score::count_star6`, also through a name bound with `as`); a module imported whole (`use
+- in Rust, the path the `.rs` files in a crate's `src/` write through its dependency on a crate of the unit, from the
+  crate (`core_domain::score::count_star6`, also through a name bound with `as`); a module imported whole (`use
   core_domain::score;`) is the module, and a crate bound to a name is the crate. A crate that declares the dependency
   and names nothing from it reads nothing.
 
@@ -2382,23 +2384,28 @@ entry can be told, is one.
   `billing_protocol`, both not shared, fails, a shared unit's `core_protocol` may be depended on as `protocol` is, and
   `application` never depends on another unit's `application`; the levels of that crate are judged with the same rules
   where its code names them (the `inbound` module of a `protocol` crate may name the `domain` crate of a shared unit,
-  and no other). Not seen: `[patch]` and `[replace]`, and source files taken from another crate's
-  directory (`include!`, `[lib] path`).
+  and no other). Not seen: `[patch]` and `[replace]`, and source files taken from another crate's directory (`include!`,
+  `[lib] path`, and `#[path]` in the crate of a layer with no levels).
 
 #### The levels of a Rust crate
 
 - **The levels of a crate import only what the table allows** (Rust): a level is a module of its layer's crate,
   which the manifest cannot tell apart, so the code of `src/` is read. Every path from `crate`, `super`, `self` or a
   dependency on another layer, in a `use`, an expression or the tokens of a macro, is judged by the level it lands in
-  (`crate::outbound::Db` from `src/inbound/` fails, and so does `domain::Song` there). The crate's `src/lib.rs` only
-  declares its levels' modules, so no re-export lets one level reach another; every other file of `src/` sits in a
-  level, and `#[path]` fails. A path that starts with `::` (`::protocol::outbound::Port`) is the path without them.
-  A name bound with `as` is the path it renames (`use protocol as p;`,
-  `extern crate protocol as p;` or `use crate as c;`, then `p::outbound::Port` from `src/inbound/` fails as
-  `protocol::outbound::Port` does; `extern crate self as me;` binds `me` to the crate, as `use crate as me;` does, and
-  not to the module it is written in), and so is a name bound to such a name; the file is read as one scope, so a name
-  bound twice stands for both. Not seen: a path a macro builds from pieces, and a name bound in one file and used
-  through another.
+  (`crate::outbound::Db` from `src/inbound/` fails, and so does `domain::Song` there). A path that lands in another
+  level is judged as an import of that level, and one that lands at the crate's root (`crate::*`, an item of the root)
+  as an import of the layer beside its levels. The crate's `src/lib.rs` only declares its levels' modules (`pub mod
+  inbound;`, or with `pub(crate)` or no `pub`), with its inner attributes (`#![...]`), so no re-export lets one level
+  reach another; every other file of `src/` sits in a level (under `src/<level>/`, or as `src/<level>.rs`), and
+  `#[path]` fails. A path that starts with `::` (`::protocol::outbound::Port`) is the path without them, as from edition
+  2018 on. A name bound with `as` is the path it renames (`use protocol as p;`, `extern crate protocol as p;` or `use
+  crate as c;`, then `p::outbound::Port` from `src/inbound/` fails as `protocol::outbound::Port` does; `extern crate
+  self as me;` binds `me` to the crate, as `use crate as me;` does, and not to the module it is written in), and so is a
+  name bound to such a name; the file is read as one scope, so a name bound twice stands for both. The finding of a path
+  through such a name says the name. The binding itself is judged as the path it renames: `use protocol::outbound as o;`
+  is an import of `protocol.outbound`, and `use protocol as p;` of nothing (written `use protocol::{self as p};` it is
+  an import of `protocol`). Not seen: a path a macro builds from pieces, and a name bound in one file and used through
+  another.
 
 #### The vocabularies a port imports
 
@@ -2602,11 +2609,12 @@ entry can be told, is one.
   copy` asks about `domain/io_helper.py` and `domain/io_helper/__init__.py`, then `domain/__init__.py`): a file that is
   there decides for its module, and where none is, both are asked. In Rust the files read are the `src/` of each crate
   of a layer and the crates inside the layer's directory: a `mod x;` there (outside `#[cfg(test)]`, and through the
-  modules with a body it sits in) is `x.rs` or `x/mod.rs` in the directory its file's module has, and a dependency of a
-  manifest on a crate by a path inside the layer's directory is that crate's directory and its `Cargo.toml`, the path
-  being the one the manifest writes where the crate is not there. A file nothing imports is no finding, and neither is
-  one that git ignores outside every layer, which is the rule above's. In a project of parts, each part is judged with
-  its own layers, and every finding names its part.
+  modules with a body it sits in) is `x.rs` or `x/mod.rs` in the directory its file's module has (here too the file that
+  is there decides, and both are asked where none is, as for code a build generates), and a dependency of a manifest on
+  a crate by a path inside the layer's directory is that crate's directory and its `Cargo.toml`, the path being the one
+  the manifest writes where the crate is not there. A file nothing imports is no finding, and neither is one that git
+  ignores outside every layer, which is the rule above's. In a project of parts, each part is judged with its own
+  layers, and every finding names its part.
 
 ### The manifests and the lock file
 
@@ -2777,30 +2785,30 @@ entry can be told, is one.
   uses the name. A star import of a module whose names
   count fails too, as the names it brings in cannot be read, so name them: in Python `from os import *`,
   `from os.path import *` (also `posixpath`, `ntpath`, `genericpath`) and `from pathlib import *`, in Rust a glob of
-  `std::env` or of `std` (`use std::env::*;`, `use std::*;`, then `use std::env::var;`). Python's names are read as
-  Python's scopes read them (module, function and lambda, class body, comprehension; a name is the one of the scope it
-  is bound in at all, by assignment, parameter, `def`, `class`, `import`, `for`, `with`, `except ... as`, `match`,
-  `:=`, `del`, `global` and `nonlocal`): a parameter or a variable that is called `os` is not the module, and
-  `os.getenv` through it passes, unless the same scope binds the name by an `import` too, as an `import os` in one
-  function does not bind `os` in another; an import under `if TYPE_CHECKING:` is an import as any. TypeScript's names
-  are read as the language's scopes read them (a parameter, a `var` hoisted to its function, a `let` or `const` of its
-  block, a `catch` binding, a function or class name, an import, and a name the file `declare`s): a `process` that a
-  function, a block or the module binds is not the global, and `process.env` through it passes, while the `process.env`
-  outside that scope is read. What the global object holds is the global, so `window.process.env`,
-  `globalThis.process.env`, `self.process.env` and `global.process.env` read as `process.env`, also through parentheses,
-  a cast (`(globalThis as any).process.env`), `!`, optional chaining and a literal in brackets (`process["env"]`,
-  `window["process"].env`). `process` imported from `process` or `node:process`, by default or as a namespace, is the
-  global, and so is `env` imported from them, which is also read at the import. What `require` and `import()` with a
-  literal string bind is read as an import binds it, wherever the declaration is: a `const`, `let` or `var` whose
-  initializer is exactly the call, optionally awaited (in parentheses or not), cast (`as`, `satisfies` or `!`) and
-  followed by `.default`, binds the namespace (`const process = require("process")`, `const p = await
-  import("node:process")`, then `p.env`), and a destructuring binds the names it takes, each read at its key as a named
-  import is (`const { env } = require("process")`), only when `require` is the global one; a `require` or `import()` of
-  what is no literal is not seen. `const { env } = process`, `const { env: e } = globalThis.process` and `const { env: {
-  A } } = process` take it apart; `import.meta.env` is read whole (`const all = import.meta.env`), by a member
-  (`import.meta.env.VITE_URL`) and by a destructuring that takes a name Vite does not set itself or a rest element. A
-  type position of TypeScript (`type T = typeof process.env`) is not a read, and neither is `import type`; in Python a
-  name in an annotation counts as any other (`x: os.environ` fails). Not judged: the command line (`sys.argv`,
+  `std::env` or of `std` (`use std::env::*;`, `use std::*;`, then `use std::env::var;`). In Rust a file is read as one
+  scope, so a name bound twice stands for both. Python's names are read as Python's scopes read them (module, function
+  and lambda, class body, comprehension; a name is the one of the scope it is bound in at all, by assignment, parameter,
+  `def`, `class`, `import`, `for`, `with`, `except ... as`, `match`, `:=`, `del`, `global` and `nonlocal`): a parameter
+  or a variable that is called `os` is not the module, and `os.getenv` through it passes, unless the same scope binds
+  the name by an `import` too, as an `import os` in one function does not bind `os` in another; an import under `if
+  TYPE_CHECKING:` is an import as any. TypeScript's names are read as the language's scopes read them (a parameter, a
+  `var` hoisted to its function, a `let` or `const` of its block, a `catch` binding, a function or class name, an
+  import, and a name the file `declare`s): a `process` that a function, a block or the module binds is not the global,
+  and `process.env` through it passes, while the `process.env` outside that scope is read. What the global object holds
+  is the global, so `window.process.env`, `globalThis.process.env`, `self.process.env` and `global.process.env` read as
+  `process.env`, also through parentheses, a cast (`(globalThis as any).process.env`), `!`, optional chaining and a
+  literal in brackets (`process["env"]`, `window["process"].env`). `process` imported from `process` or `node:process`,
+  by default or as a namespace, is the global, and so is `env` imported from them, which is also read at the import.
+  What `require` and `import()` with a literal string bind is read as an import binds it, wherever the declaration is: a
+  `const`, `let` or `var` whose initializer is exactly the call, optionally awaited (in parentheses or not), cast (`as`,
+  `satisfies` or `!`) and followed by `.default`, binds the namespace (`const process = require("process")`, `const p =
+  await import("node:process")`, then `p.env`), and a destructuring binds the names it takes, each read at its key as a
+  named import is (`const { env } = require("process")`), only when `require` is the global one; a `require` or
+  `import()` of what is no literal is not seen. `const { env } = process`, `const { env: e } = globalThis.process` and
+  `const { env: { A } } = process` take it apart; `import.meta.env` is read whole (`const all = import.meta.env`), by a
+  member (`import.meta.env.VITE_URL`) and by a destructuring that takes a name Vite does not set itself or a rest
+  element. A type position of TypeScript (`type T = typeof process.env`) is not a read, and neither is `import type`; in
+  Python a name in an annotation counts as any other (`x: os.environ` fails). Not judged: the command line (`sys.argv`,
   `std::env::args`), `env!`, `option_env!` and a crate's `build.rs` (read when Rust compiles), the values of
   `import.meta.env` Vite sets itself (`DEV`, `PROD`, `MODE`, `BASE_URL`, `SSR`), what is built at run time (`getattr(os,
   "environ")`, `process[key]`, `globalThis["pro" + "cess"]`, `eval`), in Python and TypeScript a name bound through an

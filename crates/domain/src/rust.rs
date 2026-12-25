@@ -363,19 +363,8 @@ pub enum Item {
 }
 
 /// Every item of the module at `module` (`["std", "env"]`) the code alone ([`code`]) names, with the offset where the
-/// path starts, in order. A path names an item of the module when it goes through the module and on to a name:
-///
-/// - by its whole path, in an expression, a type or a `use` (`std::env::var`, `std::process::Command::new`, `use
-///   std::env::{self, var}`), from `::` too;
-/// - through a name a `use` binds to the module or to a module above it (`use std::env;` or `use std::{env, fs}`, then
-///   `env::var`);
-/// - through a rename of the module or of a module above it, and a rename of a rename (`use std::env as e;`, `use std
-///   as s;` then `s::env::var`, `use std::{self as s, env as e}`, `extern crate std as s;`).
-///
-/// A glob of the module or of a module above it (`use std::env::*;`, `use std::*;`) is an [`Item::Glob`], whatever it
-/// is used for. What is not followed: a name bound in one file and used through another (`pub use std::env;` in one
-/// module, `reexport::env::var` in the next), a path a macro builds from pieces, and a name that stands for another
-/// module where it is bound a second time: a file is one scope, so a name bound twice stands for both.
+/// path starts, in order: by its whole path, or through a name a `use` or a rename binds to the module or to a module
+/// above it. A glob of the module or of a module above it is an [`Item::Glob`].
 pub fn items(code: &str, module: &[&str]) -> Vec<(usize, Item)> {
     let Some(first) = module.first() else {
         return Vec::new();
@@ -428,7 +417,7 @@ fn reach(full: &[String], module: &[String]) -> Option<Item> {
 /// use with no `::` after it names: by a `use` that names it (`use std::time::UNIX_EPOCH;` binds `UNIX_EPOCH`), and by
 /// a rename of it or of a name that stands for it (`use std::time::UNIX_EPOCH as E;`). A name that stands for a module
 /// above the item (`use std::time;`) is no name of the item: [`items`] reads what is reached through it. The name a
-/// rename leaves (`UNIX_EPOCH` of `UNIX_EPOCH as E`) is read as bound as well, which is the side that fails.
+/// rename leaves (`UNIX_EPOCH` of `UNIX_EPOCH as E`) is read as bound as well.
 pub fn bound_names(code: &str, item: &[&str]) -> Vec<String> {
     if item.is_empty() {
         return Vec::new();

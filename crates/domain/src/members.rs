@@ -1,16 +1,8 @@
-//! The members of a Rust workspace that already exists: what `rotproof create` adds to the root `Cargo.toml` when a
-//! unit's crates are made ([`extended`]), the one change it makes to a file it wrote once.
+//! The members of a Rust workspace that already exists: what `rotproof create` changes in the root `Cargo.toml`
+//! ([`extended`]), the package of an entry file a unit declares ([`entry_package`]), and where Cargo looks for the
+//! workspace of a crate that names none ([`workspace_dirs`]).
 //!
-//! It changes `members` in two ways and no other. It adds the crates it made that no member names or matches. And it
-//! replaces the glob Rotproof wrote before units ([`GLOB`]) with the crates the glob matched, once the glob would match
-//! a directory that has no `Cargo.toml`, as the directory of a unit that holds its crates does (`crates/billing`):
-//! Cargo fails on it, and so would every project that nests its crates. A glob the project wrote itself, any other
-//! member and every other key stay as they are.
-//!
-//! An entry file a unit declares is compiled only through a manifest above it, so `rotproof create` makes the package
-//! that holds it too ([`entry_package`]), which the workspace then names.
-//!
-//! Where Cargo looks for the workspace of a crate that names none is [`workspace_dirs`].
+//! The rule: "Units" in SPECIFICATION.md.
 
 use std::collections::BTreeSet;
 
@@ -40,12 +32,9 @@ pub struct Package {
 }
 
 /// The package for the entry file `entry` of the unit `unit`, which is its `nth` entry, made from the layout's
-/// `entry_package`: its manifest sits in the directory above `src/`, as Cargo reads a bin crate (`<dir>/src/main.rs`
-/// is the crate of `<dir>/Cargo.toml`), and it is named for the unit, or for the unit and its directory from the
-/// second entry on, so that two packages are never named alike. It lists no dependency: the entry file calls the
-/// unit's own `composition` once it is written to, and a dependency the code does not name fails the check of the
-/// dependencies. `Ok(None)` when the layout has no such package. `Err` says why an entry has no place for one, which a
-/// person fixes in the declaration.
+/// `entry_package`. Its manifest sits in the directory above `src/`, as Cargo reads a bin crate (`<dir>/src/main.rs`
+/// is the crate of `<dir>/Cargo.toml`). `Ok(None)` when the layout has no such package. `Err` says why an entry has no
+/// place for one, which a person fixes in the declaration.
 pub fn entry_package(
     layout: &Layout,
     unit: &str,
@@ -101,10 +90,9 @@ pub fn workspace_dirs(dir: &str) -> Vec<String> {
 }
 
 /// The manifest `text` with the crates `made` (their directories, from the root) added to the members of its
-/// workspace that do not name them, and [`GLOB`] replaced when it would match a directory with no manifest. `files` is
-/// every file of the project, `made`'s too, which tells the directories there are and which of them hold a manifest.
-/// `None` when nothing changes: a manifest that is not TOML or has no workspace with members is not Rotproof's to
-/// change.
+/// workspace, and [`GLOB`] replaced where it would no longer do. `files` is every file of the project, `made`'s too,
+/// which tells the directories there are and which of them hold a manifest. `None` when nothing changes: a manifest
+/// that is not TOML or has no workspace with members is not Rotproof's to change.
 pub fn extended(text: &str, made: &[String], files: &[String]) -> Option<Edited> {
     let mut doc: DocumentMut = text.parse().ok()?;
     let members = doc
@@ -185,9 +173,7 @@ pub fn extended(text: &str, made: &[String], files: &[String]) -> Option<Edited>
     })
 }
 
-/// Whether the member `pattern` names the directory `dir`, as Cargo reads it: part by part, where `*` is any run of
-/// characters and `?` any one, within the part. A part with `[` or `{` is read as it is written, which is a directory
-/// to Cargo too only when there is one of that very name.
+/// Whether the member `pattern` names the directory `dir`, as Cargo reads it.
 fn matches(pattern: &str, dir: &str) -> bool {
     let pattern = pattern.trim_end_matches('/');
     let pattern = pattern.strip_prefix("./").unwrap_or(pattern);

@@ -1,16 +1,9 @@
-//! The direction check of a Rust project, read from the tree.
+//! The direction check of a Rust project, read from the tree: the manifest of each crate, and for a layer with levels
+//! its code. What a layer's manifest lets its code name goes to `Direction::crates`, which `rotproof sizes` reads the
+//! files by.
 //!
-//! The entry files of every unit are read through the first `Cargo.toml` with a `[package]` above them. For a crate
-//! that depends on a crate of another shared unit, the paths its `.rs` files write through it are the names it reads.
-//! For each crate of a layer, what its manifest lets its code name, and where each lands, is `Direction::crates`,
-//! which `rotproof sizes` reads the files by.
-//!
-//! A dependency whose path lands in another part is judged before the place it lands in, by
-//! `domain::direction::imports_part`, and is no name of a crate. One whose path lands in no unit and in no path of
-//! `unchecked` or `moving` is code no check reads, which fails (`domain::outside::Unread`, named by the crate's
-//! directory). A dependency by a path inside a layer's directory on a crate whose directory or manifest the walk leaves
-//! out (judged by the path the manifest writes where the crate is not there), and each `mod x;` of a file of a layer's
-//! crates (not under `#[cfg(test)]`) whose `x.rs` or `x/mod.rs` the walk leaves out, are findings of `unseen`.
+//! The rules: "The crates of a Rust project", "The levels of a Rust crate", "Parts", "Who reads the shared units",
+//! "What the layers import of code no check reads" and "What the layers may import" in SPECIFICATION.md.
 
 use std::collections::BTreeMap;
 use std::io;
@@ -314,11 +307,8 @@ fn unseen_crate(seen: &Seen, layer: &str, dir: &str) -> io::Result<Option<(Strin
     Ok(None)
 }
 
-/// Each `mod x;` of a file of a layer's crates, outside the tests, whose file (`x.rs` or `x/mod.rs`, in the directory
-/// of the file for `lib.rs`, `main.rs` and `mod.rs`, in the directory named as the file for any other, and under the
-/// directory of each module with a body it sits in) no check reads: the module is code of the layer, and nothing else
-/// would say that it is not looked at. The file that is there decides; where none is (code a build generates), both
-/// are asked, by the path the declaration writes.
+/// Each `mod x;` of a file of a layer's crates, outside the tests, whose file no check reads, said in `direction`: the
+/// module is code of the layer, and nothing else would say that it is not looked at.
 fn unseen_modules(
     tree: &dyn Tree,
     layout: &Layout,
@@ -371,9 +361,9 @@ fn unseen_modules(
     Ok(())
 }
 
-/// The manifest of every crate the check reads, by its path from the root, each with the place its code is in: the
-/// crate of each layer, and the package of the entry files of each unit, read once for all the entry files it holds.
-/// An entry file with no package is a finding in `found`.
+/// The manifest of every crate the check reads, by its path from the root, each with the place its code is in. A
+/// package that holds several entry files is read once for them all. An entry file with no package is a finding in
+/// `found`.
 pub(crate) fn crates<'a>(
     tree: &dyn Tree,
     layout: &Layout,
@@ -403,12 +393,9 @@ pub(crate) fn crates<'a>(
     Ok(crates)
 }
 
-/// The names the crate whose manifest is `manifest` reads of the crates of shared units it depends on (`shared`: the
-/// name its code uses for each, and the place it lands in), in the `.rs` files of its `src/`: every path that starts
-/// with one of those names, or with a name bound to one with `as`, written from the crate
-/// (`core_domain::score::count`).
-/// A module imported whole (`use core_domain::score;`) is the module, and a crate bound to a name (`use core_domain as
-/// cd;`) is the crate. Every file that could not be read goes into `found`.
+/// What the `.rs` files in the `src/` of the crate whose manifest is `manifest` name of the crates of shared units it
+/// depends on (`shared`: the name its code uses for each, and the place it lands in), each name written from the
+/// crate. Every file that could not be read goes into `found`.
 fn read_of_crate(
     tree: &dyn Tree,
     manifest: &str,
