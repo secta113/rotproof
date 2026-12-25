@@ -49,6 +49,34 @@ fn form(pattern: &str, what: &'static str, returned_passes: bool, reached_only: 
     }
 }
 
+/// The three ways a type that `name` matches is taken: by `dyn` or `impl`, as a bound after `:`, and as one added with
+/// `+`. `end` is what has to follow the name in the last two, and `returned_passes` is of the first alone, the one that
+/// can stand right after `->`
+fn taken(
+    name: &str,
+    end: &str,
+    what: &'static str,
+    returned_passes: bool,
+    reached_only: bool,
+) -> [Form; 3] {
+    [
+        form(
+            &format!(r"\b(?:dyn|impl)\s+{name}\b"),
+            what,
+            returned_passes,
+            reached_only,
+        ),
+        // A bound, `T: Tree`: one `:`, not the `::` of a path that `use` names a port by
+        form(
+            &format!(r"(?:^|[^:]):\s*{name}{end}"),
+            what,
+            false,
+            reached_only,
+        ),
+        form(&format!(r"\+\s*{name}{end}"), what, false, reached_only),
+    ]
+}
+
 /// The forms that take a port, for the traits `domain` declares
 fn port_forms(ports: &BTreeSet<String>) -> Vec<Form> {
     if ports.is_empty() {
@@ -57,22 +85,7 @@ fn port_forms(ports: &BTreeSet<String>) -> Vec<Form> {
     let names: Vec<&str> = ports.iter().map(String::as_str).collect();
     // A port by its name, or by a path to it (`crate::tree::Tree`)
     let port = format!(r"(?:[A-Za-z_][A-Za-z0-9_]*::)*(?:{})\b", names.join("|"));
-    vec![
-        form(
-            &format!(r"\b(?:dyn|impl)\s+{port}"),
-            "takes a port",
-            false,
-            false,
-        ),
-        // A bound, `T: Tree`: one `:`, not the `::` of a path that `use` names a port by
-        form(
-            &format!(r"(?:^|[^:]):\s*{port}"),
-            "takes a port",
-            false,
-            false,
-        ),
-        form(&format!(r"\+\s*{port}"), "takes a port", false, false),
-    ]
+    taken(&port, "", "takes a port", false, false).into()
 }
 
 /// The forms that could carry a reader in, or do I/O
@@ -80,57 +93,14 @@ static FORMS: LazyLock<Vec<Form>> = LazyLock::new(|| {
     let function = r"(?:FnOnce|FnMut|Fn)";
     let iterator = r"(?:Iterator|IntoIterator|DoubleEndedIterator|ExactSizeIterator)";
     let reader = r"(?:io::)?(?:Read|BufRead|Seek)";
-    vec![
-        form(
-            &format!(r"\b(?:dyn|impl)\s+{function}\b"),
-            "takes a function",
-            true,
-            true,
-        ),
-        form(
-            &format!(r"(?:^|[^:]):\s*{function}\s*\("),
-            "takes a function",
-            false,
-            true,
-        ),
-        form(
-            &format!(r"\+\s*{function}\s*\("),
-            "takes a function",
-            false,
-            true,
-        ),
-        // A function pointer: a definition is `fn name(`
-        form(r"\bfn\s*\(", "takes a function", true, true),
-        form(
-            &format!(r"\b(?:dyn|impl)\s+{iterator}\b"),
-            "takes an iterator",
-            true,
-            true,
-        ),
-        form(
-            &format!(r"(?:^|[^:]):\s*{iterator}\b"),
-            "takes an iterator",
-            false,
-            true,
-        ),
-        form(
-            &format!(r"\+\s*{iterator}\b"),
-            "takes an iterator",
-            false,
-            true,
-        ),
-        form(
-            &format!(r"\b(?:dyn|impl)\s+{reader}\b"),
-            "does I/O",
-            false,
-            false,
-        ),
-        form(
-            &format!(r"(?:^|[^:]):\s*{reader}\b"),
-            "does I/O",
-            false,
-            false,
-        ),
+    let mut forms = Vec::from(taken(function, r"\s*\(", "takes a function", true, true));
+    // A function pointer: a definition is `fn name(`
+    forms.push(form(r"\bfn\s*\(", "takes a function", true, true));
+    forms.extend(taken(iterator, r"\b", "takes an iterator", true, true));
+    // Of a reader the first two ways alone are read
+    let readers = taken(reader, r"\b", "does I/O", false, false);
+    forms.extend(readers.into_iter().take(2));
+    forms.extend([
         form(
             r"\bio::(?:Result|Error|ErrorKind|Read|BufRead|Write|Seek|stdin|stdout|stderr)\b",
             "does I/O",
@@ -150,7 +120,8 @@ static FORMS: LazyLock<Vec<Form>> = LazyLock::new(|| {
             false,
             false,
         ),
-    ]
+    ]);
+    forms
 });
 
 static TRAIT: LazyLock<Regex> =
@@ -343,6 +314,75 @@ mod tests {
                     .to_string()
             })
             .collect()
+    }
+
+    /// The findings beside the port traits, each as its line and the text of the form that was found
+    fn matched(source: &str) -> Vec<String> {
+        let files = [("crates/domain/src/x.rs".to_string(), source.to_string())];
+        problems(&files, &ports())
+            .iter()
+            .map(|why| {
+                let line = why.split(':').nth(1).unwrap();
+                format!("{line} {}", why.split('`').nth(1).unwrap())
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_port_is_taken_by_dyn_or_impl_as_a_bound_and_as_one_added() {
+        let source = "fn a(t: &dyn Tree) {}\n\
+                      fn b(t: impl Tree) {}\n\
+                      fn c<T: Tree>(t: T) {}\n\
+                      fn d<T: Clone + Tree>(t: T) {}\n";
+        assert_eq!(
+            matched(source),
+            ["1 dyn Tree", "2 impl Tree", "3 T: Tree", "4 + Tree"]
+        );
+    }
+
+    #[test]
+    fn a_function_is_taken_by_dyn_or_impl_as_a_bound_and_as_one_added() {
+        let source = "pub fn a(f: &dyn Fn(u8)) {}\n\
+                      pub fn b(f: impl FnOnce(u8)) {}\n\
+                      pub fn c<F: Fn(u8)>(f: F) {}\n\
+                      pub fn d<F: Clone + FnMut(u8)>(f: F) {}\n\
+                      fn e<F: Fn(u8)>(f: F) {}\n\
+                      fn f<F: Clone + Fn(u8)>(f: F) {}\n";
+        assert_eq!(
+            matched(source),
+            ["1 dyn Fn", "2 impl FnOnce", "3 F: Fn(", "4 + FnMut("]
+        );
+    }
+
+    #[test]
+    fn an_iterator_is_taken_by_dyn_or_impl_as_a_bound_and_as_one_added() {
+        let source = "pub fn a(i: &mut dyn Iterator<Item = u8>) {}\n\
+                      pub fn b(i: impl IntoIterator<Item = u8>) {}\n\
+                      pub fn c<I: DoubleEndedIterator>(i: I) {}\n\
+                      pub fn d<I: Clone + ExactSizeIterator>(i: I) {}\n\
+                      fn e<I: Iterator>(i: I) {}\n\
+                      fn f<I: Clone + Iterator>(i: I) {}\n";
+        assert_eq!(
+            matched(source),
+            [
+                "1 dyn Iterator",
+                "2 impl IntoIterator",
+                "3 I: DoubleEndedIterator",
+                "4 + ExactSizeIterator"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_reader_is_taken_by_dyn_or_impl_and_as_a_bound() {
+        let source = "fn a(r: &mut dyn Read) {}\n\
+                      fn b(r: impl Seek) {}\n\
+                      fn c<R: BufRead>(r: R) {}\n\
+                      fn d<R: Clone + Read>(r: R) {}\n";
+        assert_eq!(
+            matched(source),
+            ["1 dyn Read", "2 impl Seek", "3 R: BufRead"]
+        );
     }
 
     #[test]
