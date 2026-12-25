@@ -2205,18 +2205,21 @@ fn create_leaves_a_declaration_it_cannot_complete_as_it_was() {
 #[test]
 fn create_fails_without_a_declaration_it_can_read() {
     let cases = [
-        (None, "rotproof init --stack"),
         (
-            Some("stack = \"cobol\"\nareas = [\"a\"]\n"),
-            "unknown stack",
+            None,
+            "missing: .config/rotproof.toml. Write it with `rotproof init --stack",
         ),
         (
-            Some("stack = \"rust\"\nareas = [\"a\"]\nui_design = \"none\"\nabsent = [\"ui\"]\n"),
-            "does not have",
+            Some("stack = \"cobol\"\nareas = [\"a\"]\n"),
+            "unknown stack \"cobol\"",
+        ),
+        (
+            Some("stack = \"rust\"\nareas = [\"a\"]\nui_design = \"none\"\nabsent = [\"db\"]\n"),
+            "absent names \"db\", which the rust layout does not have",
         ),
         (
             Some("stack = \"python\"\nareas = [\"a\"]\nabsnet = []\n"),
-            "unknown field",
+            "unknown field `absnet`",
         ),
         // A declaration written before areas existed gets the field instead:
         // create_adds_the_fields_the_declaration_lacks
@@ -2226,14 +2229,19 @@ fn create_fails_without_a_declaration_it_can_read() {
             Some(text) => declared(text),
             None => tempfile::tempdir().unwrap(),
         };
-        let out = create(&["--root", &root_arg(root.path()), "create"]);
-        assert_eq!(out.status.code(), Some(2), "{said}");
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        assert!(stderr.contains(said), "{said}: {stderr}");
-        assert!(
-            !root.path().join("docs").exists(),
-            "{said}: made docs/ all the same"
-        );
+        let arg = root_arg(root.path());
+        for command in [&["create"][..], &["create", "--yes"]] {
+            let mut args = vec!["--root", &arg];
+            args.extend(command);
+            let out = create(&args);
+            assert_eq!(out.status.code(), Some(2), "{command:?}: {said}");
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            assert!(stderr.contains(said), "{command:?}: {said}: {stderr}");
+            assert!(
+                !root.path().join("docs").exists(),
+                "{command:?}: {said}: made docs/ all the same"
+            );
+        }
     }
 }
 
@@ -11412,35 +11420,76 @@ fn a_rust_workspace_that_exists_gets_the_crates_of_a_unit_and_loses_the_glob_tha
 }
 
 #[test]
-fn a_python_or_typescript_project_that_declares_units_gets_layers_and_no_manifest() {
-    for (stack, unit_path) in [
-        ("python", "packages/billing/src/billing"),
-        ("typescript", "packages/billing/src"),
+fn a_python_or_typescript_unit_gets_its_manifest_at_its_root_when_there_is_none_there() {
+    // `billing` has a `root` named otherwise than the unit, `tools` names none and has code already, as code adopted
+    // does, and `kept` has its manifest already
+    for (stack, extension, paths, manifest, billing, tools, mine) in [
+        (
+            "python",
+            "py",
+            [
+                "packages/accounts/src/billing",
+                "packages/kit/src/tools",
+                "packages/old/src/kept",
+            ],
+            "pyproject.toml",
+            "[project]\nname = \"billing\"\nversion = \"0.1.0\"\nrequires-python = \">=3.10\"\n\
+             dependencies = []\n",
+            "[project]\nname = \"tools\"\nversion = \"0.1.0\"\nrequires-python = \">=3.10\"\n\
+             dependencies = []\n",
+            "[project]\nname = \"mine\"\n",
+        ),
+        (
+            "typescript",
+            "ts",
+            [
+                "packages/accounts/src",
+                "packages/kit/src",
+                "packages/old/src",
+            ],
+            "package.json",
+            "{\n  \"name\": \"billing\",\n  \"version\": \"0.1.0\",\n  \"private\": true\n}\n",
+            "{\n  \"name\": \"tools\",\n  \"version\": \"0.1.0\",\n  \"private\": true\n}\n",
+            "{ \"name\": \"mine\" }\n",
+        ),
     ] {
+        let [billing_path, tools_path, kept_path] = paths;
         let root = unlocked(&format!(
-            "stack = \"{stack}\"\nareas = [\"a\"]\nui_design = \"none\"\nfiles = \"{version}\"\n\n[[unit]]\nname = \"billing\"\n\
-             path = \"{unit_path}\"\n",
+            "stack = \"{stack}\"\nareas = [\"a\"]\nui_design = \"none\"\nfiles = \"{version}\"\n\n\
+             [[unit]]\nname = \"billing\"\npath = \"{billing_path}\"\nroot = \"packages/accounts\"\n\n\
+             [[unit]]\nname = \"tools\"\npath = \"{tools_path}\"\n\n\
+             [[unit]]\nname = \"kept\"\npath = \"{kept_path}\"\nroot = \"packages/old\"\n",
             version = env!("CARGO_PKG_VERSION")
         ));
         let r = root.path();
+        let kept = format!("packages/old/{manifest}");
+        let code = format!("{tools_path}/domain/money.{extension}");
+        plant(r, &[(kept.as_str(), mine), (code.as_str(), "x = 1\n")]);
         let out = create(&["--root", &root_arg(r), "create", "--yes"]);
         assert!(out.status.success(), "{stack}: {}", stdout(&out));
-        assert!(r.join(unit_path).join("domain").is_dir(), "{stack}");
-        // A unit's manifest is the project's. The one at the root of a Python project is the pin of Rotproof, which
-        // the workflow installs
-        for manifest in [
-            "package.json",
-            "Cargo.toml",
-            "packages/billing/pyproject.toml",
-            "packages/billing/package.json",
-        ] {
-            assert!(!r.join(manifest).exists(), "{stack}: {manifest}");
+        for path in paths {
+            assert!(r.join(path).join("domain").is_dir(), "{stack}: {path}");
         }
+        let of_units: Vec<(String, String)> = tree(r)
+            .into_iter()
+            .filter(|(path, _)| {
+                path != manifest
+                    && ["pyproject.toml", "package.json", "Cargo.toml"]
+                        .iter()
+                        .any(|name| path.ends_with(name))
+            })
+            .collect();
         assert_eq!(
-            r.join("pyproject.toml").exists(),
-            stack == "python",
+            of_units,
+            [
+                (format!("packages/accounts/{manifest}"), billing.to_string()),
+                (format!("{tools_path}/{manifest}"), tools.to_string()),
+                (kept, mine.to_string()),
+            ],
             "{stack}"
         );
+        // The one at the root of a Python project is the project's, which holds the pin of Rotproof
+        assert_eq!(r.join(manifest).exists(), stack == "python", "{stack}");
     }
 }
 
