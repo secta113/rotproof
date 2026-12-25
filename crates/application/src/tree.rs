@@ -825,11 +825,17 @@ mod tests {
         let py = |name: &str| name.ends_with(".py");
         assert_eq!(code_files(&tree, "domain", py).unwrap(), ["domain/a.py"]);
         assert!(code_files(&tree, "Domain", py).unwrap().is_empty());
-        assert!(code_files(&tree, "domain/a.py", py).unwrap().is_empty());
         assert_eq!(
             code_files(&tree, "", py).unwrap(),
             ["domain/a.py", "domains/c.py"]
         );
+        // The walk of the disk, unlike the fake's, lists a file that is asked for as a directory
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("domain")).unwrap();
+        std::fs::write(dir.path().join("domain/a.py"), "").unwrap();
+        let disk = infrastructure::outbound::disk::Disk::new(dir.path());
+        assert_eq!(code_files(&disk, "domain", py).unwrap(), ["domain/a.py"]);
+        assert!(code_files(&disk, "domain/a.py", py).unwrap().is_empty());
     }
 
     #[test]

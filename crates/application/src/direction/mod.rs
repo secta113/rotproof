@@ -817,23 +817,25 @@ import os
             &[
                 ("core/domain/c.py", ""),
                 ("tests/t.py", ""),
+                // Inside a unit, where an import of it has a unit to land in
+                ("app/tests/t.py", ""),
                 (
                     "app/domain/z.py",
-                    "from core.domain import c\nimport core\nimport tests.t\n",
+                    "from core.domain import c\nimport core\nimport tests.t\nimport app.tests.t\n",
                 ),
             ],
             &["core"],
         );
         let found = read(&tree, &Readers, &declared).unwrap();
         // The import of a test is a finding, and no fact
-        assert_eq!(
-            found
-                .forbidden
-                .iter()
-                .filter(|f| f.detail.contains("tests"))
-                .count(),
-            1
-        );
+        let of_tests: Vec<&str> = found
+            .forbidden
+            .iter()
+            .map(|f| f.detail.as_str())
+            .filter(|detail| detail.contains("tests"))
+            .map(|detail| detail.split(": ").next().unwrap())
+            .collect();
+        assert_eq!(of_tests, ["app/domain/z.py:3", "app/domain/z.py:4"]);
         let facts: Vec<(String, String, Target)> = found
             .file_imports
             .iter()

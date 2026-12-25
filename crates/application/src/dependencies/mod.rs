@@ -42,8 +42,8 @@ struct ManifestsRead {
     /// of what the manifests are compared with. Only for the files `read_all` was asked for (`Ask::Moving`)
     moving: Vec<Use>,
     /// What each manifest of a unit that could be read lists, by its path (the project's own too, in TypeScript, when
-    /// a unit's is another): what the check of the pin of Rotproof reads again from here, so that a run reads each
-    /// manifest once. Python and TypeScript
+    /// a unit's is another): what the check of the pin of Rotproof takes from here, so that it reads none of them
+    /// again. Python and TypeScript
     listings: BTreeMap<String, Listing>,
 }
 

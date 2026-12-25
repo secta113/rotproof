@@ -1413,7 +1413,7 @@ class D:
     }
 
     #[test]
-    fn global_binds_and_reads_in_the_module_and_nonlocal_in_the_enclosing_function() {
+    fn global_binds_and_reads_in_the_module_and_nonlocal_reads_in_the_enclosing_function() {
         let source = "\
 def setup():
     global os
@@ -1432,8 +1432,52 @@ def outer2():
         nonlocal json
         return json.dumps(1)
     return inner
+def outer3():
+    os = make()
+    def inner():
+        global os
+        return os.getcwd()
+    return inner
+def outer4():
+    import sys
+    def inner():
+        nonlocal sys
+        sys.exit()
+        sys = None
+    return inner
+def outer5():
+    os = make()
+    def mid():
+        global os
+        def inner():
+            return os.getpid()
+        return inner
+    return mid
+def g():
+    global open
+    open = make()
+def h():
+    return open(\"f\")
 ";
-        assert_eq!(used(source), ["5:os.getenv:call 1", "16:json.dumps:call 1"]);
+        // `global` reads past the `os` of `outer3` and of `outer5`, from a function inside `mid` too. `sys = None`
+        // binds nothing in `inner`
+        assert_eq!(
+            used(source),
+            [
+                "5:os.getenv:call 1",
+                "16:json.dumps:call 1",
+                "22:os.getcwd:call 0",
+                "28:sys.exit:call 0",
+                "36:os.getpid:call 0",
+            ]
+        );
+        // `g` assigns the `open` of the module, so the one `h` calls is no builtin, which `used` leaves out
+        let read = all(source);
+        assert!(
+            read.uses.iter().all(|used| used.name != "builtins.open"),
+            "{:?}",
+            read.uses
+        );
     }
 
     #[test]
@@ -1779,14 +1823,29 @@ os.environ = {}
 
     #[test]
     fn the_uses_come_in_the_order_of_the_lines() {
+        // The default on line 4 is read before the annotation on line 3, as Python evaluates them
         let source = "\
 import os
-def f():
+def f(
+    a: os.sep,
+    b=os.getcwd(),
+):
     return os.getenv(\"A\")
-x = os.getcwd()
+from os import sep
+x = os.linesep
 ";
-        let lines: Vec<usize> = all(source).uses.iter().map(|used| used.line).collect();
-        assert_eq!(lines, [3, 4]);
+        // Not filtered as by `used`: the use a `from` import makes takes its place among the others
+        let found: Vec<String> = all(source).uses.iter().map(shown).collect();
+        assert_eq!(
+            found,
+            [
+                "3:os.sep:value type",
+                "4:os.getcwd:call 0",
+                "6:os.getenv:call 1",
+                "7:os.sep:import",
+                "8:os.linesep:value",
+            ]
+        );
     }
 
     #[test]

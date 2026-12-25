@@ -193,6 +193,13 @@ mod tests {
         )
     }
 
+    fn rust(name: &str) -> String {
+        format!(
+            "pub fn {name}(items: &[Item], limit: u32) -> u32 {{\n    let mut total = 0;\n    for item in items {{\n        \
+             if item.price > limit {{ return 0; }}\n        total += item.price * item.count;\n    }}\n    total\n}}\n"
+        )
+    }
+
     /// What the check says of the project that `declaration` declares and that holds `files`: each copy as the files
     /// and lines of its functions.
     fn checked(declaration: &str, files: &[(&str, &str)]) -> Vec<String> {
@@ -290,31 +297,60 @@ mod tests {
             ),
             Vec::<String>::new()
         );
+        // A TypeScript test sits in a layer, and only its name tells it
+        let one = typescript("total", "a");
+        let beside_ts = |other: &str| {
+            checked(
+                "stack = \"typescript\"\nareas = []\nui_design = \"none\"\n",
+                &[("src/domain/a.ts", &one), (other, &one)],
+            )
+        };
+        assert_eq!(
+            beside_ts("src/domain/b.ts"),
+            ["src/domain/a.ts:1 src/domain/b.ts:1"]
+        );
+        assert_eq!(beside_ts("src/domain/b.test.ts"), Vec::<String>::new());
+        // In Rust an attribute makes a test, of a whole file where the module is declared or of an item in it
+        let one = rust("total");
+        let beside_rs = |lib: &str, text: &str| {
+            checked(
+                "stack = \"rust\"\nareas = []\nui_design = \"none\"\n",
+                &[
+                    ("crates/domain/src/a.rs", &one),
+                    ("crates/domain/src/lib.rs", lib),
+                    ("crates/domain/src/b.rs", text),
+                ],
+            )
+        };
+        assert_eq!(
+            beside_rs("mod b;\n", &one),
+            ["crates/domain/src/a.rs:1 crates/domain/src/b.rs:1"]
+        );
+        for (lib, text) in [
+            ("#[cfg(test)]\nmod b;\n", one.clone()),
+            ("mod b;\n", format!("#[test]\n{one}")),
+        ] {
+            assert_eq!(beside_rs(lib, &text), Vec::<String>::new(), "{lib}{text}");
+        }
     }
 
     #[test]
     fn a_file_of_rust_that_leaves_a_bracket_open_is_named_and_read_by_no_guess() {
-        let source = |name: &str| {
-            format!(
-                "pub fn {name}(items: &[Item], limit: u32) -> u32 {{\n    let mut total = 0;\n    for item in items {{\n        \
-                 if item.price > limit {{ return 0; }}\n        total += item.price * item.count;\n    }}\n    total\n}}\n"
-            )
-        };
-        let open = format!("fn open() {{\n{}", source("total"));
+        let open = format!("fn open() {{\n{}", rust("total"));
         let read = |file: &str| {
             let tree = Fake::new(&[
                 (
                     ".config/rotproof.toml",
                     "stack = \"rust\"\nareas = []\nui_design = \"none\"\n",
                 ),
-                ("crates/domain/src/a.rs", &source("sum_of")),
+                ("crates/domain/src/a.rs", &rust("sum_of")),
                 ("crates/domain/src/b.rs", file),
             ]);
             let declared = crate::structure::problems(&tree).unwrap().declared.unwrap();
             let found = problems(&tree, &Readers, &declared, &KeptCopies::default()).unwrap();
             (found.groups.len(), found.unread, found.problems)
         };
-        assert_eq!(read(&source("total")), (1, false, Vec::new()));
+        assert_eq!(read(&rust("total")), (1, false, Vec::new()));
         assert_eq!(
             read(&open),
             (

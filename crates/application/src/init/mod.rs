@@ -327,8 +327,15 @@ mod tests {
                 .unwrap_err()
                 .contains("declares ui_design = \"atomic\"")
         );
-        let named = init(&tree, &tree, None, Some("atomic"), "x", "0.2.0");
-        assert!(named.err().is_none_or(|why| !why.contains("ui")));
+        // The declaration holds the version of this Rotproof. An older running version refuses the project as newer
+        // than itself, so this run names the version of this Rotproof
+        let running = domain::version::VERSION;
+        let named = init(&tree, &tree, None, Some("atomic"), "x", running);
+        assert!(matches!(named, Ok(Initialized::Upgraded(_))), "{named:?}");
+        assert_eq!(
+            tree.text(DECLARATION),
+            Some(declaration_text("python", "atomic"))
+        );
     }
 
     #[test]

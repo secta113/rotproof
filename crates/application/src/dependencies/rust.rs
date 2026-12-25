@@ -157,9 +157,15 @@ mod tests {
             "",
             &[
                 (
+                    "Cargo.toml",
+                    "[workspace]\nmembers = [\"crates/domain\"]\n\n[workspace.dependencies]\nserde = \"1\"\n\
+                     anyhow = \"1\"\n",
+                ),
+                (
                     "crates/domain/Cargo.toml",
-                    "[package]\nname = \"domain\"\n\n[dependencies]\nserde.workspace = true\n\
-                     json = { package = \"serde_json\", version = \"1\" }\n\n[dependencies.rand]\nversion = \"0.8\"\n",
+                    "[package]\nname = \"domain\"\n\n[dependencies]\nserde.workspace = true\nanyhow.workspace = true\n\
+                     json = { package = \"serde_json\", version = \"1\" }\n\
+                     yaml = { package = \"serde_yaml\", version = \"1\" }\n\n[dependencies.rand]\nversion = \"0.8\"\n",
                 ),
                 (
                     "crates/domain/src/lib.rs",
@@ -167,9 +173,17 @@ mod tests {
                 ),
             ],
         );
-        assert_eq!(found.len(), 1, "{found:#?}");
-        assert!(
-            found[0].starts_with("crates/domain/Cargo.toml:8: lists the dependency rand"),
+        let listed: Vec<&str> = found
+            .iter()
+            .map(|line| line.split(" in [dependencies]").next().unwrap())
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                "crates/domain/Cargo.toml:6: lists the dependency anyhow",
+                "crates/domain/Cargo.toml:8: lists the dependency yaml",
+                "crates/domain/Cargo.toml:10: lists the dependency rand",
+            ],
             "{found:#?}"
         );
     }

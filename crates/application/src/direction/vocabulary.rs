@@ -181,21 +181,34 @@ mod tests {
         let places = layout.places_in(&table, "crates", &domain::layers::UnitTag::default());
         let place = places.iter().find(|p| p.name == "domain").unwrap();
         let song = || vec!["song".to_string()];
+        // Each block reaches `Dir` from where it stands, so any of them that is read takes the enum out
+        let module = "mod tests {\n    use super::*;\n    impl Dir { fn f(&self) {} }\n}\n";
+        let outside = "impl crate::song::Dir { fn g(&self) {} }\n";
+        let tested =
+            format!("pub enum Dir {{ Up }}\n#[cfg(test)]\n{module}#[cfg(test)]\nmod fake;\n");
         let tree = Fake::new(&[
             ("crates/domain/src/lib.rs", "pub mod song;\n"),
-            (
-                "crates/domain/src/song.rs",
-                "pub enum Dir { Up }\n#[cfg(test)]\nmod tests { impl Dir { fn f(&self) {} } }\n",
-            ),
-            ("crates/domain/tests/x.rs", "impl Dir { fn g(&self) {} }\n"),
-            ("crates/domain/build.rs", "impl Dir { fn h(&self) {} }\n"),
+            ("crates/domain/src/song.rs", &tested),
+            ("crates/domain/src/song/fake.rs", outside),
+            ("crates/domain/tests/x.rs", outside),
+            ("crates/domain/build.rs", outside),
         ]);
-        // The impl blocks of the test module, of `tests/` and of a build script are none of the program's
+        // The impl blocks of the test modules, of `tests/` and of a build script are none of the program's
         let krate = domain_crate(&tree, &Readers, &layout, place)
             .unwrap()
             .unwrap();
         assert_eq!(krate.module(&song()).unwrap().vocabularies(), ["Dir"]);
         assert!(krate.module(&[]).unwrap().vocabularies().is_empty());
+        // The same module without the attribute is the program's
+        let plain = format!("pub enum Dir {{ Up }}\n{module}");
+        let tree = Fake::new(&[
+            ("crates/domain/src/lib.rs", "pub mod song;\n"),
+            ("crates/domain/src/song.rs", &plain),
+        ]);
+        let krate = domain_crate(&tree, &Readers, &layout, place)
+            .unwrap()
+            .unwrap();
+        assert!(krate.module(&song()).unwrap().vocabularies().is_empty());
         // A block in another file of the crate counts, by the path it is written with
         let tree = Fake::new(&[
             ("crates/domain/src/lib.rs", "pub mod song;\npub mod rank;\n"),

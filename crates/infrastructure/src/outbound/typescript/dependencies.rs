@@ -69,7 +69,7 @@ mod tests {
     fn each_table_is_read_with_the_kind_it_lists_and_the_line_of_each_name() {
         let source = "{\n  \"name\": \"@shop/billing\",\n  \"dependencies\": {\n    \"@shop/kernel\": \"workspace:*\",\n    \
                       \"react\": \"^18\"\n  },\n  \"devDependencies\": {\n    \"react\": \"^18\",\n    \"vitest\": \"^2\"\n  },\n  \
-                      \"peerDependencies\": { \"vite\": \"*\" }\n}\n";
+                      \"peerDependencies\": { \"vite\": \"*\" },\n  \"optionalDependencies\": { \"fsevents\": \"^2\" }\n}\n";
         let listing = read(source).unwrap();
         assert_eq!(listing.name.as_deref(), Some("@shop/billing"));
         let found: Vec<(&str, usize, Kind)> = listing
@@ -83,6 +83,7 @@ mod tests {
                 ("@shop/kernel", 4, Kind::Runtime),
                 ("react", 5, Kind::Runtime),
                 ("vite", 11, Kind::Optional),
+                ("fsevents", 12, Kind::Optional),
                 ("react", 8, Kind::Development),
                 ("vitest", 9, Kind::Development),
             ]

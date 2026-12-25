@@ -72,19 +72,21 @@ mod tests {
     #[test]
     fn the_entry_goes_under_the_day_the_clock_gives_in_its_own_zone() {
         let tree = Fake::new(&[(LOG, "# Log\n\n## 2026-11-15\n\n* **Old**\n")]);
-        // 23:30 on the 16th in Tokyo is the 16th there, though it is the 16th at 14:30 in UTC and the 17th nowhere yet
-        let logged = write(&tree, &tree, at(2026, 11, 16, 23, 9), &entry_of("New")).unwrap();
+        // 00:30 on the 17th in Tokyo is 15:30 on the 16th in UTC
+        let logged = write(&tree, &tree, at(2026, 11, 17, 0, 9), &entry_of("New")).unwrap();
         assert_eq!(logged.path, LOG);
-        assert_eq!(logged.day, "2026-11-16");
+        assert_eq!(logged.day, "2026-11-17");
         assert_eq!(
             tree.text(LOG).unwrap(),
-            "# Log\n\n## 2026-11-16\n\n* **New**\n  * **Issue**: acme/app#4\n  * **Problems**: None\n  * **Lessons**: L\n\n\
+            "# Log\n\n## 2026-11-17\n\n* **New**\n  * **Issue**: acme/app#4\n  * **Problems**: None\n  * **Lessons**: L\n\n\
              ## 2026-11-15\n\n* **Old**\n"
         );
-        // And in a zone behind UTC, the day it is there
+        // And behind UTC: 23:30 on the 16th at UTC-8 is 07:30 on the 17th in UTC
         let west = Fake::new(&[(LOG, "# Log\n")]);
-        let logged = write(&west, &west, at(2026, 11, 16, 1, -8), &entry_of("New")).unwrap();
+        let logged = write(&west, &west, at(2026, 11, 16, 23, -8), &entry_of("New")).unwrap();
         assert_eq!(logged.day, "2026-11-16");
+        let text = west.text(LOG).unwrap();
+        assert!(text.contains("\n## 2026-11-16\n"), "{text}");
     }
 
     #[test]
