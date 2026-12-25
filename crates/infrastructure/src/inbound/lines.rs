@@ -2,15 +2,15 @@
 //! The lists are the comments tied to an issue (whose heading and lines a CI step reads: the specification says it),
 //! the code that is moving, the imports of it and of `unchecked` by the inner layers, how the references between
 //! templates were read and how many files were read as tests; the warnings are grouped under their headings.
+//!
+//! The rules: "Work put off that an issue tracks" and "The code that is moving" in SPECIFICATION.md.
 
 use protocol::inbound::{LinkedTodo, Moving, MovingFile, Templates, TestFiles, Warning};
 
 use super::counted;
 
-/// What `check` prints for `linked`: the heading with the count, then a line for each, indented by two spaces,
-/// with `path:line`, padded to the longest, two spaces and the reference. Nothing when there are none. A CI step reads
-/// these lines (the specification says their form is kept): the first field of a line is the place, the last the
-/// reference.
+/// What `check` prints for `linked`: the heading with the count, then a line for each. Nothing when there are none. A
+/// CI step reads these lines, so their form is kept (the specification says it).
 pub(super) fn linked_lines(linked: &[LinkedTodo]) -> Vec<String> {
     if linked.is_empty() {
         return Vec::new();
@@ -71,8 +71,7 @@ pub(super) fn test_line(tests: &TestFiles) -> String {
 }
 
 /// What `check` prints for the code that is moving: how much there is and that none of it is checked, then the files
-/// to move next, each group on a line of its own, and how many more wait for no other file. Nothing is said of a
-/// date: the count falls when a file is moved.
+/// to move next, each group on a line of its own, and how many more wait for no other file.
 pub(super) fn moving_lines(moving: &Moving, declaration: &str) -> Vec<String> {
     let total = moving.total;
     if total == 0 {

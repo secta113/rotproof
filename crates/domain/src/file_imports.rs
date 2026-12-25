@@ -7,6 +7,8 @@
 //! `unchecked` or `moving` is kept by [`crate::outside`]. They are plain values: the import of a file's own layer is a
 //! fact like any other, and [`shares`] is what counts them. In Rust the check reads the manifests and no file, so a
 //! file's facts are read from its code, by the names its crate's manifest lets it write ([`of_rust_file`]).
+//!
+//! The rule: "The size of the code" in SPECIFICATION.md.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -53,7 +55,7 @@ impl Site {
 pub enum Target {
     /// A layer or a level of one
     Place(Site),
-    /// The code of a unit that sits in none of its layers
+    /// Code of a unit outside its layers
     OutsideLayers {
         /// The unit's name, empty for the implicit unit
         unit: String,
@@ -115,11 +117,8 @@ pub struct Crate {
     pub names: Vec<CrateName>,
 }
 
-/// The facts of the Rust file `file`, which sits in `from` and is of a crate whose code may name `names`, from its code
-/// alone with its tests blanked (`code`): a file that names a crate as the dependencies check reads it (a path, a name
-/// bound with `as`, `extern crate`, a `use` of the crate alone) imports the place the crate lands in, and the code in a
-/// path it lists, once each, at the first line that names it. Neither is said by `rotproof check`, which lists the
-/// dependency in the manifest.
+/// The facts of the Rust file `file`, which sits in `from` and is of a crate whose code may name `names`, read from its
+/// code with its tests blanked (`code`): each crate it names once, at the first line that names it.
 pub fn of_rust_file(
     file: &str,
     from: &Site,
@@ -173,7 +172,7 @@ pub struct Layer {
     pub imports: Vec<String>,
 }
 
-/// How many of the files of a layer import another layer, or code in `unchecked` or `moving`.
+/// One count of the imports between layers: the files of `from` that import `to`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Share {
     /// The layer whose files are counted
@@ -186,18 +185,12 @@ pub struct Share {
     pub of: usize,
 }
 
-/// The shares of the layers of the unit `unit`, from the facts of its files.
-///
-/// A layer with a file that holds a line of code has a row for every other layer that holds a file, empty or not, and
-/// that the table lets it import, though no file does (an inner layer nobody imports is a fact), and for every other
-/// layer a file of it imports, though the table does not (the verdict is not asked); then a row for each of the fields
-/// in `listed` (`unchecked`, `moving`) that a file of it imports code in, and none for one nobody does. The rows come
-/// in the order of `layers`, and, for one layer, of `layers` again, with `unchecked` and `moving` last.
+/// The shares of the layers of the unit `unit`, from the facts of its files: a row for a pair of layers, in the order
+/// of `layers`, then one for each of the fields in `listed` (`unchecked`, `moving`) that a file of a layer imports code
+/// in.
 ///
 /// A file is counted by its path, and only when it is one of the layer's `files`, so that a count never exceeds the
-/// files of the layer and a file the layer does not count for a share counts for nothing. An entry file or a package
-/// file is no layer, an import that lands in another unit or in a unit's code outside its layers is no row, and a
-/// layer's import of itself is none either.
+/// files of the layer and a file the layer does not count for a share counts for nothing.
 pub fn shares(
     unit: &str,
     layers: &[Layer],

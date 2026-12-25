@@ -489,7 +489,8 @@ approved = { by = "someone", at = "2026-10-06T09:00:00+09:00" }
   approval on every run.
 - **An approval follows the code.** An entry that matches no forbidden import fails: the import moved away, was
   fixed, or became allowed. `rotproof approve --prune` removes those entries. It needs no terminal, since it only
-  takes approvals away and never lets anything pass that failed before.
+  takes approvals away and never lets anything pass that failed before. Every other entry is kept, and every comment
+  outside a removed one: those above it go above the next entry, or to the end of the file when none is left.
 - **The one file that writes HTML as a string is approved as it is.** A TypeScript project that names such a file
   as `raw_html` in the declaration (see "What `rotproof check` checks") approves it with the same command, in the
   same file and with a reason: `rotproof approve src/ui/atoms/RawHtml.tsx raw-html:18156ac1 --reason "..."`. The
@@ -652,8 +653,9 @@ says so.
   counts the entries of the file, an entry that matches nothing included, which fails on its own. A file that cannot
   be read fails, with a missing `count`, an unknown field, an entry with a field empty and two entries for one import
   among its reasons, and a file named otherwise (`Rotproof-Baseline.toml`) freezes nothing, and fails.
-- **The file keeps its line endings and its byte order mark** when `--prune` writes it, as the approvals file does.
-  `rotproof init` and `rotproof create` write and mention nothing of it: it is a decision to freeze, and the user's.
+- **The file keeps its line endings and its byte order mark** when `--prune` writes it, as the approvals file does, and
+  its comments as `rotproof approve --prune` keeps them. `rotproof init` and `rotproof create` write and mention nothing
+  of it: it is a decision to freeze, and the user's.
 
 ## The layers
 
@@ -3548,7 +3550,9 @@ sizes: domain defines 14 types and no function
   and not a test. A line that holds code and a trailing comment is a line of code, and so is a line inside a string.
   Comments are read by the readers of the language (`#` in Python, `//` and `/* */` in TypeScript, `//`, `///`, `//!`
   and `/* */` in Rust), and a docstring (a string that stands first in a module, a class or a function) is
-  documentation, as a doc comment is in Rust. A file that is not code (a template, JSON) is not counted.
+  documentation, as a doc comment is in Rust. A file that is not code (a template, JSON) is not counted. A code file
+  that is not UTF-8 is left out of the count, and `rotproof sizes` does not say so: `rotproof check` names one in a
+  layer, and none in `moving` or `unchecked`.
 - **Tests are left out as the checks of the code leave them out:** in Python what is in `tests/`, in TypeScript the
   files the layout names as tests (`*.test.*`, `*.spec.*`, `__tests__/`), in Rust the items under `#[cfg(test)]` and
   the files of a `#[cfg(test)] mod x;`. A file is counted once: one that is in `moving` is not also in `unchecked`.

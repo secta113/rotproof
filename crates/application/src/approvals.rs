@@ -4,6 +4,8 @@
 //!
 //! The reason and the name an entry carries are the command line's to give; these take them as they are. What the
 //! project forbids is what the checks of every part found.
+//!
+//! The rules: "Approving a forbidden import" and "Keeping a copy of a function" in SPECIFICATION.md.
 
 use std::collections::BTreeSet;
 use std::io;
@@ -92,13 +94,13 @@ pub fn read(tree: &dyn Tree) -> io::Result<Approvals> {
 /// found, such as a problem or code no check reads, neither keeps.
 pub(crate) struct LayerChecks {
     pub direction: Direction,
-    /// The I/O of the inner layers is approved as an import is, by its file and the entry of the table it uses
+    /// The I/O of the inner layers, kept by file and entry of the table
     pub io: Judged,
-    /// So is a raw type of the protocol layer, by its file and what it is
+    /// The raw types of the `protocol` layer, kept by file and what each finding names
     pub raw: RawTypes,
-    /// And a parameter of a port that takes a type of no kind that checks, by its file and the parameter
+    /// The findings of the ports' types, kept by file and parameter
     pub validated: ValidatedTypes,
-    /// So is the one file that writes HTML as a string, by its file and the key of its text
+    /// The file that writes HTML as a string, kept by file and the key of its text
     pub html: RawHtml,
 }
 
@@ -369,11 +371,9 @@ pub fn keep_together(
     })
 }
 
-/// Remove every entry that matches no forbidden import from the approvals file of `tree` through `out`, and every copy
-/// kept apart from the units that hold it no more, and return them. It only takes approvals away, so it lets nothing
-/// pass that failed before. What changes together is not taken away: a function that is not there, or not the same, is
-/// for whoever changed it. No copy leaves a unit while a file of the code cannot be read, as it may be in that one. The
-/// file keeps its line endings and its byte order mark.
+/// Remove from the approvals file of `tree`, through `out`, every entry that matches no forbidden import, and from each
+/// copy kept apart the units that hold it no more, and return what was removed. The entries of what changes together
+/// stay.
 pub fn prune(
     tree: &dyn Tree,
     parsers: &dyn Parsers,

@@ -1,17 +1,14 @@
 //! What `rotproof check` and `rotproof sizes` print of the size of the code: the facts of `protocol::inbound::Sizes` as
-//! lines. Nothing here says what a number means: a share is a share, and a layer with no code is said once, when it is
-//! so.
+//! lines.
+//!
+//! The rule: "The size of the code" in SPECIFICATION.md.
 
 use protocol::inbound::{Defined, ImportShare, Part, Size, UnitSizes};
 
 use super::counted;
 
-/// The lines of `rotproof check` for the units of a project: for each, one line with the share of its lines of code
-/// that each layer holds (the layers with code, the larger first, then the entry files, `moving` and `unchecked` when
-/// they hold some, so that the shares are of one whole),
-/// and a line for what is nothing: the layers with no code at all, and a `domain` that defines types and no function
-/// (or holds code and defines neither). A project that declares no unit has no unit's name in them. The lines are of
-/// the units given: the caller of a part leads them with the part's name.
+/// The lines of `rotproof check` for `units`: the shares of each, and what is so of it. The caller leads the lines of a
+/// part with the part's name.
 pub fn summary(units: &[UnitSizes]) -> Vec<String> {
     let mut lines = Vec::new();
     for unit in units {
@@ -56,11 +53,8 @@ pub fn summary(units: &[UnitSizes]) -> Vec<String> {
     lines
 }
 
-/// The lines of `rotproof sizes`: for each unit, a table of the layers (each followed by its levels, the layers with
-/// the most lines first), the entry files, `moving` and `unchecked`, with files, lines and the share of the unit's
-/// lines of code, then, when the imports of its files were read and some cross a layer, the share of the files of
-/// each layer that import another, and the files of each layer with the most lines. `none` says what is said of a
-/// project with no layer to measure.
+/// The lines of `rotproof sizes` for `units`: for each a table, then the imports between its layers and its longest
+/// files. `none` is what is said of a project with no layer to measure.
 pub fn detail(units: &[UnitSizes], none: &str) -> Vec<String> {
     if units.is_empty() {
         return vec![none.to_string()];
@@ -110,8 +104,7 @@ pub fn detail(units: &[UnitSizes], none: &str) -> Vec<String> {
     lines
 }
 
-/// `lines` as a share of `total`, in whole percent: rounded to the nearest, and `<1%` for what is some but rounds to
-/// none, so that no code is said to be nothing. `0%` for no line at all, and for a total of none.
+/// `lines` of `total` as it is printed: a percentage, `<1%` or `0%`.
 fn percent(lines: usize, total: usize) -> String {
     if lines == 0 || total == 0 {
         return "0%".to_string();
@@ -176,10 +169,7 @@ fn domain_fact(unit: &UnitSizes) -> Option<String> {
     }
 }
 
-/// The shares of the files of a layer that import another layer or code that no check reads, each as the pair, the
-/// share in whole percent and the files it is of, in the order of the rows of the unit's table: the layers as the table
-/// lists them, and for each its targets as the table lists them, `unchecked` and `moving` last. Nothing says what a
-/// share means.
+/// The lines of the shares in `rows`, in the order of the rows of the unit's table.
 fn imports(unit: &UnitSizes, rows: &[ImportShare]) -> Vec<String> {
     let order: Vec<&str> = ranked(unit)
         .into_iter()
