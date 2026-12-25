@@ -7,9 +7,10 @@ use std::collections::HashMap;
 use std::io;
 
 use domain::bodies::Body;
-use domain::code::{Aliases, Import, Manifest, Source};
+use domain::code::{Import, Manifest, Source};
 use domain::definitions::Definition;
 use domain::dependencies::Listing;
+use domain::landing::Aliases;
 use domain::layers::Language;
 use protocol::outbound::Parsers;
 use protocol::outbound::Tree;

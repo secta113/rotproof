@@ -21,15 +21,14 @@ use crate::code::{lands, stands_for};
 use crate::dependencies::Packages;
 use crate::direction::python::at_the_root;
 use crate::tree::{code_files, judged_files, read_code};
-use domain::code::{
-    Aliases, Defined, Import, Reach, Source, Use, split_typescript_name, typescript_name,
-};
+use domain::code::{Defined, Import, Source, Use, split_typescript_name, typescript_name};
 use domain::declaration::Declared;
 use domain::forbidden::Forbidden;
 use domain::inner_io::{
     Excluded, Found, Imported, Placed, findings, in_python, in_rust, in_typescript, is_judged,
     python_excluded, rust_defined, rust_excluded, unread,
 };
+use domain::landing::{Aliases, Reach};
 use domain::layers::{Language, Layout, Place};
 use domain::moving::Does;
 use domain::paths::within;

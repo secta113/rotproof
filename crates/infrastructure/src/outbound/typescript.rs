@@ -20,10 +20,10 @@
 //!   copies.
 //! - **The aliases an import resolves through** ([`aliases`], in `aliases.rs`): `compilerOptions.paths` and `baseUrl`
 //!   of the `tsconfig*.json` files at the root and at each unit's root, and the local files they extend. Where an
-//!   import lands through them is the rule of `code.rs` ([`Aliases::resolve`](domain::code::Aliases::resolve)).
+//!   import lands through them is the rule of `landing.rs` ([`Aliases::resolve`](domain::landing::Aliases::resolve)).
 //! - **The packages of the units** ([`aliases`] too, from `packages.rs`): the `name`, `exports`, `types` and `main` of
 //!   the `package.json` at each unit's root, which an import of the package resolves through after the aliases
-//!   ([`Aliases::package`](domain::code::Aliases::package)).
+//!   ([`Aliases::package`](domain::landing::Aliases::package)).
 //!
 //! The comments are read here, where [`read`] puts together what the readers give. Here too is what more than one
 //! reader needs: how a file is parsed ([`source_type`], [`first_error`]) and [`literal`], the text of a literal string,
@@ -52,7 +52,8 @@ use oxc_span::SourceType;
 
 use std::io;
 
-use domain::code::{Aliases, Import, Source};
+use domain::code::{Import, Source};
+use domain::landing::Aliases;
 use domain::nesting::{Step, deepest};
 use domain::text::line_of;
 use protocol::outbound::Tree;

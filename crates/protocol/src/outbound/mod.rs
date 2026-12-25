@@ -8,9 +8,10 @@ use std::io;
 use std::path::Path;
 
 use domain::bodies::Body;
-use domain::code::{Aliases, Import, Manifest, Source};
+use domain::code::{Import, Manifest, Source};
 use domain::definitions::Definition;
 use domain::dependencies::Listing;
+use domain::landing::Aliases;
 use domain::layers::Language;
 use domain::schema::Time;
 use domain::written::Outside;
