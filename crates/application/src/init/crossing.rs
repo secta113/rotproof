@@ -30,9 +30,9 @@ use crate::tree::exactly;
 use domain::crossing::{
     ALIASES_READ, COPIES_FAIL, DAYS_WRITTEN, ENCODED_HASH, ENTRY_COMMENTS_READ, GLOB_IMPORTS,
     GLOB_PART_ROOT, IGNORE_AFTER_OPTION, INDEX_SPELLED, KNOWLEDGE_RC4, LAYERS_PAGE_LEFT,
-    LINKS_FOLLOWED, LINKS_OUT, LOCKED, LOCKED_MOVES, LOCKED_REQUIREMENTS, MACOS_DROPPED,
-    NESTED_CRATES_READ, NESTING_FAILS, ONION, OWN_NAME_JUDGED, PACKAGE_FILE_JUDGED, PIN_MATCHES,
-    PORTS_MOVED, PRESENTATION, PRESENTATION_ADDED, PYTHON_LOOKUP, PYTHON_OTHER_UNITS,
+    LINKS_FOLLOWED, LINKS_ON_WINDOWS, LINKS_OUT, LOCKED, LOCKED_MOVES, LOCKED_REQUIREMENTS,
+    MACOS_DROPPED, NESTED_CRATES_READ, NESTING_FAILS, ONION, OWN_NAME_JUDGED, PACKAGE_FILE_JUDGED,
+    PIN_MATCHES, PORTS_MOVED, PRESENTATION, PRESENTATION_ADDED, PYTHON_LOOKUP, PYTHON_OTHER_UNITS,
     RAW_HTML_CALLS, RAW_TYPES_FAIL, RESOLUTION_FIRST, ROOT_INNERMOST, RUST_RC4, STRICTER,
     STRICTER_RC4, STRICTER_RC5, SUBPATH_IMPORTS, TEXTS_ON_ONE_LINE, UI_NONE, UI_SPLIT,
     UNREAD_FAILS, UNSAFE_SAID, UNSEEN_FAILS, VALIDATED_TYPES_FAIL, WORK_LEFT, WORK_STOPPED,
@@ -319,6 +319,12 @@ pub(super) fn moves(tree: &dyn Tree, declared: &Fields, from: &str, running: &st
         && tree.links("").map_or(true, |links| !links.is_empty())
     {
         moves.push(format!("links out of the root: {LINKS_OUT}"));
+    }
+    // Said to a project whose tree holds a link, as above, on any system: who upgrades it may work on another
+    if crosses(STRICTER_RC5, from, running)
+        && tree.links("").map_or(true, |links| !links.is_empty())
+    {
+        moves.push(format!("links on Windows: {LINKS_ON_WINDOWS}"));
     }
     // Said to a project that keeps records, whose knowledge documents and log are read for links: none is read here,
     // as `rotproof check` names each link that fails
@@ -1337,7 +1343,7 @@ mod tests {
         assert_eq!(moves(&left_out, &declared, "2.0.0-rc.2", STRICTER), said);
         // A tree with no link is told nothing, and neither is an upgrade that does not cross the version
         assert!(moves(&Fake::default(), &declared, "2.0.0-rc.2", STRICTER).is_empty());
-        assert!(moves(&followed, &declared, STRICTER_RC4, "2.0.0").is_empty());
+        assert!(moves(&followed, &declared, STRICTER_RC5, "2.0.0").is_empty());
     }
 
     #[test]
@@ -1359,6 +1365,21 @@ mod tests {
         // Once, and not to a tree with no link
         assert!(said(&linked, STRICTER_RC4, "2.0.0").is_empty());
         assert!(said(&Fake::default(), STRICTER, STRICTER_RC4).is_empty());
+    }
+
+    #[test]
+    fn crossing_the_version_that_judges_links_on_windows_anew_says_so_to_a_tree_that_holds_a_link()
+    {
+        let declared = fields("stack = \"none\"\nareas = []\n").unwrap();
+        let linked = Fake::default();
+        linked.link("docs", None);
+        assert_eq!(
+            moves(&linked, &declared, STRICTER_RC4, STRICTER_RC5),
+            [format!("links on Windows: {LINKS_ON_WINDOWS}")]
+        );
+        // Once, and not to a tree with no link
+        assert!(moves(&linked, &declared, STRICTER_RC5, "2.0.0").is_empty());
+        assert!(moves(&Fake::default(), &declared, STRICTER_RC4, STRICTER_RC5).is_empty());
     }
 
     #[test]
