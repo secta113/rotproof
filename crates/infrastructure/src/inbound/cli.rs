@@ -823,14 +823,16 @@ fn check(commands: &dyn Commands, names: &Names, root: &Path) -> Result<bool, St
         }
     }
     let found = report.findings;
-    let mut last = "";
-    for finding in &found {
-        if finding.check != last {
-            say!("{}:", finding.check);
-            last = &finding.check;
+    for of_one in found.chunk_by(|one, next| one.check == next.check) {
+        let check = &of_one[0].check;
+        say!("{check}:");
+        for finding in of_one {
+            // A detail of several lines (an example to write, the line a marker sits on) stays under its finding
+            say!("  {}", finding.detail.replace('\n', "\n    "));
         }
-        // A detail of several lines (an example to write, the line a marker sits on) stays under its finding
-        say!("  {}", finding.detail.replace('\n', "\n    "));
+        for line in report.in_full.get(check.as_ref()).into_iter().flatten() {
+            say!("{line}");
+        }
     }
     if found.is_empty() {
         if report.layers_checked {

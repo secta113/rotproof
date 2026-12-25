@@ -1,6 +1,6 @@
 //! `rotproof check`: every rule of the structure and the records, run against one repository. Each rule is judged in
 //! the module of `domain` that holds it: this use case reads what it needs, runs it, and puts what it found under its
-//! heading, in the order the headings are printed.
+//! heading, in the order the headings are printed, with where the page on the layers says the rule (`domain::in_full`).
 //!
 //! What an approval or the baseline can keep is gathered from every part of the project before any of it is sorted, as
 //! both are files the repository has once. The help of `rotproof check` lists the rules for a person (`CHECK_HELP` in
@@ -9,6 +9,7 @@
 //! The rules: "What `rotproof check` checks", "The order of the findings, and the warnings" and "Parts" in
 //! SPECIFICATION.md.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::io;
 
@@ -25,6 +26,7 @@ use domain::declaration::Declared;
 use domain::dependencies::Listing;
 use domain::forbidden::{Forbidden, Rule};
 use domain::guide::GUIDE;
+use domain::in_full::{Said, in_full};
 use domain::map::MAP_HEADING;
 use domain::markers::{KNOWLEDGE_HEADING, MARKERS, Markers};
 use domain::moving::Candidates;
@@ -51,10 +53,20 @@ pub fn check(tree: &dyn Tree, parsers: &dyn Parsers, now: Time) -> io::Result<Re
         tests: structure.tests,
         ..Report::default()
     };
-    report.findings.extend(under(
+    // The lines of the page on the layers that a finding names, while the page is the one this version writes
+    let page = structure
+        .declared
+        .as_ref()
+        .and_then(domain::guide::layers_page_of)
+        .filter(|page| read_exact(tree, domain::guide::LAYERS).as_ref() == Some(page));
+    let page = page.as_deref();
+    broken(
+        &mut report,
+        page,
         "the tree matches .config/rotproof.toml",
+        &[Said::Structure],
         structure.found,
-    ));
+    );
     report.findings.extend(under(
         "every link in the tree is followed (a link is read as what it leads to; one that leads to nothing, to itself or \
          to a directory it is in, is read by no check: take it out, or make it lead to what it should)",
@@ -68,7 +80,7 @@ pub fn check(tree: &dyn Tree, parsers: &dyn Parsers, now: Time) -> io::Result<Re
     let mut weakened = Vec::new();
     if let Some(declared) = &structure.declared {
         report.layers_checked = declared.has_layers();
-        weakened = code(tree, parsers, declared, part_tests, &mut report)?;
+        weakened = code(tree, parsers, declared, page, part_tests, &mut report)?;
         report.findings.extend(rotproof_files(tree, declared));
     }
     let mut stale_map = Vec::new();
@@ -87,6 +99,44 @@ pub fn check(tree: &dyn Tree, parsers: &dyn Parsers, now: Time) -> io::Result<Re
     report.warnings.extend(weakened);
     report.warnings.extend(stale_map);
     Ok(report)
+}
+
+/// Put each of `details` into `report` as a finding printed under `check`, and, when there is one, where `page` says
+/// the rules `said`. `page` is the page on the layers, or `None` when the project's is not the one this version writes.
+fn broken(
+    report: &mut Report,
+    page: Option<&str>,
+    check: impl Into<Cow<'static, str>>,
+    said: &[Said],
+    details: impl IntoIterator<Item = String>,
+) {
+    let check = check.into();
+    let before = report.findings.len();
+    report.findings.extend(under(check.clone(), details));
+    if report.findings.len() > before
+        && let Some(page) = page
+    {
+        report
+            .in_full
+            .insert(check.into_owned(), in_full(page, said));
+    }
+}
+
+/// The rules an import the layers may not make breaks: the table, how the layers meet, and, where the project has
+/// them, what the units and the parts may import of each other.
+fn rules_of_imports(declared: &Declared) -> Vec<Said> {
+    let mut said = vec![Said::Table, Said::Ports];
+    if declared.is_parted() {
+        said.push(Said::Parts);
+    }
+    if declared
+        .views()
+        .iter()
+        .any(|view| !view.declaration.units.is_empty())
+    {
+        said.push(Said::Units);
+    }
+    said
 }
 
 /// What each check read of one part of the project (the project itself, when it declares none).
@@ -159,6 +209,7 @@ fn code(
     tree: &dyn Tree,
     parsers: &dyn Parsers,
     declared: &Declared,
+    page: Option<&str>,
     part_tests: Vec<(String, TestFiles)>,
     report: &mut Report,
 ) -> io::Result<Vec<Warning>> {
@@ -191,17 +242,30 @@ fn code(
     if copies.unread {
         rest = rest.but_copies();
     }
-    layer_findings(declared, &mut runs, &rest.forbidden, &mut copies, report);
-    report.findings.extend(under(
+    layer_findings(
+        declared,
+        page,
+        &mut runs,
+        &rest.forbidden,
+        &mut copies,
+        report,
+    );
+    broken(
+        report,
+        page,
         domain::dependencies::HEADING,
+        &[Said::Dependencies],
         runs.iter_mut()
             .flat_map(|(view, run)| said(view, std::mem::take(&mut run.manifests.found))),
-    ));
-    report.findings.extend(under(
+    );
+    broken(
+        report,
+        page,
         domain::locked::HEADING,
+        &[Said::Locked],
         runs.iter_mut()
             .flat_map(|(view, run)| said(view, std::mem::take(&mut run.locked))),
-    ));
+    );
     let listings: BTreeMap<String, Listing> = runs
         .iter()
         .flat_map(|(_, run)| run.manifests.listings.clone())
@@ -210,8 +274,8 @@ fn code(
         domain::pin::HEADING,
         crate::pin::problems(tree, parsers, declared, &listings)?,
     ));
-    approval_findings(&approvals, &sorted, &mut copies, declared, report);
-    baseline_findings(&frozen, &rest, report);
+    approval_findings(&approvals, &sorted, &mut copies, declared, page, report);
+    baseline_findings(&frozen, &rest, page, report);
     report
         .findings
         .extend(under(domain::readers::HEADING, listed));
@@ -224,6 +288,7 @@ fn code(
     marker_findings(declared, &mut runs, report);
     Ok(source_findings(
         declared,
+        page,
         &mut runs,
         &unapproved_html,
         report,
@@ -289,6 +354,7 @@ fn named(declared: &Declared, f: &Forbidden) -> String {
 /// said beside its approvals.
 fn layer_findings(
     declared: &Declared,
+    page: Option<&str>,
     runs: &mut [(&Declared, Run)],
     left: &[&Forbidden],
     copies: &mut Copies,
@@ -300,56 +366,80 @@ fn layer_findings(
             .map(|f| named(declared, f))
             .collect::<Vec<_>>()
     };
-    report.findings.extend(under(
+    broken(
+        report,
+        page,
         domain::direction::HEADING,
+        &rules_of_imports(declared),
         runs.iter_mut()
             .flat_map(|(view, run)| said(view, std::mem::take(&mut run.layers.direction.problems)))
             .chain(of_rule(|rule| *rule == Rule::Direction)),
-    ));
-    report.findings.extend(under(
+    );
+    broken(
+        report,
+        page,
         UNREAD_HEADING,
+        &[Said::Structure],
         runs.iter()
             .flat_map(|(view, run)| said(view, unread_findings(&run.layers.direction.unread))),
-    ));
-    report.findings.extend(under(
+    );
+    broken(
+        report,
+        page,
         UNSEEN_HEADING,
+        &[Said::Structure],
         runs.iter()
             .flat_map(|(view, run)| said(view, unseen_findings(&run.layers.direction.unseen))),
-    ));
-    report.findings.extend(under(
+    );
+    broken(
+        report,
+        page,
         domain::inner_io::HEADING,
+        &[Said::InnerIo, Said::Packages],
         runs.iter_mut()
             .flat_map(|(view, run)| said(view, std::mem::take(&mut run.layers.io.problems)))
             .chain(of_rule(|rule| matches!(rule, Rule::InnerIo { .. }))),
-    ));
-    report.findings.extend(under(
+    );
+    broken(
+        report,
+        page,
         domain::raw_types::HEADING,
+        &[Said::RawTypes],
         runs.iter_mut()
             .flat_map(|(view, run)| said(view, std::mem::take(&mut run.layers.raw.problems)))
             .chain(of_rule(|rule| *rule == Rule::RawType)),
-    ));
-    report.findings.extend(under(
+    );
+    broken(
+        report,
+        page,
         domain::validated_types::HEADING,
+        &[Said::ValidatedTypes],
         runs.iter_mut()
             .flat_map(|(view, run)| said(view, std::mem::take(&mut run.layers.validated.problems)))
             .chain(of_rule(|rule| *rule == Rule::ValidatedType)),
-    ));
+    );
     let copied: Vec<&Forbidden> = left
         .iter()
         .copied()
         .filter(|f| matches!(f.rule, Rule::Copy(_)))
         .collect();
     let copied = copies.said(&copied);
-    report.findings.extend(under(
+    broken(
+        report,
+        page,
         domain::copies::HEADING,
+        &[Said::Copies],
         std::mem::take(&mut copies.problems)
             .into_iter()
             .chain(copied),
-    ));
-    report.findings.extend(under(
+    );
+    broken(
+        report,
+        page,
         domain::kept_copies::HEADING,
+        &[Said::Copies],
         std::mem::take(&mut copies.judged.differing),
-    ));
+    );
 }
 
 /// The entries of the approvals file that are wrong or match nothing, and more of them than `approved_max` allows, into
@@ -359,10 +449,14 @@ fn approval_findings(
     sorted: &approvals::Sorted,
     copies: &mut Copies,
     declared: &Declared,
+    page: Option<&str>,
     report: &mut Report,
 ) {
-    report.findings.extend(under(
+    broken(
+        report,
+        page,
         domain::approvals::HEADING,
+        &[Said::Approvals],
         approvals
             .problems
             .iter()
@@ -372,18 +466,29 @@ fn approval_findings(
             .chain(copies.judged.loose.iter().map(|(at, units)| {
                 domain::kept_copies::loose(&approvals.copies.apart[*at], units)
             })),
-    ));
-    report.findings.extend(under(
+    );
+    broken(
+        report,
+        page,
         domain::approvals::MAX_HEADING,
+        &[Said::Approvals],
         over_limit(approvals.count(), declared.declaration.approved_max),
-    ));
+    );
 }
 
 /// The entries of the baseline that are wrong or match nothing, and more of them than its count, into `report`, with
 /// the line that says how many remain.
-fn baseline_findings(frozen: &Frozen, rest: &baseline::Sorted, report: &mut Report) {
-    report.findings.extend(under(
+fn baseline_findings(
+    frozen: &Frozen,
+    rest: &baseline::Sorted,
+    page: Option<&str>,
+    report: &mut Report,
+) {
+    broken(
+        report,
+        page,
         baseline::HEADING,
+        &[Said::Baseline],
         frozen
             .problems
             .iter()
@@ -394,14 +499,17 @@ fn baseline_findings(frozen: &Frozen, rest: &baseline::Sorted, report: &mut Repo
                     .iter()
                     .map(|(entry, keys)| baseline::of_two(entry, keys)),
             ),
-    ));
-    report.findings.extend(under(
+    );
+    broken(
+        report,
+        page,
         baseline::COUNT_HEADING,
+        &[Said::Baseline],
         frozen
             .baseline
             .as_ref()
             .and_then(|b| baseline::over_count(b.entries.len(), b.count)),
-    ));
+    );
     report.baseline = frozen
         .baseline
         .as_ref()
@@ -462,36 +570,52 @@ fn marker_findings(declared: &Declared, runs: &mut [(&Declared, Run)], report: &
 /// may make the checker check less are returned, as warnings.
 fn source_findings(
     declared: &Declared,
+    page: Option<&str>,
     runs: &mut [(&Declared, Run)],
     unapproved_html: &[&Forbidden],
     report: &mut Report,
 ) -> Vec<Warning> {
-    report.findings.extend(under(
+    broken(
+        report,
+        page,
         domain::environment::HEADING,
+        &[Said::Environment],
         runs.iter_mut()
             .flat_map(|(view, run)| said(view, std::mem::take(&mut run.environment))),
-    ));
-    report.findings.extend(under(
+    );
+    broken(
+        report,
+        page,
         domain::raw_html::heading(),
+        &[Said::RawHtml],
         runs.iter_mut()
             .flat_map(|(view, run)| said(view, std::mem::take(&mut run.layers.html.problems)))
             .chain(unapproved_html.iter().map(|f| named(declared, f))),
-    ));
-    report.findings.extend(under(
+    );
+    broken(
+        report,
+        page,
         domain::suppressions::HEADING,
+        &[Said::Suppressions],
         runs.iter_mut()
             .flat_map(|(view, run)| said(view, std::mem::take(&mut run.comments.silenced))),
-    ));
-    report.findings.extend(under(
+    );
+    broken(
+        report,
+        page,
         domain::safety::HEADING,
+        &[Said::Safety],
         runs.iter_mut()
             .flat_map(|(view, run)| said(view, std::mem::take(&mut run.comments.unsafe_unsaid))),
-    ));
-    report.findings.extend(under(
+    );
+    broken(
+        report,
+        page,
         domain::nesting::heading(),
+        &[Said::Structure],
         runs.iter_mut()
             .flat_map(|(view, run)| said(view, std::mem::take(&mut run.comments.deep))),
-    ));
+    );
     warn(
         WEAKENS_HEADING,
         runs.iter_mut()

@@ -356,7 +356,9 @@ Among the files Rotproof generates is `.rotproof/AGENTS.md`: the rules Rotproof 
 stack (for a project that declares parts of several stacks, a section of the layers for each: see "Parts"). An agent
 loads it into every session, so it holds what every session needs and no more. It lists the layers with where each
 lives and what it may import (from `layers/table.toml`), says each rule of the layers in its first sentence alone,
-the sentence in bold, and says to read `.rotproof/layers.md` for the rest; it says the rules of units only to a project
+the sentence in bold, and says that `.rotproof/layers.md` has it in full and which lines of it to read, never the whole
+page: those `rotproof check` names when a rule fails, and the one rule that a change of the layers, the units or the
+parts, an approval or a baseline concerns. It says the rules of units only to a project
 that declares `[[unit]]` (in a project of parts, in the section of a stack one of whose parts declares
 `[[part.unit]]`), so declaring the first unit rewrites it. It gives the rules of the records, starting with reading the
 knowledge index before work, and where open work is kept (an issue). For how to run Rotproof it says one thing, to
@@ -373,14 +375,15 @@ a finding, and what is the person's decision, with the rules of units whether th
 rules of units are the last of the section on the layers, under their own heading, `### The units` (`### The units of
 the python parts` in a project of parts), which the guide has too where it says them, so that a knowledge document
 follows them alone (`.rotproof/layers.md::the-units`, see "The document of the units") and fails when an upgrade
-changes what a unit may import, not when another rule changes. An agent reads it when it changes the layers or a
-check fails on one of their rules. It names the version that wrote it
-and fails `rotproof check` when missing, out of date or edited, as the guide does, and `rotproof guide --layers`
-prints it. A project with no layers (a repository of records only, `stack = "none"`) has no such page: one left from
-when the project had layers describes layers it does not have, so `rotproof check` fails it while it is there and
-`rotproof create` (and `rotproof init`, on an upgrade) removes it, as `.rotproof/readers.md` is removed once no unit is
-shared. Rotproof's tests bound it at 40 KiB, `.rotproof/running.md` at 13 KiB and `docs/knowledge/rules.md` at 9.5 KiB,
-a little over their size when the bounds were set, to stop them growing.
+changes what a unit may import, not when another rule changes. It is long, so an agent reads one rule of it at a time,
+when it changes the layers or a check fails on one: `rotproof check` names the lines (see "The order of the findings,
+and the warnings"). It names the version that wrote it and fails `rotproof check` when missing, out of date or edited,
+as the guide does, and `rotproof guide --layers` prints it. A project with no layers (a repository of records only,
+`stack = "none"`) has no such page: one left from when the project had layers describes layers it does not have, so
+`rotproof check` fails it while it is there and `rotproof create` (and `rotproof init`, on an upgrade) removes it, as
+`.rotproof/readers.md` is removed once no unit is shared. Rotproof's tests bound it at 40 KiB, `.rotproof/running.md` at
+13 KiB and `docs/knowledge/rules.md` at 9.5 KiB, a little over their size when the bounds were set, to stop them
+growing.
 
 `.rotproof/running.md` is generated too, the same text whatever the stack. It holds what an agent needs only when it
 upgrades Rotproof or runs a command: when to run each command, and how to upgrade (in a commit of its own,
@@ -3465,6 +3468,22 @@ the approvals; the line of the baseline; the list of linked `TODO` comments; wha
 code that is moving, what the inner layers read of the code outside the layers, how the templates were read, the files
 read as tests, the shares of the lines of code, and the names the I/O net leaves out), for a project that declares parts
 once for each part that has it; the warnings; and the findings.
+
+After what a check of the layers found, under the same heading, comes one line for each rule it breaks, which names the
+lines of `.rotproof/layers.md` that say the rule in full (what it allows, how to fix a finding, what is the person's
+decision), so that the rule is read before a finding is fixed or approved, and the rest of the page is not:
+
+```text
+before you fix or approve it, read lines 102-135 of .rotproof/layers.md: The inner layers do no I/O
+```
+
+It is said once however many findings the heading has, is no finding, and starts at the left edge, where a finding is
+indented. A project of parts in several stacks, whose page has the rule once for each, has the places on one line, each
+with whose it is (`read lines 60-93 (the python parts) or 300-331 (the rust parts) of ...`). The lines are counted in
+the page this version writes, so nothing is said of them while the page in the project is another text, which is a
+finding of its own. The checks of the rules the guide says itself (a comment, a record) have no such line, and nor
+have the pin of Rotproof, the links and the files Rotproof writes, which are no rule of the page: their heading says
+what to do.
 
 One thing is a warning and fails nothing, besides the comments that may make a type checker check less and the map in
 `AGENTS.md` (below): **a knowledge document whose `stale_after` has come** (the day in the time

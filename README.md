@@ -54,8 +54,8 @@ If LLM agents write the code of a repository, these are the things nobody has to
   are written for the project's stack in `.rotproof/AGENTS.md`. Whether the agent reads them is yours to decide:
   `rotproof create` asks, gives the one line to add to the file the agent reads first, and `rotproof check` fails until
   you add it or decline it. The guide is short, since the agent reads it in every session: each rule of the layers
-  is said there in one sentence, and in full in `.rotproof/layers.md`. How to upgrade Rotproof and when to run each
-  command is in `.rotproof/running.md`. The guide names both.
+  is said there in one sentence, and in full in `.rotproof/layers.md`, whose lines `rotproof check` names when a rule
+  fails. How to upgrade Rotproof and when to run each command is in `.rotproof/running.md`. The guide names both.
 - **The rules are the ones you pinned.** A project pins one exact version of Rotproof, so the rules change only in a
   commit of the project's own (see "Compatibility").
 
@@ -205,9 +205,10 @@ the layers import only what the layer table in .rotproof/AGENTS.md allows:
   domain/price.py:1: imports infrastructure.outbound.db.load_rate, in infrastructure.outbound; domain imports no other layer
 ```
 
-It exits 1, naming the file, the line and the rule. The table it names is built into Rotproof, and `.rotproof/AGENTS.md`
-lists it. Fix it the way the layers ask: `domain` takes the rate as an argument, and whoever calls it in an outer layer
-reads the rate. Replace `domain/price.py`:
+It exits 1, naming the file, the line and the rule, and under them the lines of `.rotproof/layers.md` that say the rule
+in full (left out here). The table it names is built into Rotproof, and `.rotproof/AGENTS.md` lists it. Fix it the way
+the layers ask: `domain` takes the rate as an argument, and whoever calls it in an outer layer reads the rate. Replace
+`domain/price.py`:
 
 ```python
 def convert(amount: float, rate: float) -> float:

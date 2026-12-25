@@ -776,7 +776,12 @@ mod tests {
             let layout = layout(stack, &fullest_ui(stack)).unwrap();
             let text = guide(stack, Some(&layout), true);
             let page = layers_page(stack, &layout);
-            assert!(text.contains(&format!("Read `{LAYERS}`")), "{stack}");
+            assert!(
+                text.contains(&format!("in full in `{LAYERS}`"))
+                    && text.contains("read the lines of that page it names")
+                    && text.contains("and read that rule alone"),
+                "{stack}"
+            );
             // Every sentence in bold that starts a rule on the page is in the guide, and nothing of the page past it
             let bold: Vec<&str> = page
                 .split("\n- **")
