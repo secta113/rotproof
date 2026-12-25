@@ -298,7 +298,7 @@ that has a declaration:
   it does not know, and says that `rotproof init` renames it. For a project that declares units and has no
   document that follows them, it also drafts one, once ("The document of the units"). A knowledge document that holds
   and pinned the units of the declaration (`::unit`, `::part.unit`) as Rotproof hashed them before 2.0.0-rc.5, on how
-  their tables were written, is pinned at them again as they are hashed now (see "Knowledge"), while the declaration,
+  their tables were written, is pinned at them again as they are hashed now (see "The records"), while the declaration,
   as it is before the upgrade writes it, says of them what it said when they were pinned: its pin is the hash the
   generic hashing of tables gives the units of that declaration (`pinned .config/rotproof.toml::unit again in
   docs/knowledge/units.md: ...`). This comes before anything else is written, on every run, whatever `files` is, and
@@ -369,8 +369,8 @@ and fails `rotproof check` when missing, out of date or edited, as the guide doe
 prints it. A project with no layers (a repository of records only, `stack = "none"`) has no such page: one left from
 when the project had layers describes layers it does not have, so `rotproof check` fails it while it is there and
 `rotproof create` (and `rotproof init`, on an upgrade) removes it, as `.rotproof/readers.md` is removed once no unit is
-shared. Rotproof's tests bound it at 38 KiB, `.rotproof/running.md` at 13 KiB and `docs/knowledge/rules.md` at
-9.5 KiB, a little over their size when the bounds were set, to stop them growing.
+shared. Rotproof's tests bound it at 40 KiB, `.rotproof/running.md` at 13 KiB and `docs/knowledge/rules.md` at 9.5 KiB,
+a little over their size when the bounds were set, to stop them growing.
 
 `.rotproof/running.md` is generated too, the same text whatever the stack. It holds what an agent needs only when it
 upgrades Rotproof or runs a command: when to run each command, and how to upgrade (in a commit of its own,
@@ -735,8 +735,8 @@ what is gone. `rotproof init` and `rotproof create` write none of it, a project 
 older than the one that brought it cannot read a declaration that holds it, as for `todo_link`. The verdict is decided
 from this table and the tree alone: nothing is installed, so it is the same on every machine and in CI.
 
-`allowed` lists the packages the inner layers may import, in Python and TypeScript (see "The inner layers do no I/O",
-"Packages"): a table whose keys are a layer (`domain`, `protocol`, `application`, `presentation`) or a level of one
+`allowed` lists the packages the inner layers may import, in Python and TypeScript (see "Packages: what is allowed in an
+inner layer"): a table whose keys are a layer (`domain`, `protocol`, `application`, `presentation`) or a level of one
 (`protocol.inbound`, `presentation.models`) and whose values are lists of package names, as the manifest lists them (a
 Python distribution, compared as PEP 503 compares names; an npm package as written, `@scope/name` included). A layer's
 key covers its levels, and a level's key adds to that level. A `[[unit]]` table has an `allowed` of its own, **added**
@@ -883,10 +883,9 @@ layer's `src/` is, by these checks and the check of raw types, and what is outsi
 
 A path in `unchecked` or `moving` is not read by any check, tests included (its lines of code are counted in "The size
 of the code", which judges nothing), but for one rule: the imports of the code in `moving` count as uses in the
-dependencies check (3, in the Python and TypeScript items of "The manifests list the dependencies the code imports,
-both ways"). `rotproof check` prints, on every run and
-only for the TypeScript stack, how many source files it read as tests and by which names, apart from the findings and
-failing nothing:
+dependencies check (3, see "The dependencies of a Python project" and "The dependencies of a TypeScript project").
+`rotproof check` prints, on every run and only for the TypeScript stack, how many source files it read as tests and by
+which names, apart from the findings and failing nothing:
 
 ```text
 tests: 12 files read as tests (*.test.*, *.spec.*, __tests__/)
@@ -965,68 +964,6 @@ is judged by the name", after TypeScript's (`std::env`, the clocks, the methods 
   printed when there is none, or when the declaration lists no path. An import of a path that holds or sits in a layer
   (which switches nothing off), of a file that is in no listed path, and by `infrastructure`, `composition`, `ui`, the
   entry file or a test, is not listed.
-- **What the layers import of code no check reads, and the declaration does not list, fails.** An import by a layer
-  or an entry file that lands outside every unit (a TypeScript `libs/` beside `src/`, a Rust crate outside `crates/`, a
-  directory beside the parts) would otherwise be read with no trace: neither in the declaration nor in the list above,
-  so a helper moved out of the layers to escape a rule would be seen by no one. It fails until `moving` (code of the
-  project on its way into the layers) or `unchecked` (code that stays out of them: generated by a build, or taken from
-  outside) lists the path, and from then on it is an import of a listed path as above. One finding is said for each
-  directory the imports land in, the narrowest (the directory of the file, the crate's own directory in Rust, or the
-  file itself at the root), with the first three imports, how many more there are, and the line that lists it:
-
-  ```text
-  the layers import no code that Rotproof does not read and the declaration does not list:
-    libs: src/domain/a.ts:1 imports ../../libs/helper; no check reads the code there, so what it does is judged nowhere: move what the layers need into a layer, or add "libs" to moving in .config/rotproof.toml for code of the project on its way into the layers; code that stays out of them goes in unchecked, which the person decides unless git ignores it (code a build generates)
-  ```
-
-  It has no approval and no baseline: the way out is the line of the declaration, which says where the code is kept
-  and which a person sees in its diff. The guide tells an agent that `moving` is its to write, and `unchecked`, which
-  no check reads ever again, the person's to decide, but for a path git ignores; the finding says so, as does the one
-  for code outside the layers. What counts as code is the stack's: in TypeScript a path with an extension of
-  source, a module whose file is source (`./vite.config` is `vite.config.ts`), or a module written without an extension
-  where no file is yet (code a build generates, judged by the path the import names, so the answer is the same before
-  the build and after it), and never an asset (`.css`, `.svg?react`, `.json`); in Rust every path dependency, which is
-  a crate. A file nothing imports (`vite.config.ts`, `scripts/*.ts`) is no finding. In Python, which looks a module
-  up by its name and not by a path, a module outside every unit is read as a package, as before (see "Parts"), and a
-  relative import that climbs out above the root (`from ...elsewhere import thing` in `domain/x.py`) is not read at
-  all: what it reaches is outside the project, where the program is imported from, which Rotproof does not read. In a
-  project of parts the path is looked up in `unchecked` and `moving` of the whole repository, whichever part it is
-  given to, and an import of code in a part of another stack (a TypeScript file in the directory of a Rust part) is
-  code no check reads as well.
-- **What the layers import of a file inside a layer that no check reads fails.** The walk of a layer leaves out the
-  files the project's own `.gitignore` files exclude, and every file under a name that starts with a dot below the
-  layer's directory (`src/domain/.gen.ts`, `src/domain/.gen/x.ts`): no check reads them, so a file of the layer that
-  imports one would be judged for what it says and never for what it brings in, and a file git tracks stays tracked
-  when a `.gitignore` names it later, so a CI build passes while every check skips it. An import by a file of a
-  layer or an entry file that lands on such a file fails, one finding for each file, with the first three imports of
-  it (the importing file, its line and the import as written), how many more there are, why no check reads it, and
-  the two ways out: let git track the file (take it out of `.gitignore`; for a name that starts with a dot, rename it
-  and the directories above it below the layer), or move it out of the layers and list it in `unchecked`, which is the
-  person's to decide unless git ignores the file. Listing a path inside a layer stays refused, in `unchecked` and in
-  `moving` (a layer cannot be switched off: see the check that the tree matches the declaration), and there is no
-  approval and no baseline for it:
-
-  ```text
-  the layers import no file of a layer that no check reads:
-    src/domain/gen.ts: src/domain/a.ts:1 imports ./gen; no check reads it, though it sits in the layer domain (src/domain/), because git ignores it, so what it does is judged nowhere: let git track it by taking it out of .gitignore, or move it out of the layers and list it in unchecked in .config/rotproof.toml, which the person decides unless git ignores it (code a build generates)
-  ```
-
-  It is judged by the path the import writes, as the rule above is, so that a fresh checkout, where a file a build
-  generates is not there yet, says what a machine that has built says: `.gitignore` is asked about the path whether
-  the file is there or not (`Tree::ignores`). In TypeScript the file that is there decides (the first that can make
-  the module: `./gen` is `gen.ts`, `gen.tsx`, ... or `gen/index.ts`), and where none is, the files the module may be,
-  the one with an extension of source before the bare name, the first that is left out being the one named; a pattern
-  of another file of the module (`*.js` beside a `gen.ts` that is tracked) leaves it read; an asset is no code, and a
-  module written without an extension whose name itself starts with a dot, where no file is, is not told to be code.
-  In Python the module and each package above it down to the layer is a `.py` file or the `__init__.py` of a
-  directory (`from domain.io_helper import copy` asks about `domain/io_helper.py` and `domain/io_helper/__init__.py`,
-  then `domain/__init__.py`): a file that is there decides for its module, and where none is, both are asked. In Rust
-  the files read are the `src/` of each crate of a layer and the crates inside the layer's directory: a `mod x;` there
-  (outside `#[cfg(test)]`, and through the modules with a body it sits in) is `x.rs` or `x/mod.rs` in the directory its
-  file's module has, and a dependency of a manifest on a crate by a path inside the layer's directory is that crate's
-  directory and its `Cargo.toml`, the path being the one the manifest writes where the crate is not there. A file
-  nothing imports is no finding, and neither is one that git ignores outside every layer, which is the rule above's.
-  In a project of parts, each part is judged with its own layers, and every finding names its part.
 - **Seen through every spelling the file binds an entry by.** In Python, an import is matched by its dotted name as a
   prefix of the entry: `urllib.request` is matched by `import urllib.request`, `import urllib.request as r`,
   `from urllib import request` and `from urllib.request import urlopen`, and not by `from urllib import parse`;
@@ -1686,11 +1623,11 @@ exists, are for a person to say, in a knowledge document that follows the declar
 `.config/rotproof.toml::unit`, the units the file declares and not its other fields, so `rotproof check` fails
 when a unit is added, removed or changed until the document is read against it again and pinned
 (`rotproof follows knowledge/units.md .config/rotproof.toml::unit`). The key is hashed on what the declaration says
-of the units, not on how their tables are written (see "Knowledge"), so the units moved to other places in the file,
+of the units, not on how their tables are written (see "The records"), so the units moved to other places in the file,
 or a list of a unit written in another order, fail no document. What a unit may import is Rotproof's, and changes
 with an upgrade: a document that says an edge is left out because the rules forbid it goes stale when they no longer
 do, so the document follows the rules of the units too, their section of `.rotproof/layers.md`
-(`.rotproof/layers.md::the-units`, see "Knowledge"), which fails it when an upgrade changes them and not when another
+(`.rotproof/layers.md::the-units`, see "The records"), which fails it when an upgrade changes them and not when another
 rule changes. A document of the units written before 2.0.0-rc.5 follows the declaration alone: add the key with
 `rotproof follows knowledge/units.md .rotproof/layers.md::the-units`, which `rotproof init` does not do, as it
 rewrites no record but the pin of the units it moves.
@@ -1864,7 +1801,7 @@ says. The `[[part]]` tables come last in the file, as `[[unit]]` tables do: a ke
   is no way out, and the import is no read of code outside the layers. An import that lands in a path no part holds (a
   directory beside the parts, not a part's root), or in a part of another stack, is no import of another part, as code
   of two stacks does not import each other: it is code no check reads, which fails until the declaration lists it (see
-  "What the layers import of code no check reads" under the check of the inner layers).
+  "What the layers import of code no check reads").
 - **`rotproof init` writes one stack, and a person writes the parts:** on a directory with
   no declaration it writes the one stack it is given, at the top, and no `[[part]]`; the person moves the fields that name
   a layer into the parts and adds one `[[part]]` for each stack. Run on a project that has parts, it is the upgrade of
@@ -2575,6 +2512,74 @@ entry can be told, is one.
   that climbs out above the root is not read (see "What the layers import of code no check reads"). It lands where the
   path does; it is named by its full dotted name in a finding and in an approval.
 
+#### What the layers import of code no check reads
+
+- **What the layers import of code no check reads, and the declaration does not list, fails.** An import by a layer or
+  an entry file that lands outside every unit (a TypeScript `libs/` beside `src/`, a Rust crate outside `crates/`, a
+  directory beside the parts) would otherwise be read with no trace: neither in the declaration nor in the list of what
+  the inner layers read of code that is not judged (see "The inner layers do no I/O"), so a helper moved out of the
+  layers to escape a rule would be seen by no one. It fails until `moving` (code of the project on its way into the
+  layers) or `unchecked` (code that stays out of them: generated by a build, or taken from outside) lists the path, and
+  from then on it passes, as an import of a listed path. One finding is said for each directory the imports land in, the
+  narrowest (the directory of the file, the crate's own directory in Rust, or the file itself at the root), with the
+  first three imports, how many more there are, and the line that lists it:
+
+  ```text
+  the layers import no code that Rotproof does not read and the declaration does not list:
+    libs: src/domain/a.ts:1 imports ../../libs/helper; no check reads the code there, so what it does is judged nowhere: move what the layers need into a layer, or add "libs" to moving in .config/rotproof.toml for code of the project on its way into the layers; code that stays out of them goes in unchecked, which the person decides unless git ignores it (code a build generates)
+  ```
+
+  It has no approval and no baseline: the way out is the line of the declaration, which says where the code is kept and
+  which a person sees in its diff. The guide tells an agent that `moving` is its to write, and `unchecked`, which no
+  check reads ever again, the person's to decide, but for a path git ignores; the finding says so, as does the one for
+  code outside the layers. What counts as code is the stack's: in TypeScript a path with an extension of source, a
+  module whose file is source (`./vite.config` is `vite.config.ts`), or a module written without an extension where no
+  file is yet (code a build generates, judged by the path the import names, so the answer is the same before the build
+  and after it), and never an asset (`.css`, `.svg?react`, `.json`); in Rust every path dependency, which is a crate. A
+  file nothing imports (`vite.config.ts`, `scripts/*.ts`) is no finding. In Python, which looks a module up by its name
+  and not by a path, a module outside every unit is read as a package, as before (see "Parts"), and a relative import
+  that climbs out above the root (`from ...elsewhere import thing` in `domain/x.py`) is not read at all: what it reaches
+  is outside the project, where the program is imported from, which Rotproof does not read. In a project of parts the
+  path is looked up in `unchecked` and `moving` of the whole repository, whichever part it is given to, and an import of
+  code in a part of another stack (a TypeScript file in the directory of a Rust part) is code no check reads as well.
+
+#### What the layers import of a file inside a layer that no check reads
+
+- **What the layers import of a file inside a layer that no check reads fails.** The walk of a layer leaves out the
+  files the project's own `.gitignore` files exclude, and every file under a name that starts with a dot below the
+  layer's directory (`src/domain/.gen.ts`, `src/domain/.gen/x.ts`): no check reads them, so a file of the layer that
+  imports one would be judged for what it says and never for what it brings in, and a file git tracks stays tracked when
+  a `.gitignore` names it later, so a CI build passes while every check skips it. An import by a file of a layer or an
+  entry file that lands on such a file fails, one finding for each file, with the first three imports of it (the
+  importing file, its line and the import as written), how many more there are, why no check reads it, and the two ways
+  out: let git track the file (take it out of `.gitignore`; for a name that starts with a dot, rename it and the
+  directories above it below the layer), or move it out of the layers and list it in `unchecked`, which is the person's
+  to decide unless git ignores the file. Listing a path inside a layer stays refused, in `unchecked` and in `moving` (a
+  layer cannot be switched off: see the check that the tree matches the declaration), and there is no approval and no
+  baseline for it:
+
+  ```text
+  the layers import no file of a layer that no check reads:
+    src/domain/gen.ts: src/domain/a.ts:1 imports ./gen; no check reads it, though it sits in the layer domain (src/domain/), because git ignores it, so what it does is judged nowhere: let git track it by taking it out of .gitignore, or move it out of the layers and list it in unchecked in .config/rotproof.toml, which the person decides unless git ignores it (code a build generates)
+  ```
+
+  It is judged by the path the import writes, as the rule above is, so that a fresh checkout, where a file a build
+  generates is not there yet, says what a machine that has built says: `.gitignore` is asked about the path whether the
+  file is there or not. In TypeScript the file that is there decides (the first that can make the module: `./gen` is
+  `gen.ts`, `gen.tsx`, ... or `gen/index.ts`), and where none is, the files the module may be, the one with an extension
+  of source before the bare name, the first that is left out being the one named; a pattern of another file of the
+  module (`*.js` beside a `gen.ts` that is tracked) leaves it read; an asset is no code, and a module written without an
+  extension whose name itself starts with a dot, where no file is, is not told to be code. In Python the module and each
+  package above it down to the layer is a `.py` file or the `__init__.py` of a directory (`from domain.io_helper import
+  copy` asks about `domain/io_helper.py` and `domain/io_helper/__init__.py`, then `domain/__init__.py`): a file that is
+  there decides for its module, and where none is, both are asked. In Rust the files read are the `src/` of each crate
+  of a layer and the crates inside the layer's directory: a `mod x;` there (outside `#[cfg(test)]`, and through the
+  modules with a body it sits in) is `x.rs` or `x/mod.rs` in the directory its file's module has, and a dependency of a
+  manifest on a crate by a path inside the layer's directory is that crate's directory and its `Cargo.toml`, the path
+  being the one the manifest writes where the crate is not there. A file nothing imports is no finding, and neither is
+  one that git ignores outside every layer, which is the rule above's. In a project of parts, each part is judged with
+  its own layers, and every finding names its part.
+
 ### The manifests and the lock file
 
 #### The dependencies of a Python project
@@ -2805,7 +2810,7 @@ entry can be told, is one.
   and TypeScript the same four layers import **only the packages they are allowed** (`allowed` under `[dependencies]`,
   and the layout's `react` for `presentation.models` in TypeScript): a package no list allows for the layer or level is
   a finding of its own under the same heading, approved by its file and the package, and a list that keeps a name no
-  manifest lists or no file of its place imports fails (see "The inner layers do no I/O", "Packages"). In Rust the
+  manifest lists or no file of its place imports fails (see "Packages: what is allowed in an inner layer"). In Rust the
   `[dependencies]` of the crate of the layer is that list, and `allowed` fails. What these layers import of a path in
   `unchecked` or `moving`, which no check judges, is listed on every run, apart from the findings, and fails nothing.
 
@@ -3197,6 +3202,13 @@ entry can be told, is one.
   and holds none of the characters above but a tab, which the output it is copied from may hold; `rotproof new
   --match` writes a string by the same rule. A document that breaks one of these is left out of the index, which lists it first, with why.
 
+The frontmatter is read as YAML 1.2: quoting a date or a datetime never changes whether it passes. It holds no comment:
+a `#` after a space or at the start of a line starts one, which YAML reads as nothing, so an unquoted `title: PR #1`
+would be the title `PR`; quote a value that holds one. Its closing `---` may end the file. The body is read as GitHub
+renders it: an HTML comment or a fenced code block (``` or ~~~, indented by up to 3 spaces, running to the end when it
+is not closed) is not text, so a heading, a link or the only text of a section inside one counts for nothing. A heading
+may be indented by up to 3 spaces, and a closing run of `#` (`## Notes ##`) is not part of it.
+
 #### The code a document follows
 
 - **Every knowledge document matches the code it follows:** each key of `follows` names a path from the root with
@@ -3207,7 +3219,7 @@ entry can be told, is one.
   the file's text, every line ending as `\n`; the definition's source from its first decorator or attribute to its
   end, all the pieces of a name defined more than once in the order they appear, joined with `\n`; a table's
   headings, each to the next heading in the file, joined in the same way, and the units of the declaration what it
-  says of them (see "Knowledge"); a section from its heading to the next heading of its level or above, without the
+  says of them (see "The records"); a section from its heading to the next heading of its level or above, without the
   white space at its end; or every file read
   as code under the directory (`.py`, `.rs` and the TypeScript and JavaScript extensions, in any case, whatever the
   stack; outside what the project's `.gitignore` files exclude, and hidden ones), each with its path. What is not
@@ -3285,9 +3297,9 @@ as bytes compare: `Beta.py`, `_under.py`, `alpha.py`, and `mid2.py` before `mid2
 is the same on every operating system, whatever order its file system lists files in (a copy of a function, which stands
 in several files, comes in the order of the first of them), so two machines that run the
 check on the same tree print the same lines in the same order, but for what a `.venv` changes in a Python project (the
-words of the hint of a missing dependency, and the environments the lock rule finds: see "A Python project is locked,
-and keeps one virtual environment"). The list of linked `TODO` comments keeps the order it
-had (path, then line), which this order agrees with.
+words of the hint of a missing dependency, and the environments the lock rule finds: see "The lock file and the
+environment of a Python project"). The list of linked `TODO` comments keeps the order it had (path, then line), which
+this order agrees with.
 
 One thing is a warning and fails nothing, besides the comments that may make a type checker check less and the map in
 `AGENTS.md` (below): **a knowledge document whose `stale_after` has come** (the day in the time
@@ -3326,9 +3338,9 @@ moving: 5 files are not in a layer yet, and none is checked. Move these next (th
 - **Files that import each other are one group,** named together: neither can go first, so they are moved together.
   A group that imports a file outside it waits for that file.
 - **Its imports of a package keep a manifest from failing as unused.** The dependencies check counts what the files
-  that are moving import as uses of a runtime dependency (Python and TypeScript; see "The manifests list the
-  dependencies the code imports, both ways"), and judges them by no other rule. Rust has nothing to count: a crate that
-  is moving is no crate of a layer or an entry file, whose manifests are the ones compared.
+  that are moving import as uses of a runtime dependency (see "The dependencies of a Python project" and "The
+  dependencies of a TypeScript project"), and judges them by no other rule. Rust has nothing to count: a crate that is
+  moving is no crate of a layer or an entry file, whose manifests are the ones compared.
 - **The layers a file could go in are the places where the direction check would pass it,** innermost first: every
   layer, and every level of a layer that has levels (such a layer holds only its levels), of the unit whose directory
   holds the file, or of every unit when none does. A place passes when each import the file makes of a layer, as an
@@ -3464,13 +3476,6 @@ after six lines it counts the rest. `rotproof init` says the same, each line aft
 project's and are never judged, and a file with no `## Map` and table, or none at all, is not read: a project may keep
 its map as it likes.
 
-The frontmatter is read as YAML 1.2: quoting a date or a datetime never changes whether it passes. It holds no comment: a `#`
-after a space or at the start of a line starts one, which YAML reads as nothing, so an unquoted `title: PR #1` would
-be the title `PR`; quote a value that holds one. Its closing `---` may end the file. The body is read as GitHub
-renders it: an HTML comment or a fenced code block (``` or ~~~, indented by up to 3 spaces, running to the end when
-it is not closed) is not text, so a heading, a link or the only text of a section inside one counts for nothing. A
-heading may be indented by up to 3 spaces, and a closing run of `#` (`## Notes ##`) is not part of it.
-
 ### Work put off that an issue tracks
 
 The marker check exists so that put-off work does not rot where nothing asks when it is done. A project may let a
@@ -3505,11 +3510,11 @@ first field is the place, the last the reference (a path that holds a space is t
 field but the last).
 
 `rotproof check` does not look at whether the issue exists or is open: it reads files alone and runs offline, so it
-gives the same answer every time (but for the one exception of "A Python project is locked, and keeps one virtual
-environment"), and an invented number passes. Without a step that asks the tracker, nothing but the
-guide in `.rotproof/AGENTS.md` stops one. In GitHub Actions, with `todo_link = "number"`, a step that fails on a linked
-`TODO` whose number is closed, missing, or a pull request's (the job needs `issues: read`, and a `key` needs the
-tracker's own lookup in place of `gh`):
+gives the same answer every time (but for the one exception of "The lock file and the environment of a Python project"),
+and an invented number passes. Without a step that asks the tracker, nothing but the guide in `.rotproof/AGENTS.md`
+stops one. In GitHub Actions, with `todo_link = "number"`, a step that fails on a linked `TODO` whose number is closed,
+missing, or a pull request's (the job needs `issues: read`, and a `key` needs the tracker's own lookup in place of
+`gh`):
 
 ```yaml
       - name: Every linked TODO names an open issue
