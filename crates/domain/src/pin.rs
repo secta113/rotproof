@@ -29,6 +29,7 @@
 
 use crate::dependencies::{Listing, Requirement};
 use crate::project::{RELEASE_PIN, WORKFLOW};
+use crate::python_requirements::version_spec;
 use crate::version::{Pep440, Version, pep440, pep440_spelling, version};
 
 /// The heading a finding is printed under.
@@ -159,15 +160,7 @@ fn python(text: &str, shown: String) -> Reading {
 /// the parentheses and before the marker.
 fn pep508(rest: &str) -> Reading {
     let shown = format!("`{NAME}{}`", rest.trim_end());
-    let spec = rest.split(';').next().unwrap_or("").trim();
-    let spec = match spec.strip_prefix('[') {
-        Some(after) => after.split_once(']').map_or("", |(_, spec)| spec).trim(),
-        None => spec,
-    };
-    let spec = spec
-        .strip_prefix('(')
-        .and_then(|inside| inside.strip_suffix(')'))
-        .map_or(spec, str::trim);
+    let spec = version_spec(rest);
     match spec.strip_prefix("===").or_else(|| spec.strip_prefix("==")) {
         Some(version) => python(version.trim(), shown),
         None => loose(shown),

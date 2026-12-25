@@ -119,6 +119,7 @@ its table, or one in a table is not tracked, and on a longer row.
 | `validated_types.rs` | What a Python port of `protocol.inbound` takes: a type of a kind `validated_types` names, found across files (`Target`, `findings`), and what the declaration may name |
 | `copies.rs` | When two functions are one written twice, between units or in one: the pairs of one form (`groups`), what ends each (`findings`), and what is nearly alike beside them (`near`) |
 | `templates.rs` | The templates of a Python project with screens: the references one makes to another by a literal name, the template languages and versions read, and which a manifest leaves out |
+| `python_requirements.rs` | The requirements of a Python manifest as PEP 508 writes them (`requirements`): the package each names and the versions it asks for; `version_spec`, which the pin reads too |
 | `hook.rs` | The commands of the stop hook and the time hook Rotproof wrote into Claude Code's settings before, which `rotproof init` takes out |
 | `import_glob.rs` | Vite's `import.meta.glob`: where each pattern starts (`./`, `/`, `base`, `**`, an alias through `paths` or `imports`), its dialect, and the import each file it matches makes |
 | `guide.rs` | The guide `.rotproof/AGENTS.md`, which `rotproof create` rewrites: the line to the running page, the layers and their table, the rules of units, the records; `guide_of` for parts |

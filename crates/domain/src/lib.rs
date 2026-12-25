@@ -47,6 +47,7 @@ pub mod pin;
 pub mod pointer;
 pub mod project;
 pub mod python_builtins;
+mod python_requirements;
 pub mod python_stdlib;
 pub mod raw_html;
 pub mod raw_types;
