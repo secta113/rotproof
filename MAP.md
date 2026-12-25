@@ -139,7 +139,7 @@ its table, or one in a table is not tracked, and on a longer row.
 | `frontmatter.rs` | Splitting a document into frontmatter and the sections of its body |
 | `markdown.rs` | What GitHub renders as text, headings and their anchors as GitHub computes them, and links |
 | `sentence.rs` | The first sentence of a paragraph, as the index shows it: the paragraph read as markdown reads it, in any language, with no sentence ending inside parentheses or inline code |
-| `rust.rs` | Reading Rust source with a scanner of Rotproof's own: comments, code with strings blanked, tokens, paths and what `use` and `as` bind, `without_tests`; `rust/` holds outline and names |
+| `rust.rs` | Reading Rust source with a scanner of Rotproof's own: paths, what `use` and `as` bind, and the names and macros of a file; `rust/` holds the scanner, the tests of a file, outline and names |
 | `paths.rs` | Paths from the root with `/`: the parent, the name, a join, the path from one directory to another, whether one sits in another, and paths in messages |
 | `text.rs` | The line at a position in a text, for messages, the finding that names one (`finding`), and `Lines`, the line breaks of a text found once for a reader that asks the line of many offsets |
 | `toml_text.rs` | The edits of the text of a TOML file that keep its comments and spacing: a value replaced, and entries of an array of tables put in or taken out (approvals and baseline) |
@@ -166,6 +166,8 @@ its table, or one in a table is not tracked, and on a longer row.
 | `bodies.rs` | The body of each function of a Rust file outside its tests, from the scanner's tokens, with the names a string takes (`"{name}"`) as names |
 | `outline.rs` | The outline of a Rust file from the scanner's tokens: every definition with its variants and `impl` items, the shape of each (vocabulary, trait, `impl`), `nested_impls` and `functions` |
 | `resolve.rs` | The names of a Rust crate (`Names`): its modules, what each defines and binds, and `resolve`, what a path stands for: an item, a module, an outside crate, or what cannot be told |
+| `scan.rs` | The scanner of a Rust file: its comments, the code alone with literals blanked (`code`), and its tokens (`tokens`) |
+| `test_code.rs` | What of a Rust file is a test: where an item ends (`item_end`), `without_tests`, `test_spans` and `test_modules` |
 
 | Module of `crates/application/src/` | Content |
 |---|---|

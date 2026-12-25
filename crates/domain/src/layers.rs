@@ -304,7 +304,7 @@ pub enum Language {
     /// TypeScript and JavaScript, with oxc (`typescript.rs`)
     TypeScript,
     /// The dependencies each crate declares in its `Cargo.toml` (`cargo.rs`), and the comments of `.rs` files with
-    /// Rotproof's own scanner (`rust.rs`)
+    /// Rotproof's own scanner (`rust/scan.rs`)
     Rust,
 }
 

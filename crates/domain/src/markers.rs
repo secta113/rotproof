@@ -12,9 +12,9 @@
 //! The layout's `language` says how the code is read: a Python file's `#` comments with Ruff's parser (`python.rs`), a
 //! TypeScript or JavaScript file's `//` and `/* */` comments with oxc (`typescript.rs`), where JSX text is not a
 //! comment, and a Rust file's `//` and `/* */` comments, doc comments included, with Rotproof's own scanner
-//! (`rust.rs`): the code files of a Rust layout are its crates' manifests, so its `.rs` files are read wherever the
-//! layout looks for code (`crates/`), a crate's `tests/` and `build.rs` included. The floor: at least one source file
-//! is read, or the check fails instead of passing with nothing read.
+//! (`rust/scan.rs`): the code files of a Rust layout are its crates' manifests, so its `.rs` files are read wherever
+//! the layout looks for code (`crates/`), a crate's `tests/` and `build.rs` included. The floor: at least one source
+//! file is read, or the check fails instead of passing with nothing read.
 //!
 //! A project that declares `todo_link` ([`TodoLink`]) may keep the first marker in a comment when it names the issue
 //! that tracks the work: the marker, a reference in parentheses, a colon and a description, all on one line. Such a
