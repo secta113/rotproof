@@ -10,6 +10,7 @@ mod layers;
 mod licenses;
 mod manifests;
 mod pure;
+mod rules;
 mod width;
 
 use std::collections::BTreeSet;
@@ -291,15 +292,28 @@ fn source_paths(root: &Path, dir: &str, paths: &mut Vec<String>) -> Result<(), S
     Ok(())
 }
 
-/// The lines with a comment over the width, in every tracked `.rs` file
-fn comment_width(root: &Path) -> Result<Vec<String>, String> {
+/// Every tracked `.rs` file with its text, the tests and `xtask/` included
+fn tracked_sources(root: &Path) -> Result<Vec<(String, String)>, String> {
     let mut files = Vec::new();
     for path in tracked(root)? {
         if domain::rust::is_source(&path) {
             files.push((path.clone(), read(root, &path)?));
         }
     }
-    Ok(width::problems(&files))
+    Ok(files)
+}
+
+/// The lines with a comment over the width
+fn comment_width(root: &Path) -> Result<Vec<String>, String> {
+    Ok(width::problems(&tracked_sources(root)?))
+}
+
+/// Where a comment names a heading the specification lacks, or says what the specification says
+fn rules_once(root: &Path) -> Result<Vec<String>, String> {
+    Ok(rules::problems(
+        &read(root, SPECIFICATION)?,
+        &tracked_sources(root)?,
+    ))
 }
 
 /// The version of cargo-about the Dockerfile and the licenses workflow install
@@ -445,6 +459,7 @@ fn main() -> ExitCode {
     results.push(check("Layers (Rotproof)", layers::problems(root)));
     results.push(check("Domain calls no port", domain_pure(root)));
     results.push(check("Comment width", comment_width(root)));
+    results.push(check("Rules written once", rules_once(root)));
     println!("\n{}", "=".repeat(40));
     for (name, ok) in &results {
         println!(" {name:<24}: {}", if *ok { "PASSED" } else { "FAILED" });

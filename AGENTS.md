@@ -14,7 +14,7 @@ gives, how to start with it and what a version promises is in `README.md`.
 | `layers/` | The layer definitions, built into the binary: `table.toml` (what the layers are, in every stack) and one layout per stack (`python.toml`, `typescript.toml`, `rust.toml`) |
 | `records/` | The records skeleton, built into the binary: `knowledge-rules.md` (the rules of `docs/knowledge/` Rotproof writes into every project) and `log.md` (the log `rotproof create` starts) |
 | `project/` | What Rotproof writes into a project outside `docs/`, built into the binary: each file named for its target, no leading dot, `.in` added, so no agent here loads it |
-| `xtask/` | `cargo xtask ci`, with the checks of Rotproof's own layers, manifests, purity, comment width and map (`layers.rs` and the rest), and `cargo xtask licenses` |
+| `xtask/` | `cargo xtask ci`, with the checks of Rotproof's own layers, manifests, purity, comment width, rules and map (`layers.rs` and the rest), and `cargo xtask licenses` |
 | `.cargo/` | The `cargo xtask` alias |
 | `.github/` | GitHub Actions: `ci.yml` (CI in the container, the wheels through `smoke.sh`), `licenses.yml`, and `release.yml` (a pushed tag to PyPI, npm and GitHub Releases) |
 | `npm/` | The npm packages `release.yml` makes with `pack.py`: `rotproof/`, which runs the binary of its platform's package, and one per platform (`linux-x64/`, `win32-x64/`) |
@@ -80,7 +80,8 @@ table for each directory. Open it to find where something is.
   and what its caller must do; a comment beside code says why the code is so. None of them says the rule again, and a
   change to a rule changes the specification in the same commit. Who decided a rule, and what was rejected, goes in the
   records kept outside this repository. The checks of `xtask/` are no rules of the specification: each is written in its
-  module's `//!`.
+  module's `//!`. `cargo xtask ci` fails on a comment that names a heading the specification lacks, and on one that
+  shares a run of words with it (`xtask/src/rules.rs`); a rule said in other words passes, so look for it in review.
 - **Link to the specification from the README with a full URL** (`https://github.com/secta113/rotproof/blob/main/...`):
   the README is the page on PyPI and npm, which take it as it is, so a relative link breaks there. A link inside the
   page (`#heading`) works on both. `cargo xtask ci` fails on a link in the README to another file that is not a full
