@@ -4,6 +4,8 @@
 //! Rotproof moves none of it. A layer that was split or renamed has code in it that no machine can place, so an
 //! upgrade says where each part goes and leaves it to the project, and `rotproof check` fails until it is done. The
 //! updates that change a file are in `upgrade.rs`.
+//!
+//! The rule: "Upgrading Rotproof" in SPECIFICATION.md.
 
 use crate::layers::Layout;
 use crate::version::version;
@@ -31,8 +33,8 @@ pub const RETIRED: [(&str, &str); 2] = [
 pub const PORTS_MOVED: &str = "the ports (the interfaces to the outside) move from domain to protocol.outbound, and \
                                the use cases the entry points call get interfaces in protocol.inbound, with plain data";
 
-/// The first version that reads no record of work. Crossing it, a project that has a `docs/work/` is told what that
-/// directory is now, and nothing in it moves: whether its open items become issues or stay as history is the project's.
+/// The first version that reads no record of work. A project's `docs/work/` is told of and left as it is: whether its
+/// open items become issues or stay as history is the project's.
 pub const WORK_STOPPED: &str = "1.0.0-rc.1";
 
 /// What crossing [`WORK_STOPPED`] means for a project whose `docs/work/` is there.
@@ -64,10 +66,8 @@ pub const UI_SPLIT: &str = "ui imports neither application nor domain any more: 
                             domain values that organisms and templates show become plain values in \
                             presentation.display";
 
-/// The version from which a Python project is locked: its dependencies are in `pyproject.toml`, a lock file is
-/// committed, and Rotproof is pinned in the `dev` group of `[dependency-groups]` instead of `requirements-dev.txt`.
-/// Crossing it, `rotproof init` says what the project does, and edits none of its files: which tool locks the project
-/// is the project's to choose.
+/// The version from which a Python project is locked (`locked.rs`). Crossing it, `rotproof init` says what the project
+/// is to do, and edits none of its files: which tool locks the project is the project's to choose.
 pub const LOCKED: &str = "2.0.0-rc.2";
 
 /// What crossing [`LOCKED`] asks of a Python project, in the order to do it.
@@ -84,15 +84,11 @@ pub const LOCKED_REQUIREMENTS: &str = "Rotproof is pinned in dev of [dependency-
                                        .github/workflows/ci.yml to the lock (a new project's README says it for each \
                                        tool, as `rotproof create` writes it)";
 
-/// The version from which `rotproof check` fails what it passed before, where it read a record or the code less
-/// strictly than the specification says. Crossing it, `rotproof init` says each of them to the project it applies
-/// to, so that a tree that passed and now fails is told why, and rewrites nothing: a record and the code are the
-/// project's, and `rotproof check` names each file that fails.
+/// The version from which `rotproof check` fails what it passed before. Crossing it, `rotproof init` says each of them
+/// to the project it applies to.
 pub const STRICTER: &str = "2.0.0-rc.3";
 
-/// What crossing [`STRICTER`] asks of a project that keeps knowledge documents, of a day in the frontmatter (the `at`
-/// of `verified`, and `stale_after`): it is read by its form, as a heading of the log is, `YYYY-MM-DD` with every
-/// digit.
+/// What crossing [`STRICTER`] asks of a project that keeps knowledge documents, of a day in their frontmatter.
 pub const DAYS_WRITTEN: &str = "a day in the frontmatter of a knowledge document (the at of verified, and \
                                 stale_after) is written YYYY-MM-DD with every digit now, as a heading of the log \
                                 is: `rotproof check` fails on 2026-9-5, and names the document, so write it \
@@ -112,8 +108,7 @@ pub const INDEX_SPELLED: &str = "`rotproof index` and `rotproof create` write no
                                  only under another spelling (Index.md, Rules.md), on Linux too, where they wrote \
                                  the file beside it: they name it and exit 2, so rename it as they say";
 
-/// What crossing [`STRICTER`] asks of a project that keeps knowledge documents, of a deprecated one: `# Resolution`
-/// comes before a heading of any level, where one of a lower level above it passed.
+/// What crossing [`STRICTER`] asks of a project that keeps knowledge documents, of a deprecated one.
 pub const RESOLUTION_FIRST: &str = "a deprecated knowledge document opens with # Resolution before every heading \
                                     of any level now, where a ## heading above it passed: `rotproof check` names \
                                     each document that fails, so move # Resolution above it";
@@ -300,9 +295,7 @@ pub const RUST_RC4: &str = "two readings of Rust are closer to the compiler now:
                             by the level it lands in, where it was read as the module it was written in: `rotproof \
                             check` names each that fails";
 
-/// What crossing [`STRICTER_RC4`] asks of a Python project: the direction check and the dependencies check look a
-/// module up the same way, a directory with no `.py` file is no module, and a relative import that climbs to the root
-/// is judged.
+/// What crossing [`STRICTER_RC4`] asks of a Python project, of how a module is looked up.
 pub const PYTHON_LOOKUP: &str = "the direction check and the dependencies check look a module up the same way now: \
                                  one found from a directory above the file or a unit's root (src.billing.domain from \
                                  packages/billing, a bare domain inside a unit) is judged in the layer it lands in, \
@@ -322,8 +315,7 @@ pub const PYTHON_OTHER_UNITS: &str = "a bare module name is no longer looked up 
                                       names each import that fails";
 
 /// What crossing [`STRICTER_RC4`] says to a repository of records only (stack none) that still has the page on the
-/// layers `.rotproof/layers.md`: it has no layers, so the page is left over, and `rotproof check` fails it while it
-/// is there. The upgrade removes it, as `rotproof create` does.
+/// layers, `.rotproof/layers.md`.
 pub const LAYERS_PAGE_LEFT: &str = "a project with no layers has no page on the layers: `rotproof check` fails \
                                     .rotproof/layers.md while it is there, left from when the project had layers, \
                                     and `rotproof create` removes it. This upgrade has removed it";
@@ -332,9 +324,8 @@ pub const LAYERS_PAGE_LEFT: &str = "a project with no layers has no page on the 
 /// what crossing it asks is said the same way, to the project it applies to, and rewrites nothing.
 pub const STRICTER_RC5: &str = "2.0.0-rc.5";
 
-/// What crossing [`STRICTER_RC5`] says to a project whose tree holds a link: on Windows, a link whose target is not
-/// there is judged where the system would make it, where one behind a symbolic link to a directory was judged
-/// elsewhere.
+/// What crossing [`STRICTER_RC5`] says to a project whose tree holds a link, of where Windows would make the target of
+/// one.
 pub const LINKS_ON_WINDOWS: &str = "on Windows, a link whose target is not there yet, given by a relative path with a \
                                     .. in it, is judged now where Windows would make the file, when a symbolic link \
                                     to a directory is on the way to it: from where that one leads, where it was \
@@ -393,8 +384,7 @@ pub fn crosses(at: &str, files: &str, running: &str) -> bool {
 }
 
 /// What a project does after it has moved the code of the layers that are gone, said with the directories `paths` of
-/// those it still had: the files no check reads (documents, scripts, configuration, comments) keep naming them, and
-/// nothing fails when they do.
+/// those it still had.
 pub fn old_paths(paths: &[String]) -> String {
     let named = match paths {
         [] => String::new(),

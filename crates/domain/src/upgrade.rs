@@ -1,19 +1,8 @@
-//! Upgrading a project's files: what a later version of Rotproof adds to the files `rotproof create` writes once.
+//! Upgrading a project's files: which updates a later version brings to the files `rotproof create` writes once, and
+//! what a person is told when an edit cannot be made. The edits of the settings file are in `settings.rs`, and how a
+//! version is read and ordered in `version.rs`.
 //!
-//! - **The declaration records the version the project's files are up to,** in `files`. A declaration without it is up
-//!   to 0.1.0, the first release. Only `rotproof init` writes it: added by `rotproof create`, as it adds the fields a
-//!   declaration lacks, it would mark a project made by 0.1.0 as up to date and skip every update.
-//! - **`rotproof check` fails while `files` is older than the running Rotproof,** whether or not an update applies, so
-//!   every upgrade runs `rotproof init` once and the field never stays behind unseen. It fails while `files` is newer
-//!   too: an older Rotproof than the project's files is running, which a project with no pin has no other way to
-//!   learn.
-//! - **An update has a name and belongs to the version that brings it.** It changes one file, can tell whether it is
-//!   needed, applies the same way every time, does nothing the second time, and only adds, or takes out what Rotproof
-//!   itself wrote and no longer keeps, matched exactly: it never changes or removes what the project wrote. What it
-//!   cannot do without a person, it says, and the project does by hand or declines by naming the update in `declined`.
-//! - **What an update does to the settings file is in `settings.rs`, and how a version is read and ordered in
-//!   `version.rs`.** This module says which updates a project takes, and tells a person what to do by hand when an edit
-//!   cannot be made.
+//! The rules: "Upgrading Rotproof" and "The version the files are up to" in SPECIFICATION.md.
 
 use crate::declaration::DECLARATION;
 use crate::hook;
@@ -23,7 +12,7 @@ use crate::version::{Version, version};
 /// The version the project's files are up to when the declaration has no `files`: the first release.
 pub const FIRST: &str = "0.1.0";
 
-/// An update of the project's files.
+/// An update of the project's files: it changes one file, and does nothing the second time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Update {
     /// The stop hook taken out, with the hook beside it, from `.claude/settings.json`: 1.0 no longer has one

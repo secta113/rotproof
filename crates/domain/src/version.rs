@@ -1,12 +1,8 @@
-//! A version as SemVer writes and orders it, and the version of Rotproof that runs.
+//! A version as SemVer writes and orders it, the spellings PyPI writes it in (PEP 440), and the version of Rotproof
+//! that runs. The upgrade, its check and the crossing of a version compare versions, so how one is read is one rule,
+//! here.
 //!
-//! A project's files are up to a version (`files` in the declaration), and the upgrade, the check of it and the
-//! crossing of a version each compare two, so how a version is read and ordered is one rule here. A pre-release comes
-//! before the release it leads to; build metadata and a leading `v` are not versions. The running version is here too,
-//! as Cargo names it, so what reads the declaration and what upgrades it take it from one place.
-//!
-//! PyPI writes the same versions as PEP 440 does (`2.0.0rc3` for `2.0.0-rc.3`), in several spellings that normalize to
-//! one, so a Python project's pin is read through [`pep440`] and compared as a version, never as text.
+//! The rules: "The version the files are up to" and "The pin of Rotproof" in SPECIFICATION.md.
 
 /// The version of Rotproof that runs.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

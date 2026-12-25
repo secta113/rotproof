@@ -253,30 +253,33 @@ that has a declaration:
   checker that holds `ignore-errors` after another option fails, whether or not one is there. To a project with
   code (any stack but `none`): that the `protocol` layer and its levels write no raw type, what counts, and how to resolve a finding
   (give the value a type, `rotproof approve` with a reason the user gave, or `rotproof baseline`, with `raw_types` in
-  the declaration for a library's own raw type), whether or not a raw type is there; and that an import by a layer of a
-  file inside a layer that no check reads (one a `.gitignore` of the project excludes, or one under a name that starts
-  with a dot) fails, and the two ways out, whether or not one is there. To a Python or TypeScript project:
-  that an import by the name of the project's own package is judged in the layer it lands in, and in Python fails where
-  it lands in none, whether or not one is written. To a Rust project: that a crate inside the directory of a layer is
-  read as that layer's code, whether or not one is there; and that the comments of the root package's `src/` are
-  read for markers. To a project that pins Rotproof,
-  in a manifest or in `ROTPROOF_VERSION` of its workflow (read as `rotproof check` reads them, so a manifest that cannot
-  be read is told too): that `rotproof check` fails a pin of another version than the Rotproof that runs, and one that is
-  no one exact version, so each pin is raised to the version that runs, in the forms it names, and installed;
-  `rotproof init` edits none of those files, as it edits no lock file, and none of its updates rewrites
-  `ROTPROOF_VERSION`; and that no binary is released for macOS from that version, so a Mac that installs the pin
-  finds none. Crossing 2.0.0-rc.4, which fails more of what passed before, it says the same way, to a project that has
-  `docs/`: that a link is cut into its file and its fragment before it is decoded, so `%23` is part of a file's name
-  and a link written `x.md%23how` fails; and, to a project with code, that a file whose code nests more than 50
-  levels deep fails, with the ways out, whether or not one is there; and, to a TypeScript project, that an import that
-  starts with `#` is resolved through the `imports` of the nearest `package.json` and judged where it lands, so one a
-  layer may not import fails, and so does one the `imports` do not map; and, to a TypeScript project, that each file a
-  call of Vite's `import.meta.glob` matches is an import of the file that calls it, so one a layer may not import
-  fails, and so do a pattern that matches no file, one whose alias no `paths` maps and a call not written in literals,
-  whether or not one is there; and, to a TypeScript project that declares a part below the root, that a pattern or a
-  `base` of `import.meta.glob` that starts with `/` is read from the root of the part, as Vite reads it from its root,
-  so one written from the root of the repository (`/ui/src/*.ts` in the part `ui`) matches no file and fails, whether
-  or not one is there; and, to a Rust project, that an `unsafe` that
+  the declaration for a library's own raw type), whether or not a raw type is there; that an import by a layer or an
+  entry file of code no check reads, which neither `unchecked` nor `moving` lists, fails (see "What the layers import of
+  code no check reads"), whether or not one is there; and that an import by a layer of a file inside a layer that no
+  check reads (one a `.gitignore` of the project excludes, or one under a name that starts with a dot) fails, and the
+  two ways out, whether or not one is there. To a TypeScript project: that the `paths` and `baseUrl` of the
+  `tsconfig*.json` files at the root of each unit are read, before those at the project's root, and that an import
+  written `@/...` or `~/...` that no `paths` maps fails, whether or not one is written. To a Python or TypeScript
+  project: that an import by the name of the project's own package is judged in the layer it lands in, and in Python
+  fails where it lands in none, whether or not one is written. To a Rust project: that a crate inside the directory of a
+  layer is read as that layer's code, whether or not one is there; and that the comments of the root package's `src/`
+  are read for markers. To a project that pins Rotproof, in a manifest or in `ROTPROOF_VERSION` of its workflow (read as
+  `rotproof check` reads them, so a manifest that cannot be read is told too): that `rotproof check` fails a pin of
+  another version than the Rotproof that runs, and one that is no one exact version, so each pin is raised to the
+  version that runs, in the forms it names, and installed; `rotproof init` edits none of those files, as it edits no
+  lock file, and none of its updates rewrites `ROTPROOF_VERSION`; and that no binary is released for macOS from that
+  version, so a Mac that installs the pin finds none. Crossing 2.0.0-rc.4, which fails more of what passed before, it
+  says the same way, to a project that has `docs/`: that a link is cut into its file and its fragment before it is
+  decoded, so `%23` is part of a file's name and a link written `x.md%23how` fails; and, to a project with code, that a
+  file whose code nests more than 50 levels deep fails, with the ways out, whether or not one is there; and, to a
+  TypeScript project, that an import that starts with `#` is resolved through the `imports` of the nearest
+  `package.json` and judged where it lands, so one a layer may not import fails, and so does one the `imports` do not
+  map; and, to a TypeScript project, that each file a call of Vite's `import.meta.glob` matches is an import of the file
+  that calls it, so one a layer may not import fails, and so do a pattern that matches no file, one whose alias no
+  `paths` maps and a call not written in literals, whether or not one is there; and, to a TypeScript project that
+  declares a part below the root, that a pattern or a `base` of `import.meta.glob` that starts with `/` is read from the
+  root of the part, as Vite reads it from its root, so one written from the root of the repository (`/ui/src/*.ts` in
+  the part `ui`) matches no file and fails, whether or not one is there; and, to a Rust project, that an `unsafe` that
   does not say beside it why it is sound fails, whether or not one is there, and that `core::any::Any` is a raw type
   as `std::any::Any` is and a name `extern crate self as me;` binds is the crate, whether or not either is written; and,
   to a Python project, that the direction check and the dependencies check look a module up the same way, so one found
@@ -326,17 +329,17 @@ that has a declaration:
   bold, so a project that declares no units is told nothing of theirs; what a rule says is its text on the page, up to
   the next item, table or heading, and the table of the layers is a rule of its own. A rule that moved, lines wrapped
   otherwise, and a rule that came into the guide or left it because the project declares units now, or no more, are no
-  change; a sentence worded otherwise is one rule removed and one added. `rotproof create`, which writes the two files
-  again after an edit of the declaration, names none, and neither does the first run in a project with no guide yet;
-  `rotproof init` run after such an edit in its place names what the edit brought (the rules of a UI, or of parts).
-  It never writes the project's `AGENTS.md`, but says on every run, as `note: ...` lines, what its map has gone behind on (see "The map in
-  `AGENTS.md`").
+  change; a sentence worded otherwise is one rule removed and one added, but one that only ends in `:` for `.` names the
+  same rule. `rotproof create`, which writes the two files again after an edit of the declaration, names none, and
+  neither does the first run in a project with no guide yet; `rotproof init` run after such an edit in its place names
+  what the edit brought (the rules of a UI, or of parts). It never writes the project's `AGENTS.md`, but says on every
+  run, as `note: ...` lines, what its map has gone behind on (see "The map in `AGENTS.md`").
 - **An update only adds, or takes out what Rotproof itself wrote and no longer keeps, matched exactly,** and does
   nothing when its file is as the update leaves it already. It writes the file back with the line endings and the
-  byte order mark it had. What it cannot do without a person (its file is not in a form Rotproof can read),
-  `rotproof init` says, exits 2 and leaves `files` as it was: do it by hand, or decline the update by its name in
-  `declined`, and run `rotproof init` again. When its file is missing, the update has nothing to take out, and
-  asks for nothing.
+  byte order mark it had, and `.claude/settings.json` indented, with every other key and value in the order it had. What
+  it cannot do without a person (its file is not in a form Rotproof can read), `rotproof init` says, exits 2 and leaves
+  `files` as it was: do it by hand, or decline the update by its name in `declined`, and run `rotproof init` again. When
+  its file is missing, the update has nothing to take out, and asks for nothing.
 
 | Update | Version | File | What it does |
 |---|---|---|---|
@@ -2968,12 +2971,12 @@ entry can be told, is one.
 #### The version the files are up to
 
 - **The project's files are up to this version of Rotproof** (see "Upgrading Rotproof"): `files` in the declaration
-  (0.1.0 when it is missing) is a version as SemVer writes it, a pre-release such as `2.0.0-rc.1` included, neither
-  older nor newer than the running Rotproof,
-  and every name in `declined` is an update or `guide-pointer`. `files` older says to run `rotproof init`; `files`
-  newer says that an older Rotproof than the project's files is running, and to run the one the project pins
-  (`uv run rotproof`, `npx rotproof`, the one its CI installs), as an older one on the `PATH` may be what ran. The
-  versions are compared as versions, so `2.0.0-rc.10` is newer than `2.0.0-rc.9`.
+  (0.1.0 when it is missing) is a version as SemVer writes it, with no `v` before it and no build metadata (`+...`), a
+  pre-release such as `2.0.0-rc.1` included, neither older nor newer than the running Rotproof, and every name in
+  `declined` is an update or `guide-pointer`. `files` older says to run `rotproof init`; `files` newer says that an
+  older Rotproof than the project's files is running, and to run the one the project pins (`uv run rotproof`, `npx
+  rotproof`, the one its CI installs), as an older one on the `PATH` may be what ran. The versions are compared as
+  versions, so `2.0.0-rc.10` is newer than `2.0.0-rc.9`.
 
 #### The pin of Rotproof
 
@@ -2992,9 +2995,9 @@ entry can be told, is one.
   - **`ROTPROOF_VERSION`** in `.github/workflows/ci.yml`, in every project that has the file, whatever its stack (the
     workflow is the project's, and a project of any stack may install Rotproof from the GitHub Release; `rotproof
     create` writes the key for `rust` and `none`, and for parts that choose the Release): the line that starts with the
-    key, past its indentation, whose value is the version as SemVer writes it, quoted or not, followed by a comment or
-    not. The file is read by its lines, as text, and no YAML: a workflow the project wrote again without that key is
-    not followed, and a project with no such line pins nothing there.
+    key, past its indentation, whose value is the version as SemVer writes it (no `v` before it, and no build metadata),
+    quoted or not, followed by a comment or not. The file is read by its lines, as text, and no YAML: a workflow the
+    project wrote again without that key is not followed, and a project with no such line pins nothing there.
 
   A range (`>=2`, `~=2.0`, `^2.0.0`, `~2.0.0`, `*`, `==2.*`, `x`), a tag (`latest`), a URL, a path, a source (`git`) and
   a list of requirements are no one exact version, and fail, with the exact way to write the version that runs. A

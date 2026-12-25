@@ -1,31 +1,8 @@
-//! The pin of Rotproof: a project names the version of Rotproof it is checked by, and `rotproof check` fails when the
-//! Rotproof that runs is another. A binary installed by hand, or an older one left on the `PATH`, checks a project by
-//! rules it did not pin; the check makes Rotproof look at its own installation, which a page that asks a person to
-//! watch for it cannot.
+//! The pin of Rotproof: the version a project's manifests and workflow name for the Rotproof that checks it, held
+//! against the one that runs. The manifests are read by their readers (`dependencies`), the workflow by its lines here,
+//! and versions are compared by [`crate::version`].
 //!
-//! - **What is a pin:** the three forms Rotproof itself writes, or tells the project to write.
-//!   - A dependency named `rotproof` in the manifest at the root and at the root of each unit: the `pyproject.toml` of
-//!     a Python project and the `package.json` of a TypeScript one, in any table of dependencies (a runtime, optional
-//!     or development one; the tables of uv, PDM and Poetry too).
-//!   - `ROTPROOF_VERSION` in the workflow `.github/workflows/ci.yml`, in every project that has the file, whatever its
-//!     stack: the workflow is the project's, and it may install Rotproof from the GitHub Release. Found by its line: no
-//!     YAML is read, and a workflow the project wrote again without the key is not followed.
-//!
-//!   A lock file is read by none of them: the tools refuse a lock that does not agree with the manifest themselves.
-//!   A project with no pin at all passes: a binary installed by hand is a way to run Rotproof, and Rotproof's own
-//!   repository pins nothing.
-//! - **A pin is one exact version.** A range (`>=2`, `~=2.0`, `^2.0.0`, `~2.0.0`, `*`, `==2.*`), a tag (`latest`), a
-//!   URL, a path or a source (`git`) is no version, and fails, as the guide already asks for the exact one. Which text
-//!   is exact depends on the manifest: in a PEP 508 string `==X` and `===X` (what follows the name may hold extras,
-//!   parentheses and a marker); in a table of Poetry's a bare `X`, `=X` and `==X`, which poetry-core's constraint
-//!   parser reads as the one version; in `package.json` `X` and `=X` as npm's `semver` reads them, with a `v` before
-//!   the version and build metadata (`+...`), which npm leaves out of a comparison; in the workflow the version as
-//!   SemVer writes it, with nothing around it but quotes and a comment.
-//! - **Versions are compared as versions, never as text:** a Python pin is PEP 440's (`2.0.0rc3`, and every spelling
-//!   that normalizes to it: [`crate::version::pep440`]), the others SemVer (`2.0.0-rc.3`), ordered by
-//!   [`crate::version`]. Which way a pin differs says what to do: a Rotproof newer than its pin is raised in the pin,
-//!   and one older than the pin is not the one the project pins, so the project's own is run.
-//! - **No import:** a pin is neither approved nor frozen by the baseline.
+//! The rule: "The pin of Rotproof" in SPECIFICATION.md.
 
 use crate::dependencies::{Listing, Requirement};
 use crate::project::{RELEASE_PIN, WORKFLOW};

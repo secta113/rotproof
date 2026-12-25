@@ -1,13 +1,8 @@
-//! A Python project is locked: it lists its dependencies in its `pyproject.toml`, commits a lock file, and keeps its
-//! virtual environment where the tools make it, in `.venv` beside that lock file.
+//! The locked Python project: the lock files and their tools, and the findings for a missing manifest or lock file and
+//! for a virtual environment. The rules are on values `application` read: the lock files of the tree and the
+//! directories that hold a `pyvenv.cfg`.
 //!
-//! Whether a machine runs Python in a virtual environment is not in the tree (a `.venv` is ignored, and CI starts from
-//! nothing), so the rule asks for what the tree shows: the manifest, the lock file, and the environments that are on
-//! disk. A package installed globally lets an import pass that no manifest lists, and nobody sees it until a clean
-//! machine runs the code; a lock file makes every machine install the same packages.
-//!
-//! The rules are on values read by `application`: the lock files of the tree and the directories that hold a
-//! `pyvenv.cfg`, which names a virtual environment whatever its directory is called.
+//! The rule: "The lock file and the environment of a Python project" in SPECIFICATION.md.
 
 use crate::paths::join;
 
