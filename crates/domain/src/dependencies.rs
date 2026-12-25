@@ -1,28 +1,12 @@
-//! The dependencies check: what a package's manifest lists agrees with what its code imports, either way.
+//! The dependencies check: what a package's manifest lists agrees with what its code imports, either way. It is judged
+//! from the tree and the declaration alone. What a language needs of an import is in `dependencies/`; the readers in
+//! `application` leave out the standard library and the project's own modules, and what is left of an import is the
+//! package it needs, as [`Use::package`] names it.
 //!
-//! The manifest of a package (`pyproject.toml`, `package.json`, a crate's `Cargo.toml`) is the file that says, in the
-//! tree, what the code depends on. It is judged against the code as a layer is against the table: from the tree and
-//! the declaration alone, and never from the packages installed on a machine, so the answer is the same on every
-//! machine and in CI, which installs nothing.
+//! The lists of names that differ from one version of a language or of Node to another are constants of Rotproof's,
+//! since the answer must not depend on the machine.
 //!
-//! - **Missing:** code imports a package, or another unit's package, that the manifest does not list. Python and
-//!   TypeScript. Rust has none: Cargo stops a crate that names a crate it does not list.
-//! - **Unused:** the manifest lists a runtime dependency that no code imports. A dependency the code uses without an
-//!   import (a driver a library loads by name, what `pandas` uses) is listed in `without_import` of the declaration.
-//!   Development dependencies are not judged: they hold tools (`ruff`, `mypy`) that nothing imports. The imports of the
-//!   code that is moving into the layers count as uses of a runtime dependency ([`judge_with_moving`]), and of no
-//!   other rule.
-//! - **Runtime and development:** code in a layer uses runtime dependencies only, and a test uses both. A Python test
-//!   is a file of `tests/`, and a TypeScript one a file the layout names as a test (`*.test.*`, `__tests__/`); Rust,
-//!   where Cargo keeps `[dev-dependencies]` apart, is not judged. A package of `@types/` is types, erased when the
-//!   code is built, and may be named anywhere.
-//! - **What is not a dependency:** the standard library and the project's own modules, which the readers in
-//!   `application` tell apart; what is left of an import is the package it needs, as [`Use::package`] names it.
-//!
-//! The names of packages are compared as the language compares them: Python's by PEP 503 ([`python::normalize`]),
-//! a crate's with `-` and `_` the same ([`rust::normalize`]), and npm's as written. Where the language reads its names
-//! and the packages from lists that differ by version, in `python.rs` and `typescript.rs`, they are constants of
-//! Rotproof's, since the answer must not depend on the machine.
+//! The rule: "The manifests and the lock file" in SPECIFICATION.md.
 
 pub mod python;
 pub mod rust;
@@ -149,10 +133,8 @@ pub enum Problem {
     TestsOnly { dep: Dep },
 }
 
-/// Whether a test is told from the code of a layer in `language`. Where it is, the code is judged against the manifest
-/// in full: a package it needs that the manifest does not list is a problem, a development dependency may be used in a
-/// test and not elsewhere, and a runtime dependency that only tests import is one. Where it is not, none of these
-/// is.
+/// Whether a test is told from the code of a layer in `language`. The problems that turn on it (a package the manifest
+/// lacks, a development dependency in the code of a layer, a dependency only tests import) are judged only where it is.
 fn has_tests(language: Language) -> bool {
     match language {
         // A test is told by its name, as the layout says (`*.test.*`, `__tests__/`)
@@ -174,10 +156,8 @@ pub fn judge(
     judge_with_moving(language, listing, uses, &[], without_import)
 }
 
-/// [`judge`], with the imports of the code that is moving into the layers (`moved`) counted for one rule alone: a
-/// runtime dependency that moving code imports is used, by code that is no test. Nothing else is judged of them, since
-/// no check judges the code that is moving: a package they import that the manifest lacks, or lists for development
-/// only, is no finding.
+/// [`judge`], with the imports of the code that is moving into the layers (`moved`), which count as uses of a runtime
+/// dependency, by code that is no test, and are judged for nothing else.
 pub fn judge_with_moving(
     language: Language,
     listing: &Listing,

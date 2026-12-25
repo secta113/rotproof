@@ -1,5 +1,7 @@
 //! The names of Rust's crates: a crate is named with `-` in its manifest and `_` in the code, and the two are one
 //! name; and which of them the code of a crate names.
+//!
+//! The rule: "The dependencies of a Rust project" in SPECIFICATION.md.
 
 use crate::rust::{Token, paths, renames, tokens};
 
@@ -8,11 +10,9 @@ pub fn normalize(name: &str) -> String {
     name.replace('-', "_")
 }
 
-/// Every place the code alone ([`crate::rust::code`]) names one of the crates `starts`, by the offset and the crate: a
-/// path that starts with it (`serde::Serialize`, in a `use`, an expression, an attribute or a macro), a name it is
-/// bound to with `as`, and the forms with no path after it, `extern crate serde;` and `use serde;`. A path from `::`
-/// counts as the bare one. What a name is bound to is read, so `use serde as s;` names `serde`, and `s::x` is the same
-/// crate.
+/// Every place the code alone ([`crate::rust::code`]) names one of the crates `starts`, by the offset and the crate:
+/// the paths that begin with it, wherever they stand, the names bound to it, and the `use` and `extern crate` of the
+/// crate by itself.
 pub fn names(code: &str, starts: &[&str]) -> Vec<(usize, String)> {
     let mut found: Vec<(usize, String)> = paths(code, starts)
         .into_iter()

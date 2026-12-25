@@ -1,23 +1,7 @@
-//! The dependencies check of a TypeScript project: what each `package.json` lists, against what the source files of its
-//! unit import.
+//! The dependencies check of a TypeScript project: each `package.json` against the imports of its unit's files and
+//! tests.
 //!
-//! The files are those the direction check reads: every source file in a layer, and the entry files; and the tests, the
-//! files that the layout names as such (`*.test.*`, `__tests__/`), wherever they sit in the unit's `path`. A test uses
-//! `devDependencies` and the code of a layer does not, and a unit below the root of the project may use those of the
-//! project's own `package.json` too, which npm hoists to every package. An import is one of
-//!
-//! - **a file of the project**: a relative path, one from the root, an alias of `paths` or a module under a `baseUrl`:
-//!   nothing is needed;
-//! - **a unit's package**: a specifier that starts with the `name` of the `package.json` at another unit's root, which
-//!   the importer's manifest lists by that name (`"@shop/kernel": "workspace:*"`);
-//! - **a builtin of Node**, a path or a scheme: nothing is needed. A name Node reads as a builtin without `node:`
-//!   (`fs`, `buffer`) is a package when the manifest lists one of that name;
-//! - **a package**: `lodash/fp` is `lodash`, and `@shop/kernel/utils` is `@shop/kernel`.
-//!
-//! A subpath import (`#name`) is what the `imports` of the nearest `package.json` map it to: a file of the project, or
-//! a package, read as above by its name. One they do not map needs nothing: the direction check fails it.
-//!
-//! A unit whose root holds no `package.json` is not compared with one.
+//! The rule: "The dependencies of a TypeScript project" in SPECIFICATION.md.
 
 use std::collections::BTreeMap;
 use std::io;

@@ -2646,12 +2646,15 @@ entry can be told, is one.
   for the manifest of its unit, and the tests, the code files in `tests/` of a unit's directory or its root, which are
   no layer and count for the manifest they are under, whichever unit's directory names them. A path in `unchecked` is not read,
   and one in `moving` is read for rule 3 alone. A unit with no `pyproject.toml` at its root is not compared with one (the next rule fails it), and a `pyproject.toml` that cannot be read as
-  UTF-8 or TOML fails. What is listed is read as the tools that write the file say: `[project] dependencies` and the
-  keys of `[tool.poetry.dependencies]` are the runtime dependencies (each a PEP 508 string, whose distribution is cut
-  out of its extras, version and marker), each list of `[project.optional-dependencies]` is optional, and each group of
-  `[dependency-groups]`, `[tool.uv] dev-dependencies`, `[tool.pdm.dev-dependencies]`, and Poetry's dev tables is for
-  development. Names compare as PEP 503 says (case and runs of `-`, `_` and `.` count for nothing). Then, in each
-  manifest:
+  UTF-8 or TOML fails. What is listed is read as the tools that write the file say: `[project] dependencies` (each a PEP
+  508 string, whose distribution is cut out of its extras, version and marker) and the keys of
+  `[tool.poetry.dependencies]` but `python`, which is the interpreter, are the runtime dependencies, each list of
+  `[project.optional-dependencies]` is optional, and each group of `[dependency-groups]`, `[tool.uv] dev-dependencies`,
+  each group of `[tool.pdm.dev-dependencies]`, and Poetry's `[tool.poetry.dev-dependencies]` and
+  `[tool.poetry.group.<name>.dependencies]` are for development. An entry of a group that is a table (`{ include-group =
+  ... }`) names no distribution, and a requirement that names none (a path, a URL) is left out. The name of a package is
+  `[project] name`, or else `[tool.poetry] name`. Names compare as PEP 503 says (case and runs of `-`, `_` and `.` count
+  for nothing). Then, in each manifest:
   1. **an import of a package the manifest does not list fails**, once for the package, at its first import, with how
      many more there are; the extras a dependency brings are no dependency of the package, so importing what one brings
      fails as well. The message says to add it to `dependencies` in `[project]`, and to a group of `[dependency-groups]`
@@ -2669,12 +2672,12 @@ entry can be told, is one.
      `[dependency-groups]` alone lists fails, and says to move it, or to import it in a test; a test uses all of them;
   3. **a runtime dependency that no code imports fails**, and one that only tests import fails too, and says to move it
      to a development group. An optional or development dependency is never judged unused: `ruff` and `mypy` are
-     imported by nothing. A dependency the code uses without importing it is listed in `without_import`, which
-     counts as an import; the package of the manifest itself is no dependency of it. The imports of the code in
-     `moving` count as uses of a runtime dependency (of a unit's package too), by code that is no test, so a
-     dependency only moving code imports is neither unused nor imported by tests only: a project that adopts Rotproof
-     keeps its manifest while the code moves. They are counted for the manifest the file is under (the one at the
-     innermost `root` of a unit that holds it, the project's when it declares no unit; a file under no unit's `root`
+     imported by nothing. A dependency the code uses without importing it (a driver a library loads by name) is listed
+     in `without_import`, which counts as an import; the package of the manifest itself is no dependency of it. The
+     imports of the code in `moving` count as uses of a runtime dependency (of a unit's package too), by code that is no
+     test, so a dependency only moving code imports is neither unused nor imported by tests only: a project that adopts
+     Rotproof keeps its manifest while the code moves. They are counted for the manifest the file is under (the one at
+     the innermost `root` of a unit that holds it, the project's when it declares no unit; a file under no unit's `root`
      counts for none) and judged by no other rule: an import of a package the
      manifest lacks (1) or lists for development only (2) is no finding of code that is moving. `unchecked` is not
      read, so a dependency only code there imports is listed in `without_import`.
@@ -2729,19 +2732,19 @@ entry can be told, is one.
   `unchecked` and `moving`), with the imports it collects (`import`, `export ...
   from`, `import(...)` and `require(...)` with a literal string). A unit with no `package.json` at its root is not compared
   with one, and one that cannot be read as UTF-8 or JSON fails. The runtime dependencies are `dependencies`; the
-  optional ones `peerDependencies` and `optionalDependencies`; the development ones `devDependencies`. An import is
-  placed as the direction check places it: a relative path, one from the root, an alias of `paths` and a module under
-  a `baseUrl` are files of the project and need nothing; a specifier that starts with the `name` of another unit's
-  `package.json` (`@shop/kernel/domain`, wherever it lands, or if its subpath is not exported) needs that package,
-  which the importing unit's manifest lists by that name (`"@shop/kernel": "workspace:*"`), and the message names the
-  unit it lands in (the package, for one that units share when the import lands in none of them); a subpath import
-  (`#name`) is what the `imports` of the nearest `package.json` map it to, a file of the project or a package's
-  specifier read as written there, and needs nothing where they map it to neither (the direction check fails it);
-  `node:` names, a path, a scheme (`npm:`, `virtual:`) and a specifier written `@/...` or `~/...` (which the
-  direction check fails when no `paths` maps it) need nothing; any other specifier needs the package it
-  names, without its subpath (`lodash/fp` is `lodash`, `@shop/kernel/utils` is `@shop/kernel`). A name Node reads as
-  a builtin without `node:` (`fs`, `path/posix`, `buffer`) is Node's, unless the manifest lists a package of that
-  name, which then is used. Then, in each manifest:
+  optional ones `peerDependencies` and `optionalDependencies`; the development ones `devDependencies`. Names are npm's,
+  compared as written. An import is placed as the direction check places it: a relative path, one from the root, an
+  alias of `paths` and a module under a `baseUrl` are files of the project and need nothing; a specifier that starts
+  with the `name` of another unit's `package.json` (`@shop/kernel/domain`, wherever it lands, or if its subpath is not
+  exported) needs that package, which the importing unit's manifest lists by that name (`"@shop/kernel":
+  "workspace:*"`), and the message names the unit it lands in (the package, for one that units share when the import
+  lands in none of them); a subpath import (`#name`) is what the `imports` of the nearest `package.json` map it to, a
+  file of the project or a package's specifier read as written there, and needs nothing where they map it to neither
+  (the direction check fails it); `node:` names, a path, a scheme (`npm:`, `virtual:`) and a specifier written `@/...`
+  or `~/...` (which the direction check fails when no `paths` maps it) need nothing; any other specifier needs the
+  package it names, without its subpath (`lodash/fp` is `lodash`, `@shop/kernel/utils` is `@shop/kernel`). A name Node
+  reads as a builtin without `node:` (`fs`, `path/posix`, `buffer`; the names `module.builtinModules` gives in Node 22
+  and 24) is Node's, unless the manifest lists a package of that name, which then is used. Then, in each manifest:
   1. **an import of a package the manifest does not list fails**, once for the package with how many more imports there
      are of it; any kind of dependency lists it. The message says to add it to `dependencies`, and to `devDependencies`
      when every import of it is in a test, as in Python. A unit below the root of the project may also use the
@@ -2771,18 +2774,19 @@ entry can be told, is one.
   the crate's `src/`, `tests/`, `benches/` and `examples/`, where Cargo lets a crate use `[dependencies]` (not
   `build.rs`). A dependency is named by a path that starts with it (`serde::Serialize`, in a `use`, an expression, an
   attribute or the tokens of a macro, `serde_json::json!` too), by a name bound to it with `as`, by `extern crate`, and by
-  a `use` of the crate alone, in code with the comments and the literals taken out; `-` and `_` are one name, and a
-  dependency renamed with `package = ...` is named by the key it is listed under. `[dev-dependencies]` and
-  `[build-dependencies]` (the latter are used by a script that is not read) are never judged, and neither are the entries
-  of `[workspace.dependencies]`, which are no crate's dependency until one takes them with `workspace = true`. A
-  dependency the code uses without naming it (a `-sys` crate that is only linked) is listed in `without_import`, as the
-  manifest lists it (`openssl-sys` or `openssl_sys`); `imports` of the declaration is not used. This reads the `use` of
-  the crates of every layer, which the direction check does only for a crate that depends on a crate of a shared unit. A
-  manifest that cannot be read is the direction check's finding. Not read: a `[lib] path` or `[[bin]] path` that puts a
-  crate's code outside those directories, a file taken in with `include!` or `#[path]`, a name a macro builds from
-  pieces, and the name a dependency gives its library in its own `Cargo.toml`, which is not in the project: a crate
-  whose code is named otherwise than its package with `-` as `_` (`md-5`, written `md5::`) fails as unused, and passes,
-  still judged, when it is listed under the name the code writes (`md5 = { package = "md-5", version = "0.10" }`).
+  a `use` of the crate alone, in code with the comments and the literals taken out (`::serde` counts as `serde`); `-`
+  and `_` are one name, and a dependency renamed with `package = ...` is named by the key it is listed under.
+  `[dev-dependencies]` and `[build-dependencies]` (the latter are used by a script that is not read) are never judged,
+  and neither are the entries of `[workspace.dependencies]`, which are no crate's dependency until one takes them with
+  `workspace = true`. A dependency the code uses without naming it (a `-sys` crate that is only linked) is listed in
+  `without_import`, as the manifest lists it (`openssl-sys` or `openssl_sys`); `imports` of the declaration is not used.
+  This reads the `use` of the crates of every layer, which the direction check does only for a crate that depends on a
+  crate of a shared unit. A manifest that cannot be read is the direction check's finding. Not read: a `[lib] path` or
+  `[[bin]] path` that puts a crate's code outside those directories, a file taken in with `include!` or `#[path]`, a
+  name a macro builds from pieces, and the name a dependency gives its library in its own `Cargo.toml`, which is not in
+  the project: a crate whose code is named otherwise than its package with `-` as `_` (`md-5`, written `md5::`) fails as
+  unused, and passes, still judged, when it is listed under the name the code writes (`md5 = { package = "md-5", version
+  = "0.10" }`).
 
 ### The environment, the I/O and what a project keeps
 

@@ -1,14 +1,9 @@
-//! What a `package.json` lists as dependencies, and the name of its package.
+//! What a `package.json` lists as dependencies, by kind, and the name of its package. JSON has no lines in
+//! `serde_json`, so the line of a dependency is the first line that holds its quoted name after the line of the table
+//! it is in: a message points at the right place unless the same name is written twice in the file before it. What a
+//! dependency asks of the version is kept as written, the string of its value ([`Requirement`]).
 //!
-//! - **Runtime:** `dependencies`.
-//! - **Optional:** `peerDependencies` and `optionalDependencies`, which the package may use and need not list as its
-//!   own.
-//! - **Development:** `devDependencies`.
-//!
-//! The names are npm's, compared as written. JSON has no lines in `serde_json`, so the line of a dependency is the
-//! first line that holds its quoted name after the line of the table it is in: a message points at the right place
-//! unless the same name is written twice in the file before it. What a dependency asks of the version is kept as
-//! written, the string of its value ([`Requirement`]).
+//! The rule: "The dependencies of a TypeScript project" in SPECIFICATION.md.
 
 use serde_json::Value;
 

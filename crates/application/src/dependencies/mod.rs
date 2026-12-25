@@ -1,10 +1,10 @@
-//! The dependencies check, read from the tree: the manifest of each package (`pyproject.toml`, `package.json`, a
-//! crate's `Cargo.toml`) is compared with what the code of the package imports, and judged by the rules in
-//! `domain::dependencies`. Each language collects what its code needs in its own module, as the direction check
-//! reads imports (the same files, the same readers, the same resolution of where an import lands).
+//! The dependencies check, read from the tree: each package's manifest against what its code imports, judged by
+//! `domain::dependencies`. Each language collects what its code needs in its own module, with the readers of the
+//! direction check and its resolution of where an import lands, and reads the tests too.
 //!
-//! The verdict is decided from the tree and the declaration alone. What is installed on a machine is read in one
-//! place only, Python's `.venv` (`venv.rs`), and only to word the hint of a message.
+//! What is installed is read in one place, Python's `.venv` (`venv.rs`), only to word the hint of a message.
+//!
+//! The rule: "The manifests and the lock file" in SPECIFICATION.md.
 
 mod python;
 mod rust;
@@ -240,7 +240,7 @@ pub fn checked(tree: &dyn Tree, parsers: &dyn Parsers, declared: &Declared) -> i
     };
     let mut found = Vec::new();
     // The files that are moving are read for one rule: a runtime dependency only they import is used. Rust has none to
-    // read, as a crate that is moving is no crate of a layer or an entry file, which are the ones compared
+    // read: what it compares is the crates of the layers and of the entry files, and a moving crate is none of those
     let moving = if layout.language.reads_moving_imports() {
         crate::direction::moving_files(tree, declared)?
     } else {

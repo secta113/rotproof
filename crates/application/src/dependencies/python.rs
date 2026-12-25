@@ -1,23 +1,6 @@
-//! The dependencies check of a Python project: what each `pyproject.toml` lists, against what the code of its units
-//! imports.
+//! The dependencies check of a Python project: each `pyproject.toml` against the imports of its units' code and tests.
 //!
-//! The files are those the direction check reads (every `.py` file in a layer, the entry files and the `__init__.py`
-//! of a unit), which count for the manifest of their unit, and the tests: the code files in the paths that are no
-//! layers of a unit's directory or of its root (`tests/`), which count for the manifest they are under. An import is
-//! one of
-//!
-//! - **a module of the unit itself**, or of a unit of the same manifest (units that share a root are one package):
-//!   nothing is needed;
-//! - **a unit of another manifest**: its package, which the importer's manifest lists by the name the unit's manifest
-//!   gives (`[project] name`), or by the name of the unit when that has none;
-//! - **the standard library**: nothing is needed;
-//! - **a module of the project** that is in no layer (a file at the root, `tests/helpers.py`): nothing is needed. It is
-//!   one where the direction check finds it in the project (`direction::lookup`, the one lookup both checks share), and
-//!   a module it lands in a layer by is judged as above;
-//! - **a package**: of the distribution the declaration maps it to (`imports` under `[dependencies]`), or else of the
-//!   one named like its first part.
-//!
-//! A unit whose root holds no `pyproject.toml` is not compared with one.
+//! The rule: "The dependencies of a Python project" in SPECIFICATION.md.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
@@ -256,8 +239,8 @@ fn files(
             test: false,
         })
     }));
-    // The tests, in the paths that are no layers of a unit's directory or its root, count for the manifest they are
-    // under, whichever unit's directory names them, and are read in the order of their paths
+    // The tests, in the paths that are no layers: each counts for the manifest its own path is under, not for the unit
+    // whose directory it was found in. They are read in the order of their paths
     let directories: BTreeSet<String> = units
         .iter()
         .flat_map(|unit| {
