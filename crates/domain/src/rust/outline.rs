@@ -1,44 +1,10 @@
-//! The outline of a Rust file, read from its tokens with the scanner of `rust/scan.rs`: every definition in it, for a
-//! knowledge document that follows `src/layers.rs::Table.add` (`follows.rs` picks the pieces of a name from it).
+//! The outline of a Rust file, read from its tokens with the scanner of `rust/scan.rs`: the definitions a key of
+//! `follows` can name, of which `follows.rs` picks the pieces of a name. It also gives what no key selects: the shape
+//! of a definition (a vocabulary `enum`, a `trait`, an `impl` block) and the `impl` blocks in bodies and initializers
+//! ([`nested_impls`]) to the rule on vocabularies, and every function with a body to the check of copies
+//! ([`functions`]).
 //!
-//! - **What counts:** `fn`, `struct`, `enum` and each of its variants, `union`, `trait` and each of its items, `type`,
-//!   `const`, `static`, `macro_rules!` by its name, an inline `mod` with a body and the items in it, and the items of
-//!   an `impl` block, exported or not. The names of a definition are the names above it: `["Table"]`,
-//!   `["Table", "add"]`, `["Command", "Before"]`, `["tests", "helper"]`. A raw identifier is named without its `r#`
-//!   (`pub fn r#match` is `match`, as `r#match` and `match` are one name to Rust), so a key never carries it.
-//! - **A type covers its `impl` blocks:** an `impl` block is a definition of the type it is for, so the key of a type
-//!   selects its definition and every `impl` block for it in the file (`impl Table`, `impl X for Table`,
-//!   `impl<T> Table<T>`), and `Type.item` the item of that name in any of them, whether the block implements a trait
-//!   or not. The name of an `impl` block is the last name of the type after `for` (or after `impl`), so a block for
-//!   `Vec<Table>` is a piece of `Vec`.
-//! - **A shape beyond the kind,** for the rule on `protocol.inbound`: an `enum` that is a vocabulary (no generic
-//!   parameters, at least one variant, and no variant with fields, a discriminant allowed), a `trait`, and an `impl`
-//!   block, which gives the paths it is written with: the type's (`crate::song::Kind`) and the trait's (`fmt::Display`
-//!   for `impl fmt::Display for T`, `Sync` for `impl !Sync for T`), without generic arguments, nothing for the trait
-//!   when the block is inherent, and whether the type is a parameter of the block (`impl<T: Bound> Rank for T`).
-//!   References and pointers before the type are passed (`&'a mut m::Kind` is `m::Kind`). Everything else, the items
-//!   and variants too, is plain. The outline reads one file: the rule that refuses an enum with an `impl` block
-//!   reads the outline of every file of the crate, and resolves the paths there.
-//! - **The `impl` blocks the outline does not see are given by [`nested_impls`],** for the rule on vocabularies alone:
-//!   those in the body of a function or a method (in any block, closure or `if` inside it), and in the initializer of a
-//!   `const` or a `static` (`const _: () = { ... };`), as that rule needs every block that puts a method on a type, and
-//!   the traits declared there, which such a block may implement. The items there are read as items are: a body is
-//!   walked token by token, and an `impl` in it starts an item, as the
-//!   `impl Trait` of a type stands in a signature, which the reading of the function has passed. The blocks are named
-//!   as those of the outline are, by the module they are in, but [`outline`] never holds them, so a key of `follows`
-//!   selects the same text whether or not such a block exists. The arguments of a macro call are no code and are not
-//!   walked; what a macro writes from pieces stays unseen, and a rule that needs to know of an `impl` in a call reads
-//!   the call (`rust::calls_holding`).
-//! - **A definition starts at its first outer attribute,** and `///` and `/** */` doc comments count as attributes,
-//!   wherever they sit before the item and its attributes; the comments before that are not part of it. It ends at its
-//!   closing brace or semicolon, the first one outside any group: the `< >` of generics are a group too, so the `{`
-//!   of a const argument or default (`Table<{ 3 }>`, `<const N: usize = { 3 }>`) is not its body. In a head every
-//!   `<` opens generics, as an expression there is only inside braces, and a `>` closes them unless it ends `->`.
-//! - **Not seen:** what a macro defines, a `mod name;` without a body, an `extern` block, the fields of a struct, and
-//!   whatever a function holds (an item inside a body).
-//! - **Every function with a body is given by [`functions`],** for the check of copies: those in a body, and those of
-//!   an `impl` block for a type with no path (`impl X for [T]`), too. No key selects one, so the outline holds none of
-//!   these.
+//! The rules: "The records" and "The vocabularies a port imports" in SPECIFICATION.md.
 
 use super::{Token, code, comments, is_arrow, tokens};
 use crate::bodies::{DEEPEST, Found};
@@ -51,17 +17,18 @@ pub fn outline(source: &str) -> Vec<Definition> {
 }
 
 /// The `impl` blocks of a Rust file that [`outline`] does not hold, each with the items in it, as the outline gives
-/// them: those written in the body of a function or a method, and in the initializer of a `const` or a `static`, in
-/// the order they are written, and the traits declared there, which such a block may implement. What a key of
-/// `follows` selects never comes from here.
+/// them: those written in the body of a function or a method, and in the initializer of a `const` or a `static`, in the
+/// order they are written, and the traits declared there, which such a block may implement. They are for the rule on
+/// vocabularies, which needs every block that puts a method on a type; what a key of `follows` selects never comes from
+/// here. A rule that needs an `impl` written in a macro call reads the call (`rust::calls_holding`).
 pub fn nested_impls(source: &str) -> Vec<Definition> {
     read(source).nested
 }
 
-/// Every function of a Rust file that has a body, wherever it is written, but for one under `#[test]` (or another
-/// attribute whose last name is `test`: `#[tokio::test]`) and what it holds. Each is named under the modules, the types
-/// and the functions around it, from its `fn` to its closing brace, and one under more names than [`DEEPEST`] is left
-/// out. The arguments of a macro call are not read.
+/// Every function of a Rust file that has a body, but for a test and what it holds: those in a body, and those of an
+/// `impl` block for a type with no path, too. Each is named under the modules, the types and the functions around it,
+/// from its `fn` to its closing brace, and one under more names than [`DEEPEST`] is left out. The arguments of a macro
+/// call are not read.
 pub(super) fn functions(source: &str) -> Vec<Found> {
     let mut blocks = read(source).blocks;
     blocks.sort_by_key(|block| block.start);
@@ -223,7 +190,9 @@ impl Reader {
 
     /// The index after the item whose head ends at token `from`: past the first `;` outside any group, or, when
     /// `brace_ends`, past the first `{ }` group outside any other (a body ends the item; a braced value does not).
-    /// The `< >` of generics are a group too: a `{` between them is a const argument or a default, not a body.
+    /// The `< >` of generics are a group too: a `{` between them is a const argument or a default, not a body. In a
+    /// head every `<` opens generics, as an expression there is only inside braces, and a `>` closes them unless it
+    /// ends `->`.
     fn item_end(&self, from: usize, hi: usize, brace_ends: bool) -> usize {
         let mut j = from;
         let mut angles = 0usize;

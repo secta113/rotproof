@@ -1,7 +1,7 @@
-//! The knowledge documents that pin the units of the declaration as Rotproof hashed them before 2.0.0-rc.5, on how
-//! their tables were written, which `rotproof init` pins again as they are hashed now, on what the declaration says of
-//! them, when it still says what it said when they were pinned. Only the way of hashing moves: a pin over units that
-//! have changed since is left as it is, and the check fails on it until a person reads the document again.
+//! The knowledge documents whose pins of the units of the declaration `rotproof init` moves to the way the units are
+//! hashed now.
+//!
+//! The rule: "Upgrading Rotproof" in SPECIFICATION.md.
 
 use crate::bundle::Bundle;
 use crate::follows::write_pins;
@@ -19,12 +19,10 @@ pub struct Due {
     pub pins: Vec<(String, String, String)>,
 }
 
-/// The knowledge documents that hold whose `follows` pins the units of the declaration (`::unit`, `::part.unit`) at
-/// the hash Rotproof gave them before of `text`, the declaration as it is, and not at the hash it gives them now of
-/// `completed`, the declaration as the upgrade completes it, which adds no unit and changes none. Nothing without
-/// units written in tables, without `docs/knowledge/`, or when the declaration cannot be read so, and then no document
-/// is read; a document that cannot be read is left to the check, as `rotproof follows` leaves it, and so is a
-/// deprecated one, which no longer holds.
+/// The knowledge documents that hold whose `follows` pins the units (`::unit`, `::part.unit`) at the hash Rotproof gave
+/// them before of `text`, the declaration as it is, and not at the hash it gives them now of `completed`, the
+/// declaration as the upgrade completes it. None when no document can be due; one that cannot be read is left to the
+/// check.
 pub fn due(tree: &dyn Tree, text: &str, completed: &str) -> Result<Vec<Due>, String> {
     // The hash pinned before and the hash now, of each name; none when either cannot be had
     let hashes = |name: &str| -> Option<(String, String)> {

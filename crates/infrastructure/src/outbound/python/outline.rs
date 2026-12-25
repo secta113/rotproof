@@ -1,4 +1,6 @@
 //! The outline of a Python file: every function and class with its names and range.
+//!
+//! The rule: "The records" in SPECIFICATION.md.
 
 use ruff_python_ast::{PySourceType, Stmt};
 
@@ -6,12 +8,9 @@ use domain::definitions::{Definition, Kind, Shape};
 
 use super::shape::Bindings;
 
-/// The outline of a Python file: every function and class at the top, and inside a class or a function (a method, a
-/// function in a function), each with its names from the outermost and its range from its first decorator to its end,
-/// for a knowledge document that follows it (`follows.rs` in `domain`). What sits in an `if` or a `try` is not in the
-/// outline, as a name after `::` leads through classes and functions alone. A class at the top has the shape
-/// [`Bindings::shape`] gives it; every other definition is plain. A file with a syntax error is read as far as the
-/// parser recovers.
+/// The outline of a Python file, for a knowledge document that follows one (`follows.rs` in `domain`): each definition
+/// with its names from the outermost and its range. A class at the top has the shape [`Bindings::shape`] gives it;
+/// every other definition is plain. A file with a syntax error is read as far as the parser recovers.
 pub fn outline(source: &str) -> Vec<Definition> {
     let module = ruff_python_parser::parse_unchecked_source(source, PySourceType::Python);
     let body = &module.syntax().body;
@@ -44,6 +43,7 @@ fn nested(
                 &class.body,
                 Kind::Type,
             ),
+            // An `if` or a `try` is not entered: a name after `::` leads through classes and functions alone
             _ => continue,
         };
         let start = decorators

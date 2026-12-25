@@ -1,58 +1,10 @@
-//! A knowledge document that follows code: it names what it describes in its frontmatter, each with a hash of it when
-//! the document was last reviewed, and `rotproof check` fails when the code changed since.
+//! What a knowledge document follows: the keys of `follows`, the hash each pins, and how the document is pinned. A
+//! reader turns a file into [`Definition`](crate::definitions::Definition)s, and [`crate::definitions`] is the one
+//! place a key is matched and its pieces joined, so the hash of a name does not depend on the language it was read in;
+//! a table of a TOML file is a definition too ([`toml_table_text`]), and a section of a Markdown file is cut by
+//! [`crate::markdown::section`].
 //!
-//! ```yaml
-//! follows:
-//!   src/api/routes.py: "3e1f0a9c"
-//!   src/api/routes.py::create_user: "0b7d21e4"
-//!   src/api/routes.py::Router.add: "9a01c3ff"
-//!   src/api/: "51c0d2aa"
-//!   .config/rotproof.toml::unit: "7c0e4b19"
-//!   .rotproof/layers.md::the-units: "4d2a9b07"
-//! ```
-//!
-//! A key is a file, in any stack, a definition in a file of a language Rotproof reads (`::create_user`, or a method
-//! after its type's name: `::Router.add`), a table of a `.toml` file (`::unit`, or a table in another: `::a.b`), a
-//! section of a `.md` file (`::the-units`, the anchor of its heading), or a directory, for every file under it that
-//! Rotproof reads as code. The frontmatter holds no comment (`frontmatter.rs`).
-//!
-//! - **The review is pinned in the document.** `rotproof follows` writes the new hash of the keys it names into the
-//!   frontmatter. That changes the document, so the commit that holds it records the review: no rule of its own, and
-//!   nothing in the log.
-//! - **A file is the unit in every stack;** the languages Rotproof reads go further: a definition is hashed on its own
-//!   source, from its first decorator or attribute to its end, so a change elsewhere in its file does not fail it. A
-//!   directory is hashed on the files of those languages under it, whatever the stack of the project.
-//! - **A reader gives the outline of a file, and `definitions.rs` reads the key from it.** The readers turn what a
-//!   parser gives into [`Definition`](crate::definitions::Definition)s, and [`crate::definitions`] is the one place a
-//!   key is matched and its pieces joined, so the hash of a name does not depend on the language it was read in. A
-//!   name that is more than one piece in its file (an overload and its implementation, a getter and its setter, the
-//!   `impl` blocks of a type) is hashed on all of them, in the order they appear.
-//! - **A table of a TOML file is a definition too, and its fields are not the table.** A table is a heading, `[unit]`
-//!   or `[[unit]]` (one written as a value, `unit = [{ ... }]`, has none and is not named), and a piece of it is the
-//!   table as it is read, not as it is written: its heading, then each of its fields on a line, `key = value`, in the
-//!   order of the keys and one form of every value (`canonical`), so a comment, a blank line, the quotes of a string,
-//!   how an array is wrapped and the order of the keys leave the hash as it was. A name selects every table whose
-//!   heading begins with it (`a` the `[a]` table and the `[a.b]` below it, as a class holds its methods), so an array
-//!   of tables is one piece for each `[[unit]]`, hashed on all of them in the order they appear, as an overload is. The
-//!   keys above the first heading are in no table: a document that follows `.config/rotproof.toml::unit` fails when a
-//!   unit changes, not when `areas` or `files` does. A directory's hash still reads no `.toml` file: [`language_of`]
-//!   decides that, and it names none.
-//! - **The units of the declaration are hashed on what it says of them, and not on their tables.**
-//!   `.config/rotproof.toml::unit`, and `::part.unit` in a project of parts, are hashed on the units the declaration
-//!   declares, in the order of their names, with the strings of `absent`, `entry` and each list of `allowed` as sets
-//!   ([`units_followed`]). The units, or the parts, moved to other places in the file, or a list written in another
-//!   order, are the same declaration, which a hash of the tables as they are written took for a change. Every other
-//!   table, of the declaration (`::unit.allowed`, `::part`) or of another file, is hashed on its tables.
-//! - **A section of a Markdown file is named by the anchor of its heading,** as a link to it names it
-//!   ([`crate::markdown::section`]): from its heading to the next one of its level or above, the sections below it
-//!   included, hashed as it is written. A document that restates what Rotproof's guide says follows its section of
-//!   `.rotproof/layers.md`, which an upgrade rewrites, so the document fails when that section changes, and not when
-//!   another one does.
-//! - **What a document follows must exist.** A file, directory, definition, table or section that is gone fails, as a
-//!   dangling link does, and so does a directory that holds no code: its hash is that of nothing, which no change there
-//!   moves ([`no_code`]), so it would pass forever.
-//!
-//! The hash is [`content_hash`]: the first 8 hex digits of SHA-256 of the text, with every line ending as `\n`.
+//! The rules: "The records" and "The code a document follows" in SPECIFICATION.md.
 
 use sha2::{Digest, Sha256};
 
@@ -66,8 +18,8 @@ use crate::layers::Language;
 use crate::markdown::slug;
 use crate::text::{line_of, quoted};
 
-/// The hash a key of `follows` is pinned at: the first 8 hex digits of SHA-256 of the text, as `read_text` reads it
-/// (every line ending as `\n` and no byte order mark, so a checkout with CRLF has the same hash).
+/// The hash a key of `follows` is pinned at: 8 hex digits of the SHA-256 of `text`, which is as `read_text` reads it,
+/// so a checkout with CRLF has the same one.
 pub fn content_hash(text: &str) -> String {
     Sha256::digest(text.as_bytes())
         .iter()
@@ -111,9 +63,8 @@ pub fn language_of(path: &str) -> Option<Language> {
     }
 }
 
-/// Whether `part` can be one name of a key after `::` in a file of `language`: letters, digits and `_`, not starting
-/// with a digit, and `$` as a letter in TypeScript and JavaScript. The readers name a definition only by such a part,
-/// so a key can always be written for what they find.
+/// Whether `part` can be one name of a key after `::` in a file of `language`. The readers name a definition only by
+/// such a part, so a key can always be written for what they find.
 pub fn is_name(language: Language, part: &str) -> bool {
     let dollar = language == Language::TypeScript;
     let letter = |c: char| c.is_alphabetic() || c == '_' || (dollar && c == '$');
@@ -131,9 +82,8 @@ fn is_markdown(path: &str) -> bool {
     path.to_ascii_lowercase().ends_with(".md")
 }
 
-/// Whether `name` can be the anchor of a heading after `::` in a `.md` file: what a link to the heading writes after
-/// `#`, which GitHub makes from the heading's text ([`slug`]), so it is one already, and `-1`, `-2`, ... for a heading
-/// repeated in its file are anchors too.
+/// Whether `name` is written as [`slug`] writes an anchor; one that ends in `-1`, `-2`, ... for a repeated heading is
+/// written so too.
 fn is_anchor(name: &str) -> bool {
     !name.is_empty() && slug(name) == name
 }
@@ -256,14 +206,8 @@ fn headings(source: &str) -> Result<Vec<Heading>, String> {
     Ok(found)
 }
 
-/// A table as it is hashed: its heading (`[unit]`, or `[[unit]]` for an element of an array of tables), then each of
-/// its own fields on a line, `key = value`, in the byte order of the keys, with what a dotted key makes written out
-/// in full (`a.b = 1`). The values are written in one form: strings in double quotes with `\`, `"` and control
-/// characters escaped, arrays and inline tables on a line, an inline table's keys in order. Comments, blank lines,
-/// indentation, the quotes a key or string was written in and the order of the keys are not in it, so a change that
-/// leaves every key with the value it had (a comment, a reflow, `'x'` for `"x"`, `[ "a" ]` for `["a"]`) leaves the
-/// hash. A value written as another one is another value, even where a reader of the file takes both for the same
-/// (`a = "x"` and `a = ["x"]`). The tables below it are their own headings.
+/// A table as it is hashed, as it is read and not as it was written: its heading (`[unit]`, or `[[unit]]` for an
+/// element of an array of tables), then each of its own fields. The tables below it are their own headings.
 fn canonical(path: &[String], array: bool, table: &Table) -> String {
     let name: Vec<String> = path.iter().map(|key| canonical_key(key)).collect();
     let name = name.join(".");
@@ -336,10 +280,8 @@ fn canonical_value(value: &Value) -> String {
 }
 
 /// The text the key `file::name` of a table is hashed on, where `source` is the text of `file`: `None` when it has no
-/// table of that name, and `Err` with the whole message when it cannot be read. The units of the declaration
-/// (`.config/rotproof.toml::unit`, and `::part.unit` in a project of parts) are hashed on what the declaration says of
-/// them ([`units_followed`]), so a document that follows them is not failed by moving them to other places in the file;
-/// every other table on its tables as they are read ([`toml_table_text`]).
+/// table of that name, and `Err` with the whole message when it cannot be read. The units of the declaration go by
+/// [`units_followed`], every other table by [`toml_table_text`].
 pub fn table_text(file: &str, source: &str, name: &str) -> Result<Option<String>, String> {
     let in_parts = match name {
         "unit" => false,
@@ -357,12 +299,10 @@ pub fn table_text(file: &str, source: &str, name: &str) -> Result<Option<String>
     Ok(units_followed(&declaration, in_parts))
 }
 
-/// The text of the table `name` (`unit`, `workspace.dependencies`) of the TOML text `source` of `file`, as every table
-/// but the units of the declaration is hashed: `None` when it has no table of that name, and `Err` (with the line and
-/// why) when `source` is not TOML. Each heading is a [`Definition`] of its own names, and of each name above it, over
-/// the text of the table written as [`canonical`] gives it, so [`selected`] reads a table as it reads any definition.
-/// Rotproof hashed the units of the declaration so too before 2.0.0-rc.5, which is how `rotproof init` knows a pin
-/// of them as it was then.
+/// The table `name` (`unit`, `workspace.dependencies`) of the TOML text `source` of `file`, read by its headings:
+/// `None` when it has no table of that name, and `Err` (with the line and why) when `source` is not TOML. Each heading
+/// is a [`Definition`] of its own names, and of each name above it, so [`selected`] reads a table as it reads any
+/// definition. `rotproof init` tells by it a pin of the units made as they were hashed before.
 pub fn toml_table_text(file: &str, source: &str, name: &str) -> Result<Option<String>, String> {
     let headings = headings(source).map_err(|why| {
         format!("{file} cannot be parsed as TOML, so its tables cannot be read: {why}")
@@ -398,8 +338,7 @@ pub fn directory_hash(files: &[(String, String)]) -> String {
     content_hash(&joined)
 }
 
-/// Why the directory `dir`, which holds no file Rotproof reads as code, cannot be followed: its hash would be that of
-/// nothing, the same whatever it holds, so the document would pass whatever changed there.
+/// Why the directory `dir`, which holds no file Rotproof reads as code, cannot be followed, as a finding says it.
 pub fn no_code(dir: &str) -> String {
     format!(
         "{dir}/ holds no file Rotproof reads as code (.py, .rs, TypeScript or JavaScript) outside what git ignores \
@@ -423,9 +362,8 @@ pub fn drifted(doc: &str, key: &str, pinned: &str, now: Option<&str>) -> Option<
     }
 }
 
-/// The file name in `docs/knowledge/` of the document `arg` names: as `rotproof check` and the log name it
-/// (`knowledge/api.md`), or from the root (`docs/knowledge/api.md`, also with `\`, as a Windows shell completes it).
-/// `Err` when it names no document of `docs/knowledge/`, such as a key passed first.
+/// The file name in `docs/knowledge/` of the document `arg` names, in either way `rotproof follows` takes it. `Err`
+/// when it names no document of `docs/knowledge/`, such as a key passed first.
 pub fn document_name(arg: &str) -> Result<String, String> {
     let path = arg.replace('\\', "/");
     path.strip_prefix(&format!("{DOCS}/"))

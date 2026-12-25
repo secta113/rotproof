@@ -1,5 +1,7 @@
 //! What a knowledge document follows, read from the tree and hashed as it is now, against the hashes the document
 //! pinned (`follows.rs` in `domain`).
+//!
+//! The rules: "The records" and "The code a document follows" in SPECIFICATION.md.
 
 use std::collections::BTreeMap;
 
@@ -89,8 +91,7 @@ pub fn hash_now(
     }
 }
 
-/// Every key of the knowledge documents that hold (`documents`: file name -> document) whose code is not as pinned. A
-/// deprecated document no longer holds, so what it followed is not read.
+/// Every key of the knowledge documents that hold (`documents`: file name -> document) whose code is not as pinned.
 fn drifts(
     tree: &dyn Tree,
     parsers: &dyn Parsers,
@@ -131,10 +132,8 @@ pub fn drift(
         .collect()
 }
 
-/// Pin each of `keys` in the knowledge document `document` names (`knowledge/api.md` or `docs/knowledge/api.md`) at
-/// its hash now, through `out`: a pinned key gets its new hash, a key not in `follows` is added. All of them or none:
-/// when a key is not there or cannot be read, nothing is written. A deprecated document no longer holds, so it is not
-/// pinned. The document keeps its line endings and its byte order mark.
+/// Pin each of `keys` in the knowledge document `document` names at its hash now, through `out`: a pinned key gets its
+/// new hash, one not in `follows` is added, and when one of them cannot be hashed nothing is written. `Err` says why.
 pub fn pin(
     tree: &dyn Tree,
     out: &dyn Writer,
