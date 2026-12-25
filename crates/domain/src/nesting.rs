@@ -1,16 +1,8 @@
-//! The nesting check: no file of code nests deeper than a person writes.
+//! The nesting check, on the files the marker check reads (`markers.rs`). The readers give the levels as the language's
+//! tokens show them, each with its byte offset ([`Step`]: Python's from Ruff, TypeScript's from oxc, Rust's from
+//! [`in_rust`]), and [`deepest`] counts them.
 //!
-//! - **What a level is:** an open bracket, `(`, `[` or `{`, that is not closed yet, and in Python an indented block as
-//!   well, as Python writes a block with its indentation where the other languages write it in braces. A bracket in a
-//!   string or a comment is no level. The readers give the levels as the language's tokens show them, each with its
-//!   byte offset ([`Step`]), and [`deepest`] counts them: Python's from Ruff's tokens, TypeScript's from oxc's, and
-//!   Rust's from Rotproof's own scanner ([`in_rust`]).
-//! - **Fails:** a file whose code goes more than [`LIMIT`] levels deep, at the first place it does. A person writes
-//!   code some twenty levels deep at most, and a tool writes it deeper: such a file is generated or minified code,
-//!   which belongs where no check reads it, or code to split. It is read all the same, and every other check judges
-//!   it.
-//! - The files are those the marker check reads (`markers.rs`): the code of the layers and of the entry files, and
-//!   none that `unchecked` or `moving` lists.
+//! The rule: "Nesting" in SPECIFICATION.md.
 
 use crate::text::line_of;
 

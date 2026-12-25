@@ -3165,46 +3165,46 @@ entry can be told, is one.
   dangerouslySetInnerHTML }`); an assignment to `innerHTML`, `outerHTML` or `srcdoc` (`=`, `+=`, `||=`, a member in a
   destructuring or at the head of a `for`); a call of `insertAdjacentHTML`, `setHTMLUnsafe`, `createContextualFragment`
   or `parseHTMLUnsafe` (`a.name(x)`, `a?.name(x)`); a call of `setAttribute` whose first argument is the literal string
-  `"srcdoc"`, and of `execCommand` whose first argument is `"insertHTML"`, in any ASCII case, as an HTML document folds
-  the name of an attribute and of a command to lower case (`a.setAttribute("srcDoc", x)`, `a.execCommand("insertHTML",
-  false, x)`); and `document.write` and `document.writeln`, called or taken as a value. A property is told by its name
-  alone, also written with a literal in brackets (`el["innerHTML"]`), as the type of what holds it is not read: an
-  object of the project's own with a property called `innerHTML` fails as an element does. `document` is the global, by
-  the scopes the environment check reads names with: a parameter called `document` is not, and `window.document.write`
-  is. The document of an `iframe` fails whatever its `sandbox` says, as what a `sandbox` allows is not judged. Not
-  judged: `setHTML`, which cleans the string as it parses it; `DOMParser`, whose document runs nothing until its nodes
-  are put into the page, and which reads XML and SVG as often; a test; the code that is `unchecked` or `moving`; a name
-  built at run time, a method taken as a value and called another way (`el.insertAdjacentHTML.call(el, x)`), an
-  attribute or a command named by anything but a literal string (`setAttribute(name, x)`), jQuery's `.html(x)`, as
-  `html` is a method of many other libraries and its name alone tells nothing, and what a package does inside. **A
-  project that must write such a string keeps it in one file,** which it names in the declaration, from the root
-  (`raw_html = "src/ui/atoms/RawHtml.tsx"`): one path and never a list, so that whether a string is safe is read in one
-  file, where it is cleaned before it is written. That file fails too until it is approved as it is, by the command, the
-  file and the reason of a forbidden import (see "Approving a forbidden import"): the finding names the lines and prints
-  the command with the key, `raw-html:` and the hash of the file's text. Any change to the file is another key, so the
-  file fails again and the entry of the old key matches nothing: what was taken out or added beside the write is read
-  before it is approved again. Every other file fails as without `raw_html`. A `raw_html` that names a file the check
-  does not read (no code of a layer, a test, a path written otherwise than from the root with `/`) fails, and so does
-  one that names a file that writes no such string, and one in a project that is not TypeScript; with `stack = "none"`,
-  which has no code to read, the declaration fails, as with `todo_link`. The baseline does not freeze the file, and
-  `rotproof init` and `rotproof create` never write the key. The guide says that naming the file and approving it are a
-  person's decisions.
+  `"srcdoc"` (a template with no expression is one too), and of `execCommand` whose first argument is `"insertHTML"`, in
+  any ASCII case, as an HTML document folds the name of an attribute and of a command to lower case
+  (`a.setAttribute("srcDoc", x)`, `a.execCommand("insertHTML", false, x)`); and `document.write` and `document.writeln`,
+  called or taken as a value. A property is told by its name alone, also written with a literal in brackets
+  (`el["innerHTML"]`), as the type of what holds it is not read: an object of the project's own with a property called
+  `innerHTML` fails as an element does. `document` is the global, by the scopes the environment check reads names with:
+  a parameter called `document` is not, and `window.document.write` is. The document of an `iframe` fails whatever its
+  `sandbox` says, as what a `sandbox` allows is not judged. Not judged: `setHTML`, which cleans the string as it parses
+  it; `DOMParser`, whose document runs nothing until its nodes are put into the page, and which reads XML and SVG as
+  often; a test; the code that is `unchecked` or `moving`; a name built at run time, a method taken as a value and
+  called another way (`el.insertAdjacentHTML.call(el, x)`), an attribute or a command named by anything but a literal
+  string (`setAttribute(name, x)`), jQuery's `.html(x)`, as `html` is a method of many other libraries and its name
+  alone tells nothing, and what a package does inside. **A project that must write such a string keeps it in one file,**
+  which it names in the declaration, from the root (`raw_html = "src/ui/atoms/RawHtml.tsx"`): one path and never a list,
+  so that whether a string is safe is read in one file, where it is cleaned before it is written, and how it is cleaned
+  is the reason its approval gives. That file fails too until it is approved as it is, by the command, the file and the
+  reason of a forbidden import (see "Approving a forbidden import"): the finding names the lines and prints the command
+  with the key, `raw-html:` and the hash of the file's text. Any change to the file is another key, so the file fails
+  again and the entry of the old key matches nothing: what was taken out or added beside the write is read before it is
+  approved again. Every other file fails as without `raw_html`. A `raw_html` that names a file the check does not read
+  (no code of a layer, a test, a path written otherwise than from the root with `/`) fails, and so does one that names a
+  file that writes no such string, and one in a project that is not TypeScript; with `stack = "none"`, which has no code
+  to read, the declaration fails, as with `todo_link`. The baseline does not freeze the file, and `rotproof init` and
+  `rotproof create` never write the key. The guide says that naming the file and approving it are a person's decisions.
 
 #### Comments that switch the type checker off
 
 - **No comment switches the type checker off**, in the comments the marker check reads: in Python, `# type: ignore`
-  and `# mypy: ignore`, `# pyright: ignore`, `# pyrefly: ignore` or `# ty: ignore`, with or without codes, and the
-  file-level `ignore-errors` of mypy and Pyrefly, also after another comment (`# noqa  # type: ignore`) and after
-  another option of the checker's comment, which mypy splits at the commas
-  (`# mypy: warn-unreachable, ignore-errors`); in
-  TypeScript, `@ts-ignore` and `@ts-expect-error` where the compiler reads them, at the start of a `//` comment or of
-  the last line of a `/* */` comment, and `@ts-nocheck` at the start of a `//` comment; as the compiler does, the start
-  of the name counts (`@ts-ignored` silences it too). Data from outside becomes a validated type where it comes in, and a comment that hides the
-  checker's error hides where that is missing. Lint suppressions (`eslint-disable`, `# noqa`) are not read. Any other
-  comment of those four checkers is a warning, which fails nothing, unless every option in it only makes the checker
-  stricter: `strict` and `report<Rule>=error` for Pyright, and an option that starts with `disallow-`, `warn-`,
-  `strict-` or `enable-error-code` for mypy, but for one of the first three set to a value mypy reads as false (`0`,
-  `no`, `false` or `off`, in any case, quoted or not), which turns it off (`# pyright: basic`,
+  and `# mypy: ignore`, `# pyright: ignore`, `# pyrefly: ignore` or `# ty: ignore`, with or without codes, and any
+  option of a checker's comment that starts with `ignore`, as the file-level `ignore-errors` of mypy and Pyrefly does,
+  also after another comment (`# noqa # type: ignore`) and after another option of the checker's comment, which mypy
+  splits at the commas (`# mypy: warn-unreachable, ignore-errors`); in TypeScript, `@ts-ignore` and `@ts-expect-error`
+  where the compiler reads them, at the start of a `//` comment or of the last line of a `/* */` comment, and
+  `@ts-nocheck` at the start of a `//` comment; as the compiler does, the start of the name counts (`@ts-ignored`
+  silences it too). Data from outside becomes a validated type where it comes in, and a comment that hides the checker's
+  error hides where that is missing. Lint suppressions (`eslint-disable`, `# noqa`) are not read. Any other comment of
+  those four checkers is a warning, which fails nothing, unless every option in it only makes the checker stricter:
+  `strict` and `report<Rule>=error` for Pyright, and an option that starts with `disallow-`, `warn-`, `strict-` or
+  `enable-error-code` for mypy (which reads an `_` in the name as `-`), but for one of the first three set to a value
+  mypy reads as false (`0`, `no`, `false` or `off`, in any case, quoted or not), which turns it off (`# pyright: basic`,
   `# mypy: allow-untyped-defs` and `# mypy: disallow-untyped-defs=False` warn). Rust has no such comment.
 
 #### `unsafe` without a reason

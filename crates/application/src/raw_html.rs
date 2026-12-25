@@ -1,5 +1,7 @@
 //! The check of HTML written as a string, read from the tree: the code of every layer and the entry file of a
 //! TypeScript project, read by its reader and judged by the rules in `domain`.
+//!
+//! The rule: "HTML written as a string" in SPECIFICATION.md.
 
 use std::io;
 

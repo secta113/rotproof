@@ -1,30 +1,8 @@
-//! The check of HTML written as a string: no code of a TypeScript project puts a string into the page as HTML.
+//! The check of HTML written as a string: no code of a TypeScript project puts a string into the page as HTML, but for
+//! the one file `raw_html` names, once approved. A reader says by what form a file writes each name ([`Form`]), and the
+//! names that count are [`ATTRIBUTES`], [`ASSIGNED`], [`CALLED`], [`CALLED_WITH`] and [`DOCUMENT`].
 //!
-//! - React escapes what an element holds, and the DOM does when text is set as text. A string put in as HTML is
-//!   parsed, and runs whatever it holds; whether it was cleaned first cannot be read from the code, so each of the
-//!   forms fails where it is written.
-//! - **What counts:** an attribute in [`ATTRIBUTES`], as an attribute of a JSX element and as a key of an object (the
-//!   props of `createElement`, an object spread into an element); an assignment to a property in [`ASSIGNED`]
-//!   (`el.innerHTML = x`, `+=` and a destructuring too); a call of a method in [`CALLED`]
-//!   (`el.insertAdjacentHTML(...)`), or in [`CALLED_WITH`] with the literal string it names as the first argument
-//!   (`el.setAttribute("srcdoc", x)`); and a use of the global `document`'s functions in [`DOCUMENT`].
-//! - **What does not:** `setHTML`, which cleans the string as it parses it, and `DOMParser`, whose document runs
-//!   nothing until its nodes are put into the page, and which reads XML and SVG as often as it reads HTML. jQuery's
-//!   `.html(x)` is not seen either: `html` is a method of many other libraries, so its name alone tells nothing. The
-//!   document of an `iframe` (`srcDoc`) counts whatever its `sandbox` says: without one it runs as the page does, and
-//!   what a `sandbox` allows is not judged.
-//! - **The one place:** a project that must write such a string names one file for it, `raw_html` in the
-//!   declaration, and approves that file as it is (`rotproof approve`, with how the string is cleaned as the
-//!   reason). The approval is keyed by the file and the hash of its text ([`key`]), so any change to the file
-//!   leaves it unapproved and the entry matching nothing: what cleans the string sits beside what writes it, and
-//!   a line taken out there is seen. Every other file fails as before, and so does the place until it is
-//!   approved. It is one path and no list: whether a string is safe is read in one file. The baseline does not
-//!   freeze it.
-//! - **How it is seen:** by the name alone, as the type of what holds the property is not read: an object of the
-//!   project's own with a property called `innerHTML` fails as an element does. `document` is the global, by the
-//!   scopes of the file ([`crate::code::Use`]): a parameter called `document` is not. A property named with a literal
-//!   (`el["innerHTML"]`) is the property; a name built at run time is not seen, an attribute or a command named by
-//!   anything but a literal string is not, and neither is what a package does inside.
+//! The rule: "HTML written as a string" in SPECIFICATION.md.
 
 use crate::code::Use;
 use crate::declaration::DECLARATION;
@@ -53,10 +31,10 @@ pub const CALLED: [&str; 4] = [
     "parseHTMLUnsafe",
 ];
 
-/// The methods that parse a string as HTML when their first argument names what they write, each with that name:
-/// the attribute of an element that is the document of an `iframe` (`setAttribute("srcdoc", x)`), and the editing
-/// command that puts HTML where the selection is (`execCommand("insertHTML", false, x)`). The name is matched with
-/// no regard to ASCII case, as an HTML document folds the name of an attribute and of a command to lower case.
+/// The methods that parse a string as HTML when their first argument names what they write, each with that name: the
+/// attribute of an element that is the document of an `iframe` (`setAttribute("srcdoc", x)`), and the editing command
+/// that puts HTML where the selection is (`execCommand("insertHTML", false, x)`). The name is matched with no regard to
+/// ASCII case.
 pub const CALLED_WITH: [(&str, &str); 2] =
     [("setAttribute", "srcdoc"), ("execCommand", "insertHTML")];
 

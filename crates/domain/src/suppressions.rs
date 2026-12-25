@@ -1,22 +1,7 @@
-//! The suppression check: no comment in the code switches the type checker off, and a comment that changes what it
-//! checks is named.
+//! The suppression check: comments that switch the type checker off fail, and comments that may make it check less
+//! warn. The comments are the ones the marker check reads, in the same files (`markers.rs`).
 //!
-//! - **Fails:** a comment that silences the type checker for a line or a file. In Python, `# type: ignore` (PEP 484)
-//!   and `# <checker>: ignore` for each checker in [`CHECKERS`], with or without a list of codes, and the file-level
-//!   `ignore-errors` of mypy and Pyrefly, after another option too. In TypeScript, `@ts-ignore`, `@ts-expect-error`
-//!   and `@ts-nocheck`, where the compiler reads them. A
-//!   validated type is what makes the data from outside trustworthy, and a comment that hides the checker's error
-//!   hides the place where it is missing. Lint suppressions (`eslint-disable`, `# noqa`) are not read: which lint
-//!   guards the types is the project's choice.
-//! - **Warns:** any other comment that sets a checker's options in the file (`# pyright: basic`,
-//!   `# mypy: allow-untyped-defs`), unless every option in it only makes the checker stricter: `strict` and
-//!   `report<Rule>=error` for Pyright, and for mypy an option that starts with `disallow-`, `warn-`, `strict-` or
-//!   `enable-error-code`, but for one of the first three set to a value mypy reads as false
-//!   (`disallow-untyped-defs=False`), which turns it off. Each option is judged by how it starts, never by the name of
-//!   a rule. A warning fails nothing.
-//! - Rust's compiler has no comment that silences a type error, so Rust is not read.
-//!
-//! The comments are the ones the marker check reads, in the same files (`markers.rs`).
+//! The rule: "Comments that switch the type checker off" in SPECIFICATION.md.
 
 use crate::layers::Language;
 use crate::text::{line_of, line_text};
