@@ -1,32 +1,9 @@
-//! Copies: one function written in two places. A copy is a repetition nobody sees: when the rule it holds changes in
-//! one place, the other keeps the old one, and nothing says so. Between units it is the way around the rule that no
-//! unit imports another: the code goes there with no import.
+//! Copies: one function written in two places. What is compared is the body of a function ([`crate::bodies`]). Every
+//! pair of functions is judged on its own, and the pairs that share a function make a [`Group`], which a [`CopyKey`]
+//! names. What ends a copy is said in the finding ([`findings`]), functions that were copied and then changed are named
+//! beside it ([`near`]), and what a project keeps as two is [`crate::kept_copies`].
 //!
-//! **What is compared is the body of a function** ([`crate::bodies`]), of [`FLOOR`] tokens or more, and never its name
-//! or its signature. A shorter one is alike by chance as often as not, and types, constants and what a module runs as
-//! it is loaded are not compared.
-//!
-//! - **Between two units, two bodies are one** when they are written alike but for the strings and the numbers, or but
-//!   for names renamed one for one (`config` for `cfg` wherever it stands); and when the whole body of one stands in
-//!   the body of the other, with the same names. Two that differ in names and in strings both are not: a save and a
-//!   delete of another table have the form of each other, and no knowledge in common.
-//! - **Within one unit, two bodies are one** only when they are the same to the last string: in one unit, functions
-//!   beside each other that differ in a word are as often meant to.
-//! - **Two languages are never compared.** Two parts of one language are, as two units are.
-//!
-//! Every pair is judged on its own, and the pairs that share a function make a [`Group`]: one copy, however many
-//! functions hold it. A longer function in which two copies stand whole is of each, and does not make them one. Its
-//! form names a copy: a hash of the language and of the body, with each name written as its place in the order they
-//! appear, and with no string and no number. Renaming the function, moving it or changing a string keeps the form;
-//! changing what the body does gives it another. Functions of one form need not be copies of each other (they may
-//! differ in names and in strings both), so one form can have two copies that have nothing to do with each other: while
-//! it has, each goes by a key of its own ([`CopyKey`]), and neither passes under what was kept of the other.
-//!
-//! Two that are written alike and are two all the same are kept by the project ([`crate::kept_copies`]): no rule can
-//! tell.
-//!
-//! What ends a copy is said in the finding ([`findings`]), and functions that were copied and then changed are named
-//! beside it ([`near`]), as no rule can tell them from two that were never one.
+//! The rule: "Copies of a function" in SPECIFICATION.md.
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -40,14 +17,9 @@ use crate::layers::Language;
 /// What the key of a copy starts with, before the hash: `copy:ed67102f`.
 pub const KEY: &str = "copy:";
 
-/// What a copy goes by in a finding, in the baseline and in the approvals file: the hash of its form, and while another
-/// copy has that form too, one of its own, the hash of the form and of what its functions share beside it: their names
-/// or their literals, or both in one unit ([`Shared`]).
-///
-/// It answers to a key of its own for all that two of its functions share, so what was kept under one holds when a
-/// function comes to the copy, leaves it, or changes in what the others never shared with it; and when the copy is
-/// alone in its form as well. The key of the form names no copy while two have it: which of them was meant cannot be
-/// told.
+/// What a copy goes by in a finding, in the baseline and in the approvals file: the key of its form, or while another
+/// copy has that form too, one of its own ([`Shared`]). [`Self::text`] is the one written, and [`Self::is`] says which
+/// keys name the copy.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CopyKey {
     form: String,
@@ -183,7 +155,7 @@ impl Group {
 struct Compared<'f> {
     /// Each token as a number, the same for the same token: a name as it is written, every literal as one
     named: Vec<u32>,
-    /// The body with each name as its place in the order they appear, and every literal as one
+    /// What the key of the form is a hash of: each name numbered by where it is first met, and every literal alike
     form: String,
     literals: Vec<&'f str>,
 }
@@ -302,11 +274,9 @@ fn copies_of(
         .collect()
 }
 
-/// The groups of `found`, each with how long the body it holds is, that are not said by a longer one.
-///
-/// A copy of a function takes the functions in it along, and saying so of each says one copy many times: a group
-/// each pair of which stands in a pair of a longer body is left out. Two functions that hold the same third one, and
-/// are no copies of each other, do not take along what else they have alike.
+/// The groups of `found`, each with how long the body it holds is, that are not said by a longer one: a group each pair
+/// of which stands in a pair of a longer body is left out. It is told by pairs and not by groups, as two functions of
+/// one group need be no copies of each other.
 fn outermost(functions: &[Function], found: &[(Group, usize)]) -> Vec<Group> {
     let around = around(functions);
     let of: HashMap<(usize, usize), usize> = found
@@ -747,11 +717,9 @@ const NEAR: usize = 85;
 /// The tokens in a run.
 const RUN: usize = 4;
 
-/// What is like a copy between the units that hold the copies of `failing`, and is none by the rule: functions of
-/// [`NEAR_FLOOR`] tokens or more that were copied and then changed. A line for each set of them, for whoever reads the
-/// findings: it fails nothing by itself, and is said only where a copy between those units is found. `groups` is every
-/// copy, those that pass too: two functions of one, or in two of one, are not said again, and a function that is like a
-/// copy is said of one of its places.
+/// A line for each set of functions, of those of [`NEAR_FLOOR`] tokens or more, that are like a copy and are none by
+/// the rule. `failing` are the copies that say between which units to look, and `groups` is every copy, those the
+/// project keeps too, so that no pair of one is named again.
 pub fn near(functions: &[Function], groups: &[Group], failing: &[Group]) -> Vec<String> {
     let mut beside: BTreeSet<(&Home, &Home)> = BTreeSet::new();
     for pair in failing.iter().flat_map(|group| &group.pairs) {

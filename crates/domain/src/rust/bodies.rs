@@ -1,11 +1,7 @@
-//! The body of each function of a Rust file, read with the scanner of `rust/scan.rs`: what the check of copies compares
-//! ([`crate::bodies`]). A test gives none: a function under `#[test]`, and whatever is under `#[cfg(test)]`.
+//! The body of each function of a Rust file, read with the scanner of `rust/scan.rs`: what [`crate::bodies`] compares.
+//! A string is read in pieces, its text and each name it takes between them, as `format!` and the like read it.
 //!
-//! A string is a literal, and a name it takes (`"{name}"`, `"{width:>3}"`) is a name between its pieces, as `format!`
-//! and the like read it: a copy whose variable was renamed differs in a name there too, and not in its text. The
-//! scanner cannot tell which call reads the string, so every string is read so, a route (`"/items/{id}"`) too: a copy
-//! that differs in whether its string holds such a name is not found. A string that `\` carries on in the next line is
-//! read without the break and the spaces after it, as Rust reads it: they are as deep as the function stands.
+//! The rule: "Copies of a function" in SPECIFICATION.md.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 

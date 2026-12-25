@@ -1,26 +1,11 @@
 //! The body of each function of a file, as tokens every language's reader gives in one form: what the check of copies
 //! compares. A reader says what each token is ([`Token`]) and where each function and its body are ([`Found`]); here
-//! the two are put together, the same for every language.
+//! the two are put together, the same for every language. The outline (`definitions.rs`) holds only what a key can
+//! name, so it is not what a reader finds them by. What a formatter decides is taken out in two places: each reader
+//! leaves out what only the syntax of its language tells, and [`bodies`] does the rest and joins literals written one
+//! after the other into one.
 //!
-//! **Every function with a body is found,** wherever it is written: a method, a function in a function, one under an
-//! `if`, one given as an argument. A `lambda` of Python and a closure of Rust are no function here. The outline
-//! (`definitions.rs`) holds only what a key can name, so it is not what a reader finds them by. One that stands in
-//! [`DEEPEST`] others or more is left out.
-//!
-//! **What a formatter writes one way or another by the width of a line is taken out,** as the same function stands
-//! deeper in one place than in another:
-//!
-//! - **Left out by the readers:** comments, docstrings, line breaks, the parentheses round a whole value (`return (a
-//!   and b)`), the braces round the one value of a `match` arm or a closure, the quotes between two strings that are
-//!   one (`"a" "b"`), and in Python which quotes they are, the break in a string that Rust carries on in the next line,
-//!   the mark before the first type of a union, the one after the last member of a type, and `{" "}` in the text of an
-//!   element, which is the space it writes.
-//! - **Left out here:** a comma before the bracket that closes a list.
-//! - **Joined here:** literals written one after the other, which are one (the pieces of an f-string, and of a string
-//!   written in several).
-//!
-//! What a formatter writes one way everywhere (quotes in TypeScript, semicolons, a block on lines of its own) stays as
-//! it is written: in a project that runs one, every copy has it alike.
+//! The rule: "Copies of a function" in SPECIFICATION.md.
 
 /// One token of the code of a body.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -107,7 +92,7 @@ pub fn bodies(mut found: Vec<Found>, tokens: &[(usize, Token)]) -> Vec<Body> {
         .collect()
 }
 
-/// The tokens without what a formatter decides (see the module).
+/// The tokens with the literals that stand one after the other as one, and without a comma before a closing bracket.
 fn tidy<'t>(tokens: impl Iterator<Item = &'t Token>) -> Vec<Token> {
     let mut out: Vec<Token> = Vec::new();
     for token in tokens {

@@ -1,20 +1,7 @@
-//! The copies of a function a project keeps, each with its reason, in the approvals file: what [`crate::copies`] finds
-//! says that two functions are written alike, and only a person can say that they are two all the same.
+//! The copies of a function a project keeps, each with its reason, in the approvals file: [`Apart`] (each may change
+//! alone) and [`Together`] (they must change together), judged against what [`crate::copies`] finds.
 //!
-//! What tells one from two is what happens when one of them changes alone. If that is right, the two hold two pieces of
-//! knowledge that look alike today; if it is an accident, they hold one.
-//!
-//! - **[`Apart`]: each may change alone.** The entry names the copy by its key and the units it stands in, never a
-//!   place, so moving or renaming a function keeps it, and the copy in one more unit is not covered. When one of the
-//!   two changes so that they are no copy any more, the entry goes; when both change alike the key is another, and the
-//!   copy fails again: two that change together were one. While another copy has its form too, the entry names neither
-//!   ([`crate::copies::CopyKey`]). Only a person decides it, so it is signed as an approval is.
-//!   Two functions of one unit are covered only by an entry that names that unit alone: beside a copy in another unit,
-//!   a second one in the unit is a function to call, and nobody said it of that one.
-//! - **[`Together`]: they must change together,** and cannot be one: a part imports nothing of another, so two parts of
-//!   one stack have no place for the one. The entry names the functions, and their bodies are compared on every run, to
-//!   the last name and string, whatever their length: a change of one alone fails. The copy passes in exchange for that
-//!   comparison, so nothing is left for a person to weigh: an agent writes it, and it is not signed.
+//! The rule: "Keeping a copy of a function" in SPECIFICATION.md.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -69,8 +56,8 @@ pub fn unit_of(home: &Home) -> String {
 }
 
 /// How an entry names each of `functions`, in their order: `ui/src/domain/a.ts::Cart.total`, the file from the root and
-/// the names of the function from the outermost. A name a file defines again is told from the first by its place among
-/// them, `Cart.total#2`, so that an entry names one function.
+/// the names of the function from the outermost. The second function of one name in a file is `Cart.total#2`, and so
+/// on, so that an entry names one function.
 pub fn places(functions: &[Function]) -> Vec<String> {
     let mut seen: BTreeMap<String, usize> = BTreeMap::new();
     functions
@@ -155,13 +142,8 @@ pub struct Judged {
     pub shown: Vec<String>,
 }
 
-/// Judge `groups`, the copies among `functions`, by the entries `kept`.
-///
-/// A pair is covered by an entry of [`Apart`] for its copy that names the units of both functions, and by one of
-/// [`Together`] that names both functions, in two parts: the pairs left are what fails, so a copy in one more unit is
-/// found with all the places it is in. Of two functions of one unit, the entry names that unit and no other. An entry
-/// under the key of the form covers nothing of a copy that is kept by a key of its own too: that one was written while
-/// two copies had the form, and says which.
+/// Judge `groups`, the copies among `functions`, by the entries `kept`: the pairs that no entry covers are what is left
+/// to fail, and what is wrong with an entry is said beside them.
 ///
 /// `unread` says that a file of the code could not be read: a function that is not found may be in it, so no entry is
 /// said to name too much, or a function that is gone.
@@ -203,8 +185,8 @@ fn kept_by_own(kept: &KeptCopies, group: &Group) -> bool {
     kept.apart.iter().any(|e| group.named.is_own(&e.copy))
 }
 
-/// Whether `entry`, one of `kept`, covers the two functions of `pair`, of the copy `group`, as [`judge`] says.
-/// `units` names the unit of each function.
+/// Whether `entry`, one of `kept`, covers the two functions of `pair`, of the copy `group`. `units` names the unit of
+/// each function.
 fn covers(kept: &KeptCopies, units: &[String], entry: &Apart, group: &Group, pair: &Pair) -> bool {
     let (one, other) = (&units[pair.first], &units[pair.second]);
     group.named.is(&entry.copy)
@@ -494,9 +476,9 @@ pub fn may_change_together(functions: &[Function], group: &Group) -> Result<(), 
 }
 
 /// The functions of the copy `group`, for an entry of [`Together`] in the place of those of `kept` that name one of
-/// them, or why it can have none ([`may_change_together`]): or one of those entries names a function that is there
-/// still and is not of the copy. It was changed alone, or left behind, and the entry is what says so. `unread` is as in
-/// [`judge`].
+/// them, or why it can have none ([`may_change_together`]): or one of those entries names, outside the copy, a function
+/// that the code still holds. That one was changed alone, or left behind, and the entry is what says so. `unread` is as
+/// in [`judge`].
 pub fn places_together(
     functions: &[Function],
     group: &Group,

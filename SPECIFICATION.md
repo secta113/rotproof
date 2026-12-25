@@ -3085,16 +3085,21 @@ entry can be told, is one.
   here), in the code of every layer, `composition` with them, and in the entry files, never its name or its signature. A
   body is its tokens:
   names, literals (a string, a number), and marks (a keyword, an operator, a bracket), with the depth of the blocks in
-  Python. A name inside a string that takes names (`f"{x}"`, a template literal, `"{x}"` in Rust) is a name.
+  Python. A name inside a string that takes names (`f"{x}"`, a template literal, `"{x}"` in Rust) is a name. In Rust
+  every string is read so, as which call reads it is not told: two bodies of which one holds such a name in a string
+  where the other holds none, as a route (`"/items/{id}"`) may, are not found to be copies.
   - **What a formatter decides by the width of a line is left out,** as the same function stands deeper in one file than
-    in another: line breaks, a comma before a closing bracket, the parentheses round a whole value (`return (a and b)`),
-    the braces round the one value of a `match` arm or a closure in Rust and the semicolon after a `return`, a `break`
-    or a `continue` that stands alone in its braces, the `|` before the first type of a union in TypeScript and the
-    semicolon after the last member of an object type or a mapped type, and whether a string is written in one piece or
-    in several, as are the kind of quotes round a string of Python that is not in triple quotes and the break in one of
-    Rust that a `\` carries on in the next line. So are comments and docstrings. What a formatter writes one way
-    everywhere is not left out (quotes in TypeScript, the other semicolons, `(x) => y` for `x => y`, an `if` and its
-    block on one line): in a project that runs one, every copy has it alike.
+    in another: line breaks, a comma before a closing bracket (but for the one that makes a tuple of one value, `(x,)`,
+    which is another value than `(x)`), the parentheses round a whole value (`return (a and b)`), in TypeScript those
+    round a union in a tuple and round a conditional type in a branch of another, how the text of a JSX element is
+    broken over lines, with the `{" "}` that writes a space there, the braces round the one value of a `match` arm or a
+    closure in Rust and the semicolon after a `return`, a `break` or a `continue` that stands alone in its braces, the
+    `|` before the first type of a union in TypeScript and the semicolon after the last member of an object type or a
+    mapped type, and whether a string is written in one piece or in several (in an f-string of Python `{{` is the one
+    brace it writes, as in a piece that takes no name), as are the kind of quotes round a string of Python that is not
+    in triple quotes and the break in one of Rust that a `\` carries on in the next line. So are comments and
+    docstrings. What a formatter writes one way everywhere is not left out (quotes in TypeScript, the other semicolons,
+    `(x) => y` for `x => y`, an `if` and its block on one line): in a project that runs one, every copy has it alike.
   - **A body of fewer than 30 tokens is not compared,** nor is a type, a constant, or what a module runs as it is
     loaded. The 30 leave out the depth of the blocks.
   - **Two functions of two units are a copy** when their bodies are the same but for literals; when they are the same
@@ -3103,14 +3108,16 @@ entry can be told, is one.
     not: a save and a delete of another table have the form of each other and no rule in common.
   - **Two functions of one unit are a copy** only when their bodies are the same, names and literals included.
   - **Functions that are each a copy of a third are one copy with it,** whatever they are to each other. A longer
-    function in which two copies stand whole is named with each, and does not make them one.
+    function in which two copies stand whole is named with each, and does not make them one. A function that holds
+    another's body only because it defines a copy of that function inside itself is not named: the one inside is.
   - **Two parts of one stack are compared as two units are,** and two languages never. A project that declares no unit
     is one unit.
   - **Not read:** a test (in Rust an item under `#[cfg(test)]` and a function under `#[test]` too), the code that is
     `unchecked` or `moving`, a file with a syntax error, which the direction check names (in Rust one that leaves a
     bracket, a string or a comment open, which this check names), a function that stands in 50 others or more, and in
     Rust one written in the arguments of a macro. A file that a link brings to a second place is
-    one file, of the unit it is in and not of the one that has the link.
+    one file, of the unit it is in and not of the one that has the link; one that only links bring into the code is of
+    the unit of the first of them, by their paths.
 
   A finding is one for each copy, whatever number of functions hold it, under the heading `no function is a copy of
   another`: its key, `copy:` and the first 8 hex digits of the hash of its form (the language, and the body with each
@@ -3128,21 +3135,25 @@ entry can be told, is one.
   move it into a shared unit (core), and call it from mail and orders
   ```
 
-  A copy of a function that holds others is said once, not again for each function inside it. A shared unit is said to
-  have the function only where it is one to call: not where it stands in a longer one, or is defined inside another. The
-  way out within a unit is to call the one that is kept, and between units a shared unit that holds it: a rule in its
-  `domain`, I/O in its `infrastructure`, a use case in its `application`, which the app's `composition` passes in, with
-  what differs as an argument. Between two parts, the finding says how to make them one part, or to say that the
-  functions change together. `rotproof baseline` freezes the copies there are (see "Freezing the violations there
-  are"), and `rotproof approve --apart` keeps one of two rules that are only written alike (see "Keeping a copy of a
-  function"). The guide says that writing a copy in other words, or cutting it up, to pass the
-  check ends nothing: this check reads how a function is written, and cannot tell a rule written twice in two ways.
+  A copy of a function that holds others is said once, not again for each function inside it. Two functions that each
+  hold the same third one and are no copies of each other take nothing along: a copy between functions inside those two
+  is still said. A shared unit is said to have the function only where it is one to call: not where it stands in a
+  longer one, or is defined inside another. The way out within a unit is to call the one that is kept, and between units
+  a shared unit that holds it: a rule in its `domain`, I/O in its `infrastructure`, a use case in its `application`,
+  which the app's `composition` passes in, with what differs as an argument. Between two parts, the finding says how to
+  make them one part, or to say that the functions change together. `rotproof baseline` freezes the copies there are
+  (see "Freezing the violations there are"), and `rotproof approve --apart` keeps one of two rules that are only written
+  alike (see "Keeping a copy of a function"). The guide says that writing a copy in other words, or cutting it up, to
+  pass the check ends nothing: this check reads how a function is written, and cannot tell a rule written twice in two
+  ways.
 
   Beside the copies between two units, functions of those units that are nearly alike are named, as `no copy by the
   rule, but each 88% alike or more to another, or to a copy of it: ...: see whether it was copied too`: bodies of 60
   tokens or more that share 85 of 100 or more of their runs of 4 tokens, literals aside. A copy that such a function is
-  like is named by one of its places. Such a line comes with a finding and is none by itself: it is for the person who
-  joins the copies, as a function that was copied and then changed is found so and by no rule.
+  like is named by one of its places. Two functions that are copies of each other, or that stand in two that are, are
+  not named so again, also when the copy is one the project keeps. Such a line comes with a finding and is none by
+  itself: it is for the person who joins the copies, as a function that was copied and then changed is found so and by
+  no rule.
 
 #### HTML written as a string
 
