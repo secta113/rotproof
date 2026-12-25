@@ -1,33 +1,12 @@
-//! Reading TypeScript and JavaScript with oxc. [`read`] gives what a file imports, its comments and its uses of names;
-//! the outline, the aliases and the packages are read apart, by a module each in `typescript/`.
-//!
-//! - **What a file imports** (`imports.rs`): `import` (`import type` too), `export ... from`, `import("...")`,
-//!   `import.meta.resolve("...")` and `require("...")` with a literal string, `import x = require("...")`, and
-//!   `import("...")` in a type. A specifier built at run time is not seen. A call of Vite's `import.meta.glob` is read
-//!   apart (`globs.rs`), as its patterns name files only the tree can list.
-//! - **Its comments** (here), `//` and `/* */`. JSX text is not a comment.
-//! - **How deep it nests** (here, for `domain::nesting`), from the tokens oxc collects as it parses: a bracket is a
-//!   level, and the parser tells it from one in a string, a template's text or a regular expression.
-//! - **Its uses of names** (`uses.rs`, for `domain::environment`), with the scopes of the language, which oxc's
-//!   semantic analysis (`oxc_semantic`) resolves: a name an import binds, and a global. `process.env` and
-//!   `import.meta.env` are read from them. What a file cannot be read for is in `unread`.
-//! - **Where it writes a string as HTML** (`raw_html.rs`, for `domain::raw_html`), by the forms the syntax shows.
-//! - **What it says of types** (`typing.rs`, for `domain::raw_types`): each `any` it writes, the parameters it leaves
-//!   without an annotation, and the names its type references take from its imports, from a TypeScript file.
-//! - **Its outline** ([`outline`], in `outline.rs`), every definition with its names and its range, for a knowledge
-//!   document that follows one.
-//! - **The body of each of its functions** ([`bodies()`], in `bodies.rs`), as the tokens oxc collects, for the check of
-//!   copies.
-//! - **The aliases an import resolves through** ([`aliases`], in `aliases.rs`): `compilerOptions.paths` and `baseUrl`
-//!   of the `tsconfig*.json` files at the root and at each unit's root, and the local files they extend. Where an
-//!   import lands through them is the rule of `landing.rs` ([`Aliases::resolve`](domain::landing::Aliases::resolve)).
-//! - **The packages of the units** ([`aliases`] too, from `packages.rs`): the `name`, `exports`, `types` and `main` of
-//!   the `package.json` at each unit's root, which an import of the package resolves through after the aliases
-//!   ([`Aliases::package`](domain::landing::Aliases::package)).
+//! Reading TypeScript and JavaScript with oxc. [`read`] gives what a file imports (`imports.rs`), its comments, how
+//! deep it nests and, through the readers in `typescript/`, its uses of names (`uses.rs`), where it writes a string as
+//! HTML (`raw_html.rs`) and what it says of types (`typing.rs`). The outline ([`outline`]), the bodies of the functions
+//! ([`bodies()`]) and the aliases ([`aliases`], which holds the packages of the units too) are read apart.
 //!
 //! The comments are read here, where [`read`] puts together what the readers give. Here too is what more than one
-//! reader needs: how a file is parsed ([`source_type`], [`first_error`]) and [`literal`], the text of a literal string,
-//! which the imports and the uses both look for.
+//! reader needs: how a file is parsed ([`source_type`], [`first_error`]) and [`literal`], the text of a literal string.
+//!
+//! The rule: "TypeScript imports" in SPECIFICATION.md.
 
 mod aliases;
 mod bodies;
@@ -123,8 +102,7 @@ fn literal<'b>(expression: &'b Expression) -> Option<&'b str> {
     }
 }
 
-/// Whether `callee` is the global `require`, which loads a module: the name, bound by nothing in the file. A parameter,
-/// an import, a function or a variable named `require` is the file's own, and a call of it names no module.
+/// Whether `callee` is the global `require`: the name, bound by nothing in the file.
 fn is_global_require(scoping: &Scoping, callee: &Expression) -> bool {
     let Expression::Identifier(callee) = callee else {
         return false;

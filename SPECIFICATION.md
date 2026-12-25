@@ -1355,12 +1355,12 @@ layout's (`layers/python.toml`). The table above is the same for it.
   above its own. The finding names the file and the line as an import's does (`ui/atoms/a.html:2: includes
   pages/x.html, in ui.pages; ...`), and an approval keys it by the file and the name as written
   (`rotproof approve ui/atoms/a.html pages/x.html --reason ...`). A reference whose name is not a literal (a variable,
-  a concatenation, a list, a condition), that climbs out of the directory (`..`) or starts with `/`, or that names no
-  file under `ui/` (a template of an installed package, as `admin/base.html`, or a template of a directory the
-  loader also looks in) is not seen: Rotproof does not know the loader, so a name no file answers to is no finding.
-  What is inside `{# #}`, `{% raw %}`, `{% verbatim %}` and `{% comment %}` is no tag. Not read: a template whose
-  delimiters were changed from `{% %}`, Jinja's line statements, a reference by a template's other name, the
-  `{% load %}` of Django and what a template imports in Python.
+  a concatenation, a list, a condition), that climbs out of the directory (`..`), starts with `/` or holds a `\` (`.`
+  and empty parts of a name are dropped), or that names no file under `ui/` (a template of an installed package, as
+  `admin/base.html`, or a template of a directory the loader also looks in) is not seen: Rotproof does not know the
+  loader, so a name no file answers to is no finding. What is inside `{# #}`, `{% raw %}`, `{% verbatim %}` and `{%
+  comment %}` is no tag. Not read: a template whose delimiters were changed from `{% %}`, Jinja's line statements, a
+  reference by a template's other name, the `{% load %}` of Django and what a template imports in Python.
 - **The syntax is the languages' own, so `rotproof check` says which it assumed, on every run that reads a
   template.** The layout names the template languages and the major versions the references are read as (now Jinja2
   3, which has all four tags, and Django 5 and 6, which have `extends` and `include`), and `rotproof check` prints, on
@@ -1540,11 +1540,12 @@ the rules are these, applied to an import from one unit's layer into another uni
 
 1. An import that lands in the directory of another unit outside its layers fails: what is read from it afterwards
    cannot be seen. A layer is named, never the unit as a whole: the finding says how the stack imports one (a Python
-   module, `billing.protocol.inbound`; a TypeScript subpath of the unit's package, `@acme/billing/protocol/inbound`, or
-   its path from the importing file when the unit has no package; a Rust dependency on the crate of the layer,
-   `billing_protocol`), with a layer the unit holds as the example: `billing.domain` for a unit that lacks `protocol`.
-   A unit at the root of its project (`path = "."`) has no such directory: a name or a path that is in none of its
-   layers is taken as any other, and not as code of that unit.
+   module, `billing.protocol.inbound`; a TypeScript subpath of the unit's package, `@acme/billing/protocol/inbound`,
+   which a package with no `exports` has with the directory of its layers in it, as
+   `@acme/billing/src/protocol/inbound`, or its path from the importing file when the unit has no package; a Rust
+   dependency on the crate of the layer, `billing_protocol`), with a layer the unit holds as the example:
+   `billing.domain` for a unit that lacks `protocol`. A unit at the root of its project (`path = "."`) has no such
+   directory: a name or a path that is in none of its layers is taken as any other, and not as code of that unit.
 2. A unit that is not shared is imported by no other, except that the `composition` of an app (a unit with `entry`)
    wires the units: it imports the `composition` and the `protocol` (both levels) of the units it wires, and no other
    layer of them, and never another app's. Each unit builds its own insides in its own `composition`, and the app wires
@@ -2169,68 +2170,72 @@ entry can be told, is one.
 #### TypeScript imports
 
 - **The layers import only what the table allows** (TypeScript): every `import` (`import type` too), `export ...
-  from`, `import x = require(...)`, and `import(...)`, `import.meta.resolve(...)` and `require(...)` with a literal
-  string, in the `.ts`, `.tsx`, `.js` and `.jsx` files (and `.mts`, `.cts`, `.mjs`, `.cjs`) of the layers, read with
+  from`, `import x = require(...)`, `import(...)` in a type, and `import(...)`, `import.meta.resolve(...)` and
+  `require(...)` with a literal string (a template with no `${}` is one; a specifier built at run time is not seen), in
+  the `.ts`, `.tsx`, `.js` and `.jsx` files (and `.mts`, `.cts`, `.mjs`, `.cjs`) of the layers, read with
   [oxc](https://oxc.rs/). `require` is the global one, for every check that reads imports: a call of a `require` the
   file binds (a parameter, a variable, a function, a name it imports) names no module. The place of an import is the path it lands on, whether or not a file is there: a relative
   specifier from the file, one starting with `/` from the root (as Vite reads it), and any other through
-  `compilerOptions.paths` of the `tsconfig*.json` files at the root (and the local files they extend), then through
-  their `baseUrl` when a module is there, those at the `root` of the unit that holds the file (the innermost, when
-  units nest) before those at the project's root, then through the package of a unit when it starts with the `name` of the
-  `package.json` at a unit's `root` (see below); otherwise it names a package, which is not judged. A specifier
-  written `@/...` or `~/...`, as an alias of the project's own files is and no package of npm is, names no package:
-  when no `paths` maps it for the file, it fails as `src/domain/a.ts:1: imports @/infrastructure/db, which no
-  compilerOptions.paths of a tsconfig*.json at the project's root or at the root of the file's unit maps, so its layer
-  cannot be judged: map it in paths, which tsc reads where it does not read the bundler's alias, or import the file by
-  its relative path`, which no approval covers, as an alias that only the bundler reads (`resolve.alias` of
-  `vite.config.ts`) is not read. `~name` without the `/` is not such a spelling: a plugin of the bundler names its
-  virtual modules so (`~icons/mdi/home`), and it is a package as before. The path is placed where
-  it lands as the operating system that runs the check resolves it: on Windows, `../Infrastructure/db`,
-  `../infrastructure./db` and a short name (`../INFRAS~1/db`) land in `infrastructure`, as Vite builds them, and
-  links are followed everywhere. A `tsconfig*.json` that
-  cannot be read, or a `paths` entry with more than one `*`, fails rather than leaving its aliases unjudged, and so
-  do two configs that map one pattern to two paths, as which a file uses is not known. One path spelled two ways is
+  `compilerOptions.paths` of the `tsconfig*.json` files at the root (and the local files they extend, where a field a
+  config sets wins over those it extends, and a later one in `extends` over an earlier one), of whose patterns that take
+  a specifier the one with the longest part before its `*` wins, as in TypeScript, then through their `baseUrl` when a
+  module is there, those at the `root` of the unit that holds the file (the innermost, when units nest) before those at
+  the project's root, then through the package of a unit when it starts with the `name` of the `package.json` at a
+  unit's `root` (see below; the longest name, when the names of two do); otherwise it names a package, which is not
+  judged. A query (`./logo.svg?url`) is no part of the path. A specifier written `@/...` or `~/...`, as an alias of the
+  project's own files is and no package of npm is, names no package: when no `paths` maps it for the file, it fails as
+  `src/domain/a.ts:1: imports @/infrastructure/db, which no compilerOptions.paths of a tsconfig*.json at the project's
+  root or at the root of the file's unit maps, so its layer cannot be judged: map it in paths, which tsc reads where it
+  does not read the bundler's alias, or import the file by its relative path`, which no approval covers, as an alias
+  that only the bundler reads (`resolve.alias` of `vite.config.ts`) is not read. `~name` without the `/` is not such a
+  spelling: a plugin of the bundler names its virtual modules so (`~icons/mdi/home`), and it is a package as before. The
+  path is placed where it lands as the operating system that runs the check resolves it: on Windows,
+  `../Infrastructure/db`, `../infrastructure./db` and a short name (`../INFRAS~1/db`) land in `infrastructure`, as Vite
+  builds them, and links are followed everywhere. A `tsconfig*.json` that cannot be read, or a `paths` entry with more
+  than one `*` or with more `*` in its target than in its pattern, fails rather than leaving its aliases unjudged, and
+  so do two configs that map one pattern to two paths, as which a file uses is not known. One path spelled two ways is
   one (`./src/*` and `src/*`, through a `baseUrl` of `.` or not, as a config at the root is read again through
-  `./tsconfig.json` by one that extends it); a target with `..` after its `*` is one only as written. Two
-  limits: only the first target of a `paths` entry is used, and a config extended from a package is not read, so an
-  alias defined only there is taken for a package. The `package.json` at the `root` of each unit is read (the root of
-  the project too, when a unit's root is there), and in a project that declares no unit the one at the root of the
-  project, whose package is the project's own; an import through a package's `name` and a subpath (`@acme/db/client`)
-  is placed where that package says it lands, then judged between units as any import is, and one through the project's
-  own name (`app/src/infrastructure/outbound/db`) is judged in the layer it lands in as one by the path of the file is: the package without `exports` takes the subpath as a path in the package (`@acme/db/src/domain`), and
-  the package itself is its `types`, or its `main`, or its root; with `exports` (a string, a map of subpaths, a pattern
-  with one `*`, a map of conditions, a list), only the subpaths it lists are the package's, each an exact key or the
-  pattern with the longest prefix, and among conditions the first of `types`, `import` and `default` that leads to a
-  path is taken. An import of a subpath a package with `exports` does not list (or lists as `null`) fails as `imports
-  @acme/db/domain, which packages/db/package.json does not export, so Node and tsc fail it and its layer cannot be
-  judged: export the subpath in packages/db/package.json, or import one that is exported`, which no approval covers:
-  it is a failure, not an import skipped, and nothing is judged of it until it names a subpath the package exports.
-  An import of a subpath it lists whose target holds no file fails too, such as `@acme/db/domain/invoice.ts` through
-  `"./*": "./src/*/index.ts"`, which leads to `src/domain/invoice.ts/index.ts`: it fails as `imports
-  @acme/db/domain/invoice.ts, which packages/db/package.json exports as packages/db/src/domain/invoice.ts/index.ts,
-  where no file is`, and is judged by where it leads all the same, so that a rule it breaks is not hidden by the path
-  being wrong. A file is there when the path is one, or has an extension of source (`.ts`, `.tsx`, `.mts`, `.cts`,
-  `.d.ts`, `.js`, ...) added, or holds an `index` of those, or is written `.js`, `.jsx`, `.mjs` or `.cjs` beside the
-  source it is built from; a target that lands outside every unit (build output that is not there yet) says nothing.
-  A package with no `exports`, which takes the subpath as a path, is held to the same. A `package.json` that cannot be
-  read as JSON, or whose `exports` is not a string, a list or a map, fails too, and a package with no `name` is no
-  package an import names. A specifier that starts with `#` (a subpath import of Node) and that neither `paths` nor a
-  `baseUrl` takes resolves through the `imports` of the nearest `package.json` above the file, among those at the
-  roots of the units and at the project's root (one with no `imports` ends the search, as Node stops there), read as
-  `exports` is: an exact key, then the pattern with the longest prefix, and among conditions the first of `types`,
-  `import` and `default`. A target written `./...` is a path in that package, judged where it lands as a relative
-  path is; any other target that is no URL and does not start with `../` or `/` is a package's specifier
-  (`"#dep": "lodash"`), and the import is that package's, for the dependencies check, the I/O of the inner layers
-  (`"#fs": "fs"` is `fs`) and the packages an inner layer may import too. One the `imports` do not map (absent, `null`, no condition of the three, a path with an empty part,
-  `.`, `..` or `node_modules`), or with no `package.json` above it, fails as `src/domain/a.ts:1: imports #gone, which
-  the imports of package.json do not map to a path written ./... or to a package, so Node and tsc fail it and its
-  layer cannot be judged: map it in the imports of the package.json, or import the file by its relative path`, which
-  no approval covers; an `imports` that is not a map of names starting with `#` fails as an `exports` that cannot be
-  read does. Limits: a
-  condition other than the three is not read, and an import through a package whose `exports` point to build output
-  outside every unit's path (`./dist/client.js`) is not judged. Any other import that lands outside every unit is code
-  no check reads, which fails until the declaration lists it. The imports of a test (a file named
-  `*.test.*` or `*.spec.*`, or in `__tests__/`: see "Tests") are not read: it is no code of a layer.
+  `./tsconfig.json` by one that extends it); a target with `..` after its `*` is one only as written. Two limits: only
+  the first target of a `paths` entry is used, and a config extended from a package is not read, so an alias defined
+  only there is taken for a package. The `package.json` at the `root` of each unit is read (the root of the project too,
+  when a unit's root is there), and in a project that declares no unit the one at the root of the project, whose package
+  is the project's own; an import through a package's `name` and a subpath (`@acme/db/client`) is placed where that
+  package says it lands, then judged between units as any import is, and one through the project's own name
+  (`app/src/infrastructure/outbound/db`) is judged in the layer it lands in as one by the path of the file is: the
+  package without `exports` takes the subpath as a path in the package (`@acme/db/src/domain`), and the package itself
+  is its `types`, or its `main`, or its root; with `exports` (a string, a map of subpaths, a pattern with one `*`, a map
+  of conditions, a list), only the subpaths it lists are the package's, each an exact key or the pattern with the
+  longest prefix, and among conditions the first of `types`, `import` and `default` that leads to a path is taken. An
+  import of a subpath a package with `exports` does not list (or lists as `null`) fails as `imports @acme/db/domain,
+  which packages/db/package.json does not export, so Node and tsc fail it and its layer cannot be judged: export the
+  subpath in packages/db/package.json, or import one that is exported`, which no approval covers: it is a failure, not
+  an import skipped, and nothing is judged of it until it names a subpath the package exports. An import of a subpath it
+  lists whose target holds no file fails too, such as `@acme/db/domain/invoice.ts` through `"./*": "./src/*/index.ts"`,
+  which leads to `src/domain/invoice.ts/index.ts`: it fails as `imports @acme/db/domain/invoice.ts, which
+  packages/db/package.json exports as packages/db/src/domain/invoice.ts/index.ts, where no file is`, and is judged by
+  where it leads all the same, so that a rule it breaks is not hidden by the path being wrong. A file is there when the
+  path is one, or has an extension of source (`.ts`, `.tsx`, `.mts`, `.cts`, `.d.ts`, `.js`, ...) added, or holds an
+  `index` of those, or is written `.js`, `.jsx`, `.mjs` or `.cjs` beside the source it is built from; a target that
+  lands outside every unit (build output that is not there yet) says nothing. A package with no `exports`, which takes
+  the subpath as a path, is held to the same. A `package.json` that cannot be read as JSON, or whose `exports` is not a
+  string, a list or a map, fails too, and a package with no `name` is no package an import names. A specifier that
+  starts with `#` (a subpath import of Node) and that neither `paths` nor a `baseUrl` takes resolves through the
+  `imports` of the nearest `package.json` above the file, among those at the roots of the units and at the project's
+  root (one with no `imports` ends the search, as Node stops there), read as `exports` is: an exact key, then the
+  pattern with the longest prefix, and among conditions the first of `types`, `import` and `default`. A target written
+  `./...` is a path in that package, judged where it lands as a relative path is; any other target that is no URL and
+  does not start with `../` or `/` is a package's specifier (`"#dep": "lodash"`; one that starts with `#` again is
+  followed no further), and the import is that package's, for the dependencies check, the I/O of the inner layers
+  (`"#fs": "fs"` is `fs`) and the packages an inner layer may import too. One the `imports` do not map (absent, `null`,
+  no condition of the three, a path with an empty part, `.`, `..` or `node_modules`), or with no `package.json` above
+  it, fails as `src/domain/a.ts:1: imports #gone, which the imports of package.json do not map to a path written ./...
+  or to a package, so Node and tsc fail it and its layer cannot be judged: map it in the imports of the package.json, or
+  import the file by its relative path`, which no approval covers; an `imports` that is not a map of names starting with
+  `#` fails as an `exports` that cannot be read does. Limits: a condition other than the three is not read, and an
+  import through a package whose `exports` point to build output outside every unit's path (`./dist/client.js`) is not
+  judged. Any other import that lands outside every unit is code no check reads, which fails until the declaration lists
+  it. The imports of a test (a file named `*.test.*` or `*.spec.*`, or in `__tests__/`: see "Tests") are not read: it is
+  no code of a layer.
 
 #### Vite's `import.meta.glob`
 
@@ -2246,30 +2251,33 @@ entry can be told, is one.
   an array of them; one that starts with `!` leaves the files it matches out; `/...` starts from Vite's root, `./...`
   and `../...` from the file's directory, or from `base` when the call gives one (`/...` from Vite's root, `./...` and
   `../...` from the file's directory); `**...`, which leaves out only, from the directory the patterns that take files
-  share. Rotproof does not read Vite's config, so Vite's root is taken to be the root of the part the file is in (a
-  part is read as a project of its stack that starts at its root: in a part `ui`, `/src/domain/*.ts` is
-  `ui/src/domain/*.ts`, and written `/ui/src/domain/*.ts` it matches nothing), and the root of the repository where
-  there is no part. Of a unit the Vite root is not known, and its own root is not taken for it: a file in a unit reads
-  `/` from the root of its part or of the repository, and a unit whose Vite root is its own root writes the pattern
-  with `./` or `../`. A pattern, or a `base`, that leads above the part's root is not read. In a part this `/` is not
-  the `/` of an import written by hand, which is read from the root of the repository (above). The file's directory and the path an alias leads to are read as written, as Vite escapes them
-  (`src/[id]/a.ts` matches its neighbours with `./*.ts`); `base` is read as a pattern, as Vite reads it, and an empty
-  one is none. Any other starts with an alias, which Vite resolves through `resolve.alias` of its config: Rotproof does not
-  read it, and resolves the pattern through `compilerOptions.paths` as an import through an alias is (not through a
-  `baseUrl`). One that starts with `#`, which Vite resolves through the `imports` of `package.json` as well, is
-  resolved through them when `paths` does not map it, as an import of a `#name` is: the nearest `package.json` above
-  the file among those at the roots of the units and the project, an exact key or the pattern with the longest prefix,
-  and the path it leads to read as written, the `*` of the key being the text that follows its prefix in the pattern
-  (`#infra/*.ts` through `"#infra/*": "./src/infrastructure/outbound/*"` is `src/infrastructure/outbound/*.ts`);
-  unlike for an import, a `?` is a wildcard there and no query. The pattern is matched as Vite matches it: `*` and `?` within one
-  part of a path, `**` as a part of its own for any parts, `[ab]`, `{a,b}` and braces inside them; in the case written
-  unless `caseSensitive` is `false`; never the file that calls it; nothing in `node_modules` unless `exhaustive` is
-  `true`; and, as no check reads them, never a file the project's `.gitignore` files leave out or one under a name that
-  starts with a dot, even with `exhaustive` or a pattern that writes the dot. `query` (`?raw`, `?url`, an object) is no
-  part of the path, as for any import, and a file that is no code (`.svg`, `.css`) is judged as an import of it written
-  by hand is. A pattern that matches no file and starts in what the project's `.gitignore` files leave out (code a
-  build generates, which the walk yields none of) is no failure but an import of that place, written by hand from
-  the file (`../../generated`) with the names the call takes, once for each place: `unchecked` lists it and it passes
+  share (each read up to its first part that holds a character a pattern reads otherwise, a last part with a dot left
+  off as a file's name; then the parts all of them start with). Rotproof does not read Vite's config, so Vite's root is
+  taken to be the root of the part the file is in (a part is read as a project of its stack that starts at its root: in
+  a part `ui`, `/src/domain/*.ts` is `ui/src/domain/*.ts`, and written `/ui/src/domain/*.ts` it matches nothing), and
+  the root of the repository where there is no part. Of a unit the Vite root is not known, and its own root is not taken
+  for it: a file in a unit reads `/` from the root of its part or of the repository, and a unit whose Vite root is its
+  own root writes the pattern with `./` or `../`. A pattern, or a `base`, that leads above the part's root is not read.
+  In a part this `/` is not the `/` of an import written by hand, which is read from the root of the repository (above).
+  The file's directory and the path an alias leads to are read as written, as Vite escapes them (`src/[id]/a.ts` matches
+  its neighbours with `./*.ts`); `base` is read as a pattern, as Vite reads it, and an empty one is none. Any other
+  starts with an alias, which Vite resolves through `resolve.alias` of its config: Rotproof does not read it, and
+  resolves the pattern through `compilerOptions.paths` as an import through an alias is (not through a `baseUrl`). One
+  that starts with `#`, which Vite resolves through the `imports` of `package.json` as well, is resolved through them
+  when `paths` does not map it, as an import of a `#name` is: the nearest `package.json` above the file among those at
+  the roots of the units and the project, an exact key or the pattern with the longest prefix, and the path it leads to
+  read as written, the `*` of the key being the text that follows its prefix in the pattern (`#infra/*.ts` through
+  `"#infra/*": "./src/infrastructure/outbound/*"` is `src/infrastructure/outbound/*.ts`); unlike for an import, a `?` is
+  a wildcard there and no query. The pattern is matched as Vite matches it: `*` and `?` within one part of a path, `**`
+  as a part of its own for any parts (and as `*` anywhere else), `[ab]`, `[!ab]` and `[^ab]`, `{a,b}` (a choice may be
+  empty) and braces inside them, and `\` before a character to take it as written; in the case written unless
+  `caseSensitive` is `false`; never the file that calls it; nothing in `node_modules` unless `exhaustive` is `true`;
+  and, as no check reads them, never a file the project's `.gitignore` files leave out or one under a name that starts
+  with a dot, even with `exhaustive` or a pattern that writes the dot. `query` (`?raw`, `?url`, an object) is no part of
+  the path, as for any import, and a file that is no code (`.svg`, `.css`) is judged as an import of it written by hand
+  is. A pattern that matches no file and starts in what the project's `.gitignore` files leave out (code a build
+  generates, which the walk yields none of) is no failure but an import of that place, written by hand from the file
+  (`../../generated`) with the names the call takes, once for each place: `unchecked` lists it and it passes
   (`src/domain/x.ts:1 imports ../../generated, in a path of unchecked`), in a layer it fails as code no check
   reads, and anywhere else it fails as an import of it written by hand does. A pattern starts in its parts before
   the first that holds a character it reads otherwise (`*`, `?`, `[`, `]`, `{` or `}`; `\` takes the next as
@@ -2966,14 +2974,14 @@ entry can be told, is one.
     `frozenset`, and the same of `typing` (`Dict`, `List`, `Tuple`, `Set`, `FrozenSet`, `Mapping`, `MutableMapping`,
     `Sequence`, `MutableSequence`, `Iterable`, `Iterator`, `Collection`) and of `collections.abc`); a parameter with no
     annotation (`*args` and `**kwargs` too; not the first of a method, `self` or `cls`, unless the method is a
-    `@staticmethod`) and a function or method with no return annotation (not the `__init__` of a class). A type position
-    is what a module or a class says outside any function body: the annotation of a parameter, a return or an
-    attribute, the value of a `type` statement or of `X: TypeAlias = ...`, the value of an assignment to a name with no
-    annotation when it is written as a type (`Json = Any`, `Payload = dict[str, Any]`, `Maybe = Any | None`: a name,
-    an attribute, one subscripted, or a union of them with `|`), which a type checker reads as an alias, and a bound
-    or default of a type parameter; not what a function's body annotates, a call in an annotation or assigned
-    (`SENTINEL = object()`), a literal assigned, a base class (`class C(object)`) or a string annotation, which is not
-    resolved.
+    `@staticmethod`) and a function or method with no return annotation (not the `__init__` of a class), neither of them
+    asked of a function defined in the body of another. A type position is what a module or a class says outside any
+    function body: the annotation of a parameter, a return or an attribute, the value of a `type` statement or of `X:
+    TypeAlias = ...`, the value of an assignment to a name with no annotation when it is written as a type (`Json =
+    Any`, `Payload = dict[str, Any]`, `Maybe = Any | None`: a name, an attribute, one subscripted, or a union of them
+    with `|`), which a type checker reads as an alias, and a bound or default of a type parameter; not what a function's
+    body annotates, a call in an annotation or assigned (`SENTINEL = object()`), a literal assigned, a base class
+    (`class C(object)`) or a string annotation, which is not resolved.
   - **TypeScript:** the keyword type `any` anywhere in a type (`any[]`, `Array<any>`, `Record<string, any>`), and a
     parameter with no annotation and no default in a function declaration (an overload and `declare function` too), a
     method, accessor or constructor of a class, a method or call signature of an interface or a type literal, and a
@@ -3009,11 +3017,11 @@ entry can be told, is one.
 
 - **A port of `protocol.inbound` takes only types that check their fields when they are made** (Python): a
   `dataclass`, a `TypedDict` or a plain value checks nothing, so data written into one honestly passes whatever it
-  holds, where a type that checks its fields runs its check whenever the value is made. A port is a class defined in
-  the code of `protocol.inbound`, in any unit, with `typing.Protocol` (`typing_extensions.Protocol` too) among its bases
-  and a method in its body; a `Protocol` with no method is a type of data. Only a class at the top of a module is read,
-  as a port or as a class of a kind, not one inside a function or another class; a base written with a subscript counts
-  as what is subscripted (`Protocol[T]` is `Protocol`), and a decorator that is a call as what is called
+  holds, where a type that checks its fields runs its check whenever the value is made. A port is a class defined at the
+  top of a module of `protocol.inbound` (under an `if` or a `try` too, not in a function or another class), in any unit,
+  with `typing.Protocol` (`typing_extensions.Protocol` too) among its bases and a method in its body; a `Protocol` with
+  no method is a type of data. A class of a kind is read at the same places; a base written with a subscript counts as
+  what is subscripted (`Protocol[T]` is `Protocol`), and a decorator that is a call as what is called
   (`@dataclass(frozen=True)` is `dataclass`). Each parameter of each method of a port, but the first of one that is no
   `@staticmethod`, is read to the types at its leaves: a union (`X | None`, `Optional`, `Union`) is each alternative and
   `None` none; `Annotated[X, ...]` is `X`; a subscript of a container (`list[X]`, `dict[K, V]`, `tuple[X, ...]`) is its

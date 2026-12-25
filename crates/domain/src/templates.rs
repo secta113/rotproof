@@ -1,20 +1,10 @@
 //! Server-side templates, the views of a Python project with screens that the server renders: the references between
 //! template files, and the template languages they are read as.
 //!
-//! - **A reference is a tag of a template that names another template by a string**: `{% extends %}`,
-//!   `{% include %}`, `{% import %}` and `{% from %}`. Only a tag the language has is read, and only when it names the
-//!   template with a literal; a name built at run time (a variable, a concatenation, a list) is not seen, as an
-//!   import built at run time is not. What is inside `{# #}`, `{% raw %}`, `{% verbatim %}` and `{% comment %}` is no
-//!   tag.
-//! - **The libraries' syntax is known here, and a version is named for it.** A template says nothing of the language
-//!   it is written in, so Rotproof reads the references as the languages its layout names (`[templates]` in
-//!   `layers/python.toml`), at the major versions named, and says so on every run. A project whose `pyproject.toml`
-//!   asks for a package outside those versions is not judged, and `rotproof check` says that too. Nothing else about
-//!   the libraries is known: not the lock file, not the settings of the loader.
-//! - **The versions a manifest asks for** are read from its requirements (PEP 508, a form every tool writes): the
-//!   dependencies, the optional dependencies and the dependency groups. A package it does not name is read, since a
-//!   framework brings it in; one it names with a version range is read when the range holds a version of the one the
-//!   layout names, and left out when it holds none.
+//! The libraries' syntax is known here and in the layout (`[templates]` in `layers/python.toml`), which names each
+//! language with its versions. What a project asks for is read from the requirements of its manifest.
+//!
+//! The rule: "Views that are templates" in SPECIFICATION.md.
 
 use crate::dependencies::python::normalize;
 use crate::layers::{TemplateLanguage, Templates};
@@ -132,9 +122,8 @@ fn target_of(tag: &str, rest: &str) -> Option<String> {
     follows.then(|| name.to_string())
 }
 
-/// The path of a reference from the loader's directory: `None` when it climbs out of it (`..`, which neither Jinja
-/// nor Django allow), starts with `/` or holds a `\`, so it names no template of the project. `.` and empty parts are
-/// dropped.
+/// The path of a reference from the loader's directory: `None` when it names no template of the project. `.` and empty
+/// parts are dropped.
 pub fn path_of(target: &str) -> Option<String> {
     if target.starts_with('/') || target.contains('\\') || target.split('/').any(|p| p == "..") {
         return None;

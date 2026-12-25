@@ -1,9 +1,7 @@
-//! The direction check of a TypeScript project, read from the tree.
+//! The direction check of a TypeScript project, read from the tree. Where a specifier lands is `code.rs`'s.
 //!
-//! An import that lands in another part (also through the package of a unit of another part, by `packages_beside`,
-//! which the dependencies check asks too) is judged first, by `domain::direction::imports_part`. An import that lands
-//! on a test is forbidden, and the test's own imports are not read. An import that lands in a layer on a file the walk
-//! leaves out is a finding of `unseen` (`code::unseen_module`).
+//! The rules: "TypeScript imports", "TypeScript imports of a test", "Vite's `import.meta.glob`", "TypeScript `enum`",
+//! "The vocabularies a port imports", "Imports between units" and "Parts" in SPECIFICATION.md.
 
 use std::io;
 
@@ -30,21 +28,8 @@ use domain::vocabulary;
 use protocol::outbound::Parsers;
 use protocol::outbound::Tree;
 
-/// The direction check of a TypeScript project: every import of a source file in a layer, resolved to a path
-/// (`typescript.rs`), judged by the place that path sits in, or by the unit it sits in outside the places. An import
-/// through the name of a unit's package resolves through its `package.json`, as `exports` says; one of a subpath the
-/// package does not export is a problem, since where it lands is not known, and so is one it exports as a path where no
-/// file is (`"./*": "./src/*/index.ts"` takes `domain/invoice.ts` to `src/domain/invoice.ts/index.ts`). A `#name`
-/// resolves through the `imports` of the nearest `package.json`, to a path judged as a relative one is or to a
-/// package's specifier, and is a problem where they do not map it, as an alias no `paths` maps is. What a
-/// `protocol.inbound` imports from the `domain` of its own unit is judged by the names the import takes and what the
-/// file it lands in defines (`domain::vocabulary`), a file being the first that can make the module that is there; a
-/// file that is not, or cannot be parsed, leaves the import to the table, which forbids it. Each file a call of Vite's
-/// `import.meta.glob` matches is an import of it (`code::globbed`), and a call that cannot be read, a pattern whose
-/// alias no `paths` (or, for a `#name`, `imports`) maps and a pattern that matches no file are problems, but one that
-/// starts in what git ignores is an import of that place when its last part names code, and none when it names none
-/// (`*.svg`).
-/// An `enum` in a file of a layer or the entry file is a finding of its own, wherever it is declared.
+/// The direction check of a TypeScript project: every import of a source file in a layer and of the entry files, each
+/// resolved to a path (`code::lands`) and judged by the place it sits in, or the unit it sits in outside the places.
 pub(super) fn typescript<'a>(
     tree: &dyn Tree,
     parsers: &dyn Parsers,
@@ -192,9 +177,8 @@ impl Walk<'_, '_> {
             .listed(declared, at, places, || module_candidates(&target))
             .is_some();
         let Some(to) = landing_of(&target, places, &declared.units) else {
-            // Code outside every unit, which no check reads: it passes only where the declaration lists it. The
-            // path the import names is judged where no file is, so that code a build generates is told the same
-            // before the build and after it
+            // Code outside every unit. Asked of the path the import names, whether a file is there or not, so that a
+            // build changes no answer
             if !listed && names_code(tree, &target) {
                 let file = module_file(tree, &target).unwrap_or(target);
                 self.direction.unread(at, file);
@@ -291,9 +275,8 @@ impl Walk<'_, '_> {
             name: specifier,
             ..
         } = at;
-        // Only where it would be judged: an export that leads to build output not there yet (`./dist/`)
-        // lands in no unit, and is not judged. Where it is, the import is judged by where it leads all
-        // the same, so that a rule it breaks is not hidden by the path being wrong
+        // Only where it lands in a unit: a build's output that is not there yet (`./dist/`) is in none. The import goes
+        // on to be judged, so that the wrong path hides no rule it breaks
         landing_of(leads, self.places, &self.declared.units)?;
         self.direction.problems.push(format!(
             "{path}:{line}: imports {specifier}, which {config} exports as {leads}, where no file is: \
@@ -418,11 +401,8 @@ fn package_beside(packages: &[Aliases], specifier: &str) -> Option<String> {
 }
 
 /// How an import of a layer of the unit `to` is written from the file `from`, for the finding that says an import
-/// landed in the unit outside its layers (an import that lands in a place needs no words). Through the unit's package
-/// when it has one: `<name>/<layer>` where its `exports` lists subpaths (a pattern such as `./protocol/*` makes it
-/// so), else the path of the layer in the package, as Node reads a package with no `exports`
-/// (`@acme/billing/src/<layer>`); a unit with no package by the relative path from the importing file. What is given
-/// is where the layers begin, and the example of a layer follows ([`Way`]).
+/// landed in the unit outside its layers (an import that lands in a place needs no words): where the layers begin,
+/// through the unit's package or by a relative path, for the example of a layer to follow ([`Way`]).
 fn way_of(to: Landing, aliases: &Aliases, from: &str) -> Way {
     let Landing::InUnit(unit) = to else {
         return Way::default();

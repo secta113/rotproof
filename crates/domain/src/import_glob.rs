@@ -3,27 +3,10 @@
 //! the reader gave ([`GlobImport`]): where each pattern starts, the dialect it is matched in, and the import each file
 //! it matches makes. The tree is walked by `application`, and the patterns matched by `crate::glob`.
 //!
-//! As Vite reads a pattern (vite.dev, "Glob Import", and its plugin `importMetaGlob`): `!` first leaves the files it
-//! matches out; one written `/...` starts from Vite's root, `./...` and `../...` from the file's directory, or from
-//! `base` when the call gives it (`/...` from Vite's root, `./...` and `../...` from the file's directory), the
-//! file's directory and the path an alias leads to read as written (`[id]` is no class), and `base` as a pattern.
-//! Rotproof does not read Vite's config either, so Vite's root is the root of the part the file is in (a part is read
-//! as a project of its stack that starts at its root), or the root of the repository where there is no part, and a
-//! unit's own root is not taken for it, as Rotproof cannot know it. One that
-//! starts with `**` from the directory that the patterns that take files share. Any other is an alias, which Vite
-//! resolves through `resolve.alias`; Rotproof does not read Vite's config, so it resolves the alias through
-//! `compilerOptions.paths`, as an import through an alias is, and one no entry maps cannot be judged. One that starts
-//! with `#` Vite resolves through the `imports` of `package.json` too, and so is it here when `paths` does not map it,
-//! as an import is, and one `imports` do not map cannot be judged either. Matched as Vite
-//! matches it: in the case written unless `caseSensitive` is `false`, never a name that starts with
-//! a dot, nothing in `node_modules` unless `exhaustive` is `true`, and never the file that calls it.
+//! Where each pattern starts is given too ([`Expanding::starts`]), for `application` to import that place when the
+//! pattern matches no file and git ignores it.
 //!
-//! Where a pattern starts ([`Expanding::starts`]) is what `application` imports when the pattern matches no file, git
-//! ignores that place (code a build generates, which the walk yields none of) and the pattern names code
-//! ([`names_code`]), which its last part tells and the name of the place cannot.
-//!
-//! What it imports of each file is what `import` names, or the whole module (`*` when `eager`, as `import * as`). The
-//! `query` (`?raw`, `?url`) is no part of the path, as for any import, so it changes nothing here.
+//! The rule: "Vite's `import.meta.glob`" in SPECIFICATION.md.
 
 use crate::code::{GlobImport, is_source};
 use crate::glob::{Dialect, Globs, escaped, written_base, written_whole};
@@ -198,15 +181,8 @@ pub fn resolved(
     })
 }
 
-/// Whether the pattern `pattern` (from the root) names code, by its last part alone: the part after the last `/`. The
-/// braces of the part are expanded (`*.{ts,tsx}` is `*.ts` and `*.tsx`, nested ones too, at most 64 choices), and
-/// each choice is read by its extension, the text after its last `.` (a `\.` is a dot too): one with a literal
-/// extension names code when it is one that `is_source` reads (`ts`, `tsx`, `mts`, `cts`, `js`, `jsx`, `mjs`, `cjs`,
-/// in any case), and no code otherwise (`svg`, `css`); a choice with no `.`, an empty extension, or an extension that
-/// holds a character a pattern reads otherwise (`*`, `?`, `[`, `]`, `{`, `}`: `*.*`, `*.t?`, `*.[jt]s`) is not told,
-/// nor is a part whose braces cannot be expanded. The pattern names no code only when every choice has a literal
-/// extension that is none: `*.svg`, `*.{png,svg}`. A mixed part (`*.{ts,svg}`) and one that is not told (`*`, `**`,
-/// `*.*`) name code, so that what cannot be told is judged and never passes in silence.
+/// Whether the pattern `pattern` (from the root) names code, told by its last part alone, so that it is told where
+/// nothing is there to read.
 pub fn names_code(pattern: &str) -> bool {
     let last = pattern.rsplit('/').next().unwrap_or(pattern);
     let Some(choices) = expand_braces(last, 64) else {
@@ -294,9 +270,8 @@ fn expand_braces(part: &str, limit: usize) -> Option<Vec<String>> {
     Some(choices)
 }
 
-/// The directory that the patterns `take` (from the root) share, as Vite finds it for a pattern that starts with
-/// `**`: the parts before the first that is no name as written, less the last when it holds a dot, as a file's name
-/// does; then the parts every one of them starts with. The root when they share none, or there are none.
+/// The directory that the patterns `take` (from the root) share, which a pattern that starts with `**` is read from;
+/// the root when they share none, or there are none.
 fn shared_base(take: Vec<&str>) -> String {
     let bases: Vec<Vec<String>> = take
         .iter()
