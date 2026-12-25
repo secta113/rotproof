@@ -26,14 +26,14 @@ use super::lookup::{By, Lookup, has_python};
 use super::moving::{Moving, python_files};
 use super::templates::templates;
 use super::vocabulary::Landings;
-use super::{Direction, layer_files, misread, test_dirs};
+use super::{At, Direction, layer_files, misread, test_dirs};
 use crate::tree::{Resolver, Seen, entry_files, is_dir, is_file, read_code};
 use domain::code::{Form, module_parts};
 use domain::declaration::{Beside, Declared};
-use domain::direction::{Landing, Way, imports_part, imports_test, judged_landing, landing_of};
+use domain::direction::{Landing, Way, judged_landing, landing_of};
 use domain::file_imports::FileImport;
 use domain::layers::{Language, Layout, Place, Table, table};
-use domain::outside::{Unseen, Why, listed_in, lists, outside as outside_of};
+use domain::outside::{Why, listed_in};
 use domain::paths::{join, parent, within};
 use domain::readers::read_of;
 use domain::units::Unit;
@@ -98,27 +98,25 @@ pub(super) fn python<'a>(
                 continue;
             }
             let at = resolver.of(&found.path);
+            let written = At {
+                path: &path,
+                line,
+                from,
+                name: &dotted,
+            };
             // Before the place it lands in, whatever that is: no part imports another, and `unchecked` and `moving`,
             // which leave out what a part checks, leave no import of another part out
             if let Some((other, landed)) = beside_module(declared, &imported, &module, &at) {
-                direction.forbidden.push(imports_part(
-                    &path,
-                    line,
-                    &dotted,
-                    &format!("imports {dotted} ({landed})"),
-                    &other.said,
-                ));
+                direction.of_another_part(written, &format!("imports {dotted} ({landed})"), other);
                 continue;
             }
             moving.read_by(from, || python_files(&at));
             if let Some(dir) = tests.iter().find(|dir| within(&at, dir)) {
-                direction.forbidden.push(imports_test(
-                    &path,
-                    line,
-                    &dotted,
+                direction.of_a_test(
+                    written,
                     &format!("imports {dotted}"),
                     &format!("in {dir}/, which holds tests"),
-                ));
+                );
                 continue;
             }
             // What an inner layer reads of the code that no check reads, which the direction check lets through, and
@@ -127,11 +125,7 @@ pub(super) fn python<'a>(
             if landing_of(&at, places, units).is_none() {
                 lands.extend(listed_module(declared, &module).unwrap_or_default());
             }
-            if lists(declared) {
-                direction.outside.extend(outside_of(
-                    declared, from, places, &path, line, &dotted, &lands,
-                ));
-            }
+            direction.listed(declared, written, places, || lands.clone());
             let Some(to) = landing_of(&at, places, units) else {
                 if let Some(name) = lookup.own_name(&path).filter(|_| found.by == By::Own)
                     && listed_in(declared, &lands).is_none()
@@ -149,17 +143,9 @@ pub(super) fn python<'a>(
                 .push(FileImport::of(&path, from, places, to));
             // A file of a layer that the walk leaves out, which no check reads
             if let Landing::Place(layer) = to
-                && let Some((file, why)) = unseen_module(tree, &seen, &layer.path, &at)?
+                && let Some(found) = unseen_module(tree, &seen, &layer.path, &at)?
             {
-                direction.unseen.push(Unseen {
-                    file: path.clone(),
-                    line,
-                    import: dotted.clone(),
-                    target: file,
-                    layer: layer.name.clone(),
-                    layer_path: layer.path.clone(),
-                    why,
-                });
+                direction.unseen(written, layer, found);
             }
             let what = format!("imports {dotted}");
             // A `protocol.inbound` importing its own unit's `domain` is judged by the names it takes, not by the table
@@ -184,7 +170,7 @@ pub(super) fn python<'a>(
                     &Way::Module { bare },
                 ));
             }
-            direction.linked(&path, line, &dotted, from, to);
+            direction.linked(written, to);
             direction.reads.extend(read_of(from, to, &dotted));
         }
     }

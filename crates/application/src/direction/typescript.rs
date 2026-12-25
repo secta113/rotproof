@@ -9,7 +9,7 @@ use std::io;
 
 use super::moving::Moving;
 use super::vocabulary::Landings;
-use super::{Direction, layer_files, misread};
+use super::{At, Direction, layer_files, misread};
 use crate::code::{
     globbed, is_test_module, lands, module_candidates, module_file, names_code, stands_for,
     unseen_module,
@@ -18,10 +18,9 @@ use crate::tree::{Seen, entry_files, read_code, resolved};
 use domain::code::{Aliases, Reach, is_alias_spelling, is_source, without_extension};
 use domain::declaration::Declared;
 use domain::definitions::Shape;
-use domain::direction::{Landing, Way, imports_part, imports_test, judged_landing, landing_of};
+use domain::direction::{Landing, Way, judged_landing, landing_of};
 use domain::file_imports::FileImport;
 use domain::layers::{Language, Layout, Place};
-use domain::outside::{Unread, Unseen, lists, outside as outside_of};
 use domain::paths::{join, parent, relative};
 use domain::readers::read_of;
 use domain::text::line_of;
@@ -168,58 +167,39 @@ pub(super) fn typescript<'a>(
                     leads
                 }
             };
+            let at = At {
+                path: &path,
+                line,
+                from,
+                name: &specifier,
+            };
             // Before the place it lands in, whatever that is: no part imports another, and `unchecked` and `moving`,
             // which leave out what a part checks, leave no import of another part out
             if let Some(other) = declared.elsewhere(&target) {
-                direction.forbidden.push(imports_part(
-                    &path,
-                    line,
-                    &specifier,
-                    &format!("imports {specifier} ({target})"),
-                    &other.said,
-                ));
+                direction.of_another_part(at, &format!("imports {specifier} ({target})"), other);
                 continue;
             }
             moving.read_by(from, || module_candidates(&target));
             if is_test_module(tree, layout, &target) {
                 let patterns = layout.tests.as_ref().map(|tests| tests.patterns());
-                direction.forbidden.push(imports_test(
-                    &path,
-                    line,
-                    &specifier,
+                direction.of_a_test(
+                    at,
                     &format!("imports {specifier} ({target})"),
                     &format!("a test ({})", patterns.unwrap_or_default().join(", ")),
-                ));
+                );
                 continue;
             }
             // What an inner layer reads of the code that no check reads, which the direction check lets through, and
             // what a file of any layer does, for the share of its layer that reads it
-            let listed = lists(declared)
-                .then(|| {
-                    outside_of(
-                        declared,
-                        from,
-                        places,
-                        &path,
-                        line,
-                        &specifier,
-                        &module_candidates(&target),
-                    )
-                })
-                .flatten();
-            let is_listed = listed.is_some();
-            direction.outside.extend(listed);
+            let listed = direction
+                .listed(declared, at, places, || module_candidates(&target))
+                .is_some();
             let Some(to) = landing_of(&target, places, units) else {
                 // Code outside every unit, which no check reads: it passes only where the declaration lists it. The
                 // path the import names is judged where no file is, so that code a build generates is told the same
                 // before the build and after it
-                if !is_listed && names_code(tree, &target) {
-                    direction.unread.push(Unread {
-                        file: path.clone(),
-                        line,
-                        import: specifier.clone(),
-                        target: module_file(tree, &target).unwrap_or(target),
-                    });
+                if !listed && names_code(tree, &target) {
+                    direction.unread(at, module_file(tree, &target).unwrap_or(target));
                 }
                 continue;
             };
@@ -228,17 +208,9 @@ pub(super) fn typescript<'a>(
                 .push(FileImport::of(&path, from, places, to));
             // A file of a layer that the walk leaves out, which no check reads
             if let Landing::Place(layer) = to
-                && let Some((file, why)) = unseen_module(tree, &seen, &layer.path, &target)?
+                && let Some(found) = unseen_module(tree, &seen, &layer.path, &target)?
             {
-                direction.unseen.push(Unseen {
-                    file: path.clone(),
-                    line,
-                    import: specifier.clone(),
-                    target: file,
-                    layer: layer.name.clone(),
-                    layer_path: layer.path.clone(),
-                    why,
-                });
+                direction.unseen(at, layer, found);
             }
             let what = format!("imports {specifier} ({target})");
             // A `protocol.inbound` importing the `domain` of its own unit is judged by what the file it lands in
@@ -262,7 +234,7 @@ pub(super) fn typescript<'a>(
                 ),
             };
             direction.forbidden.extend(finding);
-            direction.linked(&path, line, &specifier, from, to);
+            direction.linked(at, to);
             // A name is the module the import lands in and each name it takes from it, or the module alone
             let module = without_extension(&target);
             if import.names.is_empty() {

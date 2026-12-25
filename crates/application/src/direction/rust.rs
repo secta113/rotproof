@@ -16,18 +16,18 @@ use std::collections::BTreeMap;
 use std::io;
 
 use super::vocabulary::domain_crate;
-use super::{Direction, layer_files};
+use super::{At, Direction, layer_files};
 use crate::tree::{Seen, code_files, entry_files, is_file, program_files, read_code};
 use domain::code::{Dependency as ManifestDependency, Manifest, Origin};
 use domain::declaration::Declared;
 use domain::dependencies::rust::normalize;
-use domain::direction::{Landing, Way, imports_part, judged_landing, landing_of};
+use domain::direction::{Landing, Way, judged_landing, landing_of};
 use domain::file_imports::{Crate, CrateName, Site, Target};
 use domain::forbidden::Forbidden;
 use domain::layers::{Layout, Place};
 use domain::members::workspace_dirs;
 use domain::modules::{Dependency, judged_crate};
-use domain::outside::{Unread, Unseen, Why, outside as outside_of};
+use domain::outside::Why;
 use domain::paths::{file_name, join, normalize as normalized, parent};
 use domain::readers::{Read, read_of};
 use domain::rust::{code, declared_modules, is_source as is_rust, paths, renames, without_tests};
@@ -91,6 +91,12 @@ pub(super) fn rust<'a>(
         // What the code of a crate of a layer may name, for the files of the layer that name it
         let mut names: Vec<CrateName> = Vec::new();
         for dependency in &manifest.dependencies {
+            let written_at = At {
+                path: &path,
+                line: dependency.line,
+                from,
+                name: &dependency.name,
+            };
             let landed =
                 manifests.lands(tree, &path, &manifest, dependency, &mut direction.problems)?;
             // A crate inside a layer that no check reads, judged by the path the manifest writes where it is not there
@@ -101,17 +107,9 @@ pub(super) fn rust<'a>(
             };
             if let Some(at) = written
                 && let Some(Landing::Place(layer)) = landing_of(&at, places, units)
-                && let Some((file, why)) = unseen_crate(&seen, &layer.path, &at)?
+                && let Some(found) = unseen_crate(&seen, &layer.path, &at)?
             {
-                direction.unseen.push(Unseen {
-                    file: path.clone(),
-                    line: dependency.line,
-                    import: dependency.name.clone(),
-                    target: file,
-                    layer: layer.name.clone(),
-                    layer_path: layer.path.clone(),
-                    why,
-                });
+                direction.unseen(written_at, layer, found);
             }
             let Some((target, through)) = landed else {
                 continue;
@@ -119,45 +117,28 @@ pub(super) fn rust<'a>(
             // Before the place it lands in, whatever that is: no part imports another, and `unchecked` and `moving`,
             // which leave out what a part checks, leave no dependency on a crate of another part out
             if let Some(other) = declared.elsewhere(&target) {
-                direction.forbidden.push(imports_part(
-                    &path,
-                    dependency.line,
-                    &dependency.name,
+                direction.of_another_part(
+                    written_at,
                     &format!("depends on {} ({target}{through})", dependency.name),
-                    &other.said,
-                ));
+                    other,
+                );
                 continue;
             }
             // What a layer reads of a crate that no check reads, which the direction check lets through
-            let outside = outside_of(
-                declared,
-                from,
-                places,
-                &path,
-                dependency.line,
-                &dependency.name,
-                std::slice::from_ref(&target),
-            );
+            let listed = direction.listed(declared, written_at, places, || vec![target.clone()]);
             let landing = landing_of(&target, places, units);
-            if landing.is_some() || outside.is_some() {
+            if landing.is_some() || listed.is_some() {
                 names.push(CrateName {
                     name: normalize(&dependency.name),
                     to: landing.map(Target::of),
-                    listed: outside.as_ref().map(|found| found.listed),
+                    listed,
                 });
             }
-            let listed = outside.is_some();
-            direction.outside.extend(outside);
             let Some(to) = landing else {
                 // A crate outside every unit, which no check reads: it passes only where the declaration lists it. Its
                 // manifest is what it lands in, so the finding names the crate's own directory
-                if !listed {
-                    direction.unread.push(Unread {
-                        file: path.clone(),
-                        line: dependency.line,
-                        import: dependency.name.clone(),
-                        target: join(&target, "Cargo.toml"),
-                    });
+                if listed.is_none() {
+                    direction.unread(written_at, join(&target, "Cargo.toml"));
                 }
                 continue;
             };
@@ -178,7 +159,7 @@ pub(super) fn rust<'a>(
                 to,
                 &Way::Crate,
             ));
-            direction.linked(&path, dependency.line, name, from, to);
+            direction.linked(written_at, to);
             if let Landing::Place(to) = to
                 && read_of(from, to, name).is_some()
             {
@@ -290,15 +271,13 @@ fn unseen_modules(
                 let there = files.iter().find(|file| tree.found(file) == Some(false));
                 for file in there.map_or(files.as_slice(), std::slice::from_ref) {
                     if let Some(why) = seen.unseen(&layer.path, file)? {
-                        direction.unseen.push(Unseen {
-                            file: path.clone(),
+                        let declaration = At {
+                            path: &path,
                             line: line_of(&source, at),
-                            import: format!("mod {name}"),
-                            target: file.clone(),
-                            layer: layer.name.clone(),
-                            layer_path: layer.path.clone(),
-                            why,
-                        });
+                            from: layer,
+                            name: &format!("mod {name}"),
+                        };
+                        direction.unseen(declaration, layer, (file.clone(), why));
                         break;
                     }
                 }

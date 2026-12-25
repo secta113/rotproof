@@ -226,7 +226,7 @@ its table, or one in a table is not tracked, and on a longer row.
 
 | Module of `crates/application/src/direction/` | Content |
 |---|---|
-| `mod.rs` | The direction check, read from the tree: `read` hands the declared places to each language's reader and adds cycles among shared units; gathers readers, `outside`, `unseen`, `crates` |
+| `mod.rs` | The direction check, read from the tree: `read` hands the declared places to each language's reader and adds cycles among shared units; gathers readers, `outside`, `unseen`, `crates`. `At` and what the three walks record alike |
 | `vocabulary.rs` | What the readers share to judge a `protocol.inbound` importing its own unit's `domain` vocabularies: `outline_of`, `Landings` and `domain_crate` |
 | `moving.rs` | The code in the paths `moving` lists, read from the tree: its code files, which import which, which layer places import it, and what each does that the I/O check fails |
 | `python.rs` | The direction check of a Python project: every import of a `.py` file in a layer, the entry file and a unit's `__init__.py`, placed in a layer or outside; parts |

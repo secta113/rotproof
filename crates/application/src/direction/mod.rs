@@ -13,13 +13,13 @@ mod vocabulary;
 use std::io;
 
 use crate::tree::{code_files, exactly, is_dir};
-use domain::declaration::Declared;
-use domain::direction::{Edge, Landing, cycles, edge, place_of};
+use domain::declaration::{Beside, Declared};
+use domain::direction::{Edge, Landing, cycles, edge, imports_part, imports_test, place_of};
 use domain::file_imports::{Crate, FileImport};
 use domain::forbidden::Forbidden;
 use domain::layers::{Language, Layout, Place, table};
 use domain::moving::Order;
-use domain::outside::{Outside, Unread, Unseen};
+use domain::outside::{Outside, Unread, Unseen, Why, lists, outside as outside_of};
 use domain::readers::Read;
 use domain::templates::Premise;
 use domain::units::Unit;
@@ -66,11 +66,101 @@ pub struct Direction {
     pub crates: Vec<Crate>,
 }
 
+/// One import as a walk meets it: where it is written, and the words it names what it imports by.
+///
+/// The three walks (`python`, `typescript`, `rust`) take each import through these steps in this order, and leave out
+/// the ones their language has nothing to ask of:
+///
+/// 1. Where it lands. One that cannot be told stops here.
+/// 2. Another part: forbidden, before the place it lands in, and nothing else is asked of it.
+/// 3. A file that is moving (Python, TypeScript): it has a reader, whatever the import is found to be below.
+/// 4. A test (Python, TypeScript): forbidden, and nothing else is asked of it.
+/// 5. A path of `unchecked` or `moving`: listed, wherever it lands. Rust keeps here, for its crate, the name of a
+///    dependency that is listed or lands in a unit.
+/// 6. No unit: nothing to judge, and a finding when nothing lists it: code that no check reads (TypeScript, Rust), or
+///    the name of the file's own package (Python).
+/// 7. The place it lands in: kept as what the file or the crate imports, and then whether a check reads the file it
+///    lands on (Rust asks that of a crate at step 1, by the path the manifest writes, as one that is not there lands
+///    nowhere).
+/// 8. The finding, by the table or by what a `domain` defines.
+/// 9. The edge and the link, and the names read of a shared unit.
+#[derive(Clone, Copy)]
+struct At<'s> {
+    path: &'s str,
+    line: usize,
+    /// The place the file sits in
+    from: &'s Place,
+    /// The specifier, the dotted name of a module, the name of a dependency, or the `mod x` that declares a module
+    name: &'s str,
+}
+
 impl Direction {
-    /// The edge and the link of the import at `line` of `path` that lands in `to`, each only where the rules make one.
-    fn linked(&mut self, path: &str, line: usize, import: &str, from: &Place, to: Landing) {
-        self.edges.extend(edge(path, line, import, from, to));
-        self.links.extend(link(from, to));
+    /// Forbid the import, which lands in the part `other`: `what` says it and where it lands.
+    fn of_another_part(&mut self, at: At, what: &str, other: &Beside) {
+        self.forbidden
+            .push(imports_part(at.path, at.line, at.name, what, &other.said));
+    }
+
+    /// Forbid the import of a test: `test` says what makes what it lands in one.
+    fn of_a_test(&mut self, at: At, what: &str, test: &str) {
+        self.forbidden
+            .push(imports_test(at.path, at.line, at.name, what, test));
+    }
+
+    /// Keep an import of a path of `unchecked` or `moving`, and say which of the two fields lists it: `files` is every
+    /// path the import may be of, asked for only when the declaration lists a path at all.
+    fn listed(
+        &mut self,
+        declared: &Declared,
+        at: At,
+        places: &[&Place],
+        files: impl FnOnce() -> Vec<String>,
+    ) -> Option<&'static str> {
+        if !lists(declared) {
+            return None;
+        }
+        let found = outside_of(
+            declared,
+            at.from,
+            places,
+            at.path,
+            at.line,
+            at.name,
+            &files(),
+        );
+        let listed = found.as_ref().map(|found| found.listed);
+        self.outside.extend(found);
+        listed
+    }
+
+    /// An import of `target`, code that no check reads and the declaration does not list.
+    fn unread(&mut self, at: At, target: String) {
+        self.unread.push(Unread {
+            file: at.path.to_string(),
+            line: at.line,
+            import: at.name.to_string(),
+            target,
+        });
+    }
+
+    /// An import of the file `target` inside `layer`, which no check reads, for the reason `why`.
+    fn unseen(&mut self, at: At, layer: &Place, (target, why): (String, Why)) {
+        self.unseen.push(Unseen {
+            file: at.path.to_string(),
+            line: at.line,
+            import: at.name.to_string(),
+            target,
+            layer: layer.name.clone(),
+            layer_path: layer.path.clone(),
+            why,
+        });
+    }
+
+    /// The edge and the link of the import, which lands in `to`, each only where the rules make one.
+    fn linked(&mut self, at: At, to: Landing) {
+        self.edges
+            .extend(edge(at.path, at.line, at.name, at.from, to));
+        self.links.extend(link(at.from, to));
     }
 }
 
