@@ -1,22 +1,9 @@
-//! Reading a crate's `Cargo.toml` with toml_edit: the dependencies it declares that can name a path, and what it says
-//! about its workspace.
+//! Reading a crate's `Cargo.toml` with toml_edit, in every form TOML writes a table in (`name = { path = ... }`,
+//! `[dependencies.name]`, dotted keys): for the direction check, the dependencies that can name a path, and what it
+//! says about its workspace ([`read`]); for the dependencies check, every dependency of every kind, by the name the
+//! code uses, with the line it is written on ([`listing`]).
 //!
-//! - **The dependencies read:** `[dependencies]` and `[build-dependencies]`, and both under `[target.<cfg>]`, in every
-//!   form TOML writes a table in (`name = { path = ... }`, `[dependencies.name]`, dotted keys). The forms with `_`
-//!   (`build_dependencies`), which Cargo accepts before edition 2024, are read too. `[dev-dependencies]` serve the
-//!   tests, which may import every layer, so they are not read.
-//! - **Where a dependency comes from:** its `path`, or its workspace's entry of the same name when it says
-//!   `workspace = true`. One from a registry or git names no place in the project. A dependency renamed with `package`
-//!   is found by its path all the same.
-//! - **Its workspace:** `[package] workspace` when set, whether the manifest declares `[workspace]`, and the entries
-//!   of `[workspace.dependencies]`; and whether it declares a `[package]`, which a manifest of a virtual workspace does
-//!   not.
-//!
-//! [`listing`] reads the same file for the dependencies check: every dependency of every kind, from a registry, git or
-//! a path alike, by the name the code uses, with the line it is written on.
-//!
-//! Not read: `[patch]` and `[replace]`, which can point a dependency from a registry to a path, and source files
-//! taken from another crate's directory (`#[path]`, `include!`, `[lib] path`).
+//! The rules: "The crates of a Rust project" and "The dependencies of a Rust project" in SPECIFICATION.md.
 
 use toml_edit::{Item, TableLike};
 

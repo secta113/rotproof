@@ -1,26 +1,12 @@
-//! What the layers read of the code outside the layers that no check reads, and what of it the inner layers read.
+//! What the layers import of code that no check reads: of a path in `unchecked` or `moving` ([`Outside`], which is
+//! listed), of code that neither field lists ([`Unread`], which fails) and of a file inside a layer that no check reads
+//! ([`Unseen`], which fails).
 //!
-//! The direction check lets a layer import the code of its own unit that sits in no layer, which is where a path in
-//! `unchecked` or `moving` is: the code there is not judged, and neither is what an import of it brings in. The check
-//! of the I/O of the inner layers judges the file that imports it and not the file it imports, so I/O hidden in a
-//! helper in such a path is seen by no check. `rotproof check` lists every such import on every run, apart from the
-//! findings, and fails nothing for it: the list says where to look, and the helper is moved into a layer, or out of
-//! the inner layers' reach, by a person.
+//! The imports of a listed path are kept from the code of every layer and entry file, as `rotproof sizes` counts how
+//! many files of each layer make one; `rotproof check` lists only those of the layers the check of the I/O judges.
 //!
-//! The imports are kept from the code of every layer and entry file, as `rotproof sizes` counts how many files of each
-//! layer make one; `rotproof check` lists only those from the code of the four layers the I/O check judges (`domain`,
-//! `protocol`, `application`, `presentation` and their levels). A path in `unchecked` or `moving` that holds or sits in
-//! a layer switches nothing off and is not one.
-//!
-//! An import of code that no check reads and neither field lists (`Unread`: a source file of the stack outside every
-//! unit, such as a TypeScript `libs/` beside `src/`) fails, one finding for each directory it lands in: without it, a
-//! helper moved out of the layers would be read with no trace at all, neither in the declaration nor in the list. The
-//! way out is the line that lists the directory, which a person sees in the declaration's diff.
-//!
-//! An import of a file inside a layer that no check reads either (`Unseen`: a file the project's `.gitignore` files
-//! exclude, or one with a name that starts with a dot below the layer's directory, which the walk of the files leaves
-//! out) fails too, and no declaration lists it, as a layer cannot be switched off: the file is read once git tracks it
-//! and no name above it starts with a dot, or it is moved out of the layers.
+//! The rules: "The inner layers do no I/O", "What the layers import of code no check reads" and "What the layers import
+//! of a file inside a layer that no check reads" in SPECIFICATION.md.
 
 use crate::declaration::{Declared, MOVING, UNCHECKED};
 use crate::file_imports::Site;
@@ -32,7 +18,7 @@ use crate::paths::{inside, parent};
 pub const UNREAD_HEADING: &str =
     "the layers import no code that Rotproof does not read and the declaration does not list";
 
-/// The imports of one directory a finding names before it says how many more there are.
+/// The imports a finding names, of one directory or of one file, before it says how many more there are.
 const UNREAD_SHOWN: usize = 3;
 
 /// The imports as a finding names them, each a file, a line and what is imported: the first [`UNREAD_SHOWN`] of them,
@@ -204,7 +190,7 @@ pub struct Outside {
 }
 
 impl Outside {
-    /// The line printed for it: `domain/x.py:3 imports legacy.io_helper, in a path of moving`.
+    /// The line printed for it: the file that imports and the line, what it imports, and the field that lists the path.
     pub fn said(&self) -> String {
         format!(
             "{}:{} imports {}, in a path of {}",

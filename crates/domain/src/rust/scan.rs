@@ -1,14 +1,8 @@
-//! The scanner of a Rust file: its comments and its string and character literals told apart from the code, and
-//! the code alone read into tokens.
+//! The scanner of a Rust file: its comments and its string and character literals told apart from the code, as Rust's
+//! lexer tells them apart, and the code alone read into tokens. A string or a comment left open runs to the end of the
+//! file: Rust itself fails on such a file, so it is not reported here.
 //!
-//! - **Its comments:** `//` to the end of the line, and `/* */`, which nest. Doc comments (`///`, `//!`, `/** */`) are
-//!   comments too: Rust writes them as comments, and the text in them is read as text.
-//! - **What is not a comment:** what sits in a string (`"..."`, `b"..."`, `c"..."`, and the raw forms `r#"..."#`,
-//!   `br"..."`, `cr"..."`) or a character literal (`'/'`, `b'"'`, `'\''`), which the scanner skips. A `'` that starts
-//!   no character literal starts a lifetime or a label (`'a`, `'static`).
-//!
-//! A string or a comment left open runs to the end of the file. Rust itself fails on such a file, so it is not reported
-//! here.
+//! The rule: "Markers in comments" in SPECIFICATION.md.
 
 /// Every comment of a source: its byte offset, and its text with its delimiters.
 pub fn comments(source: &str) -> Vec<(usize, String)> {

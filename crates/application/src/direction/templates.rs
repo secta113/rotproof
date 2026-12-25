@@ -1,11 +1,7 @@
 //! The direction check of the templates of a Python project with screens: every reference one template makes to
 //! another, judged by the levels of `ui` the two sit in as an import is.
 //!
-//! A reference is a path in the directory of the unit's `ui`, where the loader of the template language looks. It
-//! lands in the level that holds the file it names. A reference that names no file there (a template of a package, a
-//! name the loader finds elsewhere) is not judged, so is one that is not a literal, or climbs out of the directory.
-//! The references are read as the template languages the layout names, at the versions it names, except where the
-//! unit's `pyproject.toml` asks for another version of a language's package: `rotproof check` says which.
+//! The rule: "Views that are templates" in SPECIFICATION.md.
 
 use std::io;
 

@@ -1,5 +1,7 @@
 //! What the check says of what a file does by import: the uses of one entry gathered into one finding, with its lines
 //! and what to do about it.
+//!
+//! The rule: "The inner layers do no I/O" in SPECIFICATION.md.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -8,9 +10,7 @@ use crate::forbidden::{Forbidden, Rule};
 use crate::layers::Language;
 use crate::text::line_text;
 
-/// What to do about I/O in a layer of a project in `language`, the first thing a finding says. A screen's model in
-/// TypeScript gets what the browser gives (`matchMedia`, `localStorage`, `document.title`) from a hook in `ui.atoms`
-/// that its page uses, or through a use case.
+/// What to do about I/O in `layer` of a project in `language`: the first thing a finding says.
 fn remedy(layer: &str, language: Language) -> String {
     if layer == "presentation" {
         groups::presentation_remedy("what it needs", language)
@@ -31,13 +31,8 @@ pub(crate) fn on_lines(lines: &[usize]) -> String {
 }
 
 /// The findings for `found` in the file at `path`, whose text is `source` and whose layer is `layer`, in a project of
-/// `language`: **one for each entry, with every line of the file that uses it**, as a [`Forbidden`] of the entry: the
-/// key of an approval is the file and the entry, so a file that does one act on 13 lines (`print`) is one finding that
-/// says the 13 lines, the source text of the first, and the names used under the entry. It says the line of the first
-/// where a finding says one (`file:line:`), and the others after it. What the lines say differently stays apart: a
-/// glob or a scheme is what its lines say, whatever else the same line has under the entry, and the lines that use an
-/// entry by name are one finding apart from the lines of a glob of it. One that does the act of a group says what to
-/// do about the act, with the example of the language.
+/// `language`: a [`Forbidden`] of the entry for each thing said of it (the uses by name, a glob, a scheme), with the
+/// line and the source text of the first use, the names used under the entry and the other lines.
 pub fn findings(
     path: &str,
     source: &str,

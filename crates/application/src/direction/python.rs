@@ -1,23 +1,10 @@
-//! The direction check of a Python project, read from the tree.
+//! The direction check of a Python project, read from the tree. Each module is found by `lookup.rs`, and each file is
+//! read as the module its path in the project says (`Declared::in_project`, which every check that reads Python passes
+//! to the reader). An import that a vocabulary may allow is judged by how the reader says it was written
+//! (`Source::forms`).
 //!
-//! A module is placed where the lookup the dependencies check shares finds it (`lookup.rs`): a unit by the name of its
-//! directory (`billing`), in the directory that holds it, landing in its layers or, `import billing` and the like, in
-//! the unit outside them; any other name from the root of the project (a part's root, for a part), as Python does when
-//! the program starts there, so a bare layer name (`domain`) lands in the layer of a unit at the root; and, where the
-//! root holds none, the directories a program may start in, so it lands in the unit's own. The `__init__.py` directly
-//! in a unit's directory is read too, as a place that imports no layer.
-//!
-//! A module whose first name is the name the unit's own manifest gives its package (`[project] name`) is looked up
-//! from the unit's directory with that name taken off: `api.infrastructure.outbound.db`, in a part `api` whose program
-//! starts above it, is the part's `infrastructure/outbound/db`. One that lands in no layer then cannot be judged, which
-//! is a problem: the dependencies check takes the package's own name for its own code, so nothing else would say it.
-//!
-//! An import by a `protocol.inbound` file of its own unit's `domain` is judged by the names it takes, as the reader
-//! says it was written (`Source::forms`), not by the table: a module and a glob take no name, and a name is judged by
-//! what the file of the module defines (`named_in`, `domain::vocabulary`). Every other import is judged by the table.
-//!
-//! A file is read as the module its path from the root of the project says (`Declared::in_project`, which every check
-//! that reads Python passes to the reader). An import that lands in the `tests/` directory fails.
+//! The rules: "Python imports", "Python imports of a test", "The vocabularies a port imports",
+//! "Imports between units" and "Parts" in SPECIFICATION.md.
 
 use std::collections::BTreeMap;
 use std::io;
@@ -305,10 +292,9 @@ impl Walk<'_, '_> {
 }
 
 /// The file of the module at `at`, from the root, imported into the directory `layer` that no check reads, with why
-/// ([`Seen::unseen`]): the module itself and each package above it down to the layer, as Python loads them all, each a
-/// `.py` file or the `__init__.py` of a directory. The file that is there decides; where none is (code a build
-/// generates), both are asked, by the path the import writes, so that a fresh checkout and a machine that has built
-/// tell the same.
+/// ([`Seen::unseen`]): the module itself and each package above it down to the layer are asked, as Python loads them
+/// all. Of the two files a module may be, the one that is there is asked, and both where neither is, so that a fresh
+/// checkout and a machine that has built tell the same.
 fn unseen_module(
     tree: &dyn Tree,
     seen: &Seen,
@@ -341,18 +327,9 @@ fn unseen_module(
     Ok(None)
 }
 
-/// The part beside this one that `module` is in, and the path it is at, when it is code of another part. Python looks a
-/// module up from where the program starts, so a module is another part's when
-///
-/// - the way this part looks it up (`at`) leads into another part: a module of a part inside this one, by its path from
-///   the root, or of the part around it;
-/// - or its first name is that of a unit of another part, which is looked up in the directory that holds the unit.
-///
-/// A module this part has no name for is not looked up from the root of the repository: where a program started
-/// elsewhere finds it cannot be told, so it is read as a package, as it is in a project of one stack.
-///
-/// A name this part has is its own, whatever another part has. Nothing is read of the module itself, so a module that
-/// is not there is another part's too, as one in a place of the layers is the layer's.
+/// The part beside this one that `module` is in, and the path it is at, when it is code of another part: where this
+/// part's lookup found it (`at`) is in one, or its first name is that of a unit of another part (`imported` holds the
+/// names of this part's own units). No file is read for it.
 pub(crate) fn beside_module<'a>(
     declared: &'a Declared,
     imported: &BTreeMap<&str, &str>,
@@ -382,10 +359,8 @@ pub(crate) fn beside_module<'a>(
 }
 
 /// The files `module` may be, by its path from the root of the repository, when a part imports it and the whole
-/// repository lists that path in `unchecked` or `moving`: code of the repository outside the part's root, such as a
-/// `scripts/` at the root, which the part has no name for. Only what the declaration lists is read so: where a program
-/// started elsewhere finds a module cannot be told, so a module that is not listed is read as a package still, as in a
-/// project of one stack. `None` for a project of one stack, which looks every module up from the root already.
+/// repository lists that path in `unchecked` or `moving`. `None` when it does not, and for a project of one stack,
+/// which looks every module up from the root already.
 pub(crate) fn listed_module(declared: &Declared, module: &[String]) -> Option<Vec<String>> {
     if declared.home.is_empty() || module.is_empty() {
         return None;
@@ -395,17 +370,14 @@ pub(crate) fn listed_module(declared: &Declared, module: &[String]) -> Option<Ve
 }
 
 /// Whether the module at `at`, the path from the root where it is found, is a file of a path `unchecked` or `moving`
-/// lists: code of the repository, no package, in a project of one stack as in a part. A package a build generates and
-/// git ignores is found nowhere, as no `.py` file of it is walked, and is read at its path from the root, so the line
-/// of `unchecked` that lists it holds before the build and after it.
+/// lists, and so code of the repository and no package. It is asked of the path alone, so it answers for a module
+/// that is found nowhere too.
 pub(crate) fn listed_at(declared: &Declared, at: &str) -> bool {
     !at.is_empty() && listed_in(declared, &python_files(at)).is_some()
 }
 
 /// Whether a part's import whose first name is `name` names a directory or a `.py` file at the root of the repository
-/// that lies in no part and holds none: code of the repository, more likely than a package, which the findings on the
-/// package say. A directory that holds parts (`apps/`, around `apps/web`) is no such code, nor is the part's own root,
-/// nor one with no `.py` file in it or below, which is no module ([`has_python`]).
+/// that is likely code of the repository rather than a package, which the findings on the package say.
 pub(crate) fn at_the_root(tree: &dyn Tree, declared: &Declared, name: &str) -> bool {
     let file = format!("{name}.py");
     let module = |dir: &str| {
@@ -419,15 +391,12 @@ pub(crate) fn at_the_root(tree: &dyn Tree, declared: &Declared, name: &str) -> b
             || (tree.found(&file) == Some(false) && declared.in_no_part(&file)))
 }
 
-/// What an import of the `domain` of `to` takes, and the file of its module, for the rule that lets a
-/// `protocol.inbound` read the vocabularies of its own unit's `domain`. The reader says how the import was written
-/// (`Form`): the module and the name it takes. The file of the module is `m.py` or `m/__init__.py`, inside `domain`.
+/// The file of the module that an import of the `domain` of `to` is of, and the names it takes from it, for what a
+/// `protocol.inbound` may read of its own unit's `domain`. The reader says how the import was written (`Form`): the
+/// module and the name it takes. No name is taken by `import m.n`, nor by a name that is a module; `from m import *`
+/// takes `*`.
 ///
-/// - **`from m import n`:** `n` is taken from that file, which must define it. A name that is also a module of `m`
-///   (`m/n.py` or `m/n/__init__.py`, inside `domain`) is the module, so it takes no name.
-/// - **`from m import *` and `import m.n`:** the first takes `*`, which names nothing, and the second takes none.
-///
-/// `None` when the file of the module is not in `domain`: the table judges the import and forbids it, as before.
+/// `None` when the file of the module is not in `domain`: the table judges the import.
 fn named_in(
     tree: &dyn Tree,
     resolver: &Resolver,

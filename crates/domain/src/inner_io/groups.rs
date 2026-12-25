@@ -1,17 +1,8 @@
 //! What the I/O check of every language shares beyond the table of what does I/O wholly: the groups of one act, what a
 //! finding says to do about each, and the exclusion of the method net.
 //!
-//! - **A group is one act that more than one name does** (the clock, randomness, the terminal, the command-line
-//!   arguments), and it is one entry of the approvals file, whichever names the file reaches it by: `clock` approves
-//!   `datetime.datetime.now` and `time.time` of one file together, and the approval prints the names the file uses
-//!   under it now. A name of a module judged by an allowlist that is in no group (`os.getcwd`, `sys.platform`,
-//!   `logging.basicConfig`) is an entry of its own.
-//! - **What a finding of a group says to do** is the same in every language, with the example of the language: the
-//!   value comes in as an argument, or from a port in `protocol.outbound` that the use case is given, and a port may be
-//!   a callable alias.
-//! - **The method net's exclusion** is the one the specification gives for the net of a language: a method name is left
-//!   out of the net when the project itself defines a method of the same name and the same number of parameters,
-//!   anywhere in the project, and every name left out is printed on every run.
+//! The rules: "The inner layers do no I/O", "Python: what is judged by the name", "TypeScript: what is judged by the
+//! name" and "Rust: what is judged by the name" in SPECIFICATION.md.
 
 use std::collections::BTreeSet;
 

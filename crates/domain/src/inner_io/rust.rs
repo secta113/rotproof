@@ -1,26 +1,8 @@
-//! Rust's names that do I/O in part: the allowlist of `std::env`, the clocks, the net of `Path` method names, and the
-//! `extern` blocks, which cannot be read.
+//! Rust's names that do I/O in part: the allowlist of `std::env`, the clocks, the net of `Path` method names and the
+//! `extern` blocks, found as the scanner finds the items of a module ([`crate::rust::items`]). Only the code outside
+//! `#[cfg(test)]` is judged: the caller gives the code with those items blanked.
 //!
-//! - **An allowlist names what is pure; everything else of `std::env` is I/O.** It starts narrow, since a name added
-//!   later is a patch and a name taken away is a major change. The functions of the environment (`var`, `vars`,
-//!   `set_var`, `home_dir`, `temp_dir`, ...) are the environment check's and are never reported twice; `args` and
-//!   `args_os` are the command-line arguments (`argv`); every other name (`current_dir`, `set_current_dir`,
-//!   `current_exe`, `Args`, ...) is I/O, an entry of its own by its name under `std::env`.
-//! - **A reference counts as a call:** `let f = Instant::now;` is the clock as `Instant::now()` is. Names are found as
-//!   the scanner finds the items of a module ([`crate::rust::items`]): by the whole path, through a `use`, through a
-//!   rename, from `::std`.
-//! - **The clock** is `std::time::SystemTime::now`, `std::time::Instant::now` and `UNIX_EPOCH.elapsed()` (also written
-//!   `SystemTime::UNIX_EPOCH.elapsed()`), which reads the time now as `now` does. A glob of `std::time` fails, as the
-//!   names it brings in cannot be read.
-//! - **A method is judged by its name on any receiver** when the name is one of a path's, because the type of what it
-//!   is called on cannot be read: the net. It has no gate on the file. A method the project itself defines, of the same
-//!   name and the same number of parameters (not counting `self`), is left out of it ([`excluded`]). `std::path::Path`
-//!   named by its path (`Path::exists`, `.filter(Path::is_file)`) is the standard library's whatever the project
-//!   defines, so it is judged by the name alone; `std::path::absolute` is a row of the table.
-//! - **What cannot be read fails:** an `extern` block (`extern "C" { ... }`, `unsafe extern "C" { ... }`) declares what
-//!   another language defines.
-//!
-//! Only the code outside `#[cfg(test)]` is judged: the caller gives the code with those items blanked.
+//! The rule: "Rust: what is judged by the name" in SPECIFICATION.md.
 
 use crate::code::Defined;
 use crate::environment;

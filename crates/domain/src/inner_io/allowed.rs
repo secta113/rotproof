@@ -1,25 +1,8 @@
-//! The packages the inner layers may import: a list for each layer or level, in Python and TypeScript.
+//! The packages the inner layers may import, in Python and TypeScript: `allowed`, read from the declaration and the
+//! layout of the stack ([`Allowlist::read`]), with what is wrong with it, what it keeps that is gone
+//! ([`Allowlist::stale`]) and the findings for a package it does not allow ([`Allowlist::findings`]).
 //!
-//! An inner layer imports no package until it is allowed one: a package is code Rotproof cannot read, so what it does
-//! (a file, a socket, a clock) is unknown, and the check of the I/O cannot judge it. A project allows the packages that
-//! do none, by layer or level, in `allowed` under `[dependencies]` of its declaration, and a unit adds its own in its
-//! `[[unit]]` table. The layout of a stack allows what its own framework needs (TypeScript's `react` for
-//! `presentation.models`).
-//!
-//! - **A key is a layer or a level of the four judged layers.** A layer's key covers its levels, a level's key adds to
-//!   that level: `domain = ["pydantic"]` is for the whole layer, `"presentation.models" = ["zustand"]` for the models
-//!   alone. A key for a free layer (`infrastructure`, `composition`, `ui`), for a name the table does not have, or for
-//!   a layer or level the project (or the unit) lacks, fails the declaration.
-//! - **A name is as the manifest lists it:** a Python distribution compared as PEP 503 compares names (an import name
-//!   is mapped to its distribution by `imports`, as the dependencies check does), an npm package as written.
-//! - **The declaration keeps no name that is gone:** a name that no manifest of the project lists, or that no file of
-//!   the layer (or level) it is allowed for imports, fails, and so does a name allowed twice for the same code.
-//! - **Rust has none:** Cargo already stops a crate that names what its `Cargo.toml` does not list, and the
-//!   dependencies check fails a dependency nothing uses, so the crate's own `[dependencies]` is its allowlist and a
-//!   second list would hold one fact twice.
-//! - **It is a person's decision,** never made to pass the check, and nothing drafts it from the code. One decision
-//!   writes it: a kind `validated_types` names from a package is the decision that `protocol.inbound` checks its data
-//!   with that package, so `rotproof create` adds the package for `protocol.inbound` (`crate::validated_types`).
+//! The rules: "The layers" and "Packages: what is allowed in an inner layer" in SPECIFICATION.md.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -203,9 +186,8 @@ pub struct Imported {
     pub shown: String,
     /// The package it needs, as the language compares names
     pub package: String,
-    /// The name it is imported by, when a directory or a file of that name sits at the root of the repository,
-    /// outside the part that imports it: code of the repository, more likely than a package. `None` in a project of
-    /// one stack
+    /// The first name of the import, when code of that name was found at the root of the repository: more likely what
+    /// is meant than a package. `None` in a project of one stack
     pub at_root: Option<String>,
 }
 
@@ -386,11 +368,9 @@ impl Allowlist {
         })
     }
 
-    /// The findings for the packages the file at `path` imports, whose text is `source`, in the place `place` of the
-    /// unit `unit`: one for each package that is not allowed there, as a [`Forbidden`] of the package, with the
-    /// imports of it in the file as its names, every line that imports it, and the source text of the first. The
-    /// approval is made for the file and the package, so a file that imports one package on five lines is one finding,
-    /// as a file that does one act on five lines is under the heading of the I/O ([`super::findings`]).
+    /// The findings for the packages the file at `path` imports (`imported`), whose text is `source`, in the place
+    /// `place` of the unit `unit`: one for each package that is not allowed there, as a [`Forbidden`] of the package,
+    /// with the imports of it in the file as its names, every line that imports it, and the source text of the first.
     pub fn findings(
         &self,
         path: &str,

@@ -1,18 +1,12 @@
-//! The check that the inner layers do no I/O, read from the tree: the code of `domain`, `protocol`, `application` and
-//! `presentation`, read by the reader of its language, and judged by the rules in `domain::inner_io`. What it finds is
-//! a [`Forbidden`] of its own rule, kept as an import is: `rotproof approve` approves it, and an approval that matches
-//! nothing fails.
+//! The check that the inner layers do no I/O, read from the tree and judged by `domain::inner_io`: the files of the
+//! four layers that are not tests (`tree::program_files`, as the environment check reads them), each read by the reader
+//! of its language, in the order of the paths, and in Python and TypeScript the packages each imports, classified as
+//! the dependencies check classifies them (`dependencies::packages`). The methods the project defines, which the net
+//! of method names leaves out, are read from every file of the project, not from the judged ones alone. `of_files`
+//! asks the same functions of the files that are moving, to narrow the layers `rotproof check` offers a file to move
+//! to.
 //!
-//! In Python and in Rust the net of method names leaves out the methods the project defines itself, which are read from
-//! every file of the project (a test, a file in `unchecked` too), not from the inner layers alone.
-//!
-//! A test is not judged: the files are those `tree::program_files` gives, which the environment check reads too (in
-//! Rust a crate's `src/` alone, the crates inside a layer's directory included, less the files of a `#[cfg(test)] mod
-//! x;`), listed in the order of the paths. In Python and TypeScript the packages each file imports are classified as
-//! the dependencies check classifies them (`dependencies::packages`: not a unit, the standard library or a module of
-//! the project) and judged by the allowlist of the file's layer or level and unit; what the list keeps that is gone is
-//! a problem. `of_files` asks the same functions of the files that are moving, to narrow the layers `rotproof check`
-//! offers a file to move to.
+//! The rules: "The inner layers do no I/O" and "Packages: what is allowed in an inner layer" in SPECIFICATION.md.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
@@ -435,9 +429,8 @@ fn defined_in(
     Ok(defined)
 }
 
-/// The name a part's Python import `shown` is imported by, when a directory that holds Python or a `.py` file of that
-/// name sits at the root of the repository, in no part and holding none (`at_the_root`): what the finding on its
-/// package says may be code of the repository.
+/// The first name of the Python import `shown`, in a part, when `at_the_root` finds code of that name at the root of
+/// the repository: the finding on its package then says that it may be code of the repository.
 fn at_root(
     tree: &dyn Tree,
     declared: &Declared,

@@ -1,32 +1,8 @@
 //! The levels inside a Rust crate: a level of a layer is a module of the layer's crate (`crates/infrastructure/src/
-//! inbound/`), so the crate's manifest cannot tell the levels apart, and the crate's code is read instead.
+//! inbound/`), so the crate's manifest cannot tell the levels apart, and the crate's code is read instead. Every path
+//! of a file is resolved to a module path from the crate's root, through the modules with a body it sits in.
 //!
-//! - **A file of a level names another level only as the table allows.** Every path from `crate`, `super` or `self`
-//!   is read, in a `use`, in an expression or a type, and in the tokens of a macro alike, and resolved to a module
-//!   path from the crate's root, through the modules with a body it sits in (`mod tests { use super::*; }`). A path
-//!   that lands in another level is judged as an import of that level; one that lands at the root (`crate::*`, an item
-//!   of the root) is an import of the layer beside its levels.
-//! - **A file of a level names another layer only as its level may.** The manifest says what the whole crate may
-//!   depend on, which is more than each level may: `infrastructure` depends on `protocol` and `domain`, and its
-//!   `inbound` may use `protocol::inbound` alone. So a path from the name of a dependency on another layer is judged
-//!   too, as an import of that layer, or of its level when the path names one (`protocol::inbound::Commands`). A path
-//!   that starts with `::` names the crate as the bare path does (edition 2018 and later), and is judged as it.
-//! - **A name bound with `as` is the path it renames.** `use protocol as p;`, `use protocol::{self as p};` and `extern
-//!   crate protocol as p;` bind `p` to the dependency, `use p::outbound as o;` binds `o` to a level of it, and `use
-//!   crate as c;` and `extern crate self as c;` bind `c` to the crate: a path from such a name (`p::outbound::Port`)
-//!   is judged as the path it stands for, and its message names the alias. The file is one scope, so a name bound
-//!   twice stands for both, and a binding counts wherever in the file it sits. The binding alone is judged as the
-//!   path it is (`use protocol::outbound as o;` is an import of `protocol.outbound`), and `use protocol as p;` as
-//!   none, since it takes nothing in.
-//! - **The crate's root (`src/lib.rs`) only declares the modules of its levels** (`pub mod inbound;`), with its inner
-//!   attributes (`#![...]`). Anything else there, a re-export (`pub use outbound::*`) above all, would let a level
-//!   reach another by a name of the root, and sits beside the levels.
-//! - **Every other `.rs` file in `src/` sits in a level:** under `src/<level>/`, or `src/<level>.rs`. A crate's tests,
-//!   benches and build script are outside `src/`, and not judged here.
-//! - **`#[path]` is forbidden in such a crate:** it would make a file of one level the module of another.
-//!
-//! Not judged: a path a macro builds from pieces, which no reading of tokens sees, and a name bound in one file and
-//! used through another (`pub use protocol as p;` in a level's `mod.rs`, then `super::p::outbound::Port`).
+//! The rule: "The levels of a Rust crate" in SPECIFICATION.md.
 
 use crate::direction::judged;
 use crate::forbidden::Forbidden;
@@ -174,10 +150,8 @@ fn base_at(module: &[String], bodies: &[(String, usize, usize)], at: usize) -> V
 }
 
 /// The names a file binds with `as` to a path that starts in the crate or in a dependency on another layer, each with
-/// the full paths it can stand for, written from `crate` or from the name of the dependency: `use protocol as p;`,
-/// `use protocol::{self as p}` and `extern crate protocol as p;` make `p` stand for `protocol`, `use p::outbound as o;`
-/// makes `o` stand for `protocol::outbound`, and `use crate as c;` makes `c` stand for `crate`. A name bound twice
-/// stands for both, whatever module each is in: the file is read as one scope, which is the safe side.
+/// the full paths it can stand for, written from `crate` or from the name of the dependency (`use p::outbound as o;`
+/// makes `o` stand for `protocol::outbound`). The file is read as one scope, which is the safe side.
 fn aliases(
     code: &str,
     module: &[String],
@@ -300,7 +274,7 @@ fn resolved(base: &[String], segments: &[String]) -> Option<Vec<String>> {
 }
 
 /// Where the root of a crate with levels holds something other than its inner attributes and the declarations of its
-/// levels' modules (`pub mod inbound;`, or with `pub(crate)` or no `pub`): the offset of the first such token.
+/// levels' modules: the offset of the first such token.
 fn beside_in_root(code: &str, levels: &[(&str, &Place)]) -> Option<usize> {
     let tokens = tokens(code);
     let is = |i: usize, token: &Token| tokens.get(i).map(|(_, t)| t) == Some(token);

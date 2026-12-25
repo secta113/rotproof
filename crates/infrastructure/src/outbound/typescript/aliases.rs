@@ -5,6 +5,8 @@
 //! No parser of oxc is in it: a config is JSON with comments, made into JSON by [`strip_jsonc`] and read with
 //! `serde_json`. What cannot be read is a problem of the [`Aliases`] and not an error, so the check can name it; an
 //! error is a config the tree cannot read at all.
+//!
+//! The rule: "TypeScript imports" in SPECIFICATION.md.
 
 use std::io;
 
@@ -113,10 +115,9 @@ fn alias_of(name: &str, base: &str, pattern: &str, target: &str) -> Result<Alias
     })
 }
 
-/// `alias`, made from the entry `pattern`, among the aliases found so far. A pattern an earlier config maps already
-/// is kept as it was when both give the same path, however each spells it ([`Alias::same_target`]): a config at the
-/// root is read again through `./tsconfig.json` by one that extends it. It is a problem when they give two: which a
-/// file uses is not known.
+/// `alias`, made from the entry `pattern`, among the aliases found so far. A pattern mapped already is kept as it was
+/// when both give the same path ([`Alias::same_target`]), as when one config is read twice, by itself and through one
+/// that extends it. Two paths are a problem.
 fn add(aliases: &mut Aliases, alias: Alias, pattern: &str) {
     match aliases
         .paths
@@ -137,9 +138,8 @@ fn add(aliases: &mut Aliases, alias: Alias, pattern: &str) {
 /// project both make.
 const MAX_CHAIN: usize = 64;
 
-/// The options of the config at `name` (from the root), its local `extends` followed: a field it sets wins over the
-/// configs it extends, and a later one in `extends` over an earlier one. `None`, with a problem, when it cannot be
-/// read.
+/// The options of the config at `name` (from the root), its local `extends` followed. `None`, with a problem, when it
+/// cannot be read.
 ///
 /// `seen` holds the configs on the way here, each by the path it names with its `.` and `..` folded (`./a.json`,
 /// `a.json` and `x/../a.json` are one config), and a cycle is found on that. `name` itself stays as it was written, so

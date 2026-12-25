@@ -1,5 +1,7 @@
 //! Where a TypeScript import lands, the tree asked whether a module is under a `baseUrl`, and whether the module is a
 //! test; and the files a call of Vite's `import.meta.glob` imports, found in the tree ([`globbed`]).
+//!
+//! The rules: "TypeScript imports", "TypeScript imports of a test" and "Vite's `import.meta.glob`" in SPECIFICATION.md.
 
 use std::io;
 
@@ -34,13 +36,10 @@ pub struct Globbed {
     pub problems: Vec<String>,
 }
 
-/// What the calls `globs` of `import.meta.glob` in the file at `path` import: each pattern read as Vite reads it
-/// (`domain::import_glob`), the alias through `aliases`, and matched against the files of the tree. A pattern that
-/// matches no file imports the place it starts from when the project's `.gitignore` files leave that out
-/// (`Tree::ignores`, which answers whether the place is there or not) and its last part names code
-/// (`domain::import_glob::names_code`: not `*.svg`, which is judged as an import of such a file is, not at all), and
-/// fails when they do not leave it out. `root` is where a pattern that starts with `/` starts from
-/// (`domain::import_glob::resolved`): the root of the file's part, "" for none.
+/// What the calls `globs` of `import.meta.glob` in the file at `path` import: each pattern resolved
+/// (`domain::import_glob::resolved`, which `aliases` and `root` are for) and matched against the files of the tree.
+/// What a pattern that matches none of them imports, or that it fails, is decided here, as only the tree tells whether
+/// git ignores the place it starts from.
 pub fn globbed(
     tree: &dyn Tree,
     aliases: &Aliases,
@@ -90,8 +89,7 @@ pub fn globbed(
         // A pattern that starts in what git ignores (code a build generates) matches no file on a fresh checkout, and
         // as many once it is built, as the walk yields none of it: it is an import of where it starts, written by hand,
         // so that `unchecked` lists it and a layer cannot hold it unread, as for any import of that code. Once for each
-        // place, whatever the number of patterns that start there. One that names no code (`*.svg`) is judged as an
-        // import of such a file is: not at all
+        // place, whatever the number of patterns that start there
         let mut ignored: Vec<&str> = Vec::new();
         for unmatched in expansion.unmatched {
             let start = &expanding.starts[unmatched];
@@ -220,9 +218,8 @@ pub fn module_file(tree: &dyn Tree, path: &str) -> Option<String> {
         .find(|file| tree.found(file) == Some(false))
 }
 
-/// Whether an import that lands at `path`, from the root, names code of the stack: a path with an extension of source,
-/// a module whose file is source (`./vite.config` is `vite.config.ts`), or a module written without an extension where
-/// no file is yet (code a build generates). An asset (`.css`, `.svg?react`, `.json`) is none.
+/// Whether what an import lands at, `path` from the root, is code of the stack and no asset. Where no file is there, a
+/// path with no extension is taken for code, as one a build generates.
 pub fn names_code(tree: &dyn Tree, path: &str) -> bool {
     is_source(path)
         || match module_file(tree, path) {
@@ -232,10 +229,9 @@ pub fn names_code(tree: &dyn Tree, path: &str) -> bool {
 }
 
 /// The file of the module an import lands at, `path` from the root, in the directory `layer`, that no check reads, with
-/// why ([`Seen::unseen`]): `None` when the module is no code of the stack (an asset), or the files that make it are
-/// read. The file that is there decides; where none is (code a build generates), the files the module may be, by the
-/// path the import writes, so that a fresh checkout and a machine that has built tell the same: the first of them that
-/// is left out, the bare name after the ones with an extension.
+/// why ([`Seen::unseen`]): `None` when the module is no code of the stack, or the files that make it are read. Of the
+/// files that can make the module, the one that is there is asked, and where none is, each in turn, those with an
+/// extension before the bare name, so that a fresh checkout and a machine that has built tell the same.
 pub fn unseen_module(
     tree: &dyn Tree,
     seen: &Seen,
@@ -269,9 +265,8 @@ pub fn unseen_module(
     Ok(None)
 }
 
-/// Whether the module an import lands at, `path` from the root, is a test of the layout ([`Layout::is_test_file`]): a
-/// path in a directory of tests, a file named as a test, or a module written without its extension that a file named
-/// as a test is there for (`./song.test` is `song.test.ts`, which is no test only by its extension's absence).
+/// Whether the module an import lands at, `path` from the root, is a test of the layout ([`Layout::is_test_file`]), by
+/// the path itself or by the file that makes the module there.
 pub fn is_test_module(tree: &dyn Tree, layout: &Layout, path: &str) -> bool {
     layout.is_test_file(path)
         || module_candidates(path)

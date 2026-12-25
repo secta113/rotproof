@@ -1,25 +1,7 @@
-//! TypeScript's names that do I/O, for the globals: the allowlist of the globals that are pure, the groups of one act
-//! (the clock, randomness, the terminal, the command-line arguments), `process`, and what cannot be read.
+//! TypeScript's globals that do I/O, judged on the names the file's scopes resolve ([`crate::code::Use`]): the
+//! allowlist of the pure ones, the groups of one act, `process`, and what cannot be read.
 //!
-//! - **An allowlist names what is pure; every other global is I/O.** It starts narrow, since a name added later is a
-//!   patch and a name taken away is a major change. A global is a name no scope of the file binds, with `window.`,
-//!   `globalThis.`, `self.` and `global.` in front of it taken away by the reader ([`crate::code::Use`]):
-//!   `window.fetch` is `fetch`, and a parameter called `fetch` is nothing. A name taken from a module
-//!   (`"node:fs".readFile`) is judged by the table of Node's modules and not here.
-//! - **A reference counts as a call:** `useState(Date.now)` is the clock as `Date.now()` is, and `const f = fetch` is
-//!   I/O as `fetch(x)` is. A name in a type position is never judged (the reader leaves it out), and nor is the operand
-//!   of `typeof` (`typeof window`), which runs nothing but the test of what it is.
-//! - **The entry is the global,** by its name: `fetch`, `localStorage` (for `localStorage.getItem`, which the finding
-//!   names), `document`, and, for `process`, which is judged as a module is, `process.cwd`. An act that more than one
-//!   name does is one entry, a group: `clock`, `random`, `terminal` and `argv`.
-//! - **What the environment check owns is left to it:** `process.env` and `import.meta.env`, never reported twice.
-//! - **What cannot be read fails:** `eval`, `Function` (called, constructed or taken as a value), and an `import()` or
-//!   a `require` of what is no literal, which the reader gives in `Source::unread`.
-//!
-//! What is not seen: a method on an object whose type is not known (`client.fetch()`, `store.getItem()`), a global
-//! reached through a name assigned at run time (`const g = globalThis; g.fetch(x)`, `const f = fetch; f(x)` is seen
-//! at `fetch`), the clocks and ids of packages (`dayjs()`, `uuid()`, `nanoid()`), and a global another file declares
-//! (`declare global`) that this one uses (it is a global, and not on the list, so it fails).
+//! The rule: "TypeScript: what is judged by the name" in SPECIFICATION.md.
 
 use std::slice;
 

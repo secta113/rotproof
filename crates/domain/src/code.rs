@@ -86,32 +86,22 @@ impl<I> Default for Source<I> {
 /// has none of them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Typing {
-    /// **Python.** Every name in a type position of the contract, in the order of the lines, resolved as a [`Use`]
-    /// is (`typing.Any`, `builtins.dict`, `pydantic.JsonValue`), with whether a subscript follows it. The contract is
-    /// what a module or a class says outside any function body: the annotation of a parameter or of a return, of an
-    /// attribute (an annotated assignment in a class body or at the top of a module), the value of a `type` statement
-    /// and of an alias written `X: TypeAlias = ...`, and the bound or default of a type parameter. What a function's
-    /// body annotates (`x: Any = f()`), and a function defined in one, is no part of it. A call in a type position, and
-    /// all it holds, is no type (`Annotated[int, Field(default_factory=dict)]` names `int`).
+    /// **Python.** Every name in a type position of the contract ("Raw types in the protocol layer" in
+    /// SPECIFICATION.md says which positions those are), in the order of the lines, resolved as a [`Use`] is
+    /// (`typing.Any`, `builtins.dict`, `pydantic.JsonValue`), with whether a subscript follows it.
     ///
-    /// **TypeScript.** Every type reference that an import binds, in the same places and outside the same casts, in
-    /// the order of the lines, as the specifier of the import and the path of the export (`type-fest.JsonValue`, and
-    /// `@prisma/client.Prisma.JsonValue` for a name below an export). A name no import binds is not here
+    /// **TypeScript.** Every type reference that an import binds, in those positions, in the order of the lines, as the
+    /// specifier of the import and the path of the export (`type-fest.JsonValue`, and `@prisma/client.Prisma.JsonValue`
+    /// for a name below an export)
     pub names: Vec<TypeName>,
-    /// **TypeScript.** The line of every keyword type `any`, wherever it is written in a type (`Array<any>`,
-    /// `Record<string, any>`, `any[]`, `value as any`)
+    /// **TypeScript.** The line of every keyword type `any`, wherever it is written in a type of those positions
+    /// (`Array<any>`, `Record<string, any>`, `any[]`)
     pub any: Vec<usize>,
-    /// The parameters and the returns that have no annotation, in the order of the lines. **Python:** a parameter of
-    /// a function that is no part of another's body, but for the first parameter of a method in a class body (`self`
-    /// or `cls`) unless the method is a `@staticmethod`, with `*args` and `**kwargs` among them, and a function with no
-    /// `->`. **TypeScript:** a parameter of a function declaration (an overload and a `declare function` too), of a
-    /// method, accessor or constructor of a class, and of a method signature or a call signature of an interface or a
-    /// type literal; not one of an arrow function, a function expression or a method of an object literal, which may
-    /// be typed from where it is written, and no return
+    /// The parameters and the returns that have no annotation, in the order of the lines, of the functions the rule
+    /// asks one of; a return is Python's alone
     pub unannotated: Vec<Unannotated>,
-    /// **Python.** Every class defined in the module's own scope (under an `if` or a `try` too, not in a function or
-    /// another class), in the order of the lines, with what it is made from and the parameters of its methods, for
-    /// `domain::validated_types`, which tells a port from a type of data and judges what a port takes
+    /// **Python.** Every class defined in the module's own scope, in the order of the lines, with what it is made from
+    /// and the parameters of its methods, for `domain::validated_types`
     pub classes: Vec<Class>,
 }
 
@@ -282,9 +272,7 @@ pub struct Defined {
 }
 
 /// One use of a name in a Python or TypeScript file that resolves to something outside the file's own code, as the
-/// scopes of the language resolve it (in Python: module, function and lambda, class body, comprehension, where a name
-/// is the one of the scope it is bound in at all, wherever in the scope it is bound; in TypeScript: the block, the
-/// function, the module, with what `var` hoists and the names `declare` makes).
+/// scopes of the language resolve it.
 ///
 /// A name is outside the file's own code when an `import` binds it (in Python `import a.b as c`, then `c.x` is
 /// `a.b.x`; `from a import b as c`, then `c` is `a.b`; `import os`, then `os.path.exists` is `os.path.exists`; in
@@ -320,7 +308,8 @@ pub struct Use {
     /// of a `type` statement, and in it a name, an attribute or a subscript (`Path`, `os.PathLike`, `list[Path]`). A
     /// call in it, with its callee and its arguments, is not: it runs when the annotation is evaluated, so
     /// `Annotated[datetime, Field(default_factory=datetime.now)]` has `datetime` in a type position and `Field` and
-    /// `datetime.now` out of it. A rule on what the code does at run time does not judge a use in a type position.
+    /// `datetime.now` out of it. What a rule makes of a use in a type position is the rule's: the check of the I/O of
+    /// the inner layers passes it over, and the check of the environment variables of Python judges it.
     ///
     /// TypeScript's reader leaves a type position out (a type reference is no value reference, and `import type` takes
     /// nothing a program runs), so it is `false` there

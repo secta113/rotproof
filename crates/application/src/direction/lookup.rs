@@ -1,38 +1,12 @@
 //! Where a Python module is in the project: the one lookup the direction check and the dependencies check share, so
-//! that, in a file the direction check judges, a module the dependencies check takes for code of the project is judged
-//! by the direction check where it lands, and one the direction check finds nowhere is a package to the dependencies
-//! check. A file it does not judge (a test at the root, code that is moving) may find code of the project that lands
-//! nowhere ([`By::Shared`]), as nothing judges where its imports land.
+//! that the two never disagree on what is code of the project.
 //!
-//! Python finds a module by its first name, in the directories of its path, which are set where the program starts and
-//! which Rotproof does not read. So a module of a file is looked up, in this order:
+//! Python finds a module by its first name, in directories that are set where the program starts and which Rotproof
+//! does not read, so [`Lookup::find`] asks one place after another: the unit of that name, the root of the project,
+//! the own package of the file's unit, then the directories above the file. A relative import is asked of none of
+//! them, as the reader has resolved it to a path.
 //!
-//! 1. **by the name Python imports a unit as**: in the directory that holds the unit (`packages/billing/src` for
-//!    `billing`);
-//! 2. **from the root of the project** (a part's root, for a part), as Python does when the program starts there;
-//! 3. **by the name of the own package of the file's unit** (`[project] name` of its manifest, or the import name
-//!    `imports` under `[dependencies]` maps to it), where the root holds nothing of that name: from the unit's
-//!    directory, with the name taken off, as the package installed finds it. The unit is the one the declaration says
-//!    the file is of (`domain::owners::owner`), whichever check reads it. A file the declaration gives no unit (outside
-//!    every unit's path, under a manifest units share) finds the name of that manifest's package as code of the
-//!    package, of no unit ([`By::Shared`]): it lands nowhere, and is no package either. Only a file whose imports no
-//!    check judges is of no unit (a test at the root, code that is moving), so nothing is left unjudged that a check
-//!    would judge;
-//! 4. **from any other directory a program may start in**, where the name is none of the standard library: each
-//!    directory above the importing file, the nearest first, which takes in the `root` of its own unit, as a program
-//!    started in `packages/billing` finds `src.billing.domain`. The directories of other units are not looked in: a
-//!    program that starts in another unit's directory is no program of this one, and a name that only that directory
-//!    holds is a package to this one.
-//!
-//! A relative import is none of these: the reader resolved it to a path from the root, which is code of the project
-//! wherever it lands, and never a package.
-//!
-//! A directory holds a name when it holds a file `<name>.py`, or a directory `<name>` with a `.py` file in it or below
-//! (as the walk of the checks finds files: not one the project's `.gitignore` files leave out). A directory with no
-//! `.py` file at all (`docker/` with a `Dockerfile`) is no module: Python imports the package installed under that
-//! name before it. The first directory that holds the first name is where the module is; a module no directory holds
-//! is read at its path from the root, as code a build generates, and is a package (or the standard library) to the
-//! dependencies check.
+//! The rule: "Imports between units" in SPECIFICATION.md.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -61,8 +35,7 @@ pub(crate) enum By {
     /// No directory of the project holds it: a package, or the standard library
     Nowhere,
     /// The name of the package of a manifest that units share, from a file of none of them: code of that package, of no
-    /// unit, so it lands nowhere and its path is empty. Only a file no check judges the imports of is of no unit (a
-    /// test at the root, code that is moving): it needs no package, and says nothing of where it would go
+    /// unit, so it lands nowhere and its path is empty
     Shared,
 }
 
@@ -218,7 +191,7 @@ impl<'a> Lookup<'a> {
     }
 }
 
-/// Whether the directory `dir` holds a `.py` file, in it or below, as the walk of the checks finds files: what makes a
+/// Whether the directory `dir` holds a `.py` file that the walk of the checks finds, in it or below: what makes a
 /// directory a module of the project. Asked of the directory first, which most packages answer with their
 /// `__init__.py`, and then of the walk.
 pub(crate) fn has_python(tree: &dyn Tree, layout: &Layout, dir: &str) -> bool {

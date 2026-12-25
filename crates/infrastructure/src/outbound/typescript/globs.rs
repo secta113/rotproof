@@ -1,7 +1,7 @@
-//! A call of Vite's `import.meta.glob`, read as its arguments are written: its patterns and the options that change
-//! what it imports, for `domain::import_glob`. Rotproof reads a call without running it, so it asks that every argument
-//! be a literal, as Vite's dev server does; a call that is not, or that gives an option Rotproof does not know, is read
-//! as what cannot be read, with why, and fails the direction check rather than importing nothing.
+//! A call of Vite's `import.meta.glob`, read as its arguments are written, without running it: its patterns and the
+//! options that change what it imports, or why they cannot be read, for `domain::import_glob`.
+//!
+//! The rule: "Vite's `import.meta.glob`" in SPECIFICATION.md.
 
 use oxc_ast::ast::{
     Argument, ArrayExpressionElement, Expression, ObjectPropertyKind, PropertyKind, UnaryOperator,

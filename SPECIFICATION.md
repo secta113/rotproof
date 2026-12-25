@@ -298,7 +298,7 @@ that has a declaration:
   it does not know, and says that `rotproof init` renames it. For a project that declares units and has no
   document that follows them, it also drafts one, once ("The document of the units"). A knowledge document that holds
   and pinned the units of the declaration (`::unit`, `::part.unit`) as Rotproof hashed them before 2.0.0-rc.5, on how
-  their tables were written, is pinned at them again as they are hashed now (see "Knowledge"), while the declaration,
+  their tables were written, is pinned at them again as they are hashed now (see "The records"), while the declaration,
   as it is before the upgrade writes it, says of them what it said when they were pinned: its pin is the hash the
   generic hashing of tables gives the units of that declaration (`pinned .config/rotproof.toml::unit again in
   docs/knowledge/units.md: ...`). This comes before anything else is written, on every run, whatever `files` is, and
@@ -369,8 +369,8 @@ and fails `rotproof check` when missing, out of date or edited, as the guide doe
 prints it. A project with no layers (a repository of records only, `stack = "none"`) has no such page: one left from
 when the project had layers describes layers it does not have, so `rotproof check` fails it while it is there and
 `rotproof create` (and `rotproof init`, on an upgrade) removes it, as `.rotproof/readers.md` is removed once no unit is
-shared. Rotproof's tests bound it at 38 KiB, `.rotproof/running.md` at 13 KiB and `docs/knowledge/rules.md` at
-9.5 KiB, a little over their size when the bounds were set, to stop them growing.
+shared. Rotproof's tests bound it at 40 KiB, `.rotproof/running.md` at 13 KiB and `docs/knowledge/rules.md` at 9.5 KiB,
+a little over their size when the bounds were set, to stop them growing.
 
 `.rotproof/running.md` is generated too, the same text whatever the stack. It holds what an agent needs only when it
 upgrades Rotproof or runs a command: when to run each command, and how to upgrade (in a commit of its own,
@@ -735,8 +735,8 @@ what is gone. `rotproof init` and `rotproof create` write none of it, a project 
 older than the one that brought it cannot read a declaration that holds it, as for `todo_link`. The verdict is decided
 from this table and the tree alone: nothing is installed, so it is the same on every machine and in CI.
 
-`allowed` lists the packages the inner layers may import, in Python and TypeScript (see "The inner layers do no I/O",
-"Packages"): a table whose keys are a layer (`domain`, `protocol`, `application`, `presentation`) or a level of one
+`allowed` lists the packages the inner layers may import, in Python and TypeScript (see "Packages: what is allowed in an
+inner layer"): a table whose keys are a layer (`domain`, `protocol`, `application`, `presentation`) or a level of one
 (`protocol.inbound`, `presentation.models`) and whose values are lists of package names, as the manifest lists them (a
 Python distribution, compared as PEP 503 compares names; an npm package as written, `@scope/name` included). A layer's
 key covers its levels, and a level's key adds to that level. A `[[unit]]` table has an `allowed` of its own, **added**
@@ -782,21 +782,23 @@ What the layers are is written once, in `layers/table.toml`, on the onion archit
 One import is allowed beside the table: `protocol.inbound` imports, of its own unit's `domain`, the vocabularies (the
 kinds a value may have, with no rule of the domain in them) by name, from the file that defines them (see "What
 `rotproof check` checks").
-The levels of a layer other than `ui` and `presentation` never import each other. `ui` is the view and
-`presentation` the state and behaviour of the screens apart from it, the Presentation Model (Fowler) held to the
-inward direction of the onion: a model calls the use cases through `protocol.inbound`, as an entry point does, and
-draws nothing. A screen that serves several flows (a sign-in that returns to the screen that opened it, a picker)
-does not decide where to go next: whatever opens it passes the destination in (guidance in the role of
-`presentation.models` and in the guide; no check reads it). `ui_design` says whether the project has screens, and `absent` which of the layers and levels it has it leaves out:
-with `ui_design = "atomic"` the two come, and a project with `ui_design = "none"` has neither. A project with screens
-may declare `presentation` absent (a screen that holds no state of its own, as a template the server renders), or a
-level of `ui`, but not both `ui` and `presentation`: that says `ui_design = "none"` a second way, and the declaration
-fails, naming it. A unit has no `ui_design` of its own, so a unit with no screens in a project that has them lists
-both in its own `absent`. In TypeScript, `presentation` also holds
-no view: a `.tsx` or `.jsx` file there fails `rotproof check`, so the state and the hooks of a screen are `.ts` files
-and a component goes in `ui` or `composition` (a provider keeps its context and state hook in `presentation` and its
-thin component in `ui.pages`, or in `composition` for the whole program). The entry file is no layer, and may
-import `composition` alone. No layer holds general-purpose parts: a part goes in the layer whose concept it speaks.
+The levels of a layer other than `ui` and `presentation` never import each other. A layer imports itself, its levels
+included, and a level imports itself; no level imports the file of its own layer beside the levels (`ui/__init__.py`,
+`src/ui/index.ts`). `ui` is the view and `presentation` the state and behaviour of the screens apart from it, the
+Presentation Model (Fowler) held to the inward direction of the onion: a model calls the use cases through
+`protocol.inbound`, as an entry point does, and draws nothing. A screen that serves several flows (a sign-in that
+returns to the screen that opened it, a picker) does not decide where to go next: whatever opens it passes the
+destination in (guidance in the role of `presentation.models` and in the guide; no check reads it). `ui_design` says
+whether the project has screens, and `absent` which of the layers and levels it has it leaves out: with `ui_design =
+"atomic"` the two come, and a project with `ui_design = "none"` has neither. A project with screens may declare
+`presentation` absent (a screen that holds no state of its own, as a template the server renders), or a level of `ui`,
+but not both `ui` and `presentation`: that says `ui_design = "none"` a second way, and the declaration fails, naming it.
+A unit has no `ui_design` of its own, so a unit with no screens in a project that has them lists both in its own
+`absent`. In TypeScript, `presentation` also holds no view: a `.tsx` or `.jsx` file there fails `rotproof check`, so the
+state and the hooks of a screen are `.ts` files and a component goes in `ui` or `composition` (a provider keeps its
+context and state hook in `presentation` and its thin component in `ui.pages`, or in `composition` for the whole
+program). The entry file is no layer, and may import `composition` alone. No layer holds general-purpose parts: a part
+goes in the layer whose concept it speaks.
 
 Where they live is written once per stack:
 
@@ -883,10 +885,9 @@ layer's `src/` is, by these checks and the check of raw types, and what is outsi
 
 A path in `unchecked` or `moving` is not read by any check, tests included (its lines of code are counted in "The size
 of the code", which judges nothing), but for one rule: the imports of the code in `moving` count as uses in the
-dependencies check (3, in the Python and TypeScript items of "The manifests list the dependencies the code imports,
-both ways"). `rotproof check` prints, on every run and
-only for the TypeScript stack, how many source files it read as tests and by which names, apart from the findings and
-failing nothing:
+dependencies check (3, see "The dependencies of a Python project" and "The dependencies of a TypeScript project").
+`rotproof check` prints, on every run and only for the TypeScript stack, how many source files it read as tests and by
+which names, apart from the findings and failing nothing:
 
 ```text
 tests: 12 files read as tests (*.test.*, *.spec.*, __tests__/)
@@ -943,9 +944,10 @@ is judged by the name", after TypeScript's (`std::env`, the clocks, the methods 
   one line), and shows the source text of the first line. The findings of a file are in the order of the first line of
   each. What is said differently is not one finding: a glob of an entry (`use std::fs::*;`), a scheme, a star import
   or a module used as a value says what it is, and a use of the same entry by name on other lines is a finding apart
-  with the same key. This changes how the findings are printed and never which files fail or what an approval
-  matches: the entries, the keys and the names are those of the check before, and so is every approval. The findings
-  of the other checks (the direction of the layers, the environment, the markers) are one for each line, as they were.
+  with the same key; a line that holds both is said once, as the glob, the scheme or whatever else differs from a use by
+  name. This changes how the findings are printed and never which files fail or what an approval matches: the entries,
+  the keys and the names are those of the check before, and so is every approval. The findings of the other checks (the
+  direction of the layers, the environment, the markers) are one for each line, as they were.
 - **What an inner layer reads of the code outside the layers is listed, and judged by no one.** The direction check
   lets a layer import the code of its own unit that is in no layer (the paths of `unchecked` and `moving` are there),
   and this check judges the file that imports it and not the file it imports, so the I/O of a helper moved to such a
@@ -961,72 +963,11 @@ is judged by the name", after TypeScript's (`std::env`, the clocks, the methods 
 
   The import is named as the direction check names it (a dotted name in Python, a specifier in TypeScript, the
   dependency in Rust, where the line is the line of the `Cargo.toml` that declares it), and the path is the one it lands
-  in as an import is resolved there. The list asks for nothing and approves nothing: it says where to look. Nothing is
-  printed when there is none, or when the declaration lists no path. An import of a path that holds or sits in a layer
-  (which switches nothing off), of a file that is in no listed path, and by `infrastructure`, `composition`, `ui`, the
-  entry file or a test, is not listed.
-- **What the layers import of code no check reads, and the declaration does not list, fails.** An import by a layer
-  or an entry file that lands outside every unit (a TypeScript `libs/` beside `src/`, a Rust crate outside `crates/`, a
-  directory beside the parts) would otherwise be read with no trace: neither in the declaration nor in the list above,
-  so a helper moved out of the layers to escape a rule would be seen by no one. It fails until `moving` (code of the
-  project on its way into the layers) or `unchecked` (code that stays out of them: generated by a build, or taken from
-  outside) lists the path, and from then on it is an import of a listed path as above. One finding is said for each
-  directory the imports land in, the narrowest (the directory of the file, the crate's own directory in Rust, or the
-  file itself at the root), with the first three imports, how many more there are, and the line that lists it:
-
-  ```text
-  the layers import no code that Rotproof does not read and the declaration does not list:
-    libs: src/domain/a.ts:1 imports ../../libs/helper; no check reads the code there, so what it does is judged nowhere: move what the layers need into a layer, or add "libs" to moving in .config/rotproof.toml for code of the project on its way into the layers; code that stays out of them goes in unchecked, which the person decides unless git ignores it (code a build generates)
-  ```
-
-  It has no approval and no baseline: the way out is the line of the declaration, which says where the code is kept
-  and which a person sees in its diff. The guide tells an agent that `moving` is its to write, and `unchecked`, which
-  no check reads ever again, the person's to decide, but for a path git ignores; the finding says so, as does the one
-  for code outside the layers. What counts as code is the stack's: in TypeScript a path with an extension of
-  source, a module whose file is source (`./vite.config` is `vite.config.ts`), or a module written without an extension
-  where no file is yet (code a build generates, judged by the path the import names, so the answer is the same before
-  the build and after it), and never an asset (`.css`, `.svg?react`, `.json`); in Rust every path dependency, which is
-  a crate. A file nothing imports (`vite.config.ts`, `scripts/*.ts`) is no finding. In Python, which looks a module
-  up by its name and not by a path, a module outside every unit is read as a package, as before (see "Parts"), and a
-  relative import that climbs out above the root (`from ...elsewhere import thing` in `domain/x.py`) is not read at
-  all: what it reaches is outside the project, where the program is imported from, which Rotproof does not read. In a
-  project of parts the path is looked up in `unchecked` and `moving` of the whole repository, whichever part it is
-  given to, and an import of code in a part of another stack (a TypeScript file in the directory of a Rust part) is
-  code no check reads as well.
-- **What the layers import of a file inside a layer that no check reads fails.** The walk of a layer leaves out the
-  files the project's own `.gitignore` files exclude, and every file under a name that starts with a dot below the
-  layer's directory (`src/domain/.gen.ts`, `src/domain/.gen/x.ts`): no check reads them, so a file of the layer that
-  imports one would be judged for what it says and never for what it brings in, and a file git tracks stays tracked
-  when a `.gitignore` names it later, so a CI build passes while every check skips it. An import by a file of a
-  layer or an entry file that lands on such a file fails, one finding for each file, with the first three imports of
-  it (the importing file, its line and the import as written), how many more there are, why no check reads it, and
-  the two ways out: let git track the file (take it out of `.gitignore`; for a name that starts with a dot, rename it
-  and the directories above it below the layer), or move it out of the layers and list it in `unchecked`, which is the
-  person's to decide unless git ignores the file. Listing a path inside a layer stays refused, in `unchecked` and in
-  `moving` (a layer cannot be switched off: see the check that the tree matches the declaration), and there is no
-  approval and no baseline for it:
-
-  ```text
-  the layers import no file of a layer that no check reads:
-    src/domain/gen.ts: src/domain/a.ts:1 imports ./gen; no check reads it, though it sits in the layer domain (src/domain/), because git ignores it, so what it does is judged nowhere: let git track it by taking it out of .gitignore, or move it out of the layers and list it in unchecked in .config/rotproof.toml, which the person decides unless git ignores it (code a build generates)
-  ```
-
-  It is judged by the path the import writes, as the rule above is, so that a fresh checkout, where a file a build
-  generates is not there yet, says what a machine that has built says: `.gitignore` is asked about the path whether
-  the file is there or not (`Tree::ignores`). In TypeScript the file that is there decides (the first that can make
-  the module: `./gen` is `gen.ts`, `gen.tsx`, ... or `gen/index.ts`), and where none is, the files the module may be,
-  the one with an extension of source before the bare name, the first that is left out being the one named; a pattern
-  of another file of the module (`*.js` beside a `gen.ts` that is tracked) leaves it read; an asset is no code, and a
-  module written without an extension whose name itself starts with a dot, where no file is, is not told to be code.
-  In Python the module and each package above it down to the layer is a `.py` file or the `__init__.py` of a
-  directory (`from domain.io_helper import copy` asks about `domain/io_helper.py` and `domain/io_helper/__init__.py`,
-  then `domain/__init__.py`): a file that is there decides for its module, and where none is, both are asked. In Rust
-  the files read are the `src/` of each crate of a layer and the crates inside the layer's directory: a `mod x;` there
-  (outside `#[cfg(test)]`, and through the modules with a body it sits in) is `x.rs` or `x/mod.rs` in the directory its
-  file's module has, and a dependency of a manifest on a crate by a path inside the layer's directory is that crate's
-  directory and its `Cargo.toml`, the path being the one the manifest writes where the crate is not there. A file
-  nothing imports is no finding, and neither is one that git ignores outside every layer, which is the rule above's.
-  In a project of parts, each part is judged with its own layers, and every finding names its part.
+  in as an import is resolved there. The list asks for nothing and approves nothing: it says where to look, and whether
+  such a helper moves into a layer, or out of the inner layers' reach, is the person's to do. Nothing is printed when
+  there is none, or when the declaration lists no path. An import of a path that holds or sits in a layer (which
+  switches nothing off), of a file that is in no listed path, and by `infrastructure`, `composition`, `ui`, the entry
+  file or a test, is not listed.
 - **Seen through every spelling the file binds an entry by.** In Python, an import is matched by its dotted name as a
   prefix of the entry: `urllib.request` is matched by `import urllib.request`, `import urllib.request as r`,
   `from urllib import request` and `from urllib.request import urlopen`, and not by `from urllib import parse`;
@@ -1043,13 +984,14 @@ is judged by the name", after TypeScript's (`std::env`, the clocks, the methods 
   found where it is imported (`use std::fs;`, `pub use std::os::unix::{fs, net};`). A glob of an entry, or of a module
   above one (`use std::fs::*;`, `use std::*;`), fails, as its names cannot be read.
 - **The table is matched before the manifest.** A bare `fs` is Node's `fs` even when `package.json` lists a package of
-  that name: the table decides, and the dependencies check is a rule of its own. **A scheme other than `node:`**
-  (`bun:`, `npm:`, `jsr:`, `https:`, `data:`, `virtual:`, any URL) **fails in an inner layer**, as what it names cannot
-  be judged; it is approved by the scheme (`bun:`). A specifier starts with a scheme, for this check and for the
-  dependencies check, when what is before its first colon is written as RFC 3986 writes a scheme: a letter, then
-  letters, digits, `+`, `-` and `.` (`web+x:y`, `ms2:y` and `c:y`, as Node reads them; not `./a:b`, `@x:y/z` or
-  `1a:b`). A specifier is placed before it is read as a scheme: one that lands in the project as the direction check
-  places it, through an alias whose key holds a colon (`"app:*"` in `paths`), is a file of the project and no scheme.
+  that name, or an alias of `paths` takes it: the table decides, and the dependencies check is a rule of its own. **A
+  scheme other than `node:`** (`bun:`, `npm:`, `jsr:`, `https:`, `data:`, `virtual:`, any URL) **fails in an inner
+  layer**, as what it names cannot be judged; it is approved by the scheme (`bun:`). A specifier starts with a scheme,
+  for this check and for the dependencies check, when what is before its first colon is written as RFC 3986 writes a
+  scheme: a letter, then letters, digits, `+`, `-` and `.` (`web+x:y`, `ms2:y` and `c:y`, as Node reads them; not
+  `./a:b`, `@x:y/z` or `1a:b`). A specifier is placed before it is read as a scheme: one that lands in the project as
+  the direction check places it, through an alias whose key holds a colon (`"app:*"` in `paths`), is a file of the
+  project and no scheme.
 
 **The table, by stack.** An entry is the module or the item; a module is matched with what is under it.
 
@@ -1104,17 +1046,20 @@ do not see is in their sections that follow.
 #### Python: what is judged by the name
 
 What a Python module does only in part is judged by the name that is used, after the table, on the names the file's
-scopes resolve (`import os as o` then `o.getcwd()` is `os.getcwd`; a parameter called `os` is nothing). **A reference
-counts as a call** (`default_factory=datetime.now`, `f = uuid.uuid4`), and a use in a type position is never judged
-(`x: sys.stdout`, `def f(a: os.PathLike)`), but a call inside an annotation is
-(`Annotated[str, Field(default_factory=uuid.uuid4)]`). The finding is a forbidden import as the table's are, approved by
-the file and the **entry**; a name of an allowlist-judged module is an entry of its own (`os.getcwd`, `sys.platform`,
-`logging.basicConfig`, `pathlib.Path`, and `read_text` for a method of the net), and **an act that more than one name
-does is one entry, a group**: `clock`, `random`, `terminal` and `argv`. The approval prints the names the file uses
-under the entry now (`; now used: datetime.datetime.now, time.time`). The environment check's names (`os.environ`,
-`os.getenv`, `os.putenv`, `os.unsetenv`, `os.environb`, `os.getenvb`, `os.path.expandvars`, `os.path.expanduser`,
-`pathlib.Path.home`, and the star imports of `os`, `os.path` and `pathlib`) are left to it, and are never reported twice;
-the environment check is not approved.
+scopes resolve (`import os as o` then `o.getcwd()` is `os.getcwd`; a parameter called `os` is nothing). A name that a
+scope binds by an `import` is read as the import's, also where the same scope binds it by something else too; where it
+binds the name by imports of two things (`try: import a as m` and `except ImportError: import b as m`), a use of it is a
+use of each. A name that neither the table nor a list below judges, of a module of the standard library that is not
+named here or of a package, is not I/O by its name. **A reference counts as a call** (`default_factory=datetime.now`, `f
+= uuid.uuid4`), and a use in a type position is never judged (`x: sys.stdout`, `def f(a: os.PathLike)`), but a call
+inside an annotation is (`Annotated[str, Field(default_factory=uuid.uuid4)]`). The finding is a forbidden import as the
+table's are, approved by the file and the **entry**; a name of an allowlist-judged module is an entry of its own
+(`os.getcwd`, `sys.platform`, `logging.basicConfig`, `pathlib.Path`, and `read_text` for a method of the net), and **an
+act that more than one name does is one entry, a group**: `clock`, `random`, `terminal` and `argv`. The approval prints
+the names the file uses under the entry now (`; now used: datetime.datetime.now, time.time`). The environment check's
+names (`os.environ`, `os.getenv`, `os.putenv`, `os.unsetenv`, `os.environb`, `os.getenvb`, `os.path.expandvars`,
+`os.path.expanduser`, `pathlib.Path.home`, and the star imports of `os`, `os.path` and `pathlib`) are left to it, and
+are never reported twice; the environment check is not approved.
 
 - **Allowlists: what is pure is listed, everything else of the module is I/O.** They start narrow: a name added later
   is a patch, a name taken away is a major change. The guide of a Python project prints each in full.
@@ -1148,7 +1093,10 @@ the environment check is not approved.
 - **The terminal and the files a builtin opens** (`terminal`): the builtins `print`, `input`, `open`, `breakpoint`,
   `exit`, `quit` and `help` (a bare name no scope of the file binds, read as `builtins.<name>`: a parameter called
   `input` is its own), `io.open`, `io.FileIO`, `io.open_code`, `codecs.open`, and the streams of `sys`. Archives
-  (`zipfile`, `tarfile`, `gzip.open`) are not I/O here.
+  (`zipfile`, `tarfile`, `gzip.open`) are not I/O here. A builtin is read as one also in a file with a star import,
+  which may have shadowed it. The builtins are the names of `dir(builtins)` of Python 3.10 to 3.14 together, whichever
+  version runs the check, with `exit`, `quit`, `copyright`, `credits`, `license` and `help`, which `site` adds when
+  Python starts, and without the names a module has of its own (`__name__`, `__doc__`, `__file__`).
 - **The command-line arguments** (`argv`): `sys.argv` and `sys.orig_argv`; the outer layers and the entry file read them.
 - **`pathlib.Path`, `pathlib.PosixPath` and `pathlib.WindowsPath` are I/O by name:** a use of one fails (one entry for
   each): constructing it, `Path.cwd()`, `Path.home()` (the environment check's, so it is not reported for the call, but
@@ -1183,9 +1131,9 @@ the environment check is not approved.
   `getattr(os, "system")`, `vars(os)`, `check(os)` (the modules of every list above, and `datetime`, `random`, `secrets`,
   `uuid`, `io`, `codecs`, `builtins` and `pathlib`; `from os import path` takes a module and is no value). `eval` and
   `exec`, called or referenced, and `importlib.import_module` and `__import__` with a name that is no string literal
-  (`Source::unread`); their entries are `eval`, `exec`, `importlib.import_module` and `__import__`. A star import of a
-  module with a name that is I/O (`from time import *`, `datetime`, `random`, `sys`, `logging`, `uuid`, `io`, `codecs`,
-  `builtins`, `posix`, `nt`) fails, as the names it brings in cannot be read; the entry is the module.
+  or is a relative one (`".x"`); their entries are `eval`, `exec`, `importlib.import_module` and `__import__`. A star
+  import of a module with a name that is I/O (`from time import *`, `datetime`, `random`, `sys`, `logging`, `uuid`,
+  `io`, `codecs`, `builtins`, `posix`, `nt`) fails, as the names it brings in cannot be read; the entry is the module.
 - **Each finding starts with what to do,** by layer: for the clock, randomness and the arguments, pass the time, the id
   or the value in as an argument, or take it from a port in `protocol.outbound` that the use case is given (a port may be
   a callable alias: `Clock = Callable[[], datetime]`); a screen's model, which imports only `protocol.inbound`, gets it
@@ -1195,18 +1143,22 @@ the environment check is not approved.
 **What Python does not see:** a method on an object whose type the reader cannot know and whose name is not in the net
 (`logger.info`, `connection.execute`), a name an object holds (`self.clock.now()`), a name reached through a module held
 in a variable (`o = os` then `o.system`: the `os` of `o = os` is a module used as a value, and fails there), a string
-annotation, a name a star import of a module without an entry brings in, `compile`, the clocks and ids of packages, and a
-method of the net on a name an import brings in whose module is not one of the lists (`from app import repo`, then
-`repo.mkdir()`: judged by the net, and left out only by a definition in the project).
+annotation, a name a star import of a module without an entry brings in, a name taken through `globals()`, what a
+function binds to a name it declares `nonlocal` (of a `from` import, the import itself is judged, and no later use of
+the name), the name a class body takes from the module before it binds it (`os = os` in a class body: the name is the
+class's, as it is for the whole of the body), `compile`, the clocks and ids of packages, and a method of the net on a
+name an import brings in whose module is not one of the lists (`from app import repo`, then `repo.mkdir()`: judged by
+the net, and left out only by a definition in the project).
 
 #### TypeScript: what is judged by the name
 
 A TypeScript or JavaScript global is judged by its name after the table, on the names the file's scopes resolve (a
 parameter or a variable called `fetch` is its own, and `function f(process) { process.cwd() }` is no use of the global).
 **A global is a name no scope binds, and what the global object holds is the global:** `window.fetch`,
-`globalThis.fetch`, `self.fetch` and `global.fetch` are `fetch`. **A reference counts as a call** (`useState(Date.now)`,
-`const f = fetch`), and a name in a type position (`let x: Date`, `type T = typeof window`) and the operand of `typeof`
-(`typeof window !== "undefined"`) are never judged, a name taken from a module included (`typeof fs.readFile`: the import fails at its own line). A name
+`globalThis.fetch`, `self.fetch` and `global.fetch` are `fetch`, and `window.window.fetch` too; `undefined` and
+`arguments` are never judged. **A reference counts as a call** (`useState(Date.now)`, `const f = fetch`), and a name in
+a type position (`let x: Date`, `type T = typeof window`) and the operand of `typeof` (`typeof window !== "undefined"`)
+are never judged, a name taken from a module included (`typeof fs.readFile`: the import fails at its own line). A name
 taken from a module (`"node:fs".readFile`) is the table's.
 The finding is a forbidden import as the table's are, approved by the file and the **entry**: a global is an entry of
 its own by its name (`fetch`, `localStorage` for `localStorage.getItem`, `document`; the finding names the member), and
@@ -1214,6 +1166,14 @@ its own by its name (`fetch`, `localStorage` for `localStorage.getItem`, `docume
 `clock`, `random`, `terminal` and `argv`, which the approval prints with the names the file uses under it now. The
 environment check's `process.env` (and `import.meta.env`) is left to it, never reported twice, and not approved.
 
+- **How a name is read:** as far as it is static, through `.name` and a literal in brackets (`window["localStorage"]`,
+  or a template with no `${}` in it), and through parentheses, `?.`, `!`, `as`, `satisfies`, `<T>x` and an
+  instantiation, so `(window as any).localStorage!.getItem` is `localStorage.getItem`. What comes after a call, a
+  subscript that is no literal, a `#private` field or `this` is not part of it: `a.b[c].d` is `a.b`. A destructuring of
+  a name (`const { fetch } = globalThis`, `const { cwd } = process`, with a default too) is a use of each name it takes,
+  on the line of the key; a rest element, a key that is no literal and a pattern with no key are a use of what is taken
+  apart (`const { ...all } = process` is `process` used as a value). What it binds is the file's own, so a later use
+  through that name is not another.
 - **An allowlist of the globals that are pure; every other global is I/O.** It starts narrow: a name added later is a
   patch, a name taken away is a major change. The guide of a TypeScript project prints it in full. Pure are `Object`,
   `Array`, `Map`, `Set`, `WeakMap`, `WeakSet`, `WeakRef`, `FinalizationRegistry`, `Promise`, `JSON`, `Math` (but
@@ -1246,9 +1206,9 @@ environment check's `process.env` (and `import.meta.env`) is left to it, never r
 - **The terminal** (`terminal`): all of `console`, and the streams of `process`. **The command-line arguments** (`argv`):
   `process.argv`; the outer layers and the entry file read them.
 - **What cannot be read fails.** `eval` and `Function`, called, constructed (`new Function(...)`) or taken as a value, and
-  `import()` and `require` of what is no string literal (`Source::unread`); their entries are `eval`, `Function`,
-  `import()` and `require`. A reference to `require` (`const r = require`, `require.resolve`) is I/O under the entry
-  `require`; `require("m")` with a literal is the table's, by the module.
+  `import()` and `require` of what is no string literal; their entries are `eval`, `Function`, `import()` and `require`.
+  A reference to `require` (`const r = require`, `require.resolve`) is I/O under the entry `require`; `require("m")`
+  with a literal is the table's, by the module.
 - **Each finding starts with what to do,** by layer, as Python's does: pass the time, the id or the value in as an
   argument, or take it from a port in `protocol.outbound` that the use case is given (a port may be a callable alias:
   `() => Date`). A screen's model, which imports only `protocol.inbound`, **has no exception:** the state of the browser
@@ -1257,10 +1217,13 @@ environment check's `process.env` (and `import.meta.env`) is left to it, never r
   is not judged or to a path in `unchecked` or `moving`, and listing it as allowed.
 
 **What TypeScript does not see:** a method on an object whose type the reader cannot know (`client.fetch()`,
-`store.getItem()`, `this.clock.now()`), a global reached through a name assigned at run time (`const g = globalThis;
-g.fetch(x)`, `window[name]`), the clocks and ids of packages (`dayjs()`, `uuid()`, `nanoid()`), and a global another file
-brings in (`declare global`), which is a global and, not being on the list, fails. A name taken from a module is not
-judged by the allowlist (`import { fetch } from "./net"` is the project's own).
+`store.getItem()`, `this.clock.now()`), a global reached through `window.top`, `window.parent` or `window.frames`, which
+are the window itself and are not read as it (`window.top.fetch` is a use of `top`, not of `fetch`), a global reached
+through a name assigned at run time (`const g = globalThis; g.fetch(x)`, `window[name]`), a global taken apart by the
+default of a parameter or by an assignment (`function f({ fetch } = globalThis)`, `({ fetch } = globalThis)`), the
+clocks and ids of packages (`dayjs()`, `uuid()`, `nanoid()`), and a global another file brings in (`declare global`),
+which is a global and, not being on the list, fails. A name taken from a module is not judged by the allowlist (`import
+{ fetch } from "./net"` is the project's own).
 
 #### Rust: what is judged by the name
 
@@ -1392,12 +1355,12 @@ layout's (`layers/python.toml`). The table above is the same for it.
   above its own. The finding names the file and the line as an import's does (`ui/atoms/a.html:2: includes
   pages/x.html, in ui.pages; ...`), and an approval keys it by the file and the name as written
   (`rotproof approve ui/atoms/a.html pages/x.html --reason ...`). A reference whose name is not a literal (a variable,
-  a concatenation, a list, a condition), that climbs out of the directory (`..`) or starts with `/`, or that names no
-  file under `ui/` (a template of an installed package, as `admin/base.html`, or a template of a directory the
-  loader also looks in) is not seen: Rotproof does not know the loader, so a name no file answers to is no finding.
-  What is inside `{# #}`, `{% raw %}`, `{% verbatim %}` and `{% comment %}` is no tag. Not read: a template whose
-  delimiters were changed from `{% %}`, Jinja's line statements, a reference by a template's other name, the
-  `{% load %}` of Django and what a template imports in Python.
+  a concatenation, a list, a condition), that climbs out of the directory (`..`), starts with `/` or holds a `\` (`.`
+  and empty parts of a name are dropped), or that names no file under `ui/` (a template of an installed package, as
+  `admin/base.html`, or a template of a directory the loader also looks in) is not seen: Rotproof does not know the
+  loader, so a name no file answers to is no finding. What is inside `{# #}`, `{% raw %}`, `{% verbatim %}` and `{%
+  comment %}` is no tag. Not read: a template whose delimiters were changed from `{% %}`, Jinja's line statements, a
+  reference by a template's other name, the `{% load %}` of Django and what a template imports in Python.
 - **The syntax is the languages' own, so `rotproof check` says which it assumed, on every run that reads a
   template.** The layout names the template languages and the major versions the references are read as (now Jinja2
   3, which has all four tags, and Django 5 and 6, which have `extends` and `include`), and `rotproof check` prints, on
@@ -1465,14 +1428,16 @@ Cargo refuses two crates of one name; the unit's directory holds the crates and 
 of a unit is `<dir>/src/main.rs` in Rust, and `rotproof create` makes with it the package that holds it, `<dir>/Cargo.toml`
 (named for the unit, and for the unit and its directory from its second entry on, and so outside the unit's own
 directory, which holds no manifest: an app keeps its crates in a directory of their own, as the example `rotproof init`
-writes does, `path = "apps/cli/crates"`, `root = "apps/cli"`, `entry = ["apps/cli/src/main.rs"]`), which lists no dependency, since the
-dependencies check fails one the code does not name, and which `members` names; an entry file declared in another form, that is not there, fails the
-run before anything is written, and one that is there is the project's, with its package. When the root `Cargo.toml` is
-there already, `rotproof create` changes `members` and nothing else of it, only to add the crates and packages it made
-that no member names, and to replace the member `crates/*`, the glob Rotproof wrote before units, with the crates it
-matched once it would match a directory that has no `Cargo.toml`; it says each change (`changed Cargo.toml: ...`). A
-project made by an older Rotproof that declares no unit keeps its glob, and `rotproof create` leaves its `Cargo.toml`
-as it is.
+writes does, `path = "apps/cli/crates"`, `root = "apps/cli"`, `entry = ["apps/cli/src/main.rs"]`), which lists no
+dependency until the entry file names one (the unit's `composition`, which it calls), since the dependencies check fails
+one the code does not name, and which `members` names; an entry file declared in another form, that is not there, fails
+the run before anything is written, and one that is there is the project's, with its package. When the root `Cargo.toml`
+is there already, `rotproof create` changes `members` and nothing else of it, only to add the crates and packages it
+made that no member names or matches (a member is read part by part, where `*` is any run of characters and `?` any one,
+within the part; the `[...]` and `**` of Cargo are not read, so a crate that such a member names already is added beside
+it), and to replace the member `crates/*`, the glob Rotproof wrote before units, with the crates it matched once it
+would match a directory that has no `Cargo.toml`; it says each change (`changed Cargo.toml: ...`). A project made by an
+older Rotproof that declares no unit keeps its glob, and `rotproof create` leaves its `Cargo.toml` as it is.
 
 A declaration that cannot be read as it is written fails every check, saying every reason at once, from the
 declaration and the layout alone, before the tree is looked at:
@@ -1571,33 +1536,36 @@ unread. `rotproof create` makes no layer of a unit without `--yes`, so a draft t
 
 ### What a unit may import
 
-A unit imports the layers of its own unit as the table says, without those it declares absent. Only direct imports
-are judged, as everywhere. Between
-units, the rules are these, applied to an import from one unit's layer into another unit's, from the top:
+A unit imports the layers of its own unit as the table says, without those it declares absent; an import into its own
+directory outside its layers is not one the table refuses. Only direct imports are judged, as everywhere. Between units,
+the rules are these, applied to an import from one unit's layer into another unit's, from the top:
 
 1. An import that lands in the directory of another unit outside its layers fails: what is read from it afterwards
    cannot be seen. A layer is named, never the unit as a whole: the finding says how the stack imports one (a Python
-   module, `billing.protocol.inbound`; a TypeScript subpath of the unit's package, `@acme/billing/protocol/inbound`, or
-   its path from the importing file when the unit has no package; a Rust dependency on the crate of the layer,
-   `billing_protocol`), with a layer the unit holds as the example: `billing.domain` for a unit that lacks `protocol`.
-2. A unit that is not shared is imported by no other, except that the `composition` of an app wires the units: it
-   imports the `composition` and the `protocol` (both levels) of the units it wires, and no other layer of them, and
-   never another app's. Each unit builds its own insides in its own `composition`, and the app wires the units to each
-   other. The `composition` of a unit that is no app imports no unit that is not shared. Of a shared unit it reads
-   what rule 4 says.
+   module, `billing.protocol.inbound`; a TypeScript subpath of the unit's package, `@acme/billing/protocol/inbound`,
+   which a package with no `exports` has with the directory of its layers in it, as
+   `@acme/billing/src/protocol/inbound`, or its path from the importing file when the unit has no package; a Rust
+   dependency on the crate of the layer, `billing_protocol`), with a layer the unit holds as the example:
+   `billing.domain` for a unit that lacks `protocol`. A unit at the root of its project (`path = "."`) has no such
+   directory: a name or a path that is in none of its layers is taken as any other, and not as code of that unit.
+2. A unit that is not shared is imported by no other, except that the `composition` of an app (a unit with `entry`)
+   wires the units: it imports the `composition` and the `protocol` (both levels) of the units it wires, and no other
+   layer of them, and never another app's. Each unit builds its own insides in its own `composition`, and the app wires
+   the units to each other. The `composition` of a unit that is no app imports no unit that is not shared. Of a shared
+   unit it reads what rule 4 says.
 3. A shared unit imports shared units only.
 4. Into a shared unit, a layer imports what the table lets it import, the layers of the other unit standing where those
-   of its own do (`infrastructure.inbound` imports `protocol.inbound` of a shared unit), except that `application`
-   never imports another unit's `application`, which `composition` passes in as use cases, and that the `composition`
-   of a unit is imported by the `composition` of an app alone, and with two more. The `protocol.inbound` of any unit
-   also imports the `domain` of a shared unit, where the value types used across units live: an input port that could
-   not name them would copy their shape into its own data, and a copy drops what the original has (the currency of a
-   sum of money). Of its own unit's `domain` it imports only the vocabularies, by name, and nothing of a unit that is
-   not shared.
-   And a `composition` imports of a shared unit its `protocol` and its `domain` (a kernel of value types such as
-   `Money` and `OrderId` is what the ports take and the app builds), an app's its `composition` too, and no other layer
-   of it: each unit, a shared one included, builds its own insides in its own `composition`, and the app wires them (a
-   shared database client offers a factory there), as rule 2 says of a unit that is not shared.
+   of its own do (`infrastructure.inbound` imports `protocol.inbound` of a shared unit), and so the layer of its own
+   name too (`billing.domain` imports `core.domain`), except that `application` never imports another unit's
+   `application`, which `composition` passes in as use cases, and that the `composition` of a unit is imported by the
+   `composition` of an app alone, and with two more. The `protocol.inbound` of any unit also imports the `domain` of a
+   shared unit, where the value types used across units live: an input port that could not name them would copy their
+   shape into its own data, and a copy drops what the original has (the currency of a sum of money). Of its own unit's
+   `domain` it imports only the vocabularies, by name, and nothing of a unit that is not shared. And a `composition`
+   imports of a shared unit its `protocol` and its `domain` (a kernel of value types such as `Money` and `OrderId` is
+   what the ports take and the app builds), an app's its `composition` too, and no other layer of it: each unit, a
+   shared one included, builds its own insides in its own `composition`, and the app wires them (a shared database
+   client offers a factory there), as rule 2 says of a unit that is not shared.
 5. An entry file imports the `composition` of its own unit alone.
 6. Shared units do not import each other in a cycle. This finding names the cycle and the imports that close it, and
    cannot be approved.
@@ -1609,8 +1577,9 @@ of allowed imports across units can reach a layer that one import could not, in 
 - The entry file of an app, as in a project of one unit, imports its `composition`, which imports what the entry file
   may not.
 - A `composition` builds its own unit, and the places it imports there import places of other units that it may not
-  import itself; it imports the `protocol` of another unit, and an app's the `composition` too, which import what it
-  may not read there (the ports of a `protocol` carry that unit's own `domain`, as they do in any unit).
+  import itself; it imports the `protocol` of another unit (and the `domain` of a shared one), and an app's the
+  `composition` too, which import what it may not read there (the ports of a `protocol` carry that unit's own `domain`,
+  as they do in any unit).
 - A place that imports a `protocol.inbound` (the `ui`, `presentation.models`, `infrastructure.inbound`, `application`
   and `composition`, in its own unit and, by rule 4, in another) meets the types of a shared unit's `domain` in the
   data of its ports, though it may not import that `domain`. This holds in what the data carries and in no import:
@@ -1661,8 +1630,8 @@ the reader sees it:
 - in TypeScript, the path the import lands in, from the root and without its extension, and `: name` for each name it
   takes (`default`, `*` for `import * as ns` and `export * from`, the name as the module exports it for `{ a as b }`);
   an import that takes none (`import "x"`, `require("x")`, `import("x")`, `import.meta.resolve("x")`) is the path alone;
-- in Rust, the path the crate writes through its dependency on a crate of the unit, from the crate
-  (`core_domain::score::count_star6`, also through a name bound with `as`); a module imported whole (`use
+- in Rust, the path the `.rs` files in a crate's `src/` write through its dependency on a crate of the unit, from the
+  crate (`core_domain::score::count_star6`, also through a name bound with `as`); a module imported whole (`use
   core_domain::score;`) is the module, and a crate bound to a name is the crate. A crate that declares the dependency
   and names nothing from it reads nothing.
 
@@ -1686,11 +1655,11 @@ exists, are for a person to say, in a knowledge document that follows the declar
 `.config/rotproof.toml::unit`, the units the file declares and not its other fields, so `rotproof check` fails
 when a unit is added, removed or changed until the document is read against it again and pinned
 (`rotproof follows knowledge/units.md .config/rotproof.toml::unit`). The key is hashed on what the declaration says
-of the units, not on how their tables are written (see "Knowledge"), so the units moved to other places in the file,
+of the units, not on how their tables are written (see "The records"), so the units moved to other places in the file,
 or a list of a unit written in another order, fail no document. What a unit may import is Rotproof's, and changes
 with an upgrade: a document that says an edge is left out because the rules forbid it goes stale when they no longer
 do, so the document follows the rules of the units too, their section of `.rotproof/layers.md`
-(`.rotproof/layers.md::the-units`, see "Knowledge"), which fails it when an upgrade changes them and not when another
+(`.rotproof/layers.md::the-units`, see "The records"), which fails it when an upgrade changes them and not when another
 rule changes. A document of the units written before 2.0.0-rc.5 follows the declaration alone: add the key with
 `rotproof follows knowledge/units.md .rotproof/layers.md::the-units`, which `rotproof init` does not do, as it
 rewrites no record but the pin of the units it moves.
@@ -1842,19 +1811,22 @@ says. The `[[part]]` tables come last in the file, as `[[unit]]` tables do: a ke
     manifest to list it, and a dependency the manifest lists by that name is used by the import.
   - **Python:** the path the module is looked up at from the part's root (a part inside this one by its path; a unit of
     this part by the name of its directory); else, when the first name is that of a unit of another part, the path in
-    the directory that holds that unit. A name this part has is its own, whatever another part has. Such a module is no
-    package: the dependencies check and the allowlist of the inner layers do not ask for it, so it is said once, as an
-    import of another part. A manifest that lists the part as a dependency (a path dependency, by the distribution
-    named like the first name of the module, or the one `imports` under `[dependencies]` maps it to) does not leave it
-    unused: the import is a use of it, whether the import is approved or not. A module is not looked up from the root of the repository, where a program started there
-    would find it: which directories Python looks in is set where the program starts, which Rotproof does not read, so
-    a module of a part beside this one, named by its path from the root (`import apps.admin.domain.x`), is a package,
-    as it is in a project of one stack. The one exception is what the declaration lists: a module whose path from the
-    root of the repository lies in a path of `unchecked` or `moving` (`import scripts.run`, with `unchecked =
-    ["scripts"]`) is that code, no package, and its import is listed as an import of a listed path is. One that is not
-    listed fails as a package the manifest lacks and the inner layers may not import, and when a directory or a `.py`
-    file of that name sits at the root of the repository, outside the part, both findings say it is likely code of the
-    repository, to list in `unchecked`.
+    the directory that holds that unit. A name this part has is its own, whatever another part has. Whether the module
+    is there is not asked: one that is not is that part's all the same, as one in a place of the layers is the layer's.
+    Such a module is no package: the dependencies check and the allowlist of the inner layers do not ask for it, so it
+    is said once, as an import of another part. A manifest that lists the part as a dependency (a path dependency, by
+    the distribution named like the first name of the module, or the one `imports` under `[dependencies]` maps it to)
+    does not leave it unused: the import is a use of it, whether the import is approved or not. A module is not looked
+    up from the root of the repository, where a program started there would find it: which directories Python looks in
+    is set where the program starts, which Rotproof does not read, so a module of a part beside this one, named by its
+    path from the root (`import apps.admin.domain.x`), is a package, as it is in a project of one stack. The one
+    exception is what the declaration lists: a module whose path from the root of the repository lies in a path of
+    `unchecked` or `moving` (`import scripts.run`, with `unchecked = ["scripts"]`) is that code, no package, and its
+    import is listed as an import of a listed path is. One that is not listed fails as a package the manifest lacks and
+    the inner layers may not import, and when a directory or a `.py` file of that name sits at the root of the
+    repository, outside the part, both findings say it is likely code of the repository, to list in `unchecked`. A
+    directory counts when it holds a `.py` file, in it or below, and is no part's: neither a directory that holds parts
+    (`apps/`, around the part `apps/web`) nor the part's own root.
   - **Rust:** the path a crate's dependency comes from, directly or through its workspace, which Rotproof finds as
     Cargo does, the nearest `[workspace]` above the crate with no regard to parts. `rotproof sizes` and the dependencies
     check read the dependency as they read any other: the crate is named by the code that uses it, so a dependency whose
@@ -1864,7 +1836,7 @@ says. The `[[part]]` tables come last in the file, as `[[unit]]` tables do: a ke
   is no way out, and the import is no read of code outside the layers. An import that lands in a path no part holds (a
   directory beside the parts, not a part's root), or in a part of another stack, is no import of another part, as code
   of two stacks does not import each other: it is code no check reads, which fails until the declaration lists it (see
-  "What the layers import of code no check reads" under the check of the inner layers).
+  "What the layers import of code no check reads").
 - **`rotproof init` writes one stack, and a person writes the parts:** on a directory with
   no declaration it writes the one stack it is given, at the top, and no `[[part]]`; the person moves the fields that name
   a layer into the parts and adds one `[[part]]` for each stack. Run on a project that has parts, it is the upgrade of
@@ -2114,12 +2086,19 @@ entry can be told, is one.
 
 ## What `rotproof check` checks
 
+### The tree and the declaration
+
+#### Links in the tree
+
 - **Every link in the tree is followed:** a link that leads to nothing, to itself or into a circle of links, or to a
   directory it is in (which would be walked without end), is read by no check, so it fails, named with why
   (`domain/loop: leads to domain, a directory it is in`, `domain/a.py: leads to itself through domain/b.py`), in a
   repository of records only too. Rotproof reads such a link one link at a time to tell which it is, as each system
   says a circle by an error of its own, so the words are the same on every system. The walk goes on past it: the
   other checks read the rest.
+
+#### Links out of the root
+
 - **No file Rotproof writes lies behind a link out of the root:** every place a Rotproof command writes (see "Rotproof
   writes nothing outside the root" under "Usage") is judged as the command judges it: a file `create` writes once only
   where it is not there (a link to a file that is there passes, a link with no target does not), every other place
@@ -2128,6 +2107,9 @@ entry can be told, is one.
   (`.rotproof/AGENTS.md leads to /home/someone/.bashrc, outside the root, and Rotproof writes there`), in a repository of
   records only too, and in a directory whose name starts with a dot, which the walk of the files does not enter. The
   commands that write it stop on it, so CI tells of it before one is run.
+
+#### The tree and what the declaration says of it
+
 - **The tree matches `.config/rotproof.toml`, either way:** the declaration names a known stack and a UI it offers,
   and only layers that stack and UI have in `absent` (a misspelled field fails; a layer the UI leaves out, as `ui`
   with `ui_design = "none"`, fails until it is taken out, and so does a project with screens whose top `absent` lists
@@ -2155,19 +2137,30 @@ entry can be told, is one.
   (`useForm.test.tsx`, `__tests__/wrapper.tsx`: see "Tests"), and one outside `src/`, which Rotproof does not read.
   A test is no code outside the layers and none beside the levels of a layer, in TypeScript as the files of `tests/`
   are in Python.
+
+### What the layers may import
+
+#### Python imports
+
 - **The layers import only what the table allows** (Python): every `import` and `from ... import` in the layers,
   relative ones and those inside functions or under `if TYPE_CHECKING:` included, and those of the entry file. A
   layer may import itself and what its `imports` name (a layer with its levels, or one level); a level what its own
   `imports` name, and in `ui` and `presentation` the levels below it. Only direct imports
   are judged: what the table allows is closed under chaining, so a chain of allowed imports inside a unit never reaches
   a forbidden layer, but for the vocabularies `protocol.inbound` re-exports (below; between units it can: see "Units").
-  A module is placed where its parts, as a path, land as the operating system that runs the check resolves
-  them: on Windows, `Infrastructure.db` lands in `infrastructure`, as Python imports it with `PYTHONCASEOK` set.
-  Imports of modules in no layer (the standard library, packages) are not judged. A call of
-  `importlib.import_module` or `__import__` (also as `builtins.__import__`, or by a name imported with `from
-  importlib import import_module`) whose module is a string literal is an import of that module, read as one; a module
-  that is not a literal (a variable, an f-string, a concatenation with `+`) or is relative (`".x"`) is built at run
-  time and is not seen. A file that is not UTF-8 or has a syntax error fails, since its imports cannot all be read.
+  `from m import n` is the import of `m.n`: the module `n` when there is one, and otherwise a name of `m`, placed where
+  `m` is, unless `m.n` is a place of its own (`from ui import atoms`). Where a module is looked up, in a project that
+  declares units or in one that declares none, is said under [Imports between units](#imports-between-units). A module
+  is placed where its parts, as a path, land as the operating system that runs the check resolves them: on Windows,
+  `Infrastructure.db` lands in `infrastructure`, as Python imports it with `PYTHONCASEOK` set. Imports of modules in no
+  layer (the standard library, packages) are not judged. A call of `importlib.import_module` or `__import__` (also as
+  `builtins.__import__`, or by a name imported with `from importlib import import_module`) whose module is a string
+  literal is an import of that module, read as one; a module that is not a literal (a variable, an f-string, a
+  concatenation with `+`) or is relative (`".x"`) is built at run time and is not seen. A file that is not UTF-8 or has
+  a syntax error fails, since its imports cannot all be read.
+
+#### Python imports of a test
+
 - **No code that is not a test imports a test** (Python): a layer, the entry file and a unit's `__init__.py` import
   no module of `tests/` (at the root of the project, in the directory of a unit, and at its root), whatever the place
   they would be in: `imports tests.helper, in tests/, which holds tests; code that is not a test imports no test: move
@@ -2175,69 +2168,79 @@ entry can be told, is one.
   import (`rotproof approve domain/model.py tests.helper --reason ...`). The files of `tests/` are read by no check of
   the direction, so a test imports any layer, and another test. A project with no `tests/` directory has none to
   import: `import tests` names a package of someone else's there.
+
+#### TypeScript imports
+
 - **The layers import only what the table allows** (TypeScript): every `import` (`import type` too), `export ...
-  from`, `import x = require(...)`, and `import(...)`, `import.meta.resolve(...)` and `require(...)` with a literal
-  string, in the `.ts`, `.tsx`, `.js` and `.jsx` files (and `.mts`, `.cts`, `.mjs`, `.cjs`) of the layers, read with
+  from`, `import x = require(...)`, `import(...)` in a type, and `import(...)`, `import.meta.resolve(...)` and
+  `require(...)` with a literal string (a template with no `${}` is one; a specifier built at run time is not seen), in
+  the `.ts`, `.tsx`, `.js` and `.jsx` files (and `.mts`, `.cts`, `.mjs`, `.cjs`) of the layers, read with
   [oxc](https://oxc.rs/). `require` is the global one, for every check that reads imports: a call of a `require` the
   file binds (a parameter, a variable, a function, a name it imports) names no module. The place of an import is the path it lands on, whether or not a file is there: a relative
   specifier from the file, one starting with `/` from the root (as Vite reads it), and any other through
-  `compilerOptions.paths` of the `tsconfig*.json` files at the root (and the local files they extend), then through
-  their `baseUrl` when a module is there, those at the `root` of the unit that holds the file (the innermost, when
-  units nest) before those at the project's root, then through the package of a unit when it starts with the `name` of the
-  `package.json` at a unit's `root` (see below); otherwise it names a package, which is not judged. A specifier
-  written `@/...` or `~/...`, as an alias of the project's own files is and no package of npm is, names no package:
-  when no `paths` maps it for the file, it fails as `src/domain/a.ts:1: imports @/infrastructure/db, which no
-  compilerOptions.paths of a tsconfig*.json at the project's root or at the root of the file's unit maps, so its layer
-  cannot be judged: map it in paths, which tsc reads where it does not read the bundler's alias, or import the file by
-  its relative path`, which no approval covers, as an alias that only the bundler reads (`resolve.alias` of
-  `vite.config.ts`) is not read. `~name` without the `/` is not such a spelling: a plugin of the bundler names its
-  virtual modules so (`~icons/mdi/home`), and it is a package as before. The path is placed where
-  it lands as the operating system that runs the check resolves it: on Windows, `../Infrastructure/db`,
-  `../infrastructure./db` and a short name (`../INFRAS~1/db`) land in `infrastructure`, as Vite builds them, and
-  links are followed everywhere. A `tsconfig*.json` that
-  cannot be read, or a `paths` entry with more than one `*`, fails rather than leaving its aliases unjudged, and so
-  do two configs that map one pattern to two paths, as which a file uses is not known. One path spelled two ways is
+  `compilerOptions.paths` of the `tsconfig*.json` files at the root (and the local files they extend, where a field a
+  config sets wins over those it extends, and a later one in `extends` over an earlier one), of whose patterns that take
+  a specifier the one with the longest part before its `*` wins, as in TypeScript, then through their `baseUrl` when a
+  module is there, those at the `root` of the unit that holds the file (the innermost, when units nest) before those at
+  the project's root, then through the package of a unit when it starts with the `name` of the `package.json` at a
+  unit's `root` (see below; the longest name, when the names of two do); otherwise it names a package, which is not
+  judged. A query (`./logo.svg?url`) is no part of the path. A specifier written `@/...` or `~/...`, as an alias of the
+  project's own files is and no package of npm is, names no package: when no `paths` maps it for the file, it fails as
+  `src/domain/a.ts:1: imports @/infrastructure/db, which no compilerOptions.paths of a tsconfig*.json at the project's
+  root or at the root of the file's unit maps, so its layer cannot be judged: map it in paths, which tsc reads where it
+  does not read the bundler's alias, or import the file by its relative path`, which no approval covers, as an alias
+  that only the bundler reads (`resolve.alias` of `vite.config.ts`) is not read. `~name` without the `/` is not such a
+  spelling: a plugin of the bundler names its virtual modules so (`~icons/mdi/home`), and it is a package as before. The
+  path is placed where it lands as the operating system that runs the check resolves it: on Windows,
+  `../Infrastructure/db`, `../infrastructure./db` and a short name (`../INFRAS~1/db`) land in `infrastructure`, as Vite
+  builds them, and links are followed everywhere. A `tsconfig*.json` that cannot be read, or a `paths` entry with more
+  than one `*` or with more `*` in its target than in its pattern, fails rather than leaving its aliases unjudged, and
+  so do two configs that map one pattern to two paths, as which a file uses is not known. One path spelled two ways is
   one (`./src/*` and `src/*`, through a `baseUrl` of `.` or not, as a config at the root is read again through
-  `./tsconfig.json` by one that extends it); a target with `..` after its `*` is one only as written. Two
-  limits: only the first target of a `paths` entry is used, and a config extended from a package is not read, so an
-  alias defined only there is taken for a package. The `package.json` at the `root` of each unit is read (the root of
-  the project too, when a unit's root is there), and in a project that declares no unit the one at the root of the
-  project, whose package is the project's own; an import through a package's `name` and a subpath (`@acme/db/client`)
-  is placed where that package says it lands, then judged between units as any import is, and one through the project's
-  own name (`app/src/infrastructure/outbound/db`) is judged in the layer it lands in as one by the path of the file is: the package without `exports` takes the subpath as a path in the package (`@acme/db/src/domain`), and
-  the package itself is its `types`, or its `main`, or its root; with `exports` (a string, a map of subpaths, a pattern
-  with one `*`, a map of conditions, a list), only the subpaths it lists are the package's, each an exact key or the
-  pattern with the longest prefix, and among conditions the first of `types`, `import` and `default` that leads to a
-  path is taken. An import of a subpath a package with `exports` does not list (or lists as `null`) fails as `imports
-  @acme/db/domain, which packages/db/package.json does not export, so Node and tsc fail it and its layer cannot be
-  judged: export the subpath in packages/db/package.json, or import one that is exported`, which no approval covers:
-  it is a failure, not an import skipped, and nothing is judged of it until it names a subpath the package exports.
-  An import of a subpath it lists whose target holds no file fails too, such as `@acme/db/domain/invoice.ts` through
-  `"./*": "./src/*/index.ts"`, which leads to `src/domain/invoice.ts/index.ts`: it fails as `imports
-  @acme/db/domain/invoice.ts, which packages/db/package.json exports as packages/db/src/domain/invoice.ts/index.ts,
-  where no file is`, and is judged by where it leads all the same, so that a rule it breaks is not hidden by the path
-  being wrong. A file is there when the path is one, or has an extension of source (`.ts`, `.tsx`, `.mts`, `.cts`,
-  `.d.ts`, `.js`, ...) added, or holds an `index` of those, or is written `.js`, `.jsx`, `.mjs` or `.cjs` beside the
-  source it is built from; a target that lands outside every unit (build output that is not there yet) says nothing.
-  A package with no `exports`, which takes the subpath as a path, is held to the same. A `package.json` that cannot be
-  read as JSON, or whose `exports` is not a string, a list or a map, fails too, and a package with no `name` is no
-  package an import names. A specifier that starts with `#` (a subpath import of Node) and that neither `paths` nor a
-  `baseUrl` takes resolves through the `imports` of the nearest `package.json` above the file, among those at the
-  roots of the units and at the project's root (one with no `imports` ends the search, as Node stops there), read as
-  `exports` is: an exact key, then the pattern with the longest prefix, and among conditions the first of `types`,
-  `import` and `default`. A target written `./...` is a path in that package, judged where it lands as a relative
-  path is; any other target that is no URL and does not start with `../` or `/` is a package's specifier
-  (`"#dep": "lodash"`), and the import is that package's, for the dependencies check, the I/O of the inner layers
-  (`"#fs": "fs"` is `fs`) and the packages an inner layer may import too. One the `imports` do not map (absent, `null`, no condition of the three, a path with an empty part,
-  `.`, `..` or `node_modules`), or with no `package.json` above it, fails as `src/domain/a.ts:1: imports #gone, which
-  the imports of package.json do not map to a path written ./... or to a package, so Node and tsc fail it and its
-  layer cannot be judged: map it in the imports of the package.json, or import the file by its relative path`, which
-  no approval covers; an `imports` that is not a map of names starting with `#` fails as an `exports` that cannot be
-  read does. Limits: a
-  condition other than the three is not read, and an import through a package whose `exports` point to build output
-  outside every unit's path (`./dist/client.js`) is not judged. Any other import that lands outside every unit is code
-  no check reads, which fails until the declaration lists it. The imports of a test (a file named
-  `*.test.*` or `*.spec.*`, or in `__tests__/`: see "Tests") are not read: it is no code of a layer.
+  `./tsconfig.json` by one that extends it); a target with `..` after its `*` is one only as written. Two limits: only
+  the first target of a `paths` entry is used, and a config extended from a package is not read, so an alias defined
+  only there is taken for a package. The `package.json` at the `root` of each unit is read (the root of the project too,
+  when a unit's root is there), and in a project that declares no unit the one at the root of the project, whose package
+  is the project's own; an import through a package's `name` and a subpath (`@acme/db/client`) is placed where that
+  package says it lands, then judged between units as any import is, and one through the project's own name
+  (`app/src/infrastructure/outbound/db`) is judged in the layer it lands in as one by the path of the file is: the
+  package without `exports` takes the subpath as a path in the package (`@acme/db/src/domain`), and the package itself
+  is its `types`, or its `main`, or its root; with `exports` (a string, a map of subpaths, a pattern with one `*`, a map
+  of conditions, a list), only the subpaths it lists are the package's, each an exact key or the pattern with the
+  longest prefix, and among conditions the first of `types`, `import` and `default` that leads to a path is taken. An
+  import of a subpath a package with `exports` does not list (or lists as `null`) fails as `imports @acme/db/domain,
+  which packages/db/package.json does not export, so Node and tsc fail it and its layer cannot be judged: export the
+  subpath in packages/db/package.json, or import one that is exported`, which no approval covers: it is a failure, not
+  an import skipped, and nothing is judged of it until it names a subpath the package exports. An import of a subpath it
+  lists whose target holds no file fails too, such as `@acme/db/domain/invoice.ts` through `"./*": "./src/*/index.ts"`,
+  which leads to `src/domain/invoice.ts/index.ts`: it fails as `imports @acme/db/domain/invoice.ts, which
+  packages/db/package.json exports as packages/db/src/domain/invoice.ts/index.ts, where no file is`, and is judged by
+  where it leads all the same, so that a rule it breaks is not hidden by the path being wrong. A file is there when the
+  path is one, or has an extension of source (`.ts`, `.tsx`, `.mts`, `.cts`, `.d.ts`, `.js`, ...) added, or holds an
+  `index` of those, or is written `.js`, `.jsx`, `.mjs` or `.cjs` beside the source it is built from; a target that
+  lands outside every unit (build output that is not there yet) says nothing. A package with no `exports`, which takes
+  the subpath as a path, is held to the same. A `package.json` that cannot be read as JSON, or whose `exports` is not a
+  string, a list or a map, fails too, and a package with no `name` is no package an import names. A specifier that
+  starts with `#` (a subpath import of Node) and that neither `paths` nor a `baseUrl` takes resolves through the
+  `imports` of the nearest `package.json` above the file, among those at the roots of the units and at the project's
+  root (one with no `imports` ends the search, as Node stops there), read as `exports` is: an exact key, then the
+  pattern with the longest prefix, and among conditions the first of `types`, `import` and `default`. A target written
+  `./...` is a path in that package, judged where it lands as a relative path is; any other target that is no URL and
+  does not start with `../` or `/` is a package's specifier (`"#dep": "lodash"`; one that starts with `#` again is
+  followed no further), and the import is that package's, for the dependencies check, the I/O of the inner layers
+  (`"#fs": "fs"` is `fs`) and the packages an inner layer may import too. One the `imports` do not map (absent, `null`,
+  no condition of the three, a path with an empty part, `.`, `..` or `node_modules`), or with no `package.json` above
+  it, fails as `src/domain/a.ts:1: imports #gone, which the imports of package.json do not map to a path written ./...
+  or to a package, so Node and tsc fail it and its layer cannot be judged: map it in the imports of the package.json, or
+  import the file by its relative path`, which no approval covers; an `imports` that is not a map of names starting with
+  `#` fails as an `exports` that cannot be read does. Limits: a condition other than the three is not read, and an
+  import through a package whose `exports` point to build output outside every unit's path (`./dist/client.js`) is not
+  judged. Any other import that lands outside every unit is code no check reads, which fails until the declaration lists
+  it. The imports of a test (a file named `*.test.*` or `*.spec.*`, or in `__tests__/`: see "Tests") are not read: it is
+  no code of a layer.
+
+#### Vite's `import.meta.glob`
+
 - **A glob of Vite imports each file it matches** (TypeScript): a call of `import.meta.glob` (Vite's "Glob Import")
   in a file of a layer or the entry file (and in the code that is `moving`, for where it may go, with no finding of
   its own) is an import of each file its patterns match, on
@@ -2250,30 +2253,33 @@ entry can be told, is one.
   an array of them; one that starts with `!` leaves the files it matches out; `/...` starts from Vite's root, `./...`
   and `../...` from the file's directory, or from `base` when the call gives one (`/...` from Vite's root, `./...` and
   `../...` from the file's directory); `**...`, which leaves out only, from the directory the patterns that take files
-  share. Rotproof does not read Vite's config, so Vite's root is taken to be the root of the part the file is in (a
-  part is read as a project of its stack that starts at its root: in a part `ui`, `/src/domain/*.ts` is
-  `ui/src/domain/*.ts`, and written `/ui/src/domain/*.ts` it matches nothing), and the root of the repository where
-  there is no part. Of a unit the Vite root is not known, and its own root is not taken for it: a file in a unit reads
-  `/` from the root of its part or of the repository, and a unit whose Vite root is its own root writes the pattern
-  with `./` or `../`. A pattern, or a `base`, that leads above the part's root is not read. In a part this `/` is not
-  the `/` of an import written by hand, which is read from the root of the repository (above). The file's directory and the path an alias leads to are read as written, as Vite escapes them
-  (`src/[id]/a.ts` matches its neighbours with `./*.ts`); `base` is read as a pattern, as Vite reads it, and an empty
-  one is none. Any other starts with an alias, which Vite resolves through `resolve.alias` of its config: Rotproof does not
-  read it, and resolves the pattern through `compilerOptions.paths` as an import through an alias is (not through a
-  `baseUrl`). One that starts with `#`, which Vite resolves through the `imports` of `package.json` as well, is
-  resolved through them when `paths` does not map it, as an import of a `#name` is: the nearest `package.json` above
-  the file among those at the roots of the units and the project, an exact key or the pattern with the longest prefix,
-  and the path it leads to read as written, the `*` of the key being the text that follows its prefix in the pattern
-  (`#infra/*.ts` through `"#infra/*": "./src/infrastructure/outbound/*"` is `src/infrastructure/outbound/*.ts`);
-  unlike for an import, a `?` is a wildcard there and no query. The pattern is matched as Vite matches it: `*` and `?` within one
-  part of a path, `**` as a part of its own for any parts, `[ab]`, `{a,b}` and braces inside them; in the case written
-  unless `caseSensitive` is `false`; never the file that calls it; nothing in `node_modules` unless `exhaustive` is
-  `true`; and, as no check reads them, never a file the project's `.gitignore` files leave out or one under a name that
-  starts with a dot, even with `exhaustive` or a pattern that writes the dot. `query` (`?raw`, `?url`, an object) is no
-  part of the path, as for any import, and a file that is no code (`.svg`, `.css`) is judged as an import of it written
-  by hand is. A pattern that matches no file and starts in what the project's `.gitignore` files leave out (code a
-  build generates, which the walk yields none of) is no failure but an import of that place, written by hand from
-  the file (`../../generated`) with the names the call takes, once for each place: `unchecked` lists it and it passes
+  share (each read up to its first part that holds a character a pattern reads otherwise, a last part with a dot left
+  off as a file's name; then the parts all of them start with). Rotproof does not read Vite's config, so Vite's root is
+  taken to be the root of the part the file is in (a part is read as a project of its stack that starts at its root: in
+  a part `ui`, `/src/domain/*.ts` is `ui/src/domain/*.ts`, and written `/ui/src/domain/*.ts` it matches nothing), and
+  the root of the repository where there is no part. Of a unit the Vite root is not known, and its own root is not taken
+  for it: a file in a unit reads `/` from the root of its part or of the repository, and a unit whose Vite root is its
+  own root writes the pattern with `./` or `../`. A pattern, or a `base`, that leads above the part's root is not read.
+  In a part this `/` is not the `/` of an import written by hand, which is read from the root of the repository (above).
+  The file's directory and the path an alias leads to are read as written, as Vite escapes them (`src/[id]/a.ts` matches
+  its neighbours with `./*.ts`); `base` is read as a pattern, as Vite reads it, and an empty one is none. Any other
+  starts with an alias, which Vite resolves through `resolve.alias` of its config: Rotproof does not read it, and
+  resolves the pattern through `compilerOptions.paths` as an import through an alias is (not through a `baseUrl`). One
+  that starts with `#`, which Vite resolves through the `imports` of `package.json` as well, is resolved through them
+  when `paths` does not map it, as an import of a `#name` is: the nearest `package.json` above the file among those at
+  the roots of the units and the project, an exact key or the pattern with the longest prefix, and the path it leads to
+  read as written, the `*` of the key being the text that follows its prefix in the pattern (`#infra/*.ts` through
+  `"#infra/*": "./src/infrastructure/outbound/*"` is `src/infrastructure/outbound/*.ts`); unlike for an import, a `?` is
+  a wildcard there and no query. The pattern is matched as Vite matches it: `*` and `?` within one part of a path, `**`
+  as a part of its own for any parts (and as `*` anywhere else), `[ab]`, `[!ab]` and `[^ab]`, `{a,b}` (a choice may be
+  empty) and braces inside them, and `\` before a character to take it as written; in the case written unless
+  `caseSensitive` is `false`; never the file that calls it; nothing in `node_modules` unless `exhaustive` is `true`;
+  and, as no check reads them, never a file the project's `.gitignore` files leave out or one under a name that starts
+  with a dot, even with `exhaustive` or a pattern that writes the dot. `query` (`?raw`, `?url`, an object) is no part of
+  the path, as for any import, and a file that is no code (`.svg`, `.css`) is judged as an import of it written by hand
+  is. A pattern that matches no file and starts in what the project's `.gitignore` files leave out (code a build
+  generates, which the walk yields none of) is no failure but an import of that place, written by hand from the file
+  (`../../generated`) with the names the call takes, once for each place: `unchecked` lists it and it passes
   (`src/domain/x.ts:1 imports ../../generated, in a path of unchecked`), in a layer it fails as code no check
   reads, and anywhere else it fails as an import of it written by hand does. A pattern starts in its parts before
   the first that holds a character it reads otherwise (`*`, `?`, `[`, `]`, `{` or `}`; `\` takes the next as
@@ -2334,6 +2340,9 @@ entry can be told, is one.
   as it matches no file; `(a|b)` is no group but the characters written; `[...]` in a pattern is a class, never a
   directory of that name (write it `\[id\]`); and a pattern that writes a leading dot (`./.storybook/*.ts`) matches no
   file, as no check reads one, so it fails as one that matches none.
+
+#### TypeScript imports of a test
+
 - **No code that is not a test imports a test** (TypeScript): a file of a layer or the entry file whose import lands on
   a test fails: `imports ../domain/song.test (src/domain/song.test), a test (*.test.*, *.spec.*, __tests__/); code that
   is not a test imports no test: move what it needs out of the test into a layer`. The import lands on a test when
@@ -2342,12 +2351,18 @@ entry can be told, is one.
   for it (`./song.test` for `song.test.ts`, `./__tests__` for the `index` in it). It is a forbidden import,
   approved as any other is by its file and its import; a test importing a test, or code, passes. The import is judged
   by this rule alone: a rule of the table that it would also break is not said, since a test is in no layer.
+
+#### References between templates
+
 - **The templates refer only to what the table allows** (Python, `ui_design = "atomic"`): every `{% extends %}`,
   `{% include %}`, `{% import %}` and `{% from %}` of the tags the template languages read have, with a literal name,
   in the templates of the levels of `ui`, judged by the level of the file it names under `ui/` as an import is. Which
   languages and versions the tags are read as is printed on every run, and a unit whose `pyproject.toml` asks for
   another version of a language is not read as it, or not judged at all, which is printed too (see "Views that are
   templates", which also says what is not seen). A forbidden reference is approved as a forbidden import is.
+
+#### The crates of a Rust project
+
 - **The layers import only what the table allows** (Rust): a crate is compiled only against the crates its
   `Cargo.toml` declares, so the declarations are read instead of `use`: every dependency in `[dependencies]` and
   `[build-dependencies]` (and `build_dependencies`), under `[target.<cfg>]` too, of the `Cargo.toml` files in the
@@ -2369,20 +2384,31 @@ entry can be told, is one.
   `billing_protocol`, both not shared, fails, a shared unit's `core_protocol` may be depended on as `protocol` is, and
   `application` never depends on another unit's `application`; the levels of that crate are judged with the same rules
   where its code names them (the `inbound` module of a `protocol` crate may name the `domain` crate of a shared unit,
-  and no other). Not seen: `[patch]` and `[replace]`, and source files taken from another crate's
-  directory (`include!`, `[lib] path`).
+  and no other). Not seen: `[patch]` and `[replace]`, and source files taken from another crate's directory (`include!`,
+  `[lib] path`, and `#[path]` in the crate of a layer with no levels).
+
+#### The levels of a Rust crate
+
 - **The levels of a crate import only what the table allows** (Rust): a level is a module of its layer's crate,
   which the manifest cannot tell apart, so the code of `src/` is read. Every path from `crate`, `super`, `self` or a
   dependency on another layer, in a `use`, an expression or the tokens of a macro, is judged by the level it lands in
-  (`crate::outbound::Db` from `src/inbound/` fails, and so does `domain::Song` there). The crate's `src/lib.rs` only
-  declares its levels' modules, so no re-export lets one level reach another; every other file of `src/` sits in a
-  level, and `#[path]` fails. A path that starts with `::` (`::protocol::outbound::Port`) is the path without them.
-  A name bound with `as` is the path it renames (`use protocol as p;`,
-  `extern crate protocol as p;` or `use crate as c;`, then `p::outbound::Port` from `src/inbound/` fails as
-  `protocol::outbound::Port` does; `extern crate self as me;` binds `me` to the crate, as `use crate as me;` does, and
-  not to the module it is written in), and so is a name bound to such a name; the file is read as one scope, so a name
-  bound twice stands for both. Not seen: a path a macro builds from pieces, and a name bound in one file and used
-  through another.
+  (`crate::outbound::Db` from `src/inbound/` fails, and so does `domain::Song` there). A path that lands in another
+  level is judged as an import of that level, and one that lands at the crate's root (`crate::*`, an item of the root)
+  as an import of the layer beside its levels. The crate's `src/lib.rs` only declares its levels' modules (`pub mod
+  inbound;`, or with `pub(crate)` or no `pub`), with its inner attributes (`#![...]`), so no re-export lets one level
+  reach another; every other file of `src/` sits in a level (under `src/<level>/`, or as `src/<level>.rs`), and
+  `#[path]` fails. A path that starts with `::` (`::protocol::outbound::Port`) is the path without them, as from edition
+  2018 on. A name bound with `as` is the path it renames (`use protocol as p;`, `extern crate protocol as p;` or `use
+  crate as c;`, then `p::outbound::Port` from `src/inbound/` fails as `protocol::outbound::Port` does; `extern crate
+  self as me;` binds `me` to the crate, as `use crate as me;` does, and not to the module it is written in), and so is a
+  name bound to such a name; the file is read as one scope, so a name bound twice stands for both. The finding of a path
+  through such a name says the name. The binding itself is judged as the path it renames: `use protocol::outbound as o;`
+  is an import of `protocol.outbound`, and `use protocol as p;` of nothing (written `use protocol::{self as p};` it is
+  an import of `protocol`). Not seen: a path a macro builds from pieces, and a name bound in one file and used through
+  another.
+
+#### The vocabularies a port imports
+
 - **`protocol.inbound` imports of its own unit's `domain` only the vocabularies, by name, from the file that defines
   them** (every language), which the table alone would refuse: an input port names the kinds it takes and gives back,
   and the kinds are written once, in `domain`, and re-exported by the port, which the entry points, the screens and
@@ -2415,24 +2441,33 @@ entry can be told, is one.
   defines the enum (`domain::song::Kind`, `domain::song::Kind::Major`). A name a file only re-exports is not defined
   there, so it fails, as re-exports are followed by no rule of Rotproof, and so does an import that takes no name,
   whatever it brings in: `import * as`, a default import, `export * from` and an import for its side effect in
-  TypeScript, `import domain.song` in Python, a glob or a module in Rust. The finding says what each name is and how to
-  write it instead: ``protocol/inbound/dto.py:3: imports domain.song.Song, in domain; protocol.inbound may import
-  only vocabularies, by name, from the file of domain that defines them: `Song` is a record, class, function or type,
-  no vocabulary: write the shape the port shows in protocol.inbound, and convert in application``; for an enum with
-  methods, `move the methods into a function of domain that takes the kind`; for a TypeScript `enum`, write it as an
-  array `as const`; for a name not defined there, import it from the file that defines it; for no name, import each
-  vocabulary by name. A record is written again in `protocol.inbound` in the shape the port shows, since it changes
-  for other reasons than the port does. Nothing checks a copy: a project that writes a vocabulary twice still passes. A
-  refused import is approved as any other is, by its file and its import.
+  TypeScript, `import domain.song` and `from domain.song import *` in Python, a glob or a module in Rust. In Python a
+  name that is also a module of the one it is taken from (`m/n.py` or `m/n/__init__.py`, inside `domain`) is that
+  module, so `from m import n` then takes no name. The finding says what each name is and how to write it instead:
+  ``protocol/inbound/dto.py:3: imports domain.song.Song, in domain; protocol.inbound may import only vocabularies, by
+  name, from the file of domain that defines them: `Song` is a record, class, function or type, no vocabulary: write the
+  shape the port shows in protocol.inbound, and convert in application``; for an enum with methods, `move the methods
+  into a function of domain that takes the kind`; for a TypeScript `enum`, write it as an array `as const`; for a name
+  not defined there, import it from the file that defines it; for no name, import each vocabulary by name. A record is
+  written again in `protocol.inbound` in the shape the port shows, since it changes for other reasons than the port
+  does. Nothing checks a copy: a project that writes a vocabulary twice still passes. A refused import is approved as
+  any other is, by its file and its import.
+
+#### TypeScript `enum`
+
 - **No layer holds a TypeScript `enum`** (TypeScript): every `enum` declared in a file of a layer or in the entry
   file, at the top or inside a namespace, `const` and `declare` ones too, fails: ``src/domain/song.ts:4: declares enum
   Mode, a TypeScript enum, which no layer holds: write it as an array `as const`, with a type of its elements``. A
   vocabulary is an array `as const`, which gives its values at run time and a type of them without the code an
   `enum` emits. The finding is approved as an import is, by its file and `enum <name>` (`enum Ns.Mode` inside a
   namespace).
+
+#### Imports between units
+
 - **Imports between units follow the units' rules** (every language): the units are the parts of the code that each
-  hold the layers (see Units); a project that declares none is one unit, and none of this applies. An import inside a
-  unit is judged as above. An import into another unit is judged by what each is, first:
+  hold the layers (see Units); a project that declares none is one unit, with no import between units. An import inside
+  a unit is judged as above. What a unit may import of another is said under [What a unit may
+  import](#what-a-unit-may-import); here is what the findings say of each:
   1. the code of another unit outside its layers fails (`imports billing, in the unit billing outside its layers`):
      import the module of a layer, such as `billing.protocol.inbound` (in TypeScript, a layer through the package of
      the unit, such as `@acme/billing/protocol/inbound`, or by its path from the importing file when the unit has no
@@ -2441,43 +2476,25 @@ entry can be told, is one.
      has of `protocol.outbound`, `domain`, `application`, `composition`, `infrastructure.inbound`,
      `infrastructure.outbound`, `presentation.models` and `ui.pages` (`billing.domain` for a unit that lacks
      `protocol`);
-  2. a shared unit imports only shared units (`the shared unit core imports only shared units, and billing is not
+  2. a shared unit that imports one that is not (`the shared unit core imports only shared units, and billing is not
      shared`);
-  3. a unit that is not shared is imported by the `composition` of an app, which is a unit with an entry, and by no
-     other place, nor by an app's `composition` into another app, and the `composition` of an app reads of it its
-     `composition` and its `protocol` (both levels) and no other layer (`the composition of an app imports only the
-     composition and protocol of a unit that is not shared: billing builds its own insides in its own composition`):
-     each unit builds its own insides, and `composition` wires the units and nothing else does; the `composition` of a
-     unit that is no app reads none of them;
-  4. a shared unit is read as if its place sat in the importer's own unit, so the table decides, with these more
-     rules: `application` never imports another unit's `application` (`composition` passes a shared unit's use cases
-     in), the `composition` of a shared unit is imported by the `composition` of an app alone, the `domain` of a shared
-     unit is imported by the `protocol.inbound` of any unit, which the table lets import nothing (the value types used
-     across units live in a shared unit, and an input port that cannot name them copies their shape into its own
-     data; a `protocol.inbound` imports of its own unit's `domain` only the vocabularies, by name, and nothing of a
-     unit that is not shared), and a
-     `composition` reads of it its `protocol` and its `domain` (the value types the ports take) and no other layer,
-     an app's its `composition` too (`the composition of a unit imports only the protocol and domain of a shared
-     unit: core builds its own insides in its own composition`; of an app, `...imports only the composition, protocol
-     and domain of a shared unit: ...`): a shared unit builds its own insides as any unit does.
+  3. a layer of a unit that is not shared that an app's `composition` may not read (`the composition of an app imports
+     only the composition and protocol of a unit that is not shared: billing builds its own insides in its own
+     composition`);
+  4. a layer of a shared unit that a `composition` may not read (`the composition of a unit imports only the protocol
+     and domain of a shared unit: core builds its own insides in its own composition`; of an app, `...imports only the
+     composition, protocol and domain of a shared unit: ...`);
+  5. a unit that is not shared, imported by any other code of a unit that is not shared (`shipping imports no unit that
+     is not shared, and billing is not: an app's composition wires the two`; of an app, `...and cli is not: it has an
+     entry, and no unit imports an app`).
 
-  The entry file reads the `composition` of its own unit and nothing of another unit. Only direct imports are
-  judged, and what these rules allow is closed under chaining except in four places. An entry file imports a
-  `composition` that wires what the entry file may not import. A `composition` builds its own unit, whose places
-  import places of other units that the `composition` may not import itself, and imports the `protocol` of another
-  unit (an app's `composition` its `composition` too, and a shared unit's `domain`), which import what it may not
-  read there. And every place that imports a
-  `protocol.inbound` (the `ui`, `presentation.models`, `infrastructure.inbound`, `application` and `composition`)
-  meets in the data of its ports the types of the shared `domain` that `protocol.inbound` imports, which it may not
-  import itself: this holds in what the data carries, and in no import, since nothing but a `protocol.inbound`
-  imports that `domain`. And every such place reaches the vocabularies of that unit's own `domain` that the
-  `protocol.inbound` re-exports, as inside a unit. A forbidden import between units is approved as any
-  other. The shared units that import each other, one way round or more, fail once each, as one finding that names
-  the units in a cycle and the first import of each step (`the shared units import each other in a cycle: core →
-  steps → core (core/application/x.py:3 imports steps.domain.a; steps/domain/b.py:1 imports core.domain.c)`); it is
-  no import of a file, so no approval covers it. In Python, a name that is a layer's alone (`domain`) that fails in
-  another unit also says where the unit's own is: Python finds `domain` from where the program starts, and the
-  unit's own layer is `billing.domain`.
+  The shared units that import each other, one way round or more, fail once for each group of them that all reach each
+  other, as one finding that names the units of the shortest way round from the first of the group by name, and the
+  first import of each step, by file and line (`the shared units import each other in a cycle: core → steps → core
+  (core/application/x.py:3 imports steps.domain.a; steps/domain/b.py:1 imports core.domain.c)`); it is no import of a
+  file, so no approval covers it. In Python, a name that is a layer's alone (`domain`) that fails in another unit also
+  says where the unit's own is: Python finds `domain` from where the program starts, and the unit's own layer is
+  `billing.domain`.
 
   In Python a unit is imported as the name of its directory, so an import whose first part is that name is looked up
   in the directory that holds the unit (`packages/billing/src` for `packages/billing/src/billing`) and lands in a layer
@@ -2529,6 +2546,80 @@ entry can be told, is one.
   file directly at the root, the root package's own (`from .infrastructure.outbound import db` in `__main__.py`); one
   that climbs out above the root is not read (see "What the layers import of code no check reads"). It lands where the
   path does; it is named by its full dotted name in a finding and in an approval.
+
+#### What the layers import of code no check reads
+
+- **What the layers import of code no check reads, and the declaration does not list, fails.** An import by a layer or
+  an entry file that lands outside every unit (a TypeScript `libs/` beside `src/`, a Rust crate outside `crates/`, a
+  directory beside the parts) would otherwise be read with no trace: neither in the declaration nor in the list of what
+  the inner layers read of code that is not judged (see "The inner layers do no I/O"), so a helper moved out of the
+  layers to escape a rule would be seen by no one. It fails until `moving` (code of the project on its way into the
+  layers) or `unchecked` (code that stays out of them: generated by a build, or taken from outside) lists the path, and
+  from then on it passes, as an import of a listed path. One finding is said for each directory the imports land in, the
+  narrowest (the directory of the file, the crate's own directory in Rust, or the file itself at the root), with the
+  first three imports, how many more there are, and the line that lists it:
+
+  ```text
+  the layers import no code that Rotproof does not read and the declaration does not list:
+    libs: src/domain/a.ts:1 imports ../../libs/helper; no check reads the code there, so what it does is judged nowhere: move what the layers need into a layer, or add "libs" to moving in .config/rotproof.toml for code of the project on its way into the layers; code that stays out of them goes in unchecked, which the person decides unless git ignores it (code a build generates)
+  ```
+
+  It has no approval and no baseline: the way out is the line of the declaration, which says where the code is kept and
+  which a person sees in its diff. The guide tells an agent that `moving` is its to write, and `unchecked`, which no
+  check reads ever again, the person's to decide, but for a path git ignores; the finding says so, as does the one for
+  code outside the layers. What counts as code is the stack's: in TypeScript a path with an extension of source, a
+  module whose file is source (`./vite.config` is `vite.config.ts`), or a module written without an extension where no
+  file is yet (code a build generates, judged by the path the import names, so the answer is the same before the build
+  and after it), and never an asset (`.css`, `.svg?react`, `.json`); in Rust every path dependency, which is a crate. A
+  file nothing imports (`vite.config.ts`, `scripts/*.ts`) is no finding. In Python, which looks a module up by its name
+  and not by a path, a module outside every unit is read as a package, as before (see "Parts"), and a relative import
+  that climbs out above the root (`from ...elsewhere import thing` in `domain/x.py`) is not read at all: what it reaches
+  is outside the project, where the program is imported from, which Rotproof does not read. In a project of parts the
+  path is looked up in `unchecked` and `moving` of the whole repository, whichever part it is given to, and an import of
+  code in a part of another stack (a TypeScript file in the directory of a Rust part) is code no check reads as well.
+
+#### What the layers import of a file inside a layer that no check reads
+
+- **What the layers import of a file inside a layer that no check reads fails.** The walk of a layer leaves out the
+  files the project's own `.gitignore` files exclude, and every file under a name that starts with a dot below the
+  layer's directory (`src/domain/.gen.ts`, `src/domain/.gen/x.ts`): no check reads them, so a file of the layer that
+  imports one would be judged for what it says and never for what it brings in, and a file git tracks stays tracked when
+  a `.gitignore` names it later, so a CI build passes while every check skips it. An import by a file of a layer or an
+  entry file that lands on such a file fails, one finding for each file, with the first three imports of it (the
+  importing file, its line and the import as written), how many more there are, why no check reads it, and the two ways
+  out: let git track the file (take it out of `.gitignore`; for a name that starts with a dot, rename it and the
+  directories above it below the layer), or move it out of the layers and list it in `unchecked`, which is the person's
+  to decide unless git ignores the file. Listing a path inside a layer stays refused, in `unchecked` and in `moving` (a
+  layer cannot be switched off: see the check that the tree matches the declaration), and there is no approval and no
+  baseline for it:
+
+  ```text
+  the layers import no file of a layer that no check reads:
+    src/domain/gen.ts: src/domain/a.ts:1 imports ./gen; no check reads it, though it sits in the layer domain (src/domain/), because git ignores it, so what it does is judged nowhere: let git track it by taking it out of .gitignore, or move it out of the layers and list it in unchecked in .config/rotproof.toml, which the person decides unless git ignores it (code a build generates)
+  ```
+
+  It is judged by the path the import writes, as the rule above is, so that a fresh checkout, where a file a build
+  generates is not there yet, says what a machine that has built says: `.gitignore` is asked about the path whether the
+  file is there or not. In TypeScript the file that is there decides (the first that can make the module: `./gen` is
+  `gen.ts`, `gen.tsx`, ... or `gen/index.ts`), and where none is, the files the module may be, the one with an extension
+  of source before the bare name, the first that is left out being the one named; a pattern of another file of the
+  module (`*.js` beside a `gen.ts` that is tracked) leaves it read; an asset is no code, and a module written without an
+  extension whose name itself starts with a dot, where no file is, is not told to be code. In Python the module and each
+  package above it down to the layer is a `.py` file or the `__init__.py` of a directory (`from domain.io_helper import
+  copy` asks about `domain/io_helper.py` and `domain/io_helper/__init__.py`, then `domain/__init__.py`): a file that is
+  there decides for its module, and where none is, both are asked. In Rust the files read are the `src/` of each crate
+  of a layer and the crates inside the layer's directory: a `mod x;` there (outside `#[cfg(test)]`, and through the
+  modules with a body it sits in) is `x.rs` or `x/mod.rs` in the directory its file's module has (here too the file that
+  is there decides, and both are asked where none is, as for code a build generates), and a dependency of a manifest on
+  a crate by a path inside the layer's directory is that crate's directory and its `Cargo.toml`, the path being the one
+  the manifest writes where the crate is not there. A file nothing imports is no finding, and neither is one that git
+  ignores outside every layer, which is the rule above's. In a project of parts, each part is judged with its own
+  layers, and every finding names its part.
+
+### The manifests and the lock file
+
+#### The dependencies of a Python project
+
 - **The manifests list the dependencies the code imports, both ways** (Python): the manifest of a package says in the
   tree what its code depends on, and is compared with it as a layer is with the table, from the tree and the declaration
   alone. The manifest is the `pyproject.toml` at the root of each unit, and at the root of the project when it declares
@@ -2573,6 +2664,9 @@ entry can be told, is one.
   names the distribution the environment provides the module as, from the metadata of each `*.dist-info` (the top-level
   names its `RECORD` installs), and the lines to add. This only words the message: the environment is ignored by git and
   differs from one machine to another, so the verdict never reads it.
+
+#### The lock file and the environment of a Python project
+
 - **A Python project is locked, and keeps one virtual environment** (Python): whether a machine runs Python in a virtual
   environment is not in the tree (`.venv` is ignored, and CI starts from nothing), so the rule asks for what the tree
   shows. A package that happens to be installed globally lets an import pass that no manifest lists, and nobody sees it
@@ -2606,6 +2700,9 @@ entry can be told, is one.
   "the same files, the same answer", made on purpose; the other `.gitignore` files that differ between machines (a
   global excludes file, `.git/info/exclude`) are still never read. The findings are listed in the byte order of their
   paths, and only for a project of the `python` stack.
+
+#### The dependencies of a TypeScript project
+
 - **The manifests list the dependencies the code imports, both ways** (TypeScript): the manifest is the `package.json`
   at the root of each unit, and at the root of the project when it declares none; the code is the source files the
   direction check reads (the layers and the entry files in `src/`) and the tests (see "Tests": the files named
@@ -2645,6 +2742,9 @@ entry can be told, is one.
 
   `imports` of the declaration is not used: an import and a dependency are one name. Not read: a file outside `src/`
   (`vite.config.ts`), so a package only that file imports is listed in `devDependencies`, or in `without_import`.
+
+#### The dependencies of a Rust project
+
 - **The manifests list the dependencies the code imports, both ways** (Rust): Cargo stops a crate that names a crate its
   `Cargo.toml` does not list, so the other half is judged: a dependency in `[dependencies]` (`[target.<cfg>.dependencies]`
   too, from a registry, git or a path alike) that no code of the crate names fails. The crates are those the direction
@@ -2664,6 +2764,11 @@ entry can be told, is one.
   pieces, and the name a dependency gives its library in its own `Cargo.toml`, which is not in the project: a crate
   whose code is named otherwise than its package with `-` as `_` (`md-5`, written `md5::`) fails as unused, and passes,
   still judged, when it is listed under the name the code writes (`md5 = { package = "md-5", version = "0.10" }`).
+
+### The environment, the I/O and what a project keeps
+
+#### The environment variables
+
 - **Only `infrastructure` reads or writes the environment variables:** the environment is input from outside, as
   unchecked as a request, so `infrastructure` reads it into a settings type it validates, and `composition` passes
   that on. The code of every other layer, the entry file and the package file of a unit (a Python unit's
@@ -2680,43 +2785,49 @@ entry can be told, is one.
   uses the name. A star import of a module whose names
   count fails too, as the names it brings in cannot be read, so name them: in Python `from os import *`,
   `from os.path import *` (also `posixpath`, `ntpath`, `genericpath`) and `from pathlib import *`, in Rust a glob of
-  `std::env` or of `std` (`use std::env::*;`, `use std::*;`, then `use std::env::var;`). Python's names are read as
-  Python's scopes read them (module, function and lambda, class body, comprehension; a name is the one of the scope it
-  is bound in at all, by assignment, parameter, `def`, `class`, `import`, `for`, `with`, `except ... as`, `match`,
-  `:=`, `del`, `global` and `nonlocal`): a parameter or a variable that is called `os` is not the module, and
-  `os.getenv` through it passes, as an `import os` in one function does not bind `os` in another; an import under
-  `if TYPE_CHECKING:` is an import as any. TypeScript's names are read as the language's scopes read them (a
-  parameter, a `var` hoisted to its function, a `let` or `const` of its block, a `catch` binding, a function or class
-  name, an import, and a name the file `declare`s): a `process` that a function, a block or the module binds is not the
-  global, and `process.env` through it passes, while the `process.env` outside that scope is read. What the global
-  object holds is the global, so `window.process.env`, `globalThis.process.env`, `self.process.env` and
-  `global.process.env` read as `process.env`, also through parentheses, a cast (`(globalThis as any).process.env`),
-  `!`, optional chaining and a literal in brackets (`process["env"]`, `window["process"].env`). `process` imported from
-  `process` or `node:process`, by default or as a namespace, is the global, and so is `env` imported from them, which
-  is also read at the import. What `require` and `import()` with a literal string bind is read as an import binds it,
-  wherever the declaration is: a `const`, `let` or `var` whose initializer is exactly the call, optionally awaited (in
-  parentheses or not), cast and followed by `.default`, binds the namespace (`const process = require("process")`,
-  `const p = await import("node:process")`, then `p.env`), and a destructuring binds the names it takes, each read at
-  its key as a named import is (`const { env } = require("process")`), only when `require` is the global one; a
-  `require` or `import()` of what is no literal is not seen. `const { env } = process`, `const { env: e } = globalThis.process` and `const { env: { A }
-  } = process` take it apart; `import.meta.env` is read whole (`const all = import.meta.env`), by a member
-  (`import.meta.env.VITE_URL`) and by a destructuring that takes a name Vite does not set itself or a rest element. A
-  type position (`type T = typeof process.env`) is not a read, and neither is `import type`. Not judged: the command
-  line (`sys.argv`, `std::env::args`), `env!`, `option_env!` and a crate's `build.rs` (read when Rust compiles), the
-  values of `import.meta.env` Vite sets itself (`DEV`, `PROD`, `MODE`, `BASE_URL`, `SSR`), what is built at run time
-  (`getattr(os, "environ")`, `process[key]`, `globalThis["pro" + "cess"]`, `eval`), in Python and TypeScript a name
-  bound through an assignment (`o = os`, then `o.environ`; `const p = process`, then `p.env`; `const { process } =
-  globalThis`, then `process.env`) and, in TypeScript, a `require` or `import()` that is no declarator's whole
-  initializer (`wrap(require("process"))`, `require("process").env.A`, `(await import("process")).env.A`) and a name
-  assigned after it is bound (`let p = require("path"); p = process`, which stays the module), a destructuring that is
-  an assignment (`({ env } = process)`) or a parameter's
-  default (`function f({ env } = process)`), and `export { env } from "node:process"`; a method of an object
-  (`Path("~").expanduser()`, which needs the type of what it is called on), a name a star import of another module
-  brings in and a name in a string annotation, in Rust a name bound in one file and used through another (`pub use
-  std::env;` in one module, `reexport::env::var` in the next) and a path a macro builds from pieces, and the code
-  outside the layers (`tests/` in Python) and the tests (in TypeScript, the files named `*.test.*` or `*.spec.*`, or in
-  `__tests__/`; in Rust, the items under `#[cfg(test)]`, the file of a `#[cfg(test)] mod x;` and what is outside a
-  crate's `src/`, as the check of the I/O reads them: see "Tests").
+  `std::env` or of `std` (`use std::env::*;`, `use std::*;`, then `use std::env::var;`). In Rust a file is read as one
+  scope, so a name bound twice stands for both. Python's names are read as Python's scopes read them (module, function
+  and lambda, class body, comprehension; a name is the one of the scope it is bound in at all, by assignment, parameter,
+  `def`, `class`, `import`, `for`, `with`, `except ... as`, `match`, `:=`, `del`, `global` and `nonlocal`): a parameter
+  or a variable that is called `os` is not the module, and `os.getenv` through it passes, unless the same scope binds
+  the name by an `import` too, as an `import os` in one function does not bind `os` in another; an import under `if
+  TYPE_CHECKING:` is an import as any. TypeScript's names are read as the language's scopes read them (a parameter, a
+  `var` hoisted to its function, a `let` or `const` of its block, a `catch` binding, a function or class name, an
+  import, and a name the file `declare`s): a `process` that a function, a block or the module binds is not the global,
+  and `process.env` through it passes, while the `process.env` outside that scope is read. What the global object holds
+  is the global, so `window.process.env`, `globalThis.process.env`, `self.process.env` and `global.process.env` read as
+  `process.env`, also through parentheses, a cast (`(globalThis as any).process.env`), `!`, optional chaining and a
+  literal in brackets (`process["env"]`, `window["process"].env`). `process` imported from `process` or `node:process`,
+  by default or as a namespace, is the global, and so is `env` imported from them, which is also read at the import.
+  What `require` and `import()` with a literal string bind is read as an import binds it, wherever the declaration is: a
+  `const`, `let` or `var` whose initializer is exactly the call, optionally awaited (in parentheses or not), cast (`as`,
+  `satisfies` or `!`) and followed by `.default`, binds the namespace (`const process = require("process")`, `const p =
+  await import("node:process")`, then `p.env`), and a destructuring binds the names it takes, each read at its key as a
+  named import is (`const { env } = require("process")`), only when `require` is the global one; a `require` or
+  `import()` of what is no literal is not seen. `const { env } = process`, `const { env: e } = globalThis.process` and
+  `const { env: { A } } = process` take it apart; `import.meta.env` is read whole (`const all = import.meta.env`), by a
+  member (`import.meta.env.VITE_URL`) and by a destructuring that takes a name Vite does not set itself or a rest
+  element. A type position of TypeScript (`type T = typeof process.env`) is not a read, and neither is `import type`; in
+  Python a name in an annotation counts as any other (`x: os.environ` fails). Not judged: the command line (`sys.argv`,
+  `std::env::args`), `env!`, `option_env!` and a crate's `build.rs` (read when Rust compiles), the values of
+  `import.meta.env` Vite sets itself (`DEV`, `PROD`, `MODE`, `BASE_URL`, `SSR`), what is built at run time (`getattr(os,
+  "environ")`, `process[key]`, `globalThis["pro" + "cess"]`, `eval`), in Python and TypeScript a name bound through an
+  assignment (`o = os`, then `o.environ`; `const p = process`, then `p.env`; `const { process } = globalThis`, then
+  `process.env`) and, in TypeScript, a `require` or `import()` that is no declarator's whole initializer
+  (`wrap(require("process"))`, `require("process").env.A`, `(await import("process")).env.A`) and a name assigned after
+  it is bound (`let p = require("path"); p = process`, which stays the module), what a rest element or an array pattern
+  takes from a `require` or `import()` (`const { A, ...rest } = require("process")`, then `rest.env`), a destructuring
+  that is an assignment (`({ env } = process)`) or a parameter's default (`function f({ env } = process)`), and `export
+  { env } from "node:process"` or `export * from` it; a method of an object (`Path("~").expanduser()`, which needs the
+  type of what it is called on), a name a star import of another module brings in and a name in a string annotation, in
+  Rust a name bound in one file and used through another (`pub use std::env;` in one module, `reexport::env::var` in the
+  next) and a path a macro builds from pieces, and the code outside the layers (`tests/` in Python) and the tests (in
+  TypeScript, the files named `*.test.*` or `*.spec.*`, or in `__tests__/`; in Rust, the items under `#[cfg(test)]`, the
+  file of a `#[cfg(test)] mod x;` and what is outside a crate's `src/`, as the check of the I/O reads them: see
+  "Tests").
+
+#### The I/O of the inner layers
+
 - **The inner layers do no I/O** (see "The inner layers do no I/O"): the code of `domain`, `protocol`, `application` and
   `presentation`, and of their levels, imports nothing of the table Rotproof keeps of what does I/O wholly (in Python
   `shutil`, `subprocess`, `socket`, `urllib.request`, `tempfile` and the like; in TypeScript Node's `fs`, `net`,
@@ -2738,9 +2849,12 @@ entry can be told, is one.
   and TypeScript the same four layers import **only the packages they are allowed** (`allowed` under `[dependencies]`,
   and the layout's `react` for `presentation.models` in TypeScript): a package no list allows for the layer or level is
   a finding of its own under the same heading, approved by its file and the package, and a list that keeps a name no
-  manifest lists or no file of its place imports fails (see "The inner layers do no I/O", "Packages"). In Rust the
+  manifest lists or no file of its place imports fails (see "Packages: what is allowed in an inner layer"). In Rust the
   `[dependencies]` of the crate of the layer is that list, and `allowed` fails. What these layers import of a path in
   `unchecked` or `moving`, which no check judges, is listed on every run, apart from the findings, and fails nothing.
+
+#### The approvals and the baseline
+
 - **Every approval matches a forbidden import or a copy** (see "Approving a forbidden import"): a forbidden import with
   an entry
   in `.config/rotproof-approved.toml` for its file and import passes, and is printed on every run; an entry that
@@ -2760,6 +2874,11 @@ entry can be told, is one.
   printed on every run (how many entries remain); one without fails. An entry that matches none fails, so does a file
   that cannot be read (a `count` missing, an unknown field, an entry with a field empty, two entries for one import,
   a file named otherwise), and more entries than its `count` fails, as one finding that names the file.
+
+### The version, the pin and the pages Rotproof writes
+
+#### The version the files are up to
+
 - **The project's files are up to this version of Rotproof** (see "Upgrading Rotproof"): `files` in the declaration
   (0.1.0 when it is missing) is a version as SemVer writes it, a pre-release such as `2.0.0-rc.1` included, neither
   older nor newer than the running Rotproof,
@@ -2767,6 +2886,9 @@ entry can be told, is one.
   newer says that an older Rotproof than the project's files is running, and to run the one the project pins
   (`uv run rotproof`, `npx rotproof`, the one its CI installs), as an older one on the `PATH` may be what ran. The
   versions are compared as versions, so `2.0.0-rc.10` is newer than `2.0.0-rc.9`.
+
+#### The pin of Rotproof
+
 - **The project pins the Rotproof that runs** (see "Upgrading Rotproof"): `rotproof check` runs by the rules of the
   Rotproof that runs, so it looks at its own installation, which a binary installed by hand or an older one left on the
   `PATH` would otherwise leave unseen. A pin is written in one of three forms, the ones Rotproof writes or tells the
@@ -2809,6 +2931,9 @@ entry can be told, is one.
   neither approved nor frozen by the baseline. Not read as a pin: `[tool.uv.sources]`, which can point a dependency to
   another place, a requirement that names no distribution (a bare URL or path), and a package that is Rotproof under
   another name (`"rp": "npm:rotproof@2.0.0-rc.3"`).
+
+#### The pages Rotproof writes
+
 - **`.rotproof/AGENTS.md` is up to date:** it equals what `rotproof create` writes for the stack with this version of
   Rotproof (see "Upgrading Rotproof"), so it fails after an upgrade until `rotproof init` has run, and when edited by
   hand. The finding names the command that applies: `rotproof create` when `files` names the running version (the
@@ -2820,9 +2945,17 @@ entry can be told, is one.
   layers", and `rotproof create` removes it.
 - **`.rotproof/running.md` is up to date:** it equals what `rotproof create` writes, and fails when missing or edited,
   with the command that applies as for the guide.
+
+#### The pointer to the guide
+
 - **The project answered whether its agent reads the guide:** the root's `AGENTS.md` or `CLAUDE.md` names
   `.rotproof/AGENTS.md`, or `declined` names `guide-pointer` (see "Upgrading Rotproof", at the guide). It reads only
   whether the path is in those files, never what else they say.
+
+### The code itself
+
+#### Markers in comments
+
 - **No comment holds `TODO`, `FIXME`, `XXX`, `HACK` or `NOTE`**: in upper case, as whole words, in any code file
   outside `unchecked` and `moving` (a path there that holds or sits in a layer skips nothing), `tests/` included; in TypeScript, the `//` and `/* */` comments of the source files in `src/`, the tests among them,
   JSX text not counted; in Rust, the `//` and `/* */` comments (doc comments too) of every `.rs` file in `crates/`,
@@ -2837,6 +2970,9 @@ entry can be told, is one.
   was read, it fails (`no code file was read: the <stack> layout finds none in the tree`) instead of passing with
   nothing read. A project that declares `todo_link`
   may keep a `TODO` that names the issue tracking its work: see "Work put off that an issue tracks".
+
+#### Raw types in the protocol layer
+
 - **The protocol layer and its levels write no raw type**: a type that holds any value says nothing of what crosses the
   boundary, and the ports and the plain data of `protocol.inbound` and `protocol.outbound` are that boundary. The code
   of `protocol` and of its levels, in every unit, fails on the following, and no other layer does, nor the entry file,
@@ -2846,14 +2982,14 @@ entry can be told, is one.
     `frozenset`, and the same of `typing` (`Dict`, `List`, `Tuple`, `Set`, `FrozenSet`, `Mapping`, `MutableMapping`,
     `Sequence`, `MutableSequence`, `Iterable`, `Iterator`, `Collection`) and of `collections.abc`); a parameter with no
     annotation (`*args` and `**kwargs` too; not the first of a method, `self` or `cls`, unless the method is a
-    `@staticmethod`) and a function or method with no return annotation (not the `__init__` of a class). A type position
-    is what a module or a class says outside any function body: the annotation of a parameter, a return or an
-    attribute, the value of a `type` statement or of `X: TypeAlias = ...`, the value of an assignment to a name with no
-    annotation when it is written as a type (`Json = Any`, `Payload = dict[str, Any]`, `Maybe = Any | None`: a name,
-    an attribute, one subscripted, or a union of them with `|`), which a type checker reads as an alias, and a bound
-    or default of a type parameter; not what a function's body annotates, a call in an annotation or assigned
-    (`SENTINEL = object()`), a literal assigned, a base class (`class C(object)`) or a string annotation, which is not
-    resolved.
+    `@staticmethod`) and a function or method with no return annotation (not the `__init__` of a class), neither of them
+    asked of a function defined in the body of another. A type position is what a module or a class says outside any
+    function body: the annotation of a parameter, a return or an attribute, the value of a `type` statement or of `X:
+    TypeAlias = ...`, the value of an assignment to a name with no annotation when it is written as a type (`Json =
+    Any`, `Payload = dict[str, Any]`, `Maybe = Any | None`: a name, an attribute, one subscripted, or a union of them
+    with `|`), which a type checker reads as an alias, and a bound or default of a type parameter; not what a function's
+    body annotates, a call in an annotation or assigned (`SENTINEL = object()`), a literal assigned, a base class
+    (`class C(object)`) or a string annotation, which is not resolved.
   - **TypeScript:** the keyword type `any` anywhere in a type (`any[]`, `Array<any>`, `Record<string, any>`), and a
     parameter with no annotation and no default in a function declaration (an overload and `declare function` too), a
     method, accessor or constructor of a class, a method or call signature of an interface or a type literal, and a
@@ -2884,33 +3020,40 @@ entry can be told, is one.
   same parameter are one key. A name bound through another module is not followed (`from .types import Json`, where
   `Json` is an alias of `Any` written elsewhere): the alias is judged where it is written, and only if that is in the
   protocol layer. Aliasing a raw type is no fix: it is the type that crosses.
+
+#### The types a port takes
+
 - **A port of `protocol.inbound` takes only types that check their fields when they are made** (Python): a
   `dataclass`, a `TypedDict` or a plain value checks nothing, so data written into one honestly passes whatever it
-  holds, where a type that checks its fields runs its check whenever the value is made. A port is a class defined in
-  the code of `protocol.inbound`, in any unit, with `typing.Protocol` (`typing_extensions.Protocol` too) among its bases
-  and a method in its body; a `Protocol` with no method is a type of data. Each parameter of each method of a port, but
-  the first of one that is no `@staticmethod`, is read to the types at its leaves: a union (`X | None`, `Optional`,
-  `Union`) is each alternative and `None` none; `Annotated[X, ...]` is `X`; a subscript of a container (`list[X]`,
-  `dict[K, V]`, `tuple[X, ...]`) is its arguments, and one of a class of the project (`Page[X]`) is that class and its
-  arguments; a `Callable` (of `typing`, `typing_extensions` or `collections.abc`) is no data, and passes with whatever
-  it
-  holds. A leaf passes when it is a port; a class of `protocol.inbound` of a kind `validated_types` names, by a
-  decorator
-  or a base it lists, or by a base that is such a class of `protocol.inbound` again, followed across its files; a
-  definition of the `domain` of a shared unit, which is not judged; or a name `validated_types` lists itself. A name a
-  file imports is found as the direction check finds the module it is taken from. Every other leaf fails: a builtin
-  (`str`, `int`), a class of the standard library (`Path`, `datetime`) or of a package, an `Enum` (a vocabulary of the
-  unit's own `domain` too), a class of `protocol.inbound` of no such kind, a type variable, and an annotation that is no
-  name, as a string (`"Req"`), which is not resolved. A parameter with no annotation is a raw type's finding, not this
-  one, and what a method gives back is not judged. Not judged either: another layer or level, the entry file, a test,
-  and the code that is `unchecked` or `moving`. A finding is one for each parameter, as `path:line: parameter x of
-  Port.method takes <leaves>, which is of no kind validated_types names` and the text of its line, under the heading `a
-  port of protocol.inbound takes only types that check their fields when they are made`. It is a forbidden import as a
-  raw type is (see "Approving a forbidden import"): its key is the parameter (`parameter limit of Search.run`), with no
-  line, so `rotproof approve` approves it with a reason (data a function checks rather than its type), an approval that
-  matches nothing fails, and `rotproof baseline` freezes it. The guide says that which kind checks is the user's to
-  say, and that a name of `validated_types` is never added, taken out or changed to pass the check. A kind of a package
-  needs the package allowed for `protocol.inbound`, which `rotproof create` writes (see "The layers", `allowed`).
+  holds, where a type that checks its fields runs its check whenever the value is made. A port is a class defined at the
+  top of a module of `protocol.inbound` (under an `if` or a `try` too, not in a function or another class), in any unit,
+  with `typing.Protocol` (`typing_extensions.Protocol` too) among its bases and a method in its body; a `Protocol` with
+  no method is a type of data. A class of a kind is read at the same places; a base written with a subscript counts as
+  what is subscripted (`Protocol[T]` is `Protocol`), and a decorator that is a call as what is called
+  (`@dataclass(frozen=True)` is `dataclass`). Each parameter of each method of a port, but the first of one that is no
+  `@staticmethod`, is read to the types at its leaves: a union (`X | None`, `Optional`, `Union`) is each alternative and
+  `None` none; `Annotated[X, ...]` is `X`; a subscript of a container (`list[X]`, `dict[K, V]`, `tuple[X, ...]`) is its
+  arguments, and one of a class of the project (`Page[X]`) is that class and its arguments; a `Callable` (of `typing`,
+  `typing_extensions` or `collections.abc`) is no data, and passes with whatever it holds. A leaf passes when it is a
+  port; a class of `protocol.inbound` of a kind `validated_types` names, by a decorator or a base it lists, or by a base
+  that is such a class of `protocol.inbound` again, followed across its files; a definition of the `domain` of a shared
+  unit, which is not judged; or a name `validated_types` lists itself. A name a file imports is found as the direction
+  check finds the module it is taken from. Every other leaf fails: a builtin (`str`, `int`), a class of the standard
+  library (`Path`, `datetime`) or of a package, an `Enum` (a vocabulary of the unit's own `domain` too), a class of
+  `protocol.inbound` of no such kind, a type variable, and an annotation that is no name, as a string (`"Req"`), which
+  is not resolved. A parameter with no annotation is a raw type's finding, not this one, and what a method gives back is
+  not judged. Not judged either: another layer or level, the entry file, a test, and the code that is `unchecked` or
+  `moving`. A finding is one for each parameter, as `path:line: parameter x of Port.method takes <leaves>, which is of
+  no kind validated_types names` and the text of its line, under the heading `a port of protocol.inbound takes only
+  types that check their fields when they are made`. It is a forbidden import as a raw type is (see "Approving a
+  forbidden import"): its key is the parameter (`parameter limit of Search.run`), with no line, so `rotproof approve`
+  approves it with a reason (data a function checks rather than its type), an approval that matches nothing fails, and
+  `rotproof baseline` freezes it. The guide says that which kind checks is the user's to say, and that a name of
+  `validated_types` is never added, taken out or changed to pass the check. A kind of a package needs the package
+  allowed for `protocol.inbound`, which `rotproof create` writes (see "The layers", `allowed`).
+
+#### Copies of a function
+
 - **No function is a copy of another**: when the rule a function holds changes in one place, its copy keeps the old one,
   and nothing says so. Between units a copy is also the way around the rule that no unit imports another: the code goes
   there with no import. What is compared is the body of each function, wherever it is written (a method, a function
@@ -2976,6 +3119,9 @@ entry can be told, is one.
   tokens or more that share 85 of 100 or more of their runs of 4 tokens, literals aside. A copy that such a function is
   like is named by one of its places. Such a line comes with a finding and is none by itself: it is for the person who
   joins the copies, as a function that was copied and then changed is found so and by no rule.
+
+#### HTML written as a string
+
 - **No code writes a string into the page as HTML** (TypeScript): React escapes what an element holds, and the DOM
   does when text is set as text; a string put in as HTML is parsed, and runs whatever it holds. Whether the string was
   cleaned first cannot be read from the code, so each form fails where it is written, in the code of every layer and in
@@ -3008,6 +3154,9 @@ entry can be told, is one.
   which has no code to read, the declaration fails, as with `todo_link`. The baseline does not freeze the file, and
   `rotproof init` and `rotproof create` never write the key. The guide says that naming the file and approving it are a
   person's decisions.
+
+#### Comments that switch the type checker off
+
 - **No comment switches the type checker off**, in the comments the marker check reads: in Python, `# type: ignore`
   and `# mypy: ignore`, `# pyright: ignore`, `# pyrefly: ignore` or `# ty: ignore`, with or without codes, and the
   file-level `ignore-errors` of mypy and Pyrefly, also after another comment (`# noqa  # type: ignore`) and after
@@ -3022,6 +3171,9 @@ entry can be told, is one.
   `strict-` or `enable-error-code` for mypy, but for one of the first three set to a value mypy reads as false (`0`,
   `no`, `false` or `off`, in any case, quoted or not), which turns it off (`# pyright: basic`,
   `# mypy: allow-untyped-defs` and `# mypy: disallow-untyped-defs=False` warn). Rust has no such comment.
+
+#### `unsafe` without a reason
+
 - **Every `unsafe` says why it is sound**, in the Rust files the marker check reads, tests included. `unsafe` marks
   what the compiler cannot prove, and one with no reason beside it leaves no one able to tell whether it holds: the
   comment does not prove it either, and is read by the person who reviews or changes the code. What uses `unsafe`
@@ -3045,6 +3197,9 @@ entry can be told, is one.
   the way out. A brace that opens an `impl` and holds a brace of its own before its body (`impl Tr<{ N }> for X`) is
   not told as the body of an `impl` of a trait, so its methods need their section. Python and TypeScript have no
   `unsafe`.
+
+#### Nesting
+
 - **No file of code nests deeper than a person writes**, in the files the marker check reads: a file whose code goes
   more than 50 levels deep fails, once, at the line it first goes past them. A level is an open bracket (`(`, `[` or
   `{`) not closed yet, and in Python an indented block too; a bracket in a string, a comment, a template's text or a
@@ -3056,6 +3211,10 @@ entry can be told, is one.
   What nests without a bracket (a sum of many terms, `a ? b : a ? b : ...`) is not counted. A run of `rotproof check`
   has a stack of 256 MiB, which reads such a file some 100,000 levels deep; one deeper still ends the run.
 
+### The checks of the records
+
+#### The files, the names and the areas
+
 - **The bundle is there:** `docs/knowledge/`, `docs/index.md` and `docs/knowledge/rules.md` exist, and the declaration
   with its `areas` can be read. Without them every other check would pass with nothing checked.
 - **Every name is compared exactly,** wherever Rotproof looks for a file or a directory: a link's target, the files
@@ -3064,6 +3223,9 @@ entry can be told, is one.
   (`README.md:secret`) or a short name (`README~1.MD`). Linux and GitHub find none of them, so each fails, and the
   message says what the disk has.
 - **The areas are distinct headings:** none is empty, has a space at either end or a line break, and no two differ only in case.
+
+#### The format of a knowledge document
+
 - **Every knowledge document keeps the format:** `type`, `title`, `description`, `status` (`stable` or `deprecated`)
   and exactly one declared area in `tags`, and, once it is deprecated, a non-empty `# Resolution` as the first
   heading. A field Rotproof does not know passes as an extension, as OKF allows, unless it looks like a misspelling of
@@ -3079,6 +3241,16 @@ entry can be told, is one.
   once. A string of `match` is kept and compared without the spaces around it (`" 403 "` is `403`), is not empty,
   and holds none of the characters above but a tab, which the output it is copied from may hold; `rotproof new
   --match` writes a string by the same rule. A document that breaks one of these is left out of the index, which lists it first, with why.
+
+The frontmatter is read as YAML 1.2: quoting a date or a datetime never changes whether it passes. It holds no comment:
+a `#` after a space or at the start of a line starts one, which YAML reads as nothing, so an unquoted `title: PR #1`
+would be the title `PR`; quote a value that holds one. Its closing `---` may end the file. The body is read as GitHub
+renders it: an HTML comment or a fenced code block (``` or ~~~, indented by up to 3 spaces, running to the end when it
+is not closed) is not text, so a heading, a link or the only text of a section inside one counts for nothing. A heading
+may be indented by up to 3 spaces, and a closing run of `#` (`## Notes ##`) is not part of it.
+
+#### The code a document follows
+
 - **Every knowledge document matches the code it follows:** each key of `follows` names a path from the root with
   `/` (a file; a directory with a `/` at its end; a definition of a Python, TypeScript, JavaScript or Rust file after
   `::`, as `f`, `Class` or `Class.method`; a table of a `.toml` file, as `unit` or `workspace.dependencies`; a
@@ -3087,13 +3259,16 @@ entry can be told, is one.
   the file's text, every line ending as `\n`; the definition's source from its first decorator or attribute to its
   end, all the pieces of a name defined more than once in the order they appear, joined with `\n`; a table's
   headings, each to the next heading in the file, joined in the same way, and the units of the declaration what it
-  says of them (see "Knowledge"); a section from its heading to the next heading of its level or above, without the
+  says of them (see "The records"); a section from its heading to the next heading of its level or above, without the
   white space at its end; or every file read
   as code under the directory (`.py`, `.rs` and the TypeScript and JavaScript extensions, in any case, whatever the
   stack; outside what the project's `.gitignore` files exclude, and hidden ones), each with its path. What is not
   there fails, and so does a directory that holds no such file (`migrations/` of `.sql` files alone): its hash would
   be that of nothing, which no change there moves, so it would pass forever; `rotproof follows` refuses to pin it, and
   the message says to follow its files one by one, which are followed in any language. A deprecated document no longer holds, so what it follows is not read.
+
+#### Links in the records
+
 - **Every link in `docs/knowledge/` and the log resolves:** each read from the document's own directory, with heading
   anchors computed as GitHub computes them, a link from the log into the `docs/work/` of an older project included. A
   link that is an anchor alone (`#how`) names a heading of the document itself, and fails when it has none. A query
@@ -3119,6 +3294,9 @@ entry can be told, is one.
   without a word) fail; when the text names nothing, the message says which name to write or lists the names the file
   defines. A file that cannot be parsed far enough to read its definitions can be linked by its own name or a path
   ending in it only.
+
+#### The log and its days
+
 - **The log exists, and its second-level headings are dates, newest first.** Below the title, the log is a flat list
   of entries grouped under the dates (OKF 0.2, section 9): every entry is a list item, and its indented lines (wrapped
   text, nested items) belong to it. A task heading (`### ...`), a paragraph, or an entry before the first date fails.
@@ -3131,6 +3309,9 @@ entry can be told, is one.
   guide of `docs/knowledge/`, deprecated or not, says when someone looked, and is compared as a date heading of the
   log is. `stale_after` is not: it is the day to look again, which is to come. A document that breaks the format is
   not read for it until it is fixed.
+
+#### The documents and the generated files
+
 - **Every markdown file under `docs/knowledge/` is a document Rotproof reads:** it sits in `docs/knowledge/` itself (a
   markdown file in a directory under it fails, as Rotproof would not read it; a picture there passes), is named `.md`
   in lowercase (GitHub shows a `.MD` file, but Rotproof would not read it), is not `log.md`, a name OKF reserves for
@@ -3148,15 +3329,17 @@ entry can be told, is one.
   shared units"). It fails as ``out of date, run `rotproof index`: .rotproof/readers.md``, for a list that is missing,
   edited, or no longer what the code says, with the names that changed under it (see "Who reads the shared units").
 
+### The order of the findings, and the warnings
+
 What a check finds file by file (the layers' imports, the markers, `NOTE`, the environment variables, the strings written as HTML, the I/O of the inner layers, the raw types and the
 type-checker suppressions; the dependencies by manifest, each in the order of the files that need it) is listed in the byte order of the whole path, written with `/` from the root and compared
 as bytes compare: `Beta.py`, `_under.py`, `alpha.py`, and `mid2.py` before `mid2/x.py`, since `.` comes before `/`. It
 is the same on every operating system, whatever order its file system lists files in (a copy of a function, which stands
 in several files, comes in the order of the first of them), so two machines that run the
 check on the same tree print the same lines in the same order, but for what a `.venv` changes in a Python project (the
-words of the hint of a missing dependency, and the environments the lock rule finds: see "A Python project is locked,
-and keeps one virtual environment"). The list of linked `TODO` comments keeps the order it
-had (path, then line), which this order agrees with.
+words of the hint of a missing dependency, and the environments the lock rule finds: see "The lock file and the
+environment of a Python project"). The list of linked `TODO` comments keeps the order it had (path, then line), which
+this order agrees with.
 
 One thing is a warning and fails nothing, besides the comments that may make a type checker check less and the map in
 `AGENTS.md` (below): **a knowledge document whose `stale_after` has come** (the day in the time
@@ -3195,9 +3378,9 @@ moving: 5 files are not in a layer yet, and none is checked. Move these next (th
 - **Files that import each other are one group,** named together: neither can go first, so they are moved together.
   A group that imports a file outside it waits for that file.
 - **Its imports of a package keep a manifest from failing as unused.** The dependencies check counts what the files
-  that are moving import as uses of a runtime dependency (Python and TypeScript; see "The manifests list the
-  dependencies the code imports, both ways"), and judges them by no other rule. Rust has nothing to count: a crate that
-  is moving is no crate of a layer or an entry file, whose manifests are the ones compared.
+  that are moving import as uses of a runtime dependency (see "The dependencies of a Python project" and "The
+  dependencies of a TypeScript project"), and judges them by no other rule. Rust has nothing to count: a crate that is
+  moving is no crate of a layer or an entry file, whose manifests are the ones compared.
 - **The layers a file could go in are the places where the direction check would pass it,** innermost first: every
   layer, and every level of a layer that has levels (such a layer holds only its levels), of the unit whose directory
   holds the file, or of every unit when none does. A place passes when each import the file makes of a layer, as an
@@ -3333,13 +3516,6 @@ after six lines it counts the rest. `rotproof init` says the same, each line aft
 project's and are never judged, and a file with no `## Map` and table, or none at all, is not read: a project may keep
 its map as it likes.
 
-The frontmatter is read as YAML 1.2: quoting a date or a datetime never changes whether it passes. It holds no comment: a `#`
-after a space or at the start of a line starts one, which YAML reads as nothing, so an unquoted `title: PR #1` would
-be the title `PR`; quote a value that holds one. Its closing `---` may end the file. The body is read as GitHub
-renders it: an HTML comment or a fenced code block (``` or ~~~, indented by up to 3 spaces, running to the end when
-it is not closed) is not text, so a heading, a link or the only text of a section inside one counts for nothing. A
-heading may be indented by up to 3 spaces, and a closing run of `#` (`## Notes ##`) is not part of it.
-
 ### Work put off that an issue tracks
 
 The marker check exists so that put-off work does not rot where nothing asks when it is done. A project may let a
@@ -3374,11 +3550,11 @@ first field is the place, the last the reference (a path that holds a space is t
 field but the last).
 
 `rotproof check` does not look at whether the issue exists or is open: it reads files alone and runs offline, so it
-gives the same answer every time (but for the one exception of "A Python project is locked, and keeps one virtual
-environment"), and an invented number passes. Without a step that asks the tracker, nothing but the
-guide in `.rotproof/AGENTS.md` stops one. In GitHub Actions, with `todo_link = "number"`, a step that fails on a linked
-`TODO` whose number is closed, missing, or a pull request's (the job needs `issues: read`, and a `key` needs the
-tracker's own lookup in place of `gh`):
+gives the same answer every time (but for the one exception of "The lock file and the environment of a Python project"),
+and an invented number passes. Without a step that asks the tracker, nothing but the guide in `.rotproof/AGENTS.md`
+stops one. In GitHub Actions, with `todo_link = "number"`, a step that fails on a linked `TODO` whose number is closed,
+missing, or a pull request's (the job needs `issues: read`, and a `key` needs the tracker's own lookup in place of
+`gh`):
 
 ```yaml
       - name: Every linked TODO names an open issue

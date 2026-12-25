@@ -8,16 +8,9 @@
 //! is the matching, here, and for the files of a pattern the walk of the tree that gives the paths to match,
 //! `application::glob`, which takes the bases ([`Globs::bases`]).
 //!
-//! The syntax is that of `globset`: `*` and `?` within one part of the path, `**` as a part of its own for any number
-//! of parts (and as `*` anywhere else, as picomatch reads it), `[ab]`, `[!ab]` and `[^ab]`, `{a,b}` with an empty
-//! choice allowed and braces inside braces, and `\` before a character to take it as written. A path of the tree is
-//! joined into a pattern by [`escaped`], so that a directory named `[id]` is no class. Not read as the other dialects
-//! read them: a range in braces (`{1..3}`) and the extended forms (`@(a|b)`, `(a|b)`).
+//! The syntax is `globset`'s, and [`escaped`] joins a path of the tree into a pattern.
 //!
-//! A path that holds a name starting with a dot is never matched, whatever the pattern says, as no check reads one
-//! (`Tree::files` does not yield it): Vite's default, but for a pattern that writes the dot itself. A file the
-//! project's `.gitignore` files leave out is not matched either, as the walk does not yield it, so that a pattern
-//! matches the same files on every machine, built or not.
+//! The rule: "Vite's `import.meta.glob`" in SPECIFICATION.md.
 
 use globset::{GlobBuilder, GlobMatcher};
 

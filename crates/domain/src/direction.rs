@@ -1,78 +1,12 @@
-//! The direction check: every layer imports only what the table (`layers/table.toml`) allows.
+//! The direction check: every layer imports only what the table (`layers/table.toml`) allows, inside a unit and
+//! between units.
 //!
-//! - An import from layer A of layer B fails unless B is in A's `imports`. An entry of `imports` names a layer, which
-//!   takes in its levels, or one level of another layer (`protocol.inbound`). A level may import what its own
-//!   `imports` name, and the levels below it in an ordered layer (`ui`); not the levels beside it otherwise, nor its
-//!   layer beside the levels. A place may always import itself, and a layer the levels inside it.
-//! - Only direct imports are judged. What the table allows is closed under chaining (a test keeps it so), so a chain
-//!   of allowed imports never reaches what its first module may not import, but for one: what may import
-//!   `protocol.inbound` reaches the vocabularies of its own `domain` that `protocol.inbound` re-exports (a test names
-//!   the places).
-//! - An import of a module in no layer present (the standard library, a third-party package, a layer declared absent)
-//!   is not judged. A Python call of `importlib.import_module` or `__import__` with a string literal is an import of
-//!   that module; one built at run time (a variable, an f-string, a relative name) is not seen.
-//! - The entry file, which is no layer, is judged as a place of its own that may import what the table's `entry` lists.
-//!   Nothing may import it.
-//! - A test is no code of a layer, and its imports are not read: Python's `tests/` (a path that is no layer) and, in
-//!   TypeScript, the files the layout names as tests (`*.test.*`, `__tests__/`). Code that is not a test imports no
-//!   test, whatever layer it is in: an import that lands in one is forbidden ([`imports_test`]), and approved as
-//!   any other is.
+//! The rules here judge an import once it is resolved to a place; `application` reads the code and resolves it, by the
+//! layout's `language`. [`verdict`] asks the table for an import inside one unit, and what each of the two units is
+//! first for one between units; what a `protocol.inbound` takes of its own unit's `domain` the readers ask
+//! `domain::vocabulary` before the table. [`cycles`] reads the imports among shared units as one graph.
 //!
-//! The layout's `language` says how the code is read. For `python`, a module is named by its dotted name
-//! (`python.rs`), and its parts joined with `/` are its path. For `typescript`, an import is resolved to a path
-//! (`typescript.rs`). For `rust`, a crate's code file is its `Cargo.toml`, and each dependency it declares
-//! (`cargo.rs`) is resolved to the path it names, directly or through its workspace; Cargo compiles a crate only
-//! against the crates it declares, so the declarations are its imports. The levels inside a crate are its modules,
-//! judged from its code (`modules.rs`), and the entry file through the manifest of its package. In every language,
-//! the path sits in the place it lands in as the operating system resolves it (on Windows, another case, dots and
-//! spaces at the end and short names too), so a spelling that builds on the machine that runs the check is judged
-//! there.
-//!
-//! The rules between units, for an import whose two sides are in different units (`units.rs`; a project that declares
-//! none has one unit, so none of this applies). They are judged first, from the unit each place carries:
-//!
-//! 1. An import of a unit's code outside its layers (`Landing::InUnit`: the path is in the unit, in none of its
-//!    places) fails. Inside its own unit it is not judged, as before.
-//! 2. A unit that is not shared is imported only by the composition of an app (a unit with an entry), and not by
-//!    that of another app. Every other place fails, the entry file too.
-//! 3. A shared unit imports only shared units (judged before 2).
-//! 4. Of a shared unit, `application` is read by no other unit's `application` (a composition passes its use cases
-//!    in); the `composition` is read by the composition of an app alone; and every other place is read as if it sat
-//!    in the importer's own unit, so the table decides, the place itself included. One place is read beyond the
-//!    table: a shared unit's `domain`, which the `protocol.inbound` of any unit may read, since a shared unit is
-//!    where the value types used across units live, and an input port that could not name them would copy their
-//!    shape. Of its own unit's `domain` it reads the vocabularies alone, by name, from the file that defines them
-//!    (`domain::vocabulary`, which the reader of each language applies before the table is asked: the table itself
-//!    lets it import no other layer), and of a unit that is not shared nothing, as the table says. A `composition` is
-//!    read beyond the table the other way: of a shared unit it reads the `protocol`, the `domain` (the value types the
-//!    ports take, which it builds the arguments from) and, an app's, the `composition`, and no other place.
-//! 5. The entry file reads the `composition` of its own unit and nothing of another unit: rules 2 to 4 refuse it.
-//!
-//! The `composition` of an app, where rule 2 lets it read a unit that is not shared, reads that unit's `composition`
-//! and `protocol` (both levels) and no other place; of a shared unit, its `domain` too, which holds the value types
-//! the ports take. Each unit, a shared one included, builds its own insides in its own `composition` (a shared client
-//! offers a factory there), and the app wires the units to each other. The `composition` of no other unit reads a
-//! unit that is not shared at all.
-//!
-//! Only direct imports are judged between units too, and what these rules allow is closed under chaining but in
-//! four places. The chain of an entry file is the point of one: it imports the composition of its unit, which
-//! imports what the entry file may not, in its own unit and in others. A `composition` builds its own unit and
-//! imports the `protocol` of another (an app's, the `composition` too, and a shared unit's `domain`), which import what
-//! a `composition` may not read in another unit, so it reaches them through what it builds and through what it is
-//! given (the ports of a `protocol` carry that unit's own `domain`). And whatever reads a `protocol.inbound` reaches,
-//! through the data its ports carry, the shared `domain` that `protocol.inbound` may read, whether or not it may import
-//! that `domain` itself; this holds in a type alone,
-//! since nothing but a `protocol.inbound` imports it, and a `protocol.inbound` that reads the `domain` of another
-//! shared unit, which reads its own, closes a cycle (`cycles`) (a test runs every chain of places across units and
-//! names the exceptions). And whatever reads a `protocol.inbound` reaches the vocabularies of that unit's `domain`,
-//! as within a unit. `import billing` followed by `billing.protocol.x` is not seen, as a
-//! module reached through an attribute never is: rule 1 fails the first, which names no layer. The finding for the
-//! first says how to import a layer in the stack of the reader (`Way`), with a layer the unit holds as the example.
-//!
-//! A forbidden import between units is approved as any other, by its file and the import (`approvals.rs`). A cycle of
-//! shared units is not an import but a shape (`cycles`), and cannot be approved.
-//!
-//! The rules here judge an import once it is resolved to a place; `application` reads the code and resolves it.
+//! The rules: "The layers", "What the layers may import" and "What a unit may import" in SPECIFICATION.md.
 
 use std::collections::{BTreeMap, VecDeque};
 
@@ -238,10 +172,9 @@ pub fn judged(
     judged_landing(file, line, import, what, from, to, &Way::default())
 }
 
-/// The import of `import` by `file`, on `line`, of a test, which code that is not a test never imports: a test is no
-/// layer's code, so what is imported out of it belongs to no layer. `what` says what was imported, as "imports x", and
-/// `test` where it is: "a test file (*.test.*, __tests__/)" or "in tests/, which holds tests". A test importing a test
-/// is not judged.
+/// The finding for the import of `import` by `file`, on `line`, of a test, from code that is not a test. `what` says
+/// what was imported, as "imports x", and `test` where it is: "a test file (*.test.*, __tests__/)" or "in tests/,
+/// which holds tests".
 pub fn imports_test(file: &str, line: usize, import: &str, what: &str, test: &str) -> Forbidden {
     Forbidden {
         file: file.to_string(),
@@ -254,10 +187,9 @@ pub fn imports_test(file: &str, line: usize, import: &str, what: &str, test: &st
     }
 }
 
-/// The import of `import` by `file`, on `line`, of code in another part, which no part imports: a part is a project of
-/// one stack, and two of them are no units of one project, so what they share belongs to one of them as a shared unit.
-/// `what` says what was imported, as "imports x (path)", and `part` is the part it lands in, as its `root` is written.
-/// It is judged before the place the import lands in, whatever that is: `unchecked` and `moving` are no way out.
+/// The finding for the import of `import` by `file`, on `line`, of code in another part. `what` says what was
+/// imported, as "imports x (path)", and `part` is the part it lands in, as its `root` is written. Its caller asks this
+/// before the place the import lands in, whatever that is: `unchecked` and `moving` are no way out.
 pub fn imports_part(file: &str, line: usize, import: &str, what: &str, part: &str) -> Forbidden {
     Forbidden {
         file: file.to_string(),
@@ -328,8 +260,7 @@ pub fn edge<'a>(
 /// What the rules say of an import from `from` that lands in `to`, with the words of `way` for rule 1.
 pub fn verdict(from: &Place, to: Landing, way: &Way) -> Verdict {
     if from.unit.name == to.unit_name() {
-        // The same unit: the table decides, as in a project with one unit, without the places the unit declares
-        // absent. Its code outside its layers is not judged
+        // The same unit: the table's row, without the places the unit declares absent
         let own = from.in_its_unit();
         return match to {
             Landing::Place(to) if !allowed(&own, to) => Verdict::Forbidden {
@@ -378,9 +309,7 @@ pub fn verdict(from: &Place, to: Landing, way: &Way) -> Verdict {
                 "{f} imports no unit that is not shared, and {t} is not: an app's composition wires the two"
             ));
         }
-        // The composition of an app, in a unit that is not shared: that unit's composition and protocol, which the
-        // table has to let it import too, and no other place, since the unit builds its own insides in its own
-        // composition
+        // Only an app's composition is left: the places it may read the table has to let it import too
         if to.name != COMPOSITION && to.layer_name() != PROTOCOL {
             return refuse(format!(
                 "the composition of an app imports only the composition and protocol of a unit that is not shared: \
@@ -390,8 +319,7 @@ pub fn verdict(from: &Place, to: Landing, way: &Way) -> Verdict {
         return by_table();
     }
     if from.name == PROTOCOL_INBOUND && to.name == DOMAIN {
-        // The value types of a shared unit, which an input port may carry: the one place read beyond the table, which
-        // lets `protocol.inbound` import nothing
+        // Asked before the table, which lets `protocol.inbound` import nothing
         return Verdict::Allowed;
     }
     if from.layer_name() == APPLICATION && to.layer_name() == APPLICATION {
@@ -406,9 +334,8 @@ pub fn verdict(from: &Place, to: Landing, way: &Way) -> Verdict {
                 .to_string(),
         );
     }
-    // A composition, in a shared unit too: that unit's protocol, its domain (the value types the ports take), and its
-    // composition for an app's (refused to any other above), which the table has to let it import too, and no other
-    // place, since each unit, a shared one included, builds its own insides in its own composition
+    // Another unit's composition is left to an app's alone by now; the places let through here the table has to let
+    // the composition import too
     if from.name == COMPOSITION
         && to.name != COMPOSITION
         && to.name != DOMAIN
@@ -428,9 +355,8 @@ pub fn verdict(from: &Place, to: Landing, way: &Way) -> Verdict {
 }
 
 /// The place or the unit a path from the root lands in: the longest place it is in, or else the unit whose directory
-/// it is in, when it is in none of its places. No path is in a unit whose directory is the root of its project (the
-/// root of the repository, or of the part: a bare module name or a package is looked up there, and is not that unit's
-/// code), so a unit there is landed in by its places alone.
+/// it is in, when it is in none of its places. A unit at the root of its project (of the repository, or of the part)
+/// is landed in by its places alone.
 pub fn landing_of<'a>(path: &str, places: &[&'a Place], units: &'a [Unit]) -> Option<Landing<'a>> {
     let place = place_of(path, places);
     let unit = units
@@ -447,9 +373,8 @@ pub fn landing_of<'a>(path: &str, places: &[&'a Place], units: &'a [Unit]) -> Op
     }
 }
 
-/// A finding for each cycle of shared units: the units import each other, so no order of building them exists, and
-/// none of them can be taken apart. A group of units that all reach each other is one cycle, shown by the shortest
-/// way round from the first of them by name. The finding names, for each step, the first import of it by file and line.
+/// A finding for each cycle of shared units, one for each group that reaches itself: units that import each other
+/// have no order of building them, and none can be taken apart.
 pub fn cycles(edges: &[Edge]) -> Vec<String> {
     let mut next: BTreeMap<&str, BTreeMap<&str, &Edge>> = BTreeMap::new();
     for edge in edges {
@@ -557,9 +482,7 @@ fn allows(from: &Place, to: &Place, as_own: bool) -> bool {
     }
     let imported = |to: &Place| from.imports.iter().any(|i| covers(i, to));
     match &from.parent {
-        // A layer may import itself, the levels inside it included, and what its imports name
         None => to.layer_name() == from.name || imported(to),
-        // A level may import the levels below it, and what its imports name; not its layer beside the levels
         Some(parent) => {
             if to.layer_name() != parent {
                 return imported(to);

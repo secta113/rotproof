@@ -1,5 +1,7 @@
 //! The environment check, read from the tree: the code of every layer but `infrastructure`, the entry file and the
 //! package file of a unit, read by the reader of its language, and judged by the rules in `domain`.
+//!
+//! The rule: "The environment variables" in SPECIFICATION.md.
 
 use std::io;
 
@@ -23,10 +25,8 @@ pub fn problems(
         return Ok(Vec::new());
     };
     let mut found = Vec::new();
-    // A layer's levels sit in its directory, so walking each layer reads them. A test is judged no more than the files
-    // of Python's `tests/` (a TypeScript `*.test.ts`, a Rust test module and a crate's `tests/`), as the check of the
-    // I/O of the inner layers reads them: `program_files` is the one place that says which they are, and a crate's
-    // `build.rs`, which Rust runs before it compiles the crate, is outside the `src/` it reads
+    // A layer's levels sit in its directory, so walking each layer reads them. `program_files` is the one place that
+    // says which files are tests, for this check and for the check of the I/O of the inner layers
     let entries = outside_the_layers(tree, declared, layout)?;
     let files = judged_files(
         tree,

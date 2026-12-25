@@ -1,29 +1,11 @@
 //! Where an import of TypeScript lands: through `paths`, a `baseUrl`, the `imports` of a `package.json` or the
 //! package of a unit ([`Aliases`]).
 //!
-//! Where a TypeScript import lands is a path from the root, found without asking whether a file is there: the place of
-//! an import is its directory. A relative specifier resolves against the file's directory, and one that starts with
-//! `/` against the root, as Vite reads it. Another resolves through the aliases (`compilerOptions.paths`), then
-//! through a `baseUrl` when a module is there, those of the unit that holds the file before those of the project's
-//! root, then through the name of a unit's package ([`Aliases::package`]);
-//! otherwise it names a package that is no unit's, which no layer is. A query (`./logo.svg?url`) is not part of the
-//! path. Whether a module is under a `baseUrl` is the one question asked of the tree: [`Aliases::resolve`] gives the
-//! paths to ask about, and the caller asks.
+//! The answer is a path from the root, found without asking whether a file is there. What needs the tree is asked by
+//! the caller: whether a module is under a `baseUrl` ([`Aliases::resolve`] gives the paths to ask about), and whether
+//! a package's export leads to a file ([`Reach::Missing`]).
 //!
-//! A unit's package is read from the `package.json` at the unit's `root`: `name` is what an import starts with, and
-//! the rest of the specifier is a subpath of the package. With `exports`, only a subpath it lists is the package's,
-//! each key an exact subpath or a pattern with one `*`, the longest prefix winning as in Node, and a target a path
-//! from the package's root, or conditions among which the first of `types`, `import` and `default` that leads to a
-//! path is taken. An import of a subpath it does not list names no file Node or tsc would find, so it is a finding of
-//! its own, never a path ([`Reach::Unlisted`]); so does one it lists whose target holds no file, which the caller that
-//! asks the tree finds ([`Reach::Missing`]). Without `exports`, a subpath is a path in the package, and the
-//! package itself is its `types`, or its `main`, or its root. Not read: a condition other than the three.
-//!
-//! A specifier that starts with `#` and that neither `paths` nor a `baseUrl` takes is a subpath import of Node: it
-//! resolves through the `imports` of the nearest `package.json` above the file, among those at the roots of the units
-//! and at the project's root ([`Aliases::through_imports`]), read as `exports` is, to a path in that package or to
-//! another specifier, a package's. One that it does not map is no package and no path, so where it lands is not known
-//! ([`Through::Unmapped`]).
+//! The rule: "TypeScript imports" in SPECIFICATION.md.
 
 use std::collections::BTreeSet;
 
@@ -146,8 +128,7 @@ impl Target {
     }
 
     /// What this leads to, `star` put where the pattern's `*` was: a path written `./...`, or, where `packages` (an
-    /// entry of `imports`), a package's specifier, which is no URL (`node:fs`) and does not start with `../` or `/`, as
-    /// Node resolves them. `None` when it leads to neither, or to none of the three conditions.
+    /// entry of `imports`), a package's specifier. `None` when it leads to neither, or to none of the three conditions.
     fn lead(&self, star: &str, packages: bool) -> Option<Lead> {
         match self {
             Target::Path(path) => match path.strip_prefix("./") {
@@ -280,8 +261,7 @@ fn export_for<'a>(exports: &'a [(String, Target)], key: &str) -> Option<(&'a Tar
 impl Alias {
     /// The alias one entry of `paths`, `pattern` mapped to its first `target`, makes, the target resolved against the
     /// directory `base` (from the root) and the entry kept as the one of `config`. `None` when the entry cannot be
-    /// read: a pattern with more than one `*`, or a target with more `*` than the pattern, since there would be no
-    /// text to put in the extra one.
+    /// read, as when its target has a `*` that the pattern gives no text for.
     pub fn from_entry(pattern: &str, target: &str, base: &str, config: &str) -> Option<Alias> {
         let stars = pattern.matches('*').count();
         if stars > 1 || target.matches('*').count() > stars {
@@ -339,9 +319,8 @@ impl Alias {
 }
 
 impl Aliases {
-    /// Where `specifier`, imported by the file at `file` (from the root), lands, in the order TypeScript tries: a
-    /// relative path, a path from the root, `paths`, then each `baseUrl`. The `paths` and `baseUrl` of the unit that
-    /// holds the file, the innermost when units nest, come before those of the project's root.
+    /// Where `specifier`, imported by the file at `file` (from the root), lands, as far as it is told without the tree:
+    /// tried as a relative path, a path from the root, through `paths`, then under each `baseUrl`.
     pub fn resolve(&self, file: &str, specifier: &str) -> SpecifierLanding {
         let specifier = without_query(specifier);
         if is_relative(specifier) {
@@ -403,8 +382,8 @@ impl Aliases {
             .max_by_key(|unit| unit.root.len())
     }
 
-    /// Where `specifier` lands through the package of a unit whose name it starts with (the longest, when two do), or
-    /// `None` when it names no such package. It is tried after `paths` and `baseUrl`, as tsc does.
+    /// Where `specifier` lands through the package of a unit ([`Aliases::package_of`]), or `None` when it names no such
+    /// package.
     pub fn package(&self, specifier: &str) -> Option<Reach> {
         self.package_of(specifier)
             .map(|(package, sub)| package.reach(sub))
@@ -429,10 +408,8 @@ impl Aliases {
     }
 
     /// What `specifier`, imported by the file at `file` (from the root), stands for through the `imports` of the
-    /// nearest `package.json` above the file; `None` when it does not start with `#`. Its entries are read as those of
-    /// `exports` are (an exact key, then the pattern with the longest prefix; among conditions the first of `types`,
-    /// `import` and `default`). A path that holds an empty part, `.`, `..` or `node_modules` once the `*` is put in is
-    /// one Node refuses. It is asked after `paths` and a `baseUrl`, which tsc tries first.
+    /// nearest `package.json` above the file; `None` when it does not start with `#`. It is asked after `paths` and a
+    /// `baseUrl`, which tsc tries first.
     pub fn through_imports(&self, file: &str, specifier: &str) -> Option<Through> {
         self.subpath(file, without_query(specifier), false)
     }
@@ -543,9 +520,8 @@ fn mapped(paths: &[Alias], specifier: &str) -> Option<String> {
         .map(|(_, target)| target)
 }
 
-/// Whether `specifier` is spelled as an alias of the project's own files, `@/...` or `~/...`: no package of npm is
-/// named so, so one that no entry of `paths` maps names neither a package nor a path the check can place. `~name`
-/// without the `/` is not: a plugin of the bundler names its virtual modules so (`~icons/mdi/home`).
+/// Whether `specifier` is spelled as an alias of the project's own files, `@/...` or `~/...`, which is how no package
+/// of npm is named.
 pub fn is_alias_spelling(specifier: &str) -> bool {
     let specifier = without_query(specifier);
     specifier.starts_with("@/") || specifier.starts_with("~/")
@@ -556,10 +532,10 @@ pub fn without_query(specifier: &str) -> &str {
     specifier.split('?').next().unwrap_or(specifier)
 }
 
-/// The scheme `specifier` starts with and what follows its colon, when it starts with one as RFC 3986 writes a scheme
-/// (a letter, then letters, digits, `+`, `-` and `.`): `node:fs` is `node` and `fs`, `web+x:y` is `web+x` and `y`.
-/// `None` for `./a:b`, `@x:y/z` and `1a:b`, whose colon makes no scheme. Node reads a specifier as a URL by the same
-/// form, so every check that asks whether a specifier names a package asks here.
+/// The scheme `specifier` starts with and what follows its colon, when it starts with one as RFC 3986 writes a scheme:
+/// `node:fs` is `node` and `fs`, `web+x:y` is `web+x` and `y`. `None` for `./a:b`, `@x:y/z` and `1a:b`, whose colon
+/// makes no scheme. Node reads a specifier as a URL by the same form, so every check that asks whether a specifier
+/// names a package asks here.
 pub fn scheme(specifier: &str) -> Option<(&str, &str)> {
     let (scheme, rest) = specifier.split_once(':')?;
     let mut chars = scheme.chars();

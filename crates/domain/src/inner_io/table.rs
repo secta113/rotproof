@@ -1,18 +1,14 @@
-//! The table of what does I/O wholly, by stack: Rotproof's, which a project cannot change.
-//!
-//! An entry is a module (or, where a module does some I/O and some not, the items of it that do) whose import puts I/O
-//! in the code that imports it. Only what does I/O whatever it is used for is in: a module that is partly pure is
-//! judged by the attribute or the call, which a later rule reads. Each stack's table is written for the guide
+//! The table of what does I/O wholly, by stack: Rotproof's, which a project cannot change. The guide is written from it
 //! ([`listing`]), so the guide and the check cannot disagree.
+//!
+//! The rule: "The inner layers do no I/O" in SPECIFICATION.md.
 
 use crate::layers::Language;
 
 use super::backticked;
 
-/// Python's modules, matched by their dotted name as a prefix of what an import names (`urllib.request` is matched by
-/// `import urllib.request`, `from urllib import request` and `from urllib.request import urlopen`, and not by `from
-/// urllib import parse`), and the functions of `asyncio` that start a process or a connection, matched when imported
-/// by name. The private twins (`_socket`) are the C modules the public ones are made of.
+/// Python's entries: a module, matched by its dotted name as a prefix of what an import names, or a function of
+/// `asyncio`, matched when imported by name.
 pub const PYTHON: &[&str] = &[
     // The network
     "socket",
@@ -206,7 +202,7 @@ pub struct RustRow {
 }
 
 /// The rows of Rust's table but for `std::os`, which has a row for each of [`RUST_OS_MODULES`] across the platforms.
-/// `std::env` has none: it is judged by an allowlist of the names that are pure (`rust.rs`).
+/// `std::env` has none: `rust.rs` judges its names.
 pub const RUST: &[RustRow] = &[
     RustRow {
         key: "std::fs",
