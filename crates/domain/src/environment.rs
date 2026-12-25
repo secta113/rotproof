@@ -1,34 +1,9 @@
-//! The environment check: only `infrastructure` reads or writes the environment variables.
+//! The environment check: only `infrastructure` reads or writes the environment variables. Python and TypeScript are
+//! read by their readers of uses ([`in_python`] and [`in_typescript`] judge them); Rust by Rotproof's own scanner,
+//! here. `application::tree::program_files` gives the files, and [`crate::rust::without_tests`] takes out Rust's test
+//! items.
 //!
-//! - The environment is input from outside, as unchecked as a request: `infrastructure` reads it into a settings type
-//!   it validates, and `composition` passes that on. Every other layer and the entry file fails on a read or a write.
-//! - **What counts,** by language: in Python, the names of `os` in [`PYTHON`] (`os.environ`, `os.getenv`), the two
-//!   functions of the path modules that expand a variable or the home directory ([`PYTHON_PATH_FUNCTIONS`] of
-//!   [`PYTHON_PATH_MODULES`]: `os.path.expandvars`, `os.path.expanduser`) and the constructors of `pathlib` that give
-//!   the home directory ([`PYTHON_HOME`]: `pathlib.Path.home`); in TypeScript, `process.env` and Vite's
-//!   `import.meta.env`; in Rust, the functions of `std::env` in [`RUST`] (`std::env::var`, and `home_dir` and
-//!   `temp_dir`, which read `HOME` and `TMPDIR`). The command line (`sys.argv`, `std::env::args`) is no environment
-//!   variable, and `env!` and `option_env!` are read when Rust compiles, not from outside when the program runs; so is
-//!   a crate's `build.rs`, which Cargo runs before it compiles and tells what it needs in the environment
-//!   (`OUT_DIR`). Of `import.meta.env`, the values Vite sets itself in [`VITE_OWN`] (`import.meta.env.DEV`) say how
-//!   the code was built, not what came from outside, and pass; a value the project passes in (`VITE_API_URL`) counts.
-//! - **How it is seen:** every form written in the code, through an alias the file binds too (`import os as o`,
-//!   `from os import getenv as g`, `import { env } from "node:process"`, `const { env } = process`,
-//!   `use std::env;` then `env::var`, `use std::env as e;` then `e::var`, `use std as s;` then `s::env::var`, or
-//!   from `::std::env::var`). A glob of `std::env` or of `std` (`use std::env::*;`) brings in names the scanner cannot
-//!   tell, so it fails as a read does; so does a star import in Python of a module whose names count (`from os import
-//!   *`). In Python and in TypeScript the name is the one the scopes of the file give it ([`crate::code::Use`]): a
-//!   parameter or a variable called `os` or `process` is not the module or the global. What is built at run time is
-//!   not seen (`getattr(os, "environ")`, `globalThis["pro" + "cess"]`), as the direction check does not see an import
-//!   built at run time.
-//! - **Where:** the code of every layer but `infrastructure`, and the entry file; not `tests/` or another path that is
-//!   no layer, and not a test beside the code, which a TypeScript layout tells by its name (`*.test.*`, `__tests__/`)
-//!   and Rust's by the items under `#[cfg(test)]`, the file of a `#[cfg(test)] mod x;` and everything outside a crate's
-//!   `src/`: a test is no code of a layer, and the check of the I/O of the inner layers reads the same files as tests
-//!   (`application::tree::program_files` for the files, [`crate::rust::without_tests`] for the items).
-//!
-//! Python and TypeScript are read by their readers of uses ([`in_python`] and [`in_typescript`] judge them); Rust by
-//! Rotproof's own scanner, here.
+//! The rule: "The environment variables" in SPECIFICATION.md.
 
 use crate::code::{How, Use, split_typescript_name};
 use crate::layers::{Language, Place};
@@ -50,7 +25,8 @@ pub const PYTHON_PATH_FUNCTIONS: [&str; 2] = ["expandvars", "expanduser"];
 /// The classes of `pathlib` whose `home` reads the home directory from the environment.
 pub const PYTHON_HOME: [&str; 3] = ["pathlib.Path", "pathlib.PosixPath", "pathlib.WindowsPath"];
 
-/// The functions of Rust's `std::env` that read or write the environment.
+/// The functions of Rust's `std::env` that read or write the environment: `home_dir` and `temp_dir` read `HOME` and
+/// `TMPDIR`.
 pub const RUST: [&str; 8] = [
     "var",
     "var_os",
@@ -128,7 +104,7 @@ pub fn is_judged(place: &Place) -> bool {
 /// Every read or write of the environment in a Python file, from its uses: the line, and the name that counts, whole
 /// when it is one of the path functions or `Path.home`, `os.<name>` for a name of `os` (`os.environ` for
 /// `os.environ.get`, which goes on after the name), and the star import of a module whose names count. A use in a type
-/// position is judged as the rest: an annotation that names `os.environ` still names it.
+/// position counts too.
 pub fn in_python(uses: &[Use]) -> Vec<(usize, String)> {
     let mut found: Vec<(usize, String)> = uses
         .iter()
@@ -185,11 +161,8 @@ fn counted(name: &str) -> Option<String> {
 }
 
 /// Every read or write of the environment in a TypeScript or JavaScript file, from its uses: the line, and
-/// `process.env` or `import.meta.env`, whichever the name starts with, however it is reached: `process.env.X` (the
-/// global, through `window`, `globalThis`, `self` and `global` too), `process` imported from `process` or
-/// `node:process` by default or as a namespace, `env` imported from them (at the import and at each use of the name),
-/// `const { env } = process`, and `import.meta.env` but for the values Vite sets itself ([`VITE_OWN`]). A name the file
-/// binds is not the global. Two findings of one line that say the same are one (`const { A, B } = process.env`).
+/// `process.env` or `import.meta.env`, whichever it is a read of, however it is reached. Two findings of one line that
+/// say the same are one (`const { A, B } = process.env`).
 pub fn in_typescript(uses: &[Use]) -> Vec<(usize, String)> {
     let mut found: Vec<(usize, String)> = uses
         .iter()
@@ -220,9 +193,9 @@ fn counted_in_typescript(name: &str) -> Option<String> {
     }
 }
 
-/// Every read or write of the environment in a Rust source: the line, and the path it names (`std::env::var`), or the
-/// glob of `std::env`, or of `std`, that brings in names the scanner cannot tell, which fails as a read does. What is
-/// under `#[cfg(test)]` is a test, and reads nothing the program does ([`without_tests`]), as in the check of the I/O.
+/// Every read or write of the environment in a Rust source, its `#[cfg(test)]` items left out ([`without_tests`]): the
+/// line, and the path it names (`std::env::var`), or the glob of `std::env`, or of `std`, that brings in names the
+/// scanner cannot tell.
 pub fn in_rust(source: &str) -> Vec<(usize, String)> {
     items(&without_tests(&code(source)), &["std", "env"])
         .into_iter()

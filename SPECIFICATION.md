@@ -2795,23 +2795,24 @@ entry can be told, is one.
   what is no literal is not seen. `const { env } = process`, `const { env: e } = globalThis.process` and `const { env: {
   A } } = process` take it apart; `import.meta.env` is read whole (`const all = import.meta.env`), by a member
   (`import.meta.env.VITE_URL`) and by a destructuring that takes a name Vite does not set itself or a rest element. A
-  type position (`type T = typeof process.env`) is not a read, and neither is `import type`. Not judged: the command
-  line (`sys.argv`, `std::env::args`), `env!`, `option_env!` and a crate's `build.rs` (read when Rust compiles), the
-  values of `import.meta.env` Vite sets itself (`DEV`, `PROD`, `MODE`, `BASE_URL`, `SSR`), what is built at run time
-  (`getattr(os, "environ")`, `process[key]`, `globalThis["pro" + "cess"]`, `eval`), in Python and TypeScript a name
-  bound through an assignment (`o = os`, then `o.environ`; `const p = process`, then `p.env`; `const { process } =
-  globalThis`, then `process.env`) and, in TypeScript, a `require` or `import()` that is no declarator's whole
-  initializer (`wrap(require("process"))`, `require("process").env.A`, `(await import("process")).env.A`) and a name
-  assigned after it is bound (`let p = require("path"); p = process`, which stays the module), what a rest element or an
-  array pattern takes from a `require` or `import()` (`const { A, ...rest } = require("process")`, then `rest.env`), a
-  destructuring that is an assignment (`({ env } = process)`) or a parameter's default (`function f({ env } =
-  process)`), and `export { env } from "node:process"` or `export * from` it; a method of an object
-  (`Path("~").expanduser()`, which needs the type of what it is called on), a name a star import of another module
-  brings in and a name in a string annotation, in Rust a name bound in one file and used through another (`pub use
-  std::env;` in one module, `reexport::env::var` in the next) and a path a macro builds from pieces, and the code
-  outside the layers (`tests/` in Python) and the tests (in TypeScript, the files named `*.test.*` or `*.spec.*`, or in
-  `__tests__/`; in Rust, the items under `#[cfg(test)]`, the file of a `#[cfg(test)] mod x;` and what is outside a
-  crate's `src/`, as the check of the I/O reads them: see "Tests").
+  type position of TypeScript (`type T = typeof process.env`) is not a read, and neither is `import type`; in Python a
+  name in an annotation counts as any other (`x: os.environ` fails). Not judged: the command line (`sys.argv`,
+  `std::env::args`), `env!`, `option_env!` and a crate's `build.rs` (read when Rust compiles), the values of
+  `import.meta.env` Vite sets itself (`DEV`, `PROD`, `MODE`, `BASE_URL`, `SSR`), what is built at run time (`getattr(os,
+  "environ")`, `process[key]`, `globalThis["pro" + "cess"]`, `eval`), in Python and TypeScript a name bound through an
+  assignment (`o = os`, then `o.environ`; `const p = process`, then `p.env`; `const { process } = globalThis`, then
+  `process.env`) and, in TypeScript, a `require` or `import()` that is no declarator's whole initializer
+  (`wrap(require("process"))`, `require("process").env.A`, `(await import("process")).env.A`) and a name assigned after
+  it is bound (`let p = require("path"); p = process`, which stays the module), what a rest element or an array pattern
+  takes from a `require` or `import()` (`const { A, ...rest } = require("process")`, then `rest.env`), a destructuring
+  that is an assignment (`({ env } = process)`) or a parameter's default (`function f({ env } = process)`), and `export
+  { env } from "node:process"` or `export * from` it; a method of an object (`Path("~").expanduser()`, which needs the
+  type of what it is called on), a name a star import of another module brings in and a name in a string annotation, in
+  Rust a name bound in one file and used through another (`pub use std::env;` in one module, `reexport::env::var` in the
+  next) and a path a macro builds from pieces, and the code outside the layers (`tests/` in Python) and the tests (in
+  TypeScript, the files named `*.test.*` or `*.spec.*`, or in `__tests__/`; in Rust, the items under `#[cfg(test)]`, the
+  file of a `#[cfg(test)] mod x;` and what is outside a crate's `src/`, as the check of the I/O reads them: see
+  "Tests").
 
 #### The I/O of the inner layers
 
