@@ -1,31 +1,8 @@
-//! What a TypeScript file says of types, for `domain::raw_types`: every keyword type `any` it writes, the parameters it
-//! leaves without an annotation, and the names its type references resolve to (`domain::code::Typing`).
+//! What a TypeScript file says of types, for `domain::raw_types` (`domain::code::Typing`): every `any` it writes, the
+//! parameters it leaves without an annotation, and the names its type references resolve to through its imports.
+//! Nothing in the body of a function is read, and a JavaScript file has none of this.
 //!
-//! Only what the file offers is read, as in Python: nothing in the body of a function or of a `static {}` block,
-//! where a value's type is the function's own business.
-//!
-//! - **`any`** is read wherever it is written in a type (`any[]`, `Array<any>`, `Record<string, any>`, `<T extends
-//!   any>`), with the line of the keyword. `unknown` is another keyword. The type of `value as any`, `value
-//!   satisfies any` and `<any>value` is not read: a cast says nothing of a contract, and is lint's to judge.
-//! - **A parameter with no annotation** is read in the places a type says what a function takes and a caller reads it:
-//!   a function declaration (an overload and `declare function` too), a method, accessor or constructor of a class (an
-//!   abstract one too), a method signature, a call signature or a construct signature of an interface or of a type
-//!   literal, and a function type or a constructor type (`(x) => void`, `new (x) => T`). An arrow function, a
-//!   function expression and the method of an object literal are not read: where they are written they may be typed
-//!   from context, as a callback is. A destructured parameter and `...rest` count as any other; one with a default
-//!   (`x = 1`) takes the type of the default, and is not read. No return is asked of: what a function returns,
-//!   TypeScript reads from its body.
-//!
-//! - **A type reference** is read wherever a type writes one, with the name its import gives it, as the specifier and
-//!   the export: `JsonValue` after `import type { JsonValue } from 'type-fest'` is `type-fest.JsonValue`, so is `J`
-//!   after `import { JsonValue as J } from 'type-fest'` and `tf.JsonValue` after `import * as tf from 'type-fest'`, and
-//!   a name below an export keeps the rest of its path (`Prisma.JsonValue` after `import { Prisma } from
-//!   '@prisma/client'` is `@prisma/client.Prisma.JsonValue`). An import type (`import('type-fest').JsonValue`) names
-//!   what it imports as written. A name no import binds (a type of the file's own, a global such as `Record`, a
-//!   type parameter) is not resolved, and is not read: a project names the raw types of a library, which only an
-//!   import can bring in.
-//!
-//! A JavaScript file has none of them, as no type can be written in it: nothing is read from it.
+//! The rule: "Raw types in the protocol layer" in SPECIFICATION.md.
 
 use std::collections::HashMap;
 

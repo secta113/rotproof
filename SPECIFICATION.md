@@ -3015,10 +3015,11 @@ entry can be told, is one.
     (`class C(object)`) or a string annotation, which is not resolved.
   - **TypeScript:** the keyword type `any` anywhere in a type (`any[]`, `Array<any>`, `Record<string, any>`), and a
     parameter with no annotation and no default in a function declaration (an overload and `declare function` too), a
-    method, accessor or constructor of a class, a method or call signature of an interface or a type literal, and a
-    function type; not in an arrow function, a function expression or the method of an object literal, which may be
-    typed from where it is written. `unknown` is not raw, no return is asked of, and nothing is read inside a function
-    body, a `static {}` block or a cast (`as`, `satisfies`, `<T>x`). A `.js` file has none.
+    method, accessor or constructor of a class (an abstract one too), a method, call or construct signature of an
+    interface or a type literal, and a function type or a constructor type (`new (x) => T`), a destructured parameter
+    and `...rest` counting as any other; not in an arrow function, a function expression or the method of an object
+    literal, which may be typed from where it is written. `unknown` is not raw, no return is asked of, and nothing is
+    read inside a function body, a `static {}` block or a cast (`as`, `satisfies`, `<T>x`). A `.js` file has none.
   - **Rust:** `std::any::Any`, and `core::any::Any`, the same trait as the core library names it (all a `#![no_std]`
     crate has), each named by its path, through a `use`, a rename or a glob of its module (`std::any`, `core::any`),
     outside `#[cfg(test)]`, and named as it is written: a file that writes both is two findings.
