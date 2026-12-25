@@ -141,7 +141,7 @@ its table, or one in a table is not tracked, and on a longer row.
 | `sentence.rs` | The first sentence of a paragraph, as the index shows it: the paragraph read as markdown reads it, in any language, with no sentence ending inside parentheses or inline code |
 | `rust.rs` | Reading Rust source with a scanner of Rotproof's own: comments, code with strings blanked, tokens, paths and what `use` and `as` bind, `without_tests`; `rust/` holds outline and names |
 | `paths.rs` | Paths from the root with `/`: the parent, the name, a join, the path from one directory to another, whether one sits in another, and paths in messages |
-| `text.rs` | The line at a position in a text, for messages, and `Lines`, the line breaks of a text found once for a reader that asks the line of many offsets |
+| `text.rs` | The line at a position in a text, for messages, the finding that names one (`finding`), and `Lines`, the line breaks of a text found once for a reader that asks the line of many offsets |
 | `toml_text.rs` | The edits of the text of a TOML file that keep its comments and spacing: a value replaced, and entries of an array of tables put in or taken out (approvals and baseline) |
 | `written.rs` | The places Rotproof writes in every project, with the commands that write each (`places`), and what is said of one a link takes out of the root (`Outside`, `stopped`) |
 

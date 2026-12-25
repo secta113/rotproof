@@ -31,7 +31,7 @@ use crate::declaration::DECLARATION;
 use crate::follows::content_hash;
 use crate::forbidden::{Forbidden, Rule};
 use crate::layers::Language;
-use crate::text::line_text;
+pub use crate::text::finding;
 
 /// React's attribute that sets an element's HTML from a string.
 pub const REACT: &str = "dangerouslySetInnerHTML";
@@ -197,12 +197,6 @@ pub fn in_typescript(written: &[(usize, String)], uses: &[Use]) -> Vec<(usize, S
     found.sort();
     found.dedup();
     found
-}
-
-/// One finding: the file at `path`, whose text is `source`, writes HTML through `what` on `line`.
-pub fn finding(path: &str, source: &str, line: usize, what: &str) -> String {
-    let text = line_text(source, line);
-    format!("{path}:{line}: {what}\n{text}")
 }
 
 #[cfg(test)]

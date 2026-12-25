@@ -33,7 +33,8 @@
 use crate::code::{How, Use, split_typescript_name};
 use crate::layers::{Language, Place};
 use crate::rust::{Item, code, items, without_tests};
-use crate::text::{line_of, line_text};
+pub use crate::text::finding;
+use crate::text::line_of;
 
 /// The names of Python's `os` that read or write the environment.
 pub const PYTHON: [&str; 6] = [
@@ -122,12 +123,6 @@ pub fn guide(language: Language) -> String {
 /// of its own, and judged.
 pub fn is_judged(place: &Place) -> bool {
     place.name != READER && place.parent.as_deref() != Some(READER)
-}
-
-/// One finding: the file at `path`, whose text is `source`, reads or writes the environment through `what` on `line`.
-pub fn finding(path: &str, source: &str, line: usize, what: &str) -> String {
-    let text = line_text(source, line);
-    format!("{path}:{line}: {what}\n{text}")
 }
 
 /// Every read or write of the environment in a Python file, from its uses: the line, and the name that counts, whole
