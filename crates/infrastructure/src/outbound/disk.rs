@@ -215,8 +215,9 @@ const MOST_LINKS: usize = 64;
 /// Why a link whose entry is there leads to nothing that can be read, found by reading the links one by one as the
 /// system follows them: that it leads to nothing, to itself (through other links, named, or none), or into a circle
 /// of other links. The system says a circle by an error whose number differs on each system, and Windows by another
-/// error, so the links are read here, and the answer is the same on every system. Each link's directory is resolved
-/// before its target is joined to it, as the system resolves it, so two spellings of one link are one.
+/// error, so the links are read here, and the answer is the same on every system. Each link is named by its directory
+/// as the system resolves it, so two spellings of one link are one, and its target is joined to the directory as the
+/// system names it there ([`opened`]).
 fn why_unfollowed(link: &Path, root: &Path) -> String {
     let root = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     let unreadable = |error: io::Error| match error.kind() {
@@ -252,7 +253,7 @@ fn why_unfollowed(link: &Path, root: &Path) -> String {
             Ok(meta) if meta.file_type().is_symlink() => match fs::read_link(&here) {
                 Ok(target) => {
                     // A target from the root of the disk is taken as it is by the join
-                    next = here.parent().unwrap_or(&here).join(target);
+                    next = opened(dir).unwrap_or_else(|| dir.into()).join(target);
                     seen.push(here);
                 }
                 Err(error) => return unreadable(error),
@@ -445,10 +446,40 @@ fn leads_to(link: &Path) -> Option<PathBuf> {
             Err(_) => return made_at(&next),
         };
         // A target from the root of the disk is taken as it is by the join
-        next = next.parent()?.join(target);
+        next = opened(next.parent()?)?.join(target);
         if let Ok(real) = fs::canonicalize(&next) {
             return Some(real);
         }
+    }
+    None
+}
+
+/// The directory `dir` as the system names it when it joins the target of a link in `dir` to it: on Unix with every
+/// link on the way resolved.
+#[cfg(not(windows))]
+fn opened(dir: &Path) -> Option<PathBuf> {
+    fs::canonicalize(dir).ok()
+}
+
+/// The directory `dir` as the system names it when it joins the target of a link in `dir` to it. Windows puts what a
+/// symbolic link leads to in its place, and keeps a junction as a directory of its name, so a `..` leaves the first
+/// from where it leads and the second from where it is; and it takes each `..` out of a path before it follows a link.
+/// A relative target is a symbolic link's, as a junction's is always from the root of the disk. A symbolic link whose
+/// target is from there too is kept as a junction is: the standard library does not tell the two apart.
+#[cfg(windows)]
+fn opened(dir: &Path) -> Option<PathBuf> {
+    let mut dir = std::path::absolute(dir).ok()?;
+    for _ in 0..=MOST_LINKS {
+        let above: Vec<&Path> = dir.ancestors().collect();
+        let link = above.into_iter().rev().find_map(|above| {
+            let target = fs::read_link(above).ok()?;
+            target.is_relative().then_some((above, target))
+        });
+        let Some((link, target)) = link else {
+            return Some(dir);
+        };
+        let below = dir.strip_prefix(link).ok()?;
+        dir = std::path::absolute(link.parent()?.join(target).join(below)).ok()?;
     }
     None
 }
@@ -905,6 +936,158 @@ mod tests {
         assert_eq!(disk.outside("inside/docs/log.md"), None);
         disk.write("inside/docs/log.md", "written\n").unwrap();
         assert_eq!(disk.read("records/docs/log.md").unwrap(), "written\n");
+    }
+
+    /// The names of a path, joined as the system joins them: Windows reads no `/` in the target of a link.
+    #[cfg(windows)]
+    fn joined(path: &str) -> PathBuf {
+        path.split('/').collect()
+    }
+
+    /// Whether symbolic links can be made here: on Windows only in developer mode or by an administrator, as the CI
+    /// is, which never goes without the tests that need them.
+    #[cfg(windows)]
+    fn symlinks_can_be_made() -> bool {
+        let dir = tempfile::tempdir().unwrap();
+        let made = std::os::windows::fs::symlink_file("nowhere", dir.path().join("link"));
+        assert!(
+            made.is_ok() || std::env::var_os("CI").is_none(),
+            "the CI makes no symbolic link: {made:?}"
+        );
+        if let Err(error) = &made {
+            eprintln!("not run, as no symbolic link can be made here: {error}");
+        }
+        made.is_ok()
+    }
+
+    /// A link to a directory of the root, both from the root: a junction, or a symbolic link with a relative target.
+    #[cfg(windows)]
+    fn link_dir(root: &Path, junction: bool, target: &str, link: &str) {
+        fs::create_dir_all(root.join(joined(target))).unwrap();
+        let at = root.join(joined(link));
+        fs::create_dir_all(at.parent().unwrap()).unwrap();
+        if junction {
+            let made = std::process::Command::new("cmd")
+                .args(["/c", "mklink", "/J"])
+                .args([at, root.join(joined(target))])
+                .output()
+                .unwrap();
+            assert!(made.status.success(), "{made:?}");
+        } else {
+            let up = "../".repeat(link.matches('/').count());
+            std::os::windows::fs::symlink_dir(joined(&format!("{up}{target}")), at).unwrap();
+        }
+    }
+
+    // Windows leaves a junction from where it is and a symbolic link from where it leads, so one target of a link that
+    // is not there is made in two places
+    #[cfg(windows)]
+    #[test]
+    fn a_link_behind_a_link_to_a_directory_is_judged_where_windows_would_make_its_target() {
+        if !symlinks_can_be_made() {
+            return;
+        }
+        // The links to directories (whether each is a junction, what it leads to, where it is), the link to a file
+        // where it is kept and where it is written, its target, and where a write through it makes the file, from the
+        // directory the root is in
+        type Case<'a> = (&'a [(bool, &'a str, &'a str)], &'a str, &'a str, &'a str);
+        let cases: [Case; 7] = [
+            (&[(true, "k", "docs/k")], "k", "../../new.md", "root/new.md"),
+            (&[(false, "k", "docs/k")], "k", "../../new.md", "new.md"),
+            (
+                &[(true, "a/b/k", "docs/k")],
+                "a/b/k",
+                "../../../new.md",
+                "new.md",
+            ),
+            (
+                &[(false, "a/b/k", "docs/k")],
+                "a/b/k",
+                "../../../new.md",
+                "root/new.md",
+            ),
+            // A symbolic link that leads to another
+            (
+                &[(false, "a/b/k", "c/k"), (false, "c/k", "docs/k")],
+                "a/b/k",
+                "../../../new.md",
+                "root/new.md",
+            ),
+            // A junction behind a symbolic link: the one is kept and the other is not
+            (
+                &[(false, "x/y", "docs"), (true, "k", "x/y/k")],
+                "k",
+                "../../new.md",
+                "root/x/new.md",
+            ),
+            // The `..` of a target is taken out before a link in it is followed
+            (
+                &[(false, "k", "docs/k"), (false, "a/b", "k/in")],
+                "k",
+                "in/../new.md",
+                "root/k/new.md",
+            ),
+        ];
+        for (links, kept, target, lands) in cases {
+            let top = tempfile::tempdir().unwrap();
+            let root = top.path().join("root");
+            for (junction, target, link) in links {
+                link_dir(&root, *junction, target, link);
+            }
+            std::os::windows::fs::symlink_file(
+                joined(target),
+                root.join(joined(kept)).join("index.md"),
+            )
+            .unwrap();
+            let disk = Disk::new(&root);
+            let made = top.path().join(joined(lands));
+            assert!(!made.exists(), "{links:?}");
+            if lands.starts_with("root/") {
+                assert_eq!(disk.outside("docs/k/index.md"), None, "{links:?}");
+                disk.write("docs/k/index.md", "written\n").unwrap();
+            } else {
+                let to = fs::canonicalize(top.path()).unwrap().join(joined(lands));
+                assert_eq!(
+                    refused_at(&disk, "docs/k/index.md"),
+                    ("docs/k/index.md".to_string(), shown(&to)),
+                    "{links:?}"
+                );
+                assert!(!made.exists(), "{links:?}");
+                // The system itself, asked by a write the disk does not judge
+                fs::write(root.join("docs/k/index.md"), "written\n").unwrap();
+            }
+            assert_eq!(fs::read_to_string(made).unwrap(), "written\n", "{links:?}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_circle_of_links_through_a_junction_is_named_as_windows_follows_it() {
+        if !symlinks_can_be_made() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        link_dir(dir.path(), true, "k", "docs/k");
+        let link = |target: &str, link: &str| {
+            std::os::windows::fs::symlink_file(joined(target), dir.path().join(joined(link)))
+                .unwrap();
+        };
+        link("../../b.md", "k/a.md");
+        link("docs/k/a.md", "b.md");
+        let why = |why: &str| Some(why.to_string());
+        assert_eq!(
+            Disk::new(dir.path()).links("").unwrap(),
+            [
+                ("b.md".to_string(), why("leads to itself through k/a.md")),
+                ("docs/k".to_string(), None),
+                (
+                    "docs/k/a.md".to_string(),
+                    why("leads to itself through b.md")
+                ),
+                // Read at the directory itself, the same link leads out of the root, to nothing
+                ("k/a.md".to_string(), why("leads to nothing")),
+            ]
+        );
     }
 
     #[test]

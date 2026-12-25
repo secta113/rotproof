@@ -332,6 +332,17 @@ pub const LAYERS_PAGE_LEFT: &str = "a project with no layers has no page on the 
 /// what crossing it asks is said the same way, to the project it applies to, and rewrites nothing.
 pub const STRICTER_RC5: &str = "2.0.0-rc.5";
 
+/// What crossing [`STRICTER_RC5`] says to a project whose tree holds a link: on Windows, a link whose target is not
+/// there is judged where the system would make it, where one behind a symbolic link to a directory was judged
+/// elsewhere.
+pub const LINKS_ON_WINDOWS: &str = "on Windows, a link whose target is not there yet, given by a relative path with a \
+                                    .. in it, is judged now where Windows would make the file, when a symbolic link \
+                                    to a directory is on the way to it: from where that one leads, where it was \
+                                    judged from where that one is. One that leads out of the root so, on a file a \
+                                    Rotproof command writes, passed and was written through; the command stops now \
+                                    before it writes anything, and `rotproof check` fails the link and names it: \
+                                    take the link out, or make it lead inside the root";
+
 /// What crossing [`STRICTER_RC5`] asks of a TypeScript project: two calls that put a string into the page as HTML,
 /// which passed, fail as the other forms do.
 pub const RAW_HTML_CALLS: &str = "setAttribute(\"srcdoc\", x) and execCommand(\"insertHTML\", false, x) put a string \

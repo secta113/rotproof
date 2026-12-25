@@ -65,7 +65,10 @@ records from `<repository>/docs`.
 leads out of the root stops, writes nothing, and exits 2, as when a file cannot be read or written: a link on the way
 (`docs`, `docs/knowledge`, `.rotproof`, `.config`, `.claude`), the file itself (`.rotproof/AGENTS.md` leading to a file
 of the person who runs the command), or a link whose target is not there yet, judged by where it points, as the write
-would make what it names. It says which link leads where, and which paths it would write through it
+would make what it names. On Windows, a `..` in the target of such a link leaves a junction on the way to the link from
+where the junction is, and a symbolic link to a directory from where that one leads, as the system reads it; a symbolic
+link to a directory whose own target is an absolute path is not told from a junction, so a link behind it that leads
+to nothing may be judged at the wrong place. It says which link leads where, and which paths it would write through it
 (`docs leads to /elsewhere/docs, outside the root, and Rotproof writes docs/index.md, docs/knowledge, docs/log.md
 through it`; what a directory it names holds, such as each knowledge document, is not named again, and a link that is
 all there is to name says `Rotproof writes there`). A command checks every place it writes, and `create` every file of
@@ -284,11 +287,12 @@ that has a declaration:
   kind `validated_types` names, so every other type of data a port takes fails, with the ways out, whether or not a
   port is there; and, to a project with code, that a function that is a copy of another fails, what is compared, and
   that one is kept and called, whether or not a copy is there; and, to a project that declares units, that a unit whose
-  `path` is inside the `root` of another, deeper than its own, cannot be read, whether or not one sits so. To a project
-  whose tree holds a link,
-  where the files are read, it says that a command that would write through a link out of the root stops before it
-  writes anything, where it wrote what the link leads to, and that `rotproof check` fails such a link; a project that
-  has one on a place the upgrade writes is stopped by it before anything is said. A declaration that names the field
+  `path` is inside the `root` of another, deeper than its own, cannot be read, whether or not one sits so; and, to a
+  project whose tree holds a link, where the files are read, that on Windows a link behind a symbolic link to a
+  directory, whose target is not there, is judged where Windows would make it. Crossing 2.0.0-rc.4, to a project whose
+  tree holds a link, where the files are read, it says that a command that would write through a link out of the root
+  stops before it writes anything, where it wrote what the link leads to, and that `rotproof check` fails such a link; a
+  project that has one on a place the upgrade writes is stopped by it before anything is said. A declaration that names the field
   `ui`, as one written before 2.0.0-rc.2 does, has it renamed `ui_design` first, on its line, with its value and
   comments kept (`renamed in .config/rotproof.toml: ui to ui_design`); until then `rotproof check` fails on the field
   it does not know, and says that `rotproof init` renames it. For a project that declares units and has no
