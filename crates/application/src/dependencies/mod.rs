@@ -120,6 +120,59 @@ impl Needs {
     }
 }
 
+/// What the imports of the files that are read need, taken in one at a time.
+#[derive(Default)]
+struct Collected {
+    /// What each manifest must list, by its path, with the imports that need it
+    uses: BTreeMap<String, Vec<Use>>,
+    /// By the path of a manifest, the imports that are uses of a dependency it lists and ask it to list none: those of
+    /// the files that are moving, and of code of another part
+    moved_by: BTreeMap<String, Vec<Use>>,
+    /// Every import of a package, whether or not the unit has a manifest to compare it with
+    packages: Vec<Use>,
+    /// The first part of the import of each package that is taken to be of the distribution named like it, by the path
+    /// of the manifest and the package: Python's alone
+    guesses: BTreeMap<(String, String), String>,
+}
+
+impl Collected {
+    /// Takes in what the import at `line` of `file`, shown as `shown`, needs, for the manifest at `manifest`.
+    fn take(
+        &mut self,
+        manifest: &str,
+        needed: Needs,
+        file: &str,
+        line: usize,
+        shown: String,
+        test: bool,
+    ) {
+        // Counted with what the code that is moving imports: a use of a dependency the manifest lists, and no package
+        // the manifest must list
+        if let Some(credit) = needed.credit(file, line, shown.clone(), test) {
+            self.moved_by
+                .entry(manifest.to_string())
+                .or_default()
+                .push(credit);
+            return;
+        }
+        let Some((used, guess)) = needed.used(file, line, shown, test) else {
+            return;
+        };
+        if let Some(guess) = guess {
+            self.guesses
+                .entry((manifest.to_string(), used.package.clone()))
+                .or_insert(guess);
+        }
+        if used.unit.is_none() {
+            self.packages.push(used.clone());
+        }
+        self.uses
+            .entry(manifest.to_string())
+            .or_default()
+            .push(used);
+    }
+}
+
 /// The packages the code of a project imports, and what its manifests list: what the allowlist of the inner layers
 /// (`inner_io.rs`) is judged by, read as the dependencies check reads them.
 #[derive(Debug, Default)]
