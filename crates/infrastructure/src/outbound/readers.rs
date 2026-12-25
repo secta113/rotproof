@@ -6,6 +6,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io;
 
+use domain::bodies::Body;
 use domain::code::{Aliases, Import, Manifest, Source};
 use domain::definitions::Definition;
 use domain::dependencies::Listing;
@@ -32,6 +33,19 @@ impl Parsers for Readers {
             Language::Python => Ok(crate::outbound::python::outline(source)),
             Language::TypeScript => crate::outbound::typescript::outline(source, path),
             Language::Rust => Ok(domain::rust::outline(source)),
+        }
+    }
+
+    fn bodies(
+        &self,
+        language: Language,
+        source: &str,
+        path: &str,
+    ) -> Result<Vec<Body>, (usize, String)> {
+        match language {
+            Language::Python => crate::outbound::python::bodies(source),
+            Language::TypeScript => crate::outbound::typescript::bodies(source, path),
+            Language::Rust => domain::rust::bodies(source),
         }
     }
 
@@ -139,6 +153,16 @@ impl<P: Parsers> Parsers for Remembering<P> {
         found
     }
 
+    // One check asks for the bodies, once for each file, so they are not remembered
+    fn bodies(
+        &self,
+        language: Language,
+        source: &str,
+        path: &str,
+    ) -> Result<Vec<Body>, (usize, String)> {
+        self.inner.bodies(language, source, path)
+    }
+
     fn typescript(&self, source: &str, path: &str) -> Source<Import> {
         remembered(&self.typescript, source, path, || {
             self.inner.typescript(source, path)
@@ -190,6 +214,15 @@ mod tests {
         ) -> Result<Vec<Definition>, (usize, String)> {
             self.outline.set(self.outline.get() + 1);
             Readers.outline(language, source, path)
+        }
+
+        fn bodies(
+            &self,
+            language: Language,
+            source: &str,
+            path: &str,
+        ) -> Result<Vec<Body>, (usize, String)> {
+            Readers.bodies(language, source, path)
         }
 
         fn typescript(&self, source: &str, path: &str) -> Source<Import> {

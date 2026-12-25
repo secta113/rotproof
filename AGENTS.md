@@ -105,9 +105,9 @@ table for each directory. Open it to find where something is.
   version may write another text. After changing it, run `cargo xtask licenses`.
 - **The `oxc_*` crates are pinned to one exact version, and move together,** for the same reason as the Ruff crates
   below: oxc's API changes between minor versions. Bump them when TypeScript gains syntax Rotproof fails to read.
-- **`ruff_python_parser` and `ruff_python_ast` are pinned to one exact version, and move together.** They are
-  internal crates of Ruff, whose API changes between any two versions. Bump them by hand when the toolchain changes
-  (a new Ruff may need a newer Rust) and when Python gains syntax Rotproof fails to read.
+- **`ruff_python_parser`, `ruff_python_ast` and `ruff_text_size` are pinned to one exact version, and move
+  together.** They are internal crates of Ruff, whose API changes between any two versions. Bump them by hand when the
+  toolchain changes (a new Ruff may need a newer Rust) and when Python gains syntax Rotproof fails to read.
 - **Try a wheel as a user gets it:** build it (README) and `pip install` it into a fresh venv, outside the build tree.
 - **From 1.0, a release that can make something that worked under the previous version fail or behave otherwise raises
   the major version, and goes out first as release candidates; one that only adds raises the minor version; anything

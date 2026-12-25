@@ -41,12 +41,14 @@ its table, or one in a table is not tracked, and on a longer row.
 
 | Module of `crates/infrastructure/src/outbound/python/` | Content |
 |---|---|
+| `bodies.rs` | The body of each function of a Python file, wherever it is written, as `domain::bodies::Token`s, from the tokens Ruff gives, without the parentheses that only group a whole value |
 | `outline.rs` | The outline of a file: every function and class with its names and range, and a class at the top with the shape `Bindings` of `shape.rs` gives it |
 | `shape.rs` | The shape of a class at the top of a module, read from what the module binds (`Bindings`): a vocabulary, a vocabulary with methods, or plain |
 | `uses.rs` | The one reader of names the Python checks share, with Python's static scopes: `domain::code::Use`, `Method`, `Defined` and the `Typing` of the contract, and what it leaves `unread` |
 
 | Module of `crates/infrastructure/src/outbound/typescript/` | Content |
 |---|---|
+| `bodies.rs` | The body of each function of a TypeScript or JavaScript file, wherever it is written, as `domain::bodies::Token`s, from the tokens oxc collects, and the name each goes by |
 | `uses.rs` | The one reader of names the TypeScript checks share, on `oxc_semantic`'s scopes: `domain::code::Use` of imports, `require` and globals, and what it leaves in `unread` |
 | `outline.rs` | The outline of a TypeScript or JavaScript file: each definition with its names, range and shape (vocabulary consts and enums), and `Err` when oxc gives up |
 | `raw_html.rs` | Where a TypeScript or JavaScript file writes a string as HTML, for `domain::raw_html`: a JSX attribute, an object key, an assigned property, a call and its first argument |
@@ -75,6 +77,7 @@ its table, or one in a table is not tracked, and on a longer row.
 | `baseline.rs` | The baseline file `.config/rotproof-baseline.toml`, written once by `rotproof baseline`: violations no approval covers, keyed like approvals, with a `count` (`sort`, `over_count`) |
 | `entries.rs` | What approval and baseline entries share: the key (file and import), the imports an entry covers, and findings on one file's entries (empty field, key twice, covers nothing) |
 | `forbidden.rs` | `Forbidden`, the finding of an import that a rule forbids and an approval can cover (layer table, I/O, raw type, vocabulary, raw HTML), and the `Rule` that found it |
+| `bodies.rs` | The body of each function as tokens every language gives in one form (`Token`, `Body`), cut from the tokens of a file by the functions a reader `Found`, without what the width of a line decides |
 | `bundle.rs` | The part of `docs/` Rotproof keeps, as one OKF bundle: the knowledge documents once read (`knowledge`), the generated files (index files, rules), and their tags (`record_tags`) |
 | `schema.rs` | The frontmatter of a knowledge document and of a guide |
 | `follows.rs` | What a knowledge document follows: the forms of a `follows` key (file, directory, definition, TOML table), its hash and drift (`drifted`), and pinning it in the frontmatter |
@@ -157,7 +160,8 @@ its table, or one in a table is not tracked, and on a longer row.
 
 | Module of `crates/domain/src/rust/` | Content |
 |---|---|
-| `outline.rs` | The outline of a Rust file from the scanner's tokens: every definition with its variants and `impl` items, the shape of each (vocabulary, trait, `impl`), and `nested_impls` |
+| `bodies.rs` | The body of each function of a Rust file outside its tests, from the scanner's tokens, with the names a string takes (`"{name}"`) as names |
+| `outline.rs` | The outline of a Rust file from the scanner's tokens: every definition with its variants and `impl` items, the shape of each (vocabulary, trait, `impl`), `nested_impls` and `functions` |
 | `resolve.rs` | The names of a Rust crate (`Names`): its modules, what each defines and binds, and `resolve`, what a path stands for: an item, a module, an outside crate, or what cannot be told |
 
 | Module of `crates/application/src/` | Content |

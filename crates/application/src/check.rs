@@ -502,6 +502,7 @@ fn generated(tree: &dyn Tree, path: &str, text: &str, files: Option<&str>) -> Op
 mod tests {
     use super::*;
     use crate::tree::fake::Fake;
+    use domain::bodies::Body;
     use domain::code::{Aliases, Import, Manifest, Source};
     use domain::definitions::Definition;
     use domain::dependencies::Listing;
@@ -535,6 +536,15 @@ mod tests {
             path: &str,
         ) -> Result<Vec<Definition>, (usize, String)> {
             Readers.outline(language, source, path)
+        }
+
+        fn bodies(
+            &self,
+            language: Language,
+            source: &str,
+            path: &str,
+        ) -> Result<Vec<Body>, (usize, String)> {
+            Readers.bodies(language, source, path)
         }
 
         fn typescript(&self, source: &str, path: &str) -> Source<Import> {

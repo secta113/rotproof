@@ -59,6 +59,7 @@ regex = "1.13.1"
 # Pinned exactly: an internal crate of Ruff, whose API changes between any two versions
 ruff_python_ast = "=0.0.16"
 ruff_python_parser = "=0.0.16"
+ruff_text_size = "=0.0.16"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.151", features = ["preserve_order"] }
 sha2 = "0.11.0"

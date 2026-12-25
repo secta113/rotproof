@@ -16,6 +16,8 @@
 //!   without an annotation, and the names its type references take from its imports, from a TypeScript file.
 //! - **Its outline** ([`outline`], in `outline.rs`), every definition with its names and its range, for a knowledge
 //!   document that follows one.
+//! - **The body of each of its functions** ([`bodies()`], in `bodies.rs`), as the tokens oxc collects, for the check of
+//!   copies.
 //! - **The aliases an import resolves through** ([`aliases`], in `aliases.rs`): `compilerOptions.paths` and `baseUrl`
 //!   of the `tsconfig*.json` files at the root and at each unit's root, and the local files they extend. Where an
 //!   import lands through them is the rule of `code.rs` ([`Aliases::resolve`](domain::code::Aliases::resolve)).
@@ -29,6 +31,7 @@
 //! both look for.
 
 mod aliases;
+mod bodies;
 pub mod dependencies;
 mod globs;
 mod outline;
@@ -37,6 +40,7 @@ mod raw_html;
 mod typing;
 mod uses;
 
+pub use bodies::bodies;
 pub use outline::outline;
 
 use oxc_allocator::Allocator;
