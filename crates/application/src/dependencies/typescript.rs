@@ -23,8 +23,8 @@ use std::collections::BTreeMap;
 use std::io;
 
 use super::{
-    Ask, ManifestsRead, Needs, Use, by_manifest, counted_for, judge_manifest, listing, manifest_of,
-    only_moving, read_listings, without_import,
+    Ask, Collected, ManifestsRead, Needs, Use, by_manifest, counted_for, judge_manifest, listing,
+    manifest_of, only_moving, read_listings, without_import,
 };
 use crate::code::{lands, stands_for};
 use crate::direction::layer_files;
@@ -40,74 +40,101 @@ use domain::paths::{join, within};
 use domain::units::{Unit, package_roots};
 use protocol::outbound::{Parsers, Tree};
 
-/// The packages of units that an import may be of: this part's, whose aliases also say where a path lands, and those of
-/// the parts beside it, which no path of this part leads to.
-struct Known<'a> {
-    aliases: &'a Aliases,
-    beside: &'a [Aliases],
+/// Where an import is looked up, and what it is.
+struct Imports<'a> {
+    tree: &'a dyn Tree,
+    parsers: &'a dyn Parsers,
+    units: &'a [Unit],
+    /// The packages of this part's units, whose aliases also say where a path lands
+    aliases: Aliases,
+    /// Those of the parts beside it, which no path of this part leads to
+    beside: Vec<Aliases>,
 }
 
-/// What an import needs, from the file at `path` that counts for the manifest in `directory` (`None` for a file under
-/// no unit's manifest): where it lands says what it is, as the direction check reads it.
-fn needs(
-    tree: &dyn Tree,
-    known: &Known,
-    units: &[Unit],
-    listing: &Listing,
-    directory: Option<&str>,
-    path: &str,
-    from: &str,
-) -> Needs {
-    let Known { aliases, beside } = known;
-    let of = |package: &Package, target: Option<&str>| {
-        if Some(package.root.as_str()) == directory {
-            return Needs::Nothing;
+impl Imports<'_> {
+    /// What an import needs, from the file at `path` that counts for the manifest in `directory` (`None` for a file
+    /// under no unit's manifest): where it lands says what it is, as the direction check reads it.
+    fn needs(&self, listing: &Listing, directory: Option<&str>, path: &str, from: &str) -> Needs {
+        let Imports {
+            tree,
+            units,
+            ref aliases,
+            ref beside,
+            ..
+        } = *self;
+        let of = |package: &Package, target: Option<&str>| {
+            if Some(package.root.as_str()) == directory {
+                return Needs::Nothing;
+            }
+            // The unit the message names: the one the import lands in, else the one unit of the package. A package that
+            // units share is named by its own name when the import lands in none of them: no order of the units may
+            // pick one
+            let unit = target
+                .and_then(|target| owner(units, target))
+                .filter(|unit| unit.manifest_dir() == package.root)
+                .or_else(|| match sharing(units, &package.root)[..] {
+                    [unit] => Some(unit),
+                    _ => None,
+                })
+                .filter(|unit| unit.declared);
+            let name = unit.map_or_else(|| package.name.clone(), |unit| unit.name.clone());
+            Needs::Unit(package.name.clone(), name)
+        };
+        let reach = lands(tree, aliases, path, from);
+        // A `#name` that the `imports` of a `package.json` map to a package is an import of that package, by its name
+        let named = stands_for(tree, aliases, path, from);
+        let from = named.as_deref().unwrap_or(from);
+        match reach {
+            // What lands in a unit's directory through its name is its package; a path, an alias and a `baseUrl` land
+            // there too, and are no package
+            Reach::At(Some(target)) => match aliases.package_of(from) {
+                Some((package, _)) if package.root.is_empty() || within(&target, &package.root) => {
+                    of(package, Some(target.as_str()))
+                }
+                _ => Needs::Nothing,
+            },
+            Reach::At(None) => {
+                // The package of a unit of another part is code of that part, whatever it exports: none is needed for
+                // it, and a dependency the manifest lists by its name is used by it
+                if let Some((package, _)) = beside.iter().find_map(|other| other.package_of(from)) {
+                    return Needs::Beside(package.name.clone());
+                }
+                match specifier(from) {
+                    Specifier::Neither => Needs::Nothing,
+                    Specifier::Bare(name) if listing.find(&name, &ALL).is_none() => Needs::Nothing,
+                    Specifier::Bare(name) | Specifier::Package(name) => Needs::Package(name, None),
+                }
+            }
+            // The package is a unit's, and the direction check says what is wrong with the subpath
+            Reach::Unlisted { .. } | Reach::Missing { .. } => aliases
+                .package_of(from)
+                .map_or(Needs::Nothing, |(package, _)| of(package, None)),
+            // A `#name` the `imports` do not map is the direction check's problem, and names no package
+            Reach::Unmapped { .. } => Needs::Nothing,
         }
-        // The unit the message names: the one the import lands in, else the one unit of the package. A package that
-        // units share is named by its own name when the import lands in none of them: no order of the units may pick
-        // one
-        let unit = target
-            .and_then(|target| owner(units, target))
-            .filter(|unit| unit.manifest_dir() == package.root)
-            .or_else(|| match sharing(units, &package.root)[..] {
-                [unit] => Some(unit),
-                _ => None,
+    }
+
+    /// Each import of the file at `path`, which counts for the manifest in `directory` that lists `listing`: its line,
+    /// its specifier and what it needs. None of a file that cannot be read.
+    fn of_file(
+        &self,
+        path: &str,
+        listing: &Listing,
+        directory: Option<&str>,
+    ) -> io::Result<Vec<(usize, String, Needs)>> {
+        let Some(source) = read_code(self.tree, path, "imports", &mut Vec::new())? else {
+            return Ok(Vec::new());
+        };
+        Ok(self
+            .parsers
+            .typescript(&source, path)
+            .imports
+            .into_iter()
+            .map(|(line, import)| {
+                let needed = self.needs(listing, directory, path, &import.specifier);
+                (line, import.specifier, needed)
             })
-            .filter(|unit| unit.declared);
-        let name = unit.map_or_else(|| package.name.clone(), |unit| unit.name.clone());
-        Needs::Unit(package.name.clone(), name)
-    };
-    let reach = lands(tree, aliases, path, from);
-    // A `#name` that the `imports` of a `package.json` map to a package is an import of that package, by its name
-    let named = stands_for(tree, aliases, path, from);
-    let from = named.as_deref().unwrap_or(from);
-    match reach {
-        // What lands in a unit's directory through its name is its package; a path, an alias and a `baseUrl` land
-        // there too, and are no package
-        Reach::At(Some(target)) => match aliases.package_of(from) {
-            Some((package, _)) if package.root.is_empty() || within(&target, &package.root) => {
-                of(package, Some(target.as_str()))
-            }
-            _ => Needs::Nothing,
-        },
-        Reach::At(None) => {
-            // The package of a unit of another part is code of that part, whatever it exports: none is needed for it,
-            // and a dependency the manifest lists by its name is used by it
-            if let Some((package, _)) = beside.iter().find_map(|other| other.package_of(from)) {
-                return Needs::Beside(package.name.clone());
-            }
-            match specifier(from) {
-                Specifier::Neither => Needs::Nothing,
-                Specifier::Bare(name) if listing.find(&name, &ALL).is_none() => Needs::Nothing,
-                Specifier::Bare(name) | Specifier::Package(name) => Needs::Package(name, None),
-            }
-        }
-        // The package is a unit's, and the direction check says what is wrong with the subpath
-        Reach::Unlisted { .. } | Reach::Missing { .. } => aliases
-            .package_of(from)
-            .map_or(Needs::Nothing, |(package, _)| of(package, None)),
-        // A `#name` the `imports` do not map is the direction check's problem, and names no package
-        Reach::Unmapped { .. } => Needs::Nothing,
+            .collect())
     }
 }
 
@@ -125,52 +152,112 @@ pub(super) fn typescript(
     found: &mut Vec<String>,
 ) -> io::Result<ManifestsRead> {
     let units = &declared.units;
-    let entries = declared.entries(&table());
     let listings = read_listings(tree, parsers, layout, units, found)?;
-    // The project's own manifest, whose development dependencies every package of a workspace may use
     let root_manifest = join(&declared.home, &layout.manifest);
-    let root = match listings.get(&root_manifest) {
-        Some(root) => Some(root.clone()),
-        None if units
-            .iter()
-            .any(|unit| unit.manifest_dir() != declared.home) =>
-        {
-            listing(tree, parsers, Language::TypeScript, &root_manifest, found)?
-        }
-        None => None,
-    };
+    let root = root_listing(tree, parsers, declared, &root_manifest, &listings, found)?;
     let roots = package_roots(units);
     let aliases = parsers.typescript_aliases(tree, &declared.home, &roots)?;
     let beside = packages_beside(tree, parsers, declared)?;
-    let known = Known {
-        aliases: &aliases,
-        beside: &beside,
+    let imports = Imports {
+        tree,
+        parsers,
+        units,
+        aliases,
+        beside,
     };
-    let nothing = Listing::default();
     // The files that are moving, for the packages they import alone: no manifest is compared with them, as none is with
     // the code outside the layers
-    let moved = |moving: &[String]| -> io::Result<Vec<(String, Use)>> {
-        let mut moved = Vec::new();
-        for path in moving.iter().filter(|path| is_source(path)) {
-            let (directory, manifest) = counted_for(layout, units, path);
-            let own = listings.get(&manifest).unwrap_or(&nothing);
-            let Some(source) = read_code(tree, path, "imports", &mut Vec::new())? else {
-                continue;
-            };
-            for (line, import) in parsers.typescript(&source, path).imports {
-                let needed = needs(tree, &known, units, own, directory, path, &import.specifier);
-                if let Some((used, _)) = needed.used(path, line, import.specifier, false) {
-                    moved.push((manifest.clone(), used));
-                }
-            }
-        }
-        Ok(moved)
-    };
     let moving = match ask {
-        Ask::Moving(moving) => return Ok(only_moving(moved(moving)?)),
+        Ask::Moving(moving) => {
+            return Ok(only_moving(moved(layout, &imports, &listings, moving)?));
+        }
         Ask::Whole(moving) => moving,
     };
-    let mut moved_by = by_manifest(moved(moving)?);
+    let mut collected = Collected {
+        moved_by: by_manifest(moved(layout, &imports, &listings, moving)?),
+        ..Collected::default()
+    };
+    // A unit without a manifest lists nothing, so a name Node also has as a builtin (`fs`) is Node's
+    let nothing = Listing::default();
+    let files = files(tree, declared, layout, places)?;
+    for (path, unit_name) in files.iter().filter(|(path, _)| is_source(path)) {
+        let Some(unit) = units.iter().find(|unit| unit.name == *unit_name) else {
+            continue;
+        };
+        let manifest = manifest_of(layout, unit);
+        let own = listings.get(&manifest).unwrap_or(&nothing);
+        let test = layout.is_test_file(path);
+        for (line, specifier, needed) in imports.of_file(path, own, Some(unit.manifest_dir()))? {
+            collected.take(&manifest, needed, path, line, specifier, test);
+        }
+    }
+    let without = without_import(declared, Language::TypeScript);
+    let mut read = ManifestsRead {
+        packages: collected.packages,
+        ..ManifestsRead::default()
+    };
+    for (manifest, own) in &listings {
+        read.add_listing(own);
+        let judged = match root.as_ref().filter(|_| *manifest != root_manifest) {
+            Some(root) => with_root_dev(own, root),
+            None => own.clone(),
+        };
+        for problem in judge_manifest(
+            Language::TypeScript,
+            manifest,
+            &judged,
+            &collected.uses,
+            &collected.moved_by,
+            &without,
+        ) {
+            found.push(problem.said(Language::TypeScript, manifest, None));
+        }
+    }
+    // What the project's own manifest lists is usable in every package of a workspace, hoisted
+    if let Some(root) = &root {
+        read.listed
+            .extend(root.deps.iter().map(|dep| dep.name.clone()));
+    }
+    read.listings = listings;
+    if let Some(root) = root {
+        read.listings.entry(root_manifest).or_insert(root);
+    }
+    Ok(read)
+}
+
+/// The project's own manifest, at `manifest`, whose development dependencies every package of a workspace may use:
+/// taken from `listings` when it is a unit's, and read when a unit's manifest is another.
+fn root_listing(
+    tree: &dyn Tree,
+    parsers: &dyn Parsers,
+    declared: &Declared,
+    manifest: &str,
+    listings: &BTreeMap<String, Listing>,
+    found: &mut Vec<String>,
+) -> io::Result<Option<Listing>> {
+    Ok(match listings.get(manifest) {
+        Some(root) => Some(root.clone()),
+        None if declared
+            .units
+            .iter()
+            .any(|unit| unit.manifest_dir() != declared.home) =>
+        {
+            listing(tree, parsers, Language::TypeScript, manifest, found)?
+        }
+        None => None,
+    })
+}
+
+/// The files the check reads, each with the name of the unit it counts in: the code of the layers and the entry files,
+/// then the tests.
+fn files(
+    tree: &dyn Tree,
+    declared: &Declared,
+    layout: &Layout,
+    places: &[&Place],
+) -> io::Result<Vec<(String, String)>> {
+    let units = &declared.units;
+    let entries = declared.entries(&table());
     let mut files: Vec<(String, String)> = layer_files(
         tree,
         layout,
@@ -198,94 +285,46 @@ pub(super) fn typescript(
             }
         }
     }
-    let mut uses: BTreeMap<String, Vec<Use>> = BTreeMap::new();
-    // Every import of a package, whether or not the unit has a manifest to compare it with: a unit without one lists
-    // nothing, so a name Node also has as a builtin (`fs`) is Node's
-    let mut packages: Vec<Use> = Vec::new();
-    for (path, unit_name) in files.iter().filter(|(path, _)| is_source(path)) {
-        let Some(unit) = units.iter().find(|unit| unit.name == *unit_name) else {
-            continue;
-        };
-        let manifest = manifest_of(layout, unit);
+    Ok(files)
+}
+
+/// Every import of a package, or of another unit's package, in the files `moving`, each with the manifest the file
+/// counts for ([`counted_for`]).
+fn moved(
+    layout: &Layout,
+    imports: &Imports,
+    listings: &BTreeMap<String, Listing>,
+    moving: &[String],
+) -> io::Result<Vec<(String, Use)>> {
+    let nothing = Listing::default();
+    let mut moved = Vec::new();
+    for path in moving.iter().filter(|path| is_source(path)) {
+        let (directory, manifest) = counted_for(layout, imports.units, path);
         let own = listings.get(&manifest).unwrap_or(&nothing);
-        let Some(source) = read_code(tree, path, "imports", &mut Vec::new())? else {
-            continue;
-        };
-        for (line, import) in parsers.typescript(&source, path).imports {
-            let needed = needs(
-                tree,
-                &known,
-                units,
-                own,
-                Some(unit.manifest_dir()),
-                path,
-                &import.specifier,
-            );
-            // Counted with what the code that is moving imports: a use of a dependency the manifest lists, and no
-            // package the manifest must list
-            if let Some(credit) = needed.credit(
-                path,
-                line,
-                import.specifier.clone(),
-                layout.is_test_file(path),
-            ) {
-                moved_by.entry(manifest.clone()).or_default().push(credit);
-                continue;
-            }
-            let Some((used, _)) =
-                needed.used(path, line, import.specifier, layout.is_test_file(path))
-            else {
-                continue;
-            };
-            if used.unit.is_none() {
-                packages.push(used.clone());
-            }
-            uses.entry(manifest.clone()).or_default().push(used);
-        }
-    }
-    let without = without_import(declared, Language::TypeScript);
-    let mut read = ManifestsRead {
-        packages,
-        ..ManifestsRead::default()
-    };
-    for (manifest, own) in &listings {
-        read.add_listing(own);
-        let mut judged = own.clone();
-        if let Some(root) = root.as_ref().filter(|_| *manifest != root_manifest) {
-            let own = judged.clone();
-            for dep in root
-                .deps
-                .iter()
-                .filter(|dep| own.find(&dep.name, &ALL).is_none())
-            {
-                judged.deps.push(Dep {
-                    kind: Kind::Development,
-                    line: 0,
-                    ..dep.clone()
-                });
+        for (line, specifier, needed) in imports.of_file(path, own, directory)? {
+            if let Some((used, _)) = needed.used(path, line, specifier, false) {
+                moved.push((manifest.clone(), used));
             }
         }
-        for problem in judge_manifest(
-            Language::TypeScript,
-            manifest,
-            &judged,
-            &uses,
-            &moved_by,
-            &without,
-        ) {
-            found.push(problem.said(Language::TypeScript, manifest, None));
-        }
     }
-    // What the project's own manifest lists is usable in every package of a workspace, hoisted
-    if let Some(root) = &root {
-        read.listed
-            .extend(root.deps.iter().map(|dep| dep.name.clone()));
-    }
-    read.listings = listings;
-    if let Some(root) = root {
-        read.listings.entry(root_manifest).or_insert(root);
-    }
-    Ok(read)
+    Ok(moved)
+}
+
+/// `own` with what the root's manifest `root` lists that it does not, as development dependencies on no line of it:
+/// npm hoists those of the root to every package.
+fn with_root_dev(own: &Listing, root: &Listing) -> Listing {
+    let mut with = own.clone();
+    with.deps.extend(
+        root.deps
+            .iter()
+            .filter(|dep| own.find(&dep.name, &ALL).is_none())
+            .map(|dep| Dep {
+                kind: Kind::Development,
+                line: 0,
+                ..dep.clone()
+            }),
+    );
+    with
 }
 
 #[cfg(test)]
