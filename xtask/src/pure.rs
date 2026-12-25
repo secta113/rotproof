@@ -97,9 +97,7 @@ static FORMS: LazyLock<Vec<Form>> = LazyLock::new(|| {
     // A function pointer: a definition is `fn name(`
     forms.push(form(r"\bfn\s*\(", "takes a function", true, true));
     forms.extend(taken(iterator, r"\b", "takes an iterator", true, true));
-    // Of a reader the first two ways alone are read
-    let readers = taken(reader, r"\b", "does I/O", false, false);
-    forms.extend(readers.into_iter().take(2));
+    forms.extend(taken(reader, r"\b", "does I/O", false, false));
     forms.extend([
         form(
             r"\bio::(?:Result|Error|ErrorKind|Read|BufRead|Write|Seek|stdin|stdout|stderr)\b",
@@ -381,7 +379,7 @@ mod tests {
                       fn d<R: Clone + Read>(r: R) {}\n";
         assert_eq!(
             matched(source),
-            ["1 dyn Read", "2 impl Seek", "3 R: BufRead"]
+            ["1 dyn Read", "2 impl Seek", "3 R: BufRead", "4 + Read"]
         );
     }
 
