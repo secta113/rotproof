@@ -1,7 +1,8 @@
-//! The log: the rules of its structure and of its days that `rotproof check` runs on its text, and an entry of it as
-//! `rotproof log` writes it: the form of its fields, which the guide gives, and the place it goes in the text of the
-//! log, at the top under the heading of the day, which is made when it is not there. Every rule is on text: the day is
-//! read from the clock by whoever calls, and the file is read and written by `application`.
+//! The log: the rules of its structure and of its days that `rotproof check` runs on its text, and the entry that
+//! `rotproof log` puts into it. Every rule is on text: the day is read from the clock by whoever calls, and the file is
+//! read and written by `application`.
+//!
+//! The rules: "The records" and "The log and its days" in SPECIFICATION.md.
 
 use std::sync::LazyLock;
 
@@ -18,14 +19,12 @@ static ISSUE: LazyLock<Regex> =
 static LIST_ITEM: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^ {0,3}[*+-](?:[ \t]|$)").unwrap());
 
-/// The latest day it is anywhere at `now`, the day in UTC+14. A day of the records is checked against it, not against
-/// the day of `now` itself: before 09:00 in Tokyo, the day written there is still to come in UTC, where CI runs.
+/// The latest day it is anywhere at `now`, the day in UTC+14, which a day of the records is checked against.
 pub fn latest_day(now: Time) -> NaiveDate {
     (now.naive_utc() + chrono::Duration::hours(14)).date()
 }
 
-/// The date headings of the log, `text`, whose day has not come anywhere at `now` ([`latest_day`]): an entry is written
-/// under the day it was written, read from the clock.
+/// A line for each date heading of the log `text` whose day has not come anywhere at `now` ([`latest_day`]).
 pub fn log_days_to_come(text: &str, now: Time) -> Vec<String> {
     let today = latest_day(now);
     let shown = now.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
@@ -42,11 +41,10 @@ pub fn log_days_to_come(text: &str, now: Time) -> Vec<String> {
         .collect()
 }
 
-/// What breaks the log structure, in reading order.
+/// What breaks the structure of the log `text`, in reading order.
 ///
-/// Every visible line below the title is a date heading or part of a list item under one. A new log holds only its
-/// title and HTML comments, or nothing, and passes. Anything else visible is checked as an entry, so text alone, or
-/// dates at another heading level, fails instead of passing with no date checked (the floor).
+/// Anything visible that is not the title, a date heading or part of an entry is judged as an entry, so that a log
+/// with no date to check does not pass for that.
 pub fn log_problems(text: &str) -> Vec<String> {
     let shown = visible(text);
     let mut found = Vec::new();
@@ -77,9 +75,6 @@ pub fn log_problems(text: &str) -> Vec<String> {
     lines.next_if(|line| {
         heading(line).is_some_and(|(level, title)| level == 1 && !is_written_as_day(title))
     });
-    // OKF 0.2 (section 9): a flat list of entries grouped under the date headings. An entry is a list item; its
-    // indented lines (wrapped text, nested items) belong to it. Anything else, a `### <task>` heading included, is not
-    // an entry
     let (mut in_group, mut in_item) = (false, false);
     for line in lines {
         if let Some((level, _)) = heading(line) {
@@ -122,9 +117,8 @@ pub struct Entry<'a> {
     pub lessons: &'a [String],
 }
 
-/// `text` as the one line a field of an entry is: each line break, with the spaces around it, becomes one space, and
-/// the ends are trimmed. `Err` when nothing is left, or when it opens an HTML comment, which would hide every line
-/// below it from the check and from a reader. `what` names the field in the message.
+/// `text` as the one line a field of an entry is, its parts trimmed. `Err` when nothing is left, or when it holds
+/// what opens an HTML comment; `what` names the field in the message.
 pub fn one_line(what: &str, text: &str) -> Result<String, String> {
     let line = text
         .split(['\n', '\r'])
@@ -145,16 +139,7 @@ pub fn one_line(what: &str, text: &str) -> Result<String, String> {
     Ok(line)
 }
 
-/// The lines of the entry, in the form the guide gives:
-///
-/// ```markdown
-/// * **<Task name>**
-///   * **Issue**: owner/repo#n
-///   * **Problems**: ...
-///   * **Lessons**: ...
-/// ```
-///
-/// A field given more than once is a list under its label. The issue line is left out when there is none.
+/// The lines of `entry` as the log holds it, or why a field of it cannot be written.
 pub fn entry(entry: &Entry) -> Result<Vec<String>, String> {
     let mut lines = vec![format!("* **{}**", one_line("--title", entry.title)?)];
     if let Some(issue) = entry.issue {
@@ -205,12 +190,9 @@ fn day_of(line: &str) -> Option<NaiveDate> {
     }
 }
 
-/// The log `text` (as `rotproof check` reads it: every line ending `\n`) with `entry` at the top under the heading of
-/// `day`, made when there is none: at the top of the day's entries when the heading is there, else before the first
-/// heading of an older day, else at the end, so the days stay newest first. Blank lines separate the entries, and the
-/// rest of the text is as it was. `Err`, with nothing to write, when the result would break a rule the log kept
-/// (`rotproof check` finds the same), or a heading of a day sits where a reader does not see it (in a comment or a
-/// code block), so that no place for the entry can be told.
+/// The log `text` (as `rotproof check` reads it: every line ending `\n`) with `entry` put in under the heading of
+/// `day`, which is made when there is none. `Err`, with nothing to write, when no place for the entry can be told, or
+/// the result would break a rule the log kept.
 pub fn inserted(text: &str, day: NaiveDate, entry: &[String]) -> Result<String, String> {
     let body = text.trim_end_matches('\n');
     let lines: Vec<&str> = if body.is_empty() {

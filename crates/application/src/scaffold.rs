@@ -1,5 +1,7 @@
 //! `rotproof new`: a new knowledge document written with its frontmatter, read from the declaration (the areas) and
 //! the tree (the names taken).
+//!
+//! The rule: "The records" in SPECIFICATION.md.
 
 use domain::bundle::{KNOWLEDGE, in_docs, in_knowledge};
 use domain::scaffold::{document, pick_area, slug_problem};
@@ -7,12 +9,8 @@ use domain::tree::as_windows_reads;
 use protocol::inbound::{NewDocument, Started};
 use protocol::outbound::{Tree, Writer};
 
-/// Write the document `new` describes to `docs/knowledge/<slug>.md` through `out`, with no `follows`: a pin says the
-/// document was reviewed against its code, and there is no body yet to review, so `rotproof follows` pins it once
-/// there is. Nothing is written when the slug is not one, a file of that name is there already (by Windows' reading
-/// of names too, as two names that read alike open one file there and two on Linux), the area is not one the
-/// declaration lists, or the alarm's strings cannot be written. The index is not written: the document is not read
-/// until its description is, so it would be listed as left out now and rewritten again then.
+/// Write the document `new` describes to `docs/knowledge/<slug>.md` through `out`, and nothing else: no `follows`
+/// and no index. On `Err` nothing is written.
 pub fn start(tree: &dyn Tree, out: &dyn Writer, new: &NewDocument) -> Result<Started, String> {
     slug_problem(&new.slug)?;
     let areas = crate::declaration::areas(tree).map_err(|e| e.to_string())??;
@@ -22,6 +20,7 @@ pub fn start(tree: &dyn Tree, out: &dyn Writer, new: &NewDocument) -> Result<Sta
         .entries(&in_docs(KNOWLEDGE))
         .map_err(|_| "docs/knowledge/ is not there: `rotproof create` makes it".to_string())?;
     let file = format!("{}.md", new.slug);
+    // As Windows reads names: two that read alike open one file there, and are two files on Linux
     if let Some((taken, _)) = names
         .iter()
         .find(|(name, _)| as_windows_reads(name) == as_windows_reads(&file))

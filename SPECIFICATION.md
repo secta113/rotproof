@@ -2031,14 +2031,33 @@ Some knowledge matters only when something is seen: a service refuses an upload,
 an alarm, with `# When` (what is seen and where, in the words of the output) and `# Do` (what to do then, usually
 opening an issue), and optionally `match`, the short strings of the output that stay when its wording changes. It is
 knowledge and not work: nothing waits yet, and it may never come, so an issue for it would stay open forever. The
-knowledge index lists the alarms first, under `# When something happens`, with what is seen and the strings: whoever
-meets a message searches `docs/` for it, and reading the index before work watches for them.
+knowledge index lists the alarms ahead of every area, under `# When something happens`, with what is seen and the
+strings: whoever meets a message searches `docs/` for it, and reading the index before work watches for them.
 
 Every knowledge document belongs to exactly one area: its only tag, one of the `areas` the declaration lists. The
 index groups by area, in the order of `areas`, so the project puts the largest or most active area first. An area says
 where a document belongs (the layers, billing), and never closes. A declared area that no document uses passes, so an
 area is declared before its first document. Renaming an area is editing `areas` and the tag of every document in it,
 deprecated ones included. Guides keep their optional tags, which name no area.
+
+`docs/knowledge/index.md` lists, in this order: the guides under `# Guides`, so that the rules are found before the
+records; the documents left out, under `# Left out`; the alarms that hold, under `# When something happens`; the other
+documents that hold, each under its area, the areas in the order of `areas`; and the deprecated ones of every area,
+under `# Closed`. A group with nothing in it has no heading, and within one the documents come in the order of their
+file names. An entry is the title, linked to the document, and the description. The entry of an alarm adds what is seen
+and its `match` strings, each as code, whatever it holds, and the entry of a closed document what replaced it. The index
+shows no more than the first sentence under `# When` and under `# Resolution`, so write first the one that says it:
+
+- The sentence is taken from the first paragraph of the section: its first line, and the lines after it up to one that
+  is blank or starts a heading, a fenced code block, a quote, a table row or a list item (a line that opens with `#123`,
+  `**bold**` or `1.5` starts none). The lines are joined with a space, and with none where one ends and the next begins
+  in Japanese or Chinese (kana, an ideograph up to U+FFFF, a mark of full width), so a sentence wrapped onto the next
+  line stays one.
+- Bold text (`**...**`) that opens the paragraph and holds no `*` counts as a sentence on its own.
+- Otherwise the sentence ends at `。`, or at a `.` followed by a space or the end of the paragraph, but not inside
+  parentheses (`()` or `（）`, nested or not, either kind closing either) or inline code, where a full stop ends a
+  sentence of the aside: `実装した（PR #1。CI は pass）。` is one sentence. A parenthesis or inline code left open is read as
+  text, so the sentence ends where it would without it. A paragraph with no full stop is shown whole.
 
 A knowledge document has this frontmatter; its body is free, apart from `# Resolution` and an alarm's two headings:
 
@@ -2063,7 +2082,8 @@ stale_after: 2027-01-01
 - `verified`, optional: who reviewed it, and the day (`at`). A datetime with a time zone passes too, read as its day
   there.
 - `stale_after`, optional: the day from which to look at it again, for what it says of outside the code. From that
-  day `rotproof check` warns of it, and fails nothing.
+  day, as it comes on the clock of the machine that runs the check, in its zone, `rotproof check` warns of the document
+  while it holds (a deprecated one is warned of no more), and fails nothing.
 
 `rotproof new <slug>` starts a document: it writes `docs/knowledge/<slug>.md` with this frontmatter, the part that is
 easy to write wrongly, and no body. `type`, a `title` made from the slug (its words, the first one capitalised, for a
@@ -2080,10 +2100,11 @@ field is left out). Nothing else is written into the body: a heading left empty 
 first day, so the questions to ask are printed instead (why it is so, what was considered and dropped, how it should
 behave, what one must know that lies outside the code), and the answers are the person's or the task's, not what the
 code says. The slug is lower-case words and digits joined by single hyphens, never `index`, `log` or `rules`, and it
-never changes once the file exists. A document that is there already is never written over, whatever the case of its
-name or the dots and spaces at its end (as Windows reads names). The index is not written, as the document is not
-read until its description is: run `rotproof index` then. It exits 2, writing nothing, when the slug, the area or a
-string of `match` is not as above, a document of that name is there already, or `docs/knowledge/` is not.
+never changes once the file exists, as commit messages and other documents refer to it. A document that is there already
+is never written over, whatever the case of its name or the dots and spaces at its end (as Windows reads names). The
+index is not written, as the document is not read until its description is: run `rotproof index` then. It exits 2,
+writing nothing, when the slug, the area or a string of `match` is not as above, a document of that name is there
+already, or `docs/knowledge/` is not.
 
 The log holds one entry per task, under the day's `## YYYY-MM-DD` heading, newest first: the task, its issue, what went
 wrong and what was learned, which is found nowhere else, and searchable in the repository when something breaks. What
@@ -2093,9 +2114,10 @@ changed is in the commits, what was measured and decided along the way in the ta
 `rotproof log` adds the entry, so that nobody writes a day from memory or reads the whole log to place one. It reads
 today from the clock of the machine (the day there, in its own zone: the check compares the days of the log with the
 latest day anywhere, so a day written in any zone passes), writes the entry at the top under the `## YYYY-MM-DD`
-heading of that day, and makes the heading when there is none, above the first heading of an older day, so the days
-stay newest first. The entry has the form of the guide, `* **<task>**` with `**Issue**`, `**Problems**` and
-`**Lessons**` as nested items, the issue left out when there is none:
+heading of that day, and makes the heading when there is none, above the first heading of an older day, or at the end
+when no day is older, so the days stay newest first; a blank line separates the entry from the next. The entry has the
+form of the guide, `* **<task>**` with `**Issue**`, `**Problems**` and `**Lessons**` as nested items, the issue left out
+when there is none:
 
 ```sh
 rotproof log --title <task> [--issue <owner/repo#n>] --problem <text>... --lesson <text>...
@@ -3294,7 +3316,11 @@ entry can be told, is one.
   and exactly one declared area in `tags`, and, once it is deprecated, a non-empty `# Resolution` as the first
   heading. A field Rotproof does not know passes as an extension, as OKF allows, unless it looks like a misspelling of
   a field a knowledge document has (`stale_afer`, `staleAfter`, `Title`): that fails, as a misspelled optional field
-  would otherwise be silently dropped. The `at` of `verified` and `stale_after` are a day, or a datetime with a time
+  would otherwise be silently dropped. A field looks like a misspelling when it is the same once case, `_` and `-` are
+  ignored, or a few edits from it (a letter added, left out or changed, or two neighbours swapped): one edit for a name
+  of 4 to 6 letters, two for a longer one, and none for a shorter one. The `by` of `verified` and of `generated` is an
+  actor as OKF writes one: `human:<id>` for a person, `process:<id>`, or `<producer>/<version>` for an agent (a producer
+  with no `:`), with no white space in it. The `at` of `verified` and `stale_after` are a day, or a datetime with a time
   zone read as its day there. A day is written `YYYY-MM-DD` with every digit, as a heading of the log is: `2026-9-5`
   fails. A required text is not blank (spaces alone are empty), and no tag is empty. What the
   index lists (`title`, `description` and the tags) is on one line: a line break would end the entry and start a
@@ -3302,16 +3328,26 @@ entry can be told, is one.
   or paragraph separator of Unicode (U+2028, U+2029), which a reader of text may break a line at. A title is written into the index with `[`, `]` and `\` escaped, so it stays the text
   of its own link. The one tag is a declared area, and the message lists the declared ones. An alarm has both
   `# When` and `# Do`, neither empty, and only an alarm has `match`: a list of strings, each on one line and named
-  once. A string of `match` is kept and compared without the spaces around it (`" 403 "` is `403`), is not empty,
-  and holds none of the characters above but a tab, which the output it is copied from may hold; `rotproof new
-  --match` writes a string by the same rule. A document that breaks one of these is left out of the index, which lists it first, with why.
+  once (a whole number counts as its digits, so `match: [403]` holds `403`; any other number is written in quotes). A
+  string of `match` is kept and compared without the spaces around it (`" 403 "` is `403`), is not empty, and holds none
+  of the characters above but a tab, which the output it is copied from may hold; `rotproof new --match` writes a string
+  by the same rule. A document that breaks one of these is left out of the index, which names it under `# Left out`,
+  after its guides, with why.
 
-The frontmatter is read as YAML 1.2: quoting a date or a datetime never changes whether it passes. It holds no comment:
-a `#` after a space or at the start of a line starts one, which YAML reads as nothing, so an unquoted `title: PR #1`
-would be the title `PR`; quote a value that holds one. Its closing `---` may end the file. The body is read as GitHub
-renders it: an HTML comment or a fenced code block (``` or ~~~, indented by up to 3 spaces, running to the end when it
-is not closed) is not text, so a heading, a link or the only text of a section inside one counts for nothing. A heading
-may be indented by up to 3 spaces, and a closing run of `#` (`## Notes ##`) is not part of it.
+The frontmatter is the YAML between a first line of `---` and the next line that is `---` and nothing more (`----` or
+`--- x` closes nothing). It is read as YAML 1.2: quoting a date or a datetime never changes whether it passes. It holds
+no comment: a `#` after a space or at the start of a line starts one, which YAML reads as nothing, so an unquoted
+`title: PR #1` would be the title `PR`; quote a value that holds one. Its closing `---` may end the file. The body is
+read as GitHub renders it: an HTML comment or a fenced code block (``` or ~~~, indented by up to 3 spaces, running to
+the end when it is not closed) is not text, so a heading, a link or the only text of a section inside one counts for
+nothing. A fence opens with a line of three or more backticks or tildes; a line of backticks with another backtick
+further on is inline code instead. It is closed by a line of the same character and nothing else, at least as long,
+indented by up to 3 spaces, and what looks like a comment inside it is code, as a fence inside a comment is none. A
+comment ends at the next `-->`, over as many lines as it takes, and the text before and after it on those lines stays. A
+heading is 1 to 6 `#`, then a space or a tab before its text; it may be indented by up to 3 spaces, and a closing run of
+`#` after a space (`## Notes ##`) is not part of it. One with no text has no anchor, and ends a section as any heading
+does. The sections the format names (`# Resolution`, `# When`, `# Do`) are what stands under a heading of the first
+level, up to the next one, and one written twice holds the text of both.
 
 #### The code a document follows
 
@@ -3325,37 +3361,40 @@ may be indented by up to 3 spaces, and a closing run of `#` (`## Notes ##`) is n
 #### Links in the records
 
 - **Every link in `docs/knowledge/` and the log resolves:** each read from the document's own directory, with heading
-  anchors computed as GitHub computes them, a link from the log into the `docs/work/` of an older project included. A
-  link that is an anchor alone (`#how`) names a heading of the document itself, and fails when it has none. A query
-  (`rules.md?plain=1`, `rules.md?plain=1#how`) is no part of the file's name and is not checked. A target is cut into
-  its path, query and fragment before it is decoded, as a URL is read, so an encoded `#` or `?` is part of the name
-  (`a%23b.md` is the file `a#b.md`, and `x.md%23how` names no heading). A
-  path with a drive letter (`C:/...`) or a `file:` URL fails: it names a file on one machine. Only a URL (`https:`,
-  `mailto:`) is not checked, and a file name with a line number (`check.rs:104`) is a path, not a URL. A path is
-  separated with `/`: only Windows reads a backslash as a separator, so a path with one fails. A path that climbs
-  above the repository fails: GitHub serves only the repository. Links are read as a CommonMark reader reads them:
-  with a title (`[a](b.md "title")`), in angle brackets, as reference links defined in the document, as images, and as
-  `href` in HTML, and not inside code or comments. A link to a file of code (`.py`, `.rs`, and TypeScript and
-  JavaScript source, in any case) shows a name the check has looked up: its text is one code span, either the name of
-  a definition in the file, written as a key of `follows` writes it after `::` (``[`render_index`](../src/bundle.py)``,
-  a method with its type ``[`Router.add`](../src/api.ts)``, a Rust type covering its definition and every `impl` block
-  for it in its module ``[`Table`](../src/table.rs)``), or the file's own name (``[`bundle.py`](../src/bundle.py)``) or
-  a path that ends in it (``[`src/bundle.py`](../src/bundle.py)``): its last parts, whole and spelled exactly, from a
-  directory boundary, with none that is empty, `.` or `..` (`rc/bundle.py`, `Bundle.py`, `lib/bundle.py` for a file in
-  `src/` and `/src/bundle.py` fail), which tells a reader which file when several share a name (`lib.rs`, `index.ts`).
-  The names are those a key of `follows` can name (see "The records"), so a `def` line inside a string or a docstring
-  does not count. A text in prose (`[the router](../src/api.ts)`), a name not in a code span, a call (`render_index()`),
-  a method without its type (`add`) and a fragment (`#L12`, whose number goes stale without a word) fail; when the text
-  names nothing, the message says which name to write or lists the names the file defines. A file that cannot be parsed
-  far enough to read its definitions can be linked by its own name or a path ending in it only.
+  anchors computed as GitHub computes them (the heading in lower case, its letters, numbers, marks, `-`, `_` and spaces
+  kept and every other character dropped, punctuation and symbols of full width too, then each space made a `-`, so two
+  spaces give two), a link from the log into the `docs/work/` of an older project included. A link that is an anchor
+  alone (`#how`) names a heading of the document itself, and fails when it has none. A query (`rules.md?plain=1`,
+  `rules.md?plain=1#how`) is no part of the file's name and is not checked. A target is cut into its path, query and
+  fragment before it is decoded, as a URL is read, so an encoded `#` or `?` is part of the name (`a%23b.md` is the file
+  `a#b.md`, and `x.md%23how` names no heading). A path with a drive letter (`C:/...`) or a `file:` URL fails: it names a
+  file on one machine. Only a URL (`https:`, `mailto:`) is not checked, and a file name with a line number
+  (`check.rs:104`) is a path, not a URL. A path is separated with `/`: only Windows reads a backslash as a separator, so
+  a path with one fails. A path that climbs above the repository fails: GitHub serves only the repository. Links are
+  read as a CommonMark reader reads them: with a title (`[a](b.md "title")`), in angle brackets, with parentheses in the
+  target (`b(1).md`) or escaped brackets in the text, as reference links defined in the document, as images, and as
+  `href` in HTML, and not inside code or comments. A link to a file of code (`.py`, `.rs`, and TypeScript and JavaScript
+  source, in any case) shows a name the check has looked up: its text is one code span, either the name of a definition
+  in the file, written as a key of `follows` writes it after `::` (``[`render_index`](../src/bundle.py)``, a method with
+  its type ``[`Router.add`](../src/api.ts)``, a Rust type covering its definition and every `impl` block for it in its
+  module ``[`Table`](../src/table.rs)``), or the file's own name (``[`bundle.py`](../src/bundle.py)``) or a path that
+  ends in it (``[`src/bundle.py`](../src/bundle.py)``): its last parts, whole and spelled exactly, from a directory
+  boundary, with none that is empty, `.` or `..` (`rc/bundle.py`, `Bundle.py`, `lib/bundle.py` for a file in `src/` and
+  `/src/bundle.py` fail), which tells a reader which file when several share a name (`lib.rs`, `index.ts`). The names
+  are those a key of `follows` can name (see "The records"), so a `def` line inside a string or a docstring does not
+  count. A text in prose (`[the router](../src/api.ts)`), a name not in a code span, a call (`render_index()`), a method
+  without its type (`add`) and a fragment (`#L12`, whose number goes stale without a word) fail; when the text names
+  nothing, the message says which name to write or lists the names the file defines. A file that cannot be parsed far
+  enough to read its definitions can be linked by its own name or a path ending in it only.
 
 #### The log and its days
 
-- **The log exists, and its second-level headings are dates, newest first.** Below the title, the log is a flat list
-  of entries grouped under the dates (OKF 0.2, section 9): every entry is a list item, and its indented lines (wrapped
-  text, nested items) belong to it. A task heading (`### ...`), a paragraph, or an entry before the first date fails.
-  A new log, with only its title and HTML comments, passes. Its entries' fields are not checked: an entry written
-  before 1.0 keeps the fields it had.
+- **The log exists, and its second-level headings are dates, newest first,** each day once. Below the title, the log is
+  a flat list of entries grouped under the dates (OKF 0.2, section 9): every entry is a list item with a bullet (`*`,
+  `-` or `+`), and its indented lines (wrapped text, nested items) belong to it. A task heading (`### ...`), a date
+  written at another level, a paragraph, or an entry before the first date fails. A new log, with only its title and
+  HTML comments, or with nothing, passes. Its entries' fields are not checked: an entry written before 1.0 keeps the
+  fields it had.
 - **No day in the log is later than today:** its date headings are read from the clock when written, and one that
   has not come was guessed. Each is compared with the latest day anywhere (the day in UTC+14), so CI in UTC passes a
   day written in Tokyo before 09:00. Time alone only makes one pass, so this never turns CI red with no change.
@@ -3371,7 +3410,11 @@ may be indented by up to 3 spaces, and a closing run of `#` (`## Notes ##`) is n
   in lowercase (GitHub shows a `.MD` file, but Rotproof would not read it), is not `log.md`, a name OKF reserves for
   the log in `docs/`, and is a knowledge document or a guide. The fields OKF defines for a document pass as OKF writes
   them (`generated` needs only `by`; every entry of `sources` needs a `resource`; `usage_window` is a `{from, to}`
-  range).
+  range), and every timestamp in `generated`, `sources` and `usage_window` is a datetime with a time zone, so a date
+  alone fails there. A guide (`type: Guide`) has a `title` and a `description`, on one line each, and may have `status`
+  (`draft`, `stable` or `deprecated`), `tags`, `verified` and `stale_after`. An unknown field of a guide passes unless
+  it looks like a misspelling of one a guide has, and a field of a knowledge document alone (`follows`, `match`), or a
+  misspelling of one, fails: it is a sign of the wrong `type`, under which what the field says would go unchecked.
 - **Every file Rotproof generates equals what `rotproof index` writes:** `docs/index.md` and `docs/knowledge/index.md`,
   so nobody maintains a list by hand, and `docs/knowledge/rules.md`, so the rules a project reads are the rules its
   Rotproof checks. A project's own rules go in another guide beside it. When one of them is there only under another

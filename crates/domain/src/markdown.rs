@@ -1,5 +1,7 @@
 //! Markdown read the way GitHub reads it: the text it shows, headings and links. The records link to each other with
 //! standard markdown links (OKF 0.2, section 6.1), and a link to a heading uses GitHub's anchor for that heading.
+//!
+//! The rules: "The records", "The format of a knowledge document" and "Links in the records" in SPECIFICATION.md.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
@@ -13,13 +15,7 @@ static HREF: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"(?i)\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')"#).unwrap());
 
 /// The text without the parts GitHub does not render as text: HTML comments and fenced code blocks. Every check that
-/// reads the structure of a document (its sections, headings and links) reads this, so a heading or a link that a
-/// reader of the page cannot see counts for nothing.
-///
-/// Read as GFM reads them. A fence is a line of 3 or more backticks or tildes, indented by up to 3 spaces; a backtick
-/// fence has no backtick after it on the line, or the line is inline code. It is closed by a line of the same
-/// character, at least as long, indented by up to 3 spaces, and an unclosed fence runs to the end. A comment runs from
-/// `<!--` to the next `-->`, across lines, and the text around it stays; inside a fence, `<!--` is code.
+/// reads the structure of a document (its sections, headings and links) reads this.
 pub fn visible(text: &str) -> String {
     let mut out = String::new();
     shown_lines(text, |_, line| out.push_str(line));
@@ -106,14 +102,7 @@ fn is_letter_number_or_mark(c: char) -> bool {
     )
 }
 
-/// GitHub's anchor for a heading: lowercase, keep letters, digits, marks, `-`, `_` and spaces, then spaces to `-`.
-///
-/// Characters outside those classes (punctuation and symbols, full-width ones included) are dropped. Each space
-/// becomes one hyphen, so two spaces give two hyphens.
-///
-/// The categories come from the Unicode version of `unicode-general-category`, newer than the 15.0 of Python 3.12: the
-/// 5057 code points assigned after 15.0 are kept here and dropped by the Python checks (measured 2026-10-02). Every
-/// other code point gives the same anchor in both.
+/// GitHub's anchor for the text of a heading, before a repeated one is numbered.
 pub fn slug(heading: &str) -> String {
     heading
         .to_lowercase()
@@ -123,9 +112,8 @@ pub fn slug(heading: &str) -> String {
         .collect()
 }
 
-/// The level and the text of a heading, when the line is one, read as GFM reads it: up to 3 spaces, 1 to 6 `#`, then
-/// a space or a tab before the text. A closing run of `#` after a space is not part of the text. Every check that looks
-/// for a heading (the sections of a document, the dates of the log, the anchors) reads it here.
+/// The level and the text of the heading `line` is, without a closing run of `#`, or `None` when it is none. Every
+/// check that looks for a heading (the sections of a document, the dates of the log, the anchors) reads it here.
 pub fn heading(line: &str) -> Option<(usize, &str)> {
     let indent = line.len() - line.trim_start_matches(' ').len();
     let rest = &line[indent..];
@@ -183,11 +171,8 @@ fn headings(text: &str) -> Vec<(usize, usize, Option<String>)> {
     found
 }
 
-/// The section of a markdown text under the heading a link names with `#anchor`: from the line of the heading to the
-/// next heading of its level or above (a heading with no text too), or to the end, without the white space at its end.
-/// A section holds the sections below it, as a class holds its methods. `None` when no heading has that anchor. The
-/// headings are the ones [`anchors`] reads, so a line in a fenced code block or a comment starts no section and ends
-/// none, and the section is the text as it is written, its code blocks and comments included.
+/// The section of `text` under the heading whose anchor is `anchor`, as a slice of `text` as it is written, or `None`
+/// when no heading has that anchor. The headings are the ones [`anchors`] reads.
 pub fn section<'a>(text: &'a str, anchor: &str) -> Option<&'a str> {
     let found = headings(text);
     let at = found
@@ -201,10 +186,8 @@ pub fn section<'a>(text: &'a str, anchor: &str) -> Option<&'a str> {
     Some(text[start..end].trim_end())
 }
 
-/// `(text, target)` for every link a reader of the rendered page can follow, in order: inline and reference links,
-/// images, and `href` in HTML. Read by a CommonMark parser, so a title (`[a](b.md "title")`), a target in angle
-/// brackets (`<a b.md>`), parentheses in a target (`b(1).md`) and escaped brackets in the text read as GitHub reads
-/// them. Inline code in the text keeps its backticks.
+/// `(text, target)` for every link of `text` that a reader of the rendered page can follow, in order, an `href` in
+/// HTML among them with no text. Inline code in the text of a link keeps its backticks.
 ///
 /// A reference link is read when its definition is in `text`. One defined elsewhere in the document is not seen.
 pub fn links(text: &str) -> Vec<(String, String)> {

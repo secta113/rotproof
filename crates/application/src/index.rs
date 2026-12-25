@@ -1,4 +1,6 @@
 //! `rotproof index`: every index file written from the frontmatter.
+//!
+//! The rule: "The documents and the generated files" in SPECIFICATION.md.
 
 use crate::bundle::Bundle;
 use crate::declaration::areas;
@@ -37,10 +39,8 @@ pub(crate) fn write_out_of_date(
     Ok(indexed)
 }
 
-/// `Err` when one of `paths`, the files Rotproof generates in `docs/`, is there only under another spelling
-/// (`Index.md`), before any of them is written. Windows would write into that file and leave its name, so `rotproof
-/// check`, which compares names exactly, would ask for `rotproof index` without end. It is refused on every machine,
-/// so that the command answers the same everywhere.
+/// `Err`, naming them, when one of `paths`, the files Rotproof generates in `docs/`, is there only under another
+/// spelling (`Index.md`): the caller writes none of them then.
 fn spelled_as_written<'a>(
     tree: &dyn Tree,
     paths: impl Iterator<Item = &'a str>,

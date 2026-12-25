@@ -1,9 +1,7 @@
 //! The part of `docs/` Rotproof keeps, as one OKF 0.2 bundle: `docs/knowledge/` sorted out once its documents are
 //! read, the log, and the index files.
 //!
-//! Every `.md` in `docs/knowledge/` except the reserved names is a document with frontmatter. The index files are never
-//! written by hand: `rotproof index` writes them, and `rotproof check` fails when one differs from what it would write.
-//! The rest of `docs/` is the project's: Rotproof reads none of it, `docs/work/` of a project made before 1.0 included.
+//! The rules: "The records" and "The documents and the generated files" in SPECIFICATION.md.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -24,8 +22,7 @@ pub const RESERVED: [&str; 2] = ["index.md", LOG_FILE];
 /// The notice at the top of every generated index. An HTML comment, so OKF readers do not see it
 pub const GENERATED: &str = "<!-- Generated from the frontmatter by `rotproof index`. Do not edit: `rotproof check` \
                              fails when this file differs from what `rotproof index` writes. -->";
-/// The rules of `docs/knowledge/`. Rotproof writes them like an index file, so the rules a project reads are the rules
-/// its Rotproof checks
+/// The rules of `docs/knowledge/`, which Rotproof writes as it writes an index file
 pub const KNOWLEDGE_RULES: &str = include_str!("../../../records/knowledge-rules.md");
 /// The log as `rotproof create` makes it. From then on it is the project's
 pub const LOG: &str = include_str!("../../../records/log.md");
@@ -135,8 +132,7 @@ pub fn knowledge_with_rules(docs: &Docs, areas: &[String]) -> KnowledgeFolder {
     knowledge(&docs, areas)
 }
 
-/// A title as the text of a link in the index. `[`, `]` and `\` are escaped, so a title with brackets stays the text
-/// of its own entry instead of closing the link early and opening another.
+/// A title as the text of a link in the index, with `[`, `]` and `\` escaped.
 pub fn link_text(title: &str) -> String {
     let mut out = String::with_capacity(title.len());
     for c in title.chars() {
@@ -148,9 +144,8 @@ pub fn link_text(title: &str) -> String {
     out
 }
 
-/// The documents of a directory left out of its index, each with why, after its guides: what the index lists and counts
-/// below may be short of them (an alarm is not shown), and a reader of
-/// the index alone would not know it. Nothing when none is.
+/// The section of an index that names the documents left out, each with why: what the index lists and counts below may
+/// be short of them (an alarm is not shown), and a reader of the index alone would not know it. Nothing when none is.
 fn left_out_section(problems: &Problems) -> Vec<String> {
     if problems.is_empty() {
         return Vec::new();
@@ -164,7 +159,7 @@ fn left_out_section(problems: &Problems) -> Vec<String> {
     lines
 }
 
-/// The guides of a directory, first in its index so the rules are found before the records. Nothing when it has none.
+/// The section of an index that lists the guides of a directory. Nothing when it has none.
 fn guide_section(guides: &BTreeMap<String, Guide>) -> Vec<String> {
     if guides.is_empty() {
         return Vec::new();
@@ -180,9 +175,7 @@ fn guide_section(guides: &BTreeMap<String, Guide>) -> Vec<String> {
     out
 }
 
-/// The knowledge index: the guides, the documents left out, the alarms that hold under `# When something happens`, the
-/// other documents that hold by area in the order `areas` declares them, and the deprecated ones last under `# Closed`,
-/// with what replaced them.
+/// The text of the knowledge index, `docs/knowledge/index.md`, for the documents, guides and problems sorted out.
 pub fn render_knowledge(
     documents: &BTreeMap<String, (Knowledge, Sections)>,
     guides: &BTreeMap<String, Guide>,

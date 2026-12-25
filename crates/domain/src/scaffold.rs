@@ -1,7 +1,7 @@
-//! A new knowledge document, as `rotproof new` starts it: the frontmatter, written by a machine because it is easy to
-//! write wrongly, with the `description` left empty so that `rotproof check` fails until a person writes it, and, for
-//! an alarm, its two headings, empty for the same reason. There is no other body: a heading left empty would be a
-//! record gone stale from its first day.
+//! A new knowledge document, as `rotproof new` writes it, and whether a slug, an area and the strings of `match` can
+//! be written into one.
+//!
+//! The rule: "The records" in SPECIFICATION.md.
 
 use std::sync::LazyLock;
 
@@ -11,7 +11,6 @@ use crate::bundle::RESERVED;
 use crate::frontmatter::yaml_quoted;
 use crate::schema::{DO_SECTION, WHEN_SECTION, match_string};
 
-// Lower-case words of letters and digits joined by single hyphens, as the slugs of a repository read in a list
 static SLUG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-z0-9]+(?:-[a-z0-9]+)*$").unwrap());
 
 /// The slug of the knowledge rules, which Rotproof writes into `docs/knowledge/` besides the names OKF reserves
@@ -23,8 +22,7 @@ const YAML_WORDS: [&str; 10] = [
     "true", "false", "null", "yes", "no", "on", "off", "y", "n", "~",
 ];
 
-/// Why `slug` cannot be the name of a new document, or `Ok`. The slug is the file's name without `.md` and never
-/// changes once the file exists, because commit messages and other documents refer to it.
+/// Why `slug` cannot be the name of a new document, or `Ok`. The slug is the file's name without `.md`.
 pub fn slug_problem(slug: &str) -> Result<(), String> {
     if slug.ends_with(".md") {
         return Err(format!(
@@ -73,8 +71,7 @@ pub fn pick_area(areas: &[String], given: Option<&str>) -> Result<String, String
     }
 }
 
-/// The title a new document starts with, from its slug: the words, the first one capitalised. It is a stand-in for the
-/// person to change when the slug says less than a title would.
+/// The title a new document starts with, made from its `slug`.
 pub fn title_of(slug: &str) -> String {
     let words = slug.replace('-', " ");
     let mut chars = words.chars();
@@ -116,8 +113,7 @@ fn match_strings(strings: &[String]) -> Result<Vec<String>, String> {
 
 /// The text of a new document `slug` tagged with `area`, as `rotproof check` reads it (every line ending `\n`).
 /// `alarm` is `Some` with the strings of `match` (none, when it has none) for an alarm, which also gets `# When` and
-/// `# Do`; `None` for a document with no body. The `description` is empty, and so are an alarm's two headings, so the
-/// check fails until each is written.
+/// `# Do`; `None` for a document with no body. The `description` is left empty.
 pub fn document(slug: &str, area: &str, alarm: Option<&[String]>) -> Result<String, String> {
     slug_problem(slug)?;
     let mut text = format!(
