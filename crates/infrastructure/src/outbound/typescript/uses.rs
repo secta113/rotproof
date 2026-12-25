@@ -2,60 +2,20 @@
 //! reader of names that the checks of TypeScript share (`domain::code::Use`), built on oxc's semantic analysis
 //! (`oxc_semantic`: symbols, scopes and references), as Python's is built on its own (`python/uses.rs`).
 //!
-//! - **A name resolves** the way the language resolves it: from the scope of its use outwards, to the first scope that
-//!   binds it (a parameter, a `var` hoisted to its function, a `let` or `const` of its block, a `catch` binding, a
-//!   function or class name, an import, a name `declare`d in the file). A name that binds to an import is the module
-//!   it is imported from; a name no scope binds is a global; a name that binds to anything else is the file's own
-//!   and no use. `function f(process) { process.env }` is no read of the global.
-//! - **An import** gives the specifier as written and the name it takes: `import { readFile } from "node:fs"` makes
-//!   `readFile` the name `"node:fs".readFile`, `import * as fs from "fs"` makes `fs.promises.readFile` the name
-//!   `"fs".promises.readFile`, `import react from "react"` makes `react.useState` the name `"react".default.useState`
-//!   (the default import is the export named `default`), and the namespace itself (`const f = fs`) is `"fs"`. The
-//!   specifier is quoted, since a specifier has dots and slashes in it; it is not resolved (`"./x"`, `"@/x"`, as
-//!   written). Each name an import takes (a named or default import, not a namespace one) is also a use, how
-//!   [`How::Imported`], at its line. `import type` and a `type` specifier take nothing a program runs, and are no use.
-//! - **`require` and `import()` with a literal bind as an import does:** a `const`, `let` or `var` whose initializer is
-//!   exactly `require("m")` or `import("m")`, optionally awaited (with or without parentheses), cast (`as`,
-//!   `satisfies`, `!`) and followed by `.default`, binds its name to the module. `const fs = require("fs")` is the
-//!   namespace, so `fs.readFileSync` is `"fs".readFileSync`; `const { readFile } = await import("node:fs")` takes
-//!   `readFile`, as `import { readFile } from "node:fs"` does, and is also a use [`How::Imported`] at the key;
-//!   `.default` is a name taken first (`"m".default`). It is followed wherever the declaration is, in any scope, and
-//!   only when the name is the global `require`. Not followed: a name assigned afterwards (`let fs = require("fs");
-//!   fs = other`, which stays the module), a call wrapped in another (`wrap(require("fs"))`), a member taken without a
-//!   declaration (`require("fs").readFileSync`), a rest element, and an array pattern. A `require` or `import()` of
-//!   what is no literal binds nothing and is in `unread`.
-//! - **A global** is the name as written (`fetch`, `Date.now`, `localStorage.getItem`, `document.title`), and what the
-//!   global object holds is the global: `window.fetch`, `globalThis.fetch`, `self.fetch`, `global.fetch` and `fetch`
-//!   are the name `fetch`, and `window.window.fetch` too. The global object alone is the name it is written as
-//!   (`window`). `undefined` and `arguments` are no use. `import.meta` is a name of its own, `import.meta.env.X`.
-//! - **A chain** is as far as the names are static: a name, then `.property`, and `["property"]` or `[\`property\`]`
-//!   with a literal, through parentheses, optional chaining (`a?.b`), `!`, `as`, `satisfies`, `<T>` and an
-//!   instantiation; so `(window as any).localStorage!.getItem` is `localStorage.getItem`. What comes after a call, a
-//!   subscript that is no literal, a `#private` field or a `this` is not part of it: `a.b[c].d` is the use `a.b`. A
-//!   segment that is no identifier is written in brackets and quotes (`window["a-b"]` is `window["a-b"]`), after no
-//!   dot.
-//! - **How it is used:** [`How::Called`] when the chain is the callee of a call (with the number of arguments written,
-//!   a spread counted as none and making `unpacked`; `keywords` is always empty: JavaScript has none), also a tagged
-//!   template (the strings and each expression count); [`How::Constructed`] for `new`; [`How::TypeOf`] when the chain
-//!   is the operand of `typeof`; and [`How::Value`] for the rest (`useState(Date.now)`, `const f = fetch`, `fetch.call`
-//!   is the call of `fetch.call`).
-//! - **A destructuring** of a chain (`const { fetch } = globalThis`, `const { env } = process`, `const { env: { A } } =
-//!   process`, with a default) is a use of each name it takes, as a value, at the line of the key; a rest element, a
-//!   key that is no literal, and a pattern with no key use the chain itself. The binding it makes is the file's own: a
-//!   later `fetch(x)` through it is no use.
-//! - **A type position is no use:** oxc's type references (`let x: Date`, `type T = typeof process.env`) are not
-//!   value references and are left out, as `import type` is. `in_type` is always `false`.
+//! A name is written from what it resolves to. A global is the name as written (`fetch`, `localStorage.getItem`,
+//! `import.meta.env.X`), without the global object in front. What an import, or a `require` or `import()` with a
+//! literal, takes stands after the specifier, in quotes as written and not resolved (`"node:fs".readFile`; the default
+//! import is `.default`, the namespace `"fs"`). A name of the file is no use. A name goes as far as it is static, and a
+//! segment that is no identifier is written in brackets and quotes (`window["a-b"]`).
 //!
-//! The reader also gives, in `unread`, what it cannot read: `import(x)` of anything but a literal, `require(x)`
-//! likewise, `eval(...)`, and `Function(...)` or `new Function(...)`, when the name is a global (the file binds none
-//! of that name): the line, and `import()`, `require`, `eval` or `Function`.
+//! How each is used is its [`How`]: `Called` (a tagged template too; a spread is counted as no argument and makes
+//! `unpacked`; `keywords` is empty, as JavaScript has none), `Constructed`, `TypeOf`, `Imported` (each name that a
+//! named or default import takes, or a destructuring of `require` or `import()`) and `Value` for the rest. A type
+//! reference is no use, and `in_type` is always `false`.
 //!
-//! What it does not resolve: a name through an assignment (`const f = fetch`, then `f()`; `const { process } =
-//! globalThis`, then `process.env`) or through a `require` or `import()` that is not the initializer of a declarator
-//! (above), an object's member (`this.clock.now()`), a name a `declare global` or an ambient file brings in beyond
-//! being a global, the properties of `window` that are the window itself (`window.top`, `window.parent`,
-//! `window.frames`), a destructuring that is an assignment (`({ env } = process)`) or a parameter's
-//! (`function f({ env } = process)`), and `export * from "m"`, whose names are no use.
+//! What cannot be read is in `unread`: the line, and `import()`, `require`, `eval` or `Function`.
+//!
+//! The rules: "TypeScript: what is judged by the name" and "The environment variables" in SPECIFICATION.md.
 
 use std::collections::HashMap;
 
@@ -393,7 +353,7 @@ impl Reader<'_> {
 
     /// The names an object pattern takes from `chain`.
     fn taken_apart(&mut self, pattern: &ObjectPattern, chain: &Chain) {
-        // A rest element, a key that is no literal and a pattern with no key take the chain itself
+        // Set where the pattern takes something of the chain that no static key names
         let mut whole = pattern.rest.is_some() || pattern.properties.is_empty();
         for property in &pattern.properties {
             let Some(key) = property.key.static_name() else {

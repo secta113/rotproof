@@ -1150,9 +1150,10 @@ the net, and left out only by a definition in the project).
 A TypeScript or JavaScript global is judged by its name after the table, on the names the file's scopes resolve (a
 parameter or a variable called `fetch` is its own, and `function f(process) { process.cwd() }` is no use of the global).
 **A global is a name no scope binds, and what the global object holds is the global:** `window.fetch`,
-`globalThis.fetch`, `self.fetch` and `global.fetch` are `fetch`. **A reference counts as a call** (`useState(Date.now)`,
-`const f = fetch`), and a name in a type position (`let x: Date`, `type T = typeof window`) and the operand of `typeof`
-(`typeof window !== "undefined"`) are never judged, a name taken from a module included (`typeof fs.readFile`: the import fails at its own line). A name
+`globalThis.fetch`, `self.fetch` and `global.fetch` are `fetch`, and `window.window.fetch` too; `undefined` and
+`arguments` are never judged. **A reference counts as a call** (`useState(Date.now)`, `const f = fetch`), and a name in
+a type position (`let x: Date`, `type T = typeof window`) and the operand of `typeof` (`typeof window !== "undefined"`)
+are never judged, a name taken from a module included (`typeof fs.readFile`: the import fails at its own line). A name
 taken from a module (`"node:fs".readFile`) is the table's.
 The finding is a forbidden import as the table's are, approved by the file and the **entry**: a global is an entry of
 its own by its name (`fetch`, `localStorage` for `localStorage.getItem`, `document`; the finding names the member), and
@@ -1160,6 +1161,14 @@ its own by its name (`fetch`, `localStorage` for `localStorage.getItem`, `docume
 `clock`, `random`, `terminal` and `argv`, which the approval prints with the names the file uses under it now. The
 environment check's `process.env` (and `import.meta.env`) is left to it, never reported twice, and not approved.
 
+- **How a name is read:** as far as it is static, through `.name` and a literal in brackets (`window["localStorage"]`,
+  or a template with no `${}` in it), and through parentheses, `?.`, `!`, `as`, `satisfies`, `<T>x` and an
+  instantiation, so `(window as any).localStorage!.getItem` is `localStorage.getItem`. What comes after a call, a
+  subscript that is no literal, a `#private` field or `this` is not part of it: `a.b[c].d` is `a.b`. A destructuring of
+  a name (`const { fetch } = globalThis`, `const { cwd } = process`, with a default too) is a use of each name it takes,
+  on the line of the key; a rest element, a key that is no literal and a pattern with no key are a use of what is taken
+  apart (`const { ...all } = process` is `process` used as a value). What it binds is the file's own, so a later use
+  through that name is not another.
 - **An allowlist of the globals that are pure; every other global is I/O.** It starts narrow: a name added later is a
   patch, a name taken away is a major change. The guide of a TypeScript project prints it in full. Pure are `Object`,
   `Array`, `Map`, `Set`, `WeakMap`, `WeakSet`, `WeakRef`, `FinalizationRegistry`, `Promise`, `JSON`, `Math` (but
@@ -1192,9 +1201,9 @@ environment check's `process.env` (and `import.meta.env`) is left to it, never r
 - **The terminal** (`terminal`): all of `console`, and the streams of `process`. **The command-line arguments** (`argv`):
   `process.argv`; the outer layers and the entry file read them.
 - **What cannot be read fails.** `eval` and `Function`, called, constructed (`new Function(...)`) or taken as a value, and
-  `import()` and `require` of what is no string literal (`Source::unread`); their entries are `eval`, `Function`,
-  `import()` and `require`. A reference to `require` (`const r = require`, `require.resolve`) is I/O under the entry
-  `require`; `require("m")` with a literal is the table's, by the module.
+  `import()` and `require` of what is no string literal; their entries are `eval`, `Function`, `import()` and `require`.
+  A reference to `require` (`const r = require`, `require.resolve`) is I/O under the entry `require`; `require("m")`
+  with a literal is the table's, by the module.
 - **Each finding starts with what to do,** by layer, as Python's does: pass the time, the id or the value in as an
   argument, or take it from a port in `protocol.outbound` that the use case is given (a port may be a callable alias:
   `() => Date`). A screen's model, which imports only `protocol.inbound`, **has no exception:** the state of the browser
@@ -1203,10 +1212,13 @@ environment check's `process.env` (and `import.meta.env`) is left to it, never r
   is not judged or to a path in `unchecked` or `moving`, and listing it as allowed.
 
 **What TypeScript does not see:** a method on an object whose type the reader cannot know (`client.fetch()`,
-`store.getItem()`, `this.clock.now()`), a global reached through a name assigned at run time (`const g = globalThis;
-g.fetch(x)`, `window[name]`), the clocks and ids of packages (`dayjs()`, `uuid()`, `nanoid()`), and a global another file
-brings in (`declare global`), which is a global and, not being on the list, fails. A name taken from a module is not
-judged by the allowlist (`import { fetch } from "./net"` is the project's own).
+`store.getItem()`, `this.clock.now()`), a global reached through `window.top`, `window.parent` or `window.frames`, which
+are the window itself and are not read as it (`window.top.fetch` is a use of `top`, not of `fetch`), a global reached
+through a name assigned at run time (`const g = globalThis; g.fetch(x)`, `window[name]`), a global taken apart by the
+default of a parameter or by an assignment (`function f({ fetch } = globalThis)`, `({ fetch } = globalThis)`), the
+clocks and ids of packages (`dayjs()`, `uuid()`, `nanoid()`), and a global another file brings in (`declare global`),
+which is a global and, not being on the list, fails. A name taken from a module is not judged by the allowlist (`import
+{ fetch } from "./net"` is the project's own).
 
 #### Rust: what is judged by the name
 
@@ -2773,28 +2785,30 @@ entry can be told, is one.
   `window["process"].env`). `process` imported from `process` or `node:process`, by default or as a namespace, is the
   global, and so is `env` imported from them, which is also read at the import. What `require` and `import()` with a
   literal string bind is read as an import binds it, wherever the declaration is: a `const`, `let` or `var` whose
-  initializer is exactly the call, optionally awaited (in parentheses or not), cast and followed by `.default`, binds
-  the namespace (`const process = require("process")`, `const p = await import("node:process")`, then `p.env`), and a
-  destructuring binds the names it takes, each read at its key as a named import is (`const { env } =
-  require("process")`), only when `require` is the global one; a `require` or `import()` of what is no literal is not
-  seen. `const { env } = process`, `const { env: e } = globalThis.process` and `const { env: { A } } = process` take it
-  apart; `import.meta.env` is read whole (`const all = import.meta.env`), by a member (`import.meta.env.VITE_URL`) and
-  by a destructuring that takes a name Vite does not set itself or a rest element. A type position (`type T = typeof
-  process.env`) is not a read, and neither is `import type`. Not judged: the command line (`sys.argv`,
-  `std::env::args`), `env!`, `option_env!` and a crate's `build.rs` (read when Rust compiles), the values of
-  `import.meta.env` Vite sets itself (`DEV`, `PROD`, `MODE`, `BASE_URL`, `SSR`), what is built at run time (`getattr(os,
-  "environ")`, `process[key]`, `globalThis["pro" + "cess"]`, `eval`), in Python and TypeScript a name bound through an
-  assignment (`o = os`, then `o.environ`; `const p = process`, then `p.env`; `const { process } = globalThis`, then
-  `process.env`) and, in TypeScript, a `require` or `import()` that is no declarator's whole initializer
-  (`wrap(require("process"))`, `require("process").env.A`, `(await import("process")).env.A`) and a name assigned after
-  it is bound (`let p = require("path"); p = process`, which stays the module), a destructuring that is an assignment
-  (`({ env } = process)`) or a parameter's default (`function f({ env } = process)`), and `export { env } from
-  "node:process"`; a method of an object (`Path("~").expanduser()`, which needs the type of what it is called on), a
-  name a star import of another module brings in and a name in a string annotation, in Rust a name bound in one file and
-  used through another (`pub use std::env;` in one module, `reexport::env::var` in the next) and a path a macro builds
-  from pieces, and the code outside the layers (`tests/` in Python) and the tests (in TypeScript, the files named
-  `*.test.*` or `*.spec.*`, or in `__tests__/`; in Rust, the items under `#[cfg(test)]`, the file of a `#[cfg(test)] mod
-  x;` and what is outside a crate's `src/`, as the check of the I/O reads them: see "Tests").
+  initializer is exactly the call, optionally awaited (in parentheses or not), cast (`as`, `satisfies` or `!`) and
+  followed by `.default`, binds the namespace (`const process = require("process")`, `const p = await
+  import("node:process")`, then `p.env`), and a destructuring binds the names it takes, each read at its key as a named
+  import is (`const { env } = require("process")`), only when `require` is the global one; a `require` or `import()` of
+  what is no literal is not seen. `const { env } = process`, `const { env: e } = globalThis.process` and `const { env: {
+  A } } = process` take it apart; `import.meta.env` is read whole (`const all = import.meta.env`), by a member
+  (`import.meta.env.VITE_URL`) and by a destructuring that takes a name Vite does not set itself or a rest element. A
+  type position (`type T = typeof process.env`) is not a read, and neither is `import type`. Not judged: the command
+  line (`sys.argv`, `std::env::args`), `env!`, `option_env!` and a crate's `build.rs` (read when Rust compiles), the
+  values of `import.meta.env` Vite sets itself (`DEV`, `PROD`, `MODE`, `BASE_URL`, `SSR`), what is built at run time
+  (`getattr(os, "environ")`, `process[key]`, `globalThis["pro" + "cess"]`, `eval`), in Python and TypeScript a name
+  bound through an assignment (`o = os`, then `o.environ`; `const p = process`, then `p.env`; `const { process } =
+  globalThis`, then `process.env`) and, in TypeScript, a `require` or `import()` that is no declarator's whole
+  initializer (`wrap(require("process"))`, `require("process").env.A`, `(await import("process")).env.A`) and a name
+  assigned after it is bound (`let p = require("path"); p = process`, which stays the module), what a rest element or an
+  array pattern takes from a `require` or `import()` (`const { A, ...rest } = require("process")`, then `rest.env`), a
+  destructuring that is an assignment (`({ env } = process)`) or a parameter's default (`function f({ env } =
+  process)`), and `export { env } from "node:process"` or `export * from` it; a method of an object
+  (`Path("~").expanduser()`, which needs the type of what it is called on), a name a star import of another module
+  brings in and a name in a string annotation, in Rust a name bound in one file and used through another (`pub use
+  std::env;` in one module, `reexport::env::var` in the next) and a path a macro builds from pieces, and the code
+  outside the layers (`tests/` in Python) and the tests (in TypeScript, the files named `*.test.*` or `*.spec.*`, or in
+  `__tests__/`; in Rust, the items under `#[cfg(test)]`, the file of a `#[cfg(test)] mod x;` and what is outside a
+  crate's `src/`, as the check of the I/O reads them: see "Tests").
 
 #### The I/O of the inner layers
 
