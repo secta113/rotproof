@@ -113,8 +113,7 @@ pub const RESOLUTION_FIRST: &str = "a deprecated knowledge document opens with #
                                     of any level now, where a ## heading above it passed: `rotproof check` names \
                                     each document that fails, so move # Resolution above it";
 
-/// What crossing [`STRICTER`] asks of a Python project, of a comment of a type checker that holds `ignore-errors`
-/// after another option, which mypy reads as one of its options.
+/// What crossing [`STRICTER`] asks of a Python project, of `ignore-errors` among several options of one comment.
 pub const IGNORE_AFTER_OPTION: &str = "a comment of a type checker that holds ignore-errors after another option (# \
                                        mypy: warn-unreachable, ignore-errors) switches the checker off for the \
                                        file, as mypy splits its options at the commas, and fails now where it \
@@ -163,8 +162,7 @@ pub const UNREAD_FAILS: &str = "an import by a layer or an entry file of code th
                                 decides unless git ignores it (code a build generates, which may be listed before \
                                 the build makes it)";
 
-/// What crossing [`STRICTER`] asks of a project with code: an import by a layer of a file inside a layer that no check
-/// reads fails.
+/// What crossing [`STRICTER`] asks of a project with code, of what a layer imports of a file no check reads.
 pub const UNSEEN_FAILS: &str = "an import by a layer or an entry file of a file inside a layer that no check reads \
                                 fails now, where it passed with no trace: a file that a .gitignore of the project \
                                 excludes, or whose path below the layer holds a name that starts with a dot, is left \
@@ -188,8 +186,7 @@ pub const OWN_NAME_JUDGED: &str = "an import by the name of the project's own pa
                                    is judged now in the layer it lands in, as an import by the path of the file is; \
                                    in Python one that lands in no layer fails, as its layer cannot be judged";
 
-/// What crossing [`STRICTER`] does to a Rust project: a crate inside the directory of a layer is read as that layer's
-/// code.
+/// What crossing [`STRICTER`] says to a Rust project, of a crate inside a layer.
 pub const NESTED_CRATES_READ: &str = "a crate of its own inside the directory of a layer (crates/domain/helper with its \
                                       Cargo.toml, in tests/ or examples/ too) is read now as that layer's code: the \
                                       environment check, the check of the I/O of the inner layers and of raw types \
@@ -242,8 +239,7 @@ pub const SUBPATH_IMPORTS: &str = "an import that starts with # is resolved thro
                                    `rotproof check` fails one a layer may not import, and one the imports do not map, \
                                    which Node and tsc fail too. Map it there, or import the file by its relative path";
 
-/// What crossing [`STRICTER_RC4`] asks of a TypeScript project: each file a call of Vite's `import.meta.glob` matches
-/// is an import of the file that calls it, where it passed every check unread.
+/// What crossing [`STRICTER_RC4`] asks of a TypeScript project, of its calls of Vite's `import.meta.glob`.
 pub const GLOB_IMPORTS: &str = "each file a call of Vite's import.meta.glob matches is an import of the file that \
                                 calls it now, judged as an import of that file by its relative path is, where it \
                                 passed every check unread: `rotproof check` fails one a layer may not import, a \
@@ -251,8 +247,8 @@ pub const GLOB_IMPORTS: &str = "each file a call of Vite's import.meta.glob matc
                                 call whose patterns or options are not literals, which Rotproof cannot read. Fix the \
                                 pattern, map the alias in paths, or write the call in literals";
 
-/// What crossing [`STRICTER_RC4`] asks of a TypeScript project that declares a part below the root: a pattern or a
-/// `base` of Vite's `import.meta.glob` that starts with `/` is read from the root of the part, not of the repository.
+/// What crossing [`STRICTER_RC4`] asks of a TypeScript project that declares a part below the root, of a pattern of
+/// such a call that starts with `/`.
 pub const GLOB_PART_ROOT: &str = "a pattern or a base of Vite's import.meta.glob that starts with / is read from the \
                                   root of the part now, as Vite reads it from its root (in the part ui, \
                                   /src/domain/*.ts is ui/src/domain/*.ts), where it was read from the root of the \
@@ -342,8 +338,7 @@ pub const RAW_HTML_CALLS: &str = "setAttribute(\"srcdoc\", x) and execCommand(\"
                                   check` names each. Build the elements instead, or, where the string must be written \
                                   so, ask the person whether the one file raw_html names writes it, cleaned first";
 
-/// What crossing [`STRICTER_RC5`] asks of a Python project: a port of `protocol.inbound` takes only types of a kind
-/// `validated_types` names, where it took any type.
+/// What crossing [`STRICTER_RC5`] asks of a Python project, of the types its ports take.
 pub const VALIDATED_TYPES_FAIL: &str = "a port of protocol.inbound (a class with Protocol among its bases and a \
                                         method) takes only types that check their fields when they are made now: \
                                         each type of data a method of a port takes (str, int, an Enum and a \

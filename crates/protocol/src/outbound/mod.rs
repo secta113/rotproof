@@ -33,15 +33,13 @@ pub trait Tree {
     /// order the file system lists them in, so what a check finds file by file is printed in the same order on every
     /// machine. A check relies on this and does not sort again.
     ///
-    /// A link is followed: a file it leads to is a file where the link is, and the files of a directory it leads to
-    /// are files below the link, so the code a link brings into a layer is read as the layer's. A file that two
-    /// paths lead to is listed at both. A link that cannot be followed is left out, and `links` names it.
+    /// A link is followed, and what it leads to is listed at the link's own path, so a file that two paths lead to is
+    /// listed at both. A link that cannot be followed is left out, and `links` names it.
     fn files(&self, dir: &str) -> io::Result<Vec<String>>;
     /// Every link the walk of `files` meets in `dir` and below, in the byte order of their paths, each with why it
-    /// is left out of the walk, or `None` when it is followed: one that leads to a directory it is in would be
-    /// walked without end, and one that leads to nothing, to itself or into a circle of links has nothing to read. A
-    /// link the walk does not come to (in what `.gitignore` excludes, or hidden) is not named, as nothing reads it. A
-    /// tree that holds no link has none.
+    /// is left out of the walk ("Links in the tree" in SPECIFICATION.md), or `None` when it is followed. A link the
+    /// walk does not come to (in what `.gitignore` excludes, or hidden) is not named, as nothing reads it. A tree that
+    /// holds no link has none.
     fn links(&self, _dir: &str) -> io::Result<Vec<(String, Option<String>)>> {
         Ok(Vec::new())
     }

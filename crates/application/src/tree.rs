@@ -62,10 +62,8 @@ pub enum Lookup {
 /// The entry `rel` (parts separated by `/`, `.` and `..` allowed) names from the directory `start`, compared with the
 /// names the directories hold, exactly. A path that climbs above the root is missing.
 ///
-/// Asking the operating system would answer as the machine reads names: Windows finds `README.md` for `readme.md`,
-/// `README.md.` and `README.md ` too, a stream such as `README.md:secret`, and a short name such as `README~1.MD`.
-/// Linux and GitHub find none of them, so a link or a file that passes here would be missing there. Reading the
-/// directories gives the same answer on every machine.
+/// Reading the directories gives the same answer on every machine, where asking the operating system would answer as
+/// the machine reads names ("The files, the names and the areas" in SPECIFICATION.md).
 pub fn lookup(tree: &dyn Tree, start: &str, rel: &str) -> Lookup {
     let mut at: Vec<String> = start
         .split('/')
@@ -219,10 +217,9 @@ impl<'a> Seen<'a> {
     }
 
     /// Why no check reads the file at `path`, from the root, which sits in the directory `layer`: a name below `layer`
-    /// that starts with a dot, or the project's `.gitignore` files, which [`Tree::ignores`] reads whether the file is
-    /// there or not, so that code a build generates is told the same before the build and after it, on a fresh
-    /// checkout and where it is. `None` when the walk of the layer finds it, or nothing leaves it out. Where the
-    /// operating system reads a name as another case, the file is the one it lands on.
+    /// that starts with a dot, or the project's `.gitignore` files ([`Tree::ignores`], for a file that is not there
+    /// too). `None` when the walk of the layer finds it, or nothing leaves it out. Where the operating system reads a
+    /// name as another case, the file is the one it lands on.
     pub fn unseen(&self, layer: &str, path: &str) -> io::Result<Option<Why>> {
         if hidden_below(layer, path) {
             return Ok(Some(Why::Hidden));
@@ -334,9 +331,7 @@ pub(crate) fn entry_files<'a>(tree: &dyn Tree, entries: &'a [Place]) -> Vec<(Str
 
 /// Where `path` (from the root) lands as the operating system resolves it ([`Tree::landed`]): the longest beginning of
 /// it that lands inside the root, with the rest as written, so an import that names a module without its extension, or
-/// a name inside a file, lands by the directory it is in. On Windows, a directory in another case, with dots or spaces
-/// at its end or with a short name lands where it is; links are followed everywhere. The path as written when no
-/// beginning of it lands.
+/// a name inside a file, lands by the directory it is in. The path as written when no beginning of it lands.
 pub fn resolved(tree: &dyn Tree, path: &str) -> String {
     let mut at = path;
     let mut rest: Vec<&str> = Vec::new();
@@ -406,19 +401,11 @@ pub fn code_files(
         .collect())
 }
 
-/// The code of `layer` that a rule on what the program does judges, each file with its text: a test is not one, and
-/// this is the one place that says which files those are, for the check of the I/O of the inner layers and the check
-/// of the environment. A file that cannot be read as UTF-8 is a finding of `what` it cannot read, and is left out.
-///
-/// - **Python and TypeScript:** every code file of the layer's directory but one the layout tells is a test by its name
-///   ([`Layout::is_test_file`]). Python's `tests/` is outside the layers, and so is no file of it.
-/// - **Rust:** the files of the crate's `src/` alone, since Cargo keeps a crate's tests, benches, examples and build
-///   script beside it, and a module's file that a `#[cfg(test)] mod x;` declares (`x.rs` or `x/mod.rs`, in the
-///   directory of the file for `lib.rs`, `main.rs` and `mod.rs`, and in the directory named as the file for any other)
-///   is a test with the files under it. The items under `#[cfg(test)]` inside a file are the rule's to leave out
-///   ([`domain::rust::without_tests`]). A crate of its own inside the layer's directory (`crates/domain/helper`, with
-///   its `Cargo.toml`), wherever it sits there, `tests/` and `examples/` too, is the layer's code as a subdirectory is
-///   in Python and TypeScript: the files of its `src/` are read the same way, in the byte order of the whole path.
+/// The code of `layer` that a rule on what the program does judges, each file with its text, and in Rust in the byte
+/// order of the whole path: a test is not one, and this is the one place that says which files those are ("Tests" in
+/// SPECIFICATION.md). The items under `#[cfg(test)]` inside a file are the rule's to leave out
+/// ([`domain::rust::without_tests`]). A file that cannot be read as UTF-8 is a finding of `what` it cannot read, and is
+/// left out.
 pub fn program_files(
     tree: &dyn Tree,
     layout: &Layout,
@@ -516,10 +503,9 @@ pub fn program_files_in(
     Ok(files)
 }
 
-/// The paths of the test modules of a Rust crate, from the files of `files` (path, text): a module declared
-/// `#[cfg(test)] mod x;` in a file is `x.rs` or `x/mod.rs`, in the directory of the file for `lib.rs`, `main.rs` and
-/// `mod.rs` and in the directory named as the file for any other. A file under such a path is a test. Each is a path
-/// of the file, or of the directory, that is a test as a whole. None in a stack that tells no module apart.
+/// The paths of the test modules of a Rust crate, from the files of `files` (path, text): for each
+/// `#[cfg(test)] mod x;` the path `x` from the directory Rust looks for it in. What [`is_under`] it is a test as a
+/// whole. None in a stack that tells no module apart.
 fn test_paths(layout: &Layout, files: &[(String, String)]) -> BTreeSet<String> {
     let mut found = BTreeSet::new();
     if layout.language != Language::Rust {

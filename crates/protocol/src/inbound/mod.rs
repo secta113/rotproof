@@ -229,8 +229,8 @@ pub struct Defined {
     pub types: usize,
 }
 
-/// How many of the files of a layer import another layer, or code in `unchecked` or `moving`: the files are those the
-/// layer's row of `Size` counts that hold a line of code, since a file with none imports nothing.
+/// How many of one layer's files import another, or code in `unchecked` or `moving`, of those its row of `Size` counts
+/// that hold a line of code.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImportShare {
     /// The layer whose files are counted, as a layer is named in `Size`
@@ -518,7 +518,7 @@ pub trait Commands {
     /// the slug is not one, the file is there already, or the area is not one.
     fn start(&self, root: &Path, document: &NewDocument) -> Result<Started, String>;
     /// Add `entry` to `docs/log.md`, at the top under the heading of today, the day the clock gives, made when it is
-    /// not there. `Err`, writing nothing, when a field is empty or not in the form the log has it, the log is not
-    /// there, or the entry would break a rule the log kept.
+    /// not there. `Err`, writing nothing, when a field is empty or not in the form the log has it, there is no log, or
+    /// a rule the log kept would be broken by the entry.
     fn log(&self, root: &Path, entry: &LogEntry) -> Result<Logged, String>;
 }

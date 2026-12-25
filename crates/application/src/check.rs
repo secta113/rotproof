@@ -1,25 +1,13 @@
-//! `rotproof check`: every rule of the structure and the records, run against one repository. The rules are listed
-//! for a person in the help of `rotproof check` (`CHECK_HELP` in `help.rs`) and in the specification ("What `rotproof
-//! check` checks"); each is judged in the module of `domain` that holds it, and this use case reads what it needs and
-//! runs them.
+//! `rotproof check`: every rule of the structure and the records, run against one repository. Each rule is judged in
+//! the module of `domain` that holds it: this use case reads what it needs, runs it, and puts what it found under its
+//! heading, in the order the headings are printed.
 //!
-//! The structure, the checks of the comments and the records each have a floor: when the scan finds nothing at all,
-//! it fails instead of passing with nothing checked. The checks of the environment, the I/O of the inner layers and
-//! the dependencies have none of their own.
+//! What an approval or the baseline can keep is gathered from every part of the project before any of it is sorted, as
+//! both are files the repository has once. The help of `rotproof check` lists the rules for a person (`CHECK_HELP` in
+//! `help.rs`).
 //!
-//! What each check found is printed under its heading. What the layer table forbids and the I/O of the inner layers
-//! are sorted together by the approvals, and what they leave by the baseline. The pin of Rotproof is read from the
-//! manifests the dependencies check read, and has no approval or baseline. The imports of code no check reads, and of
-//! a file inside a layer that no check reads, are findings under headings of their own, with no approval or baseline.
-//! The comments tied to an issue (`todo_link`), the imports of the inner layers of code outside the layers, how the
-//! references between templates were read and how many files were read as tests go into the report apart from the
-//! findings.
-//!
-//! In a project that declares parts, every check of the code runs on each part (`tree::per_view`) and names the part in
-//! its findings, but for the copies of a function, which are looked for across the parts. What the repository has once
-//! is read and judged once: the approvals and the baseline, matched against what every part found; the list of who
-//! reads the shared units; the records; the guide, which is one text for the stacks of the parts
-//! (`domain::guide::guide_of`); and the pin in the workflow.
+//! The rules: "What `rotproof check` checks", "The order of the findings, and the warnings" and "Parts" in
+//! SPECIFICATION.md.
 
 use std::collections::BTreeMap;
 use std::io;
@@ -164,14 +152,9 @@ fn moving(order: domain::moving::Order) -> Moving {
     }
 }
 
-/// Every broken rule of the code of `declared`, into `report`: the direction with its approvals, the raw types, the
-/// markers, who reads the environment, and the comments that switch the type checker off. The approvals go in `report`
-/// too, as they are printed apart from what fails, and so do the comments tied to an issue; the comments that may make
-/// the checker check less are returned, as warnings.
-///
-/// A project that declares parts has each check run on each part, read through the tree as that part reads it, and
-/// every finding of a part names it; what is the repository's alone (the approvals, the baseline, the list of who
-/// reads the shared units, the pin in the workflow) is read once, and judged against what every part found.
+/// Every broken rule of the code of `declared`, into `report`, with what is printed apart from what fails (the
+/// approvals, the comments tied to an issue). The comments that may make the type checker check less are returned, as
+/// warnings.
 fn code(
     tree: &dyn Tree,
     parsers: &dyn Parsers,
@@ -187,13 +170,9 @@ fn code(
         .collect();
     let listed = crate::readers::problems(tree, declared, &reads);
     let approvals = crate::approvals::read(tree)?;
-    // Across the parts, as a copy in two of them is one, and against the ones the project keeps
+    // Across the parts, and against the ones the project keeps
     let mut copies = crate::copies::problems(tree, parsers, declared, &approvals.copies)?;
-    // What the layer table forbids and the I/O of the inner layers are kept the same way: one approval for a file and
-    // what it imports, or the entry of the table of I/O it uses. So is a raw type of the protocol layer, by its file
-    // and what it is (`typing.Any`, `any`), and the one file that writes HTML as a string, by the file and the key of
-    // its text as it is now; and a parameter of a port that takes a type of no kind that checks, by the parameter. A
-    // copy is among them for the baseline alone, by each file it stands in and its key
+    // The copies are among them for the baseline alone: what the approvals keep of them is judged already
     let forbidden: Vec<_> = runs
         .iter()
         .flat_map(|(_, run)| run.layers.forbidden())
@@ -201,13 +180,12 @@ fn code(
         .cloned()
         .collect();
     let sorted = sort(&forbidden, &approvals.entries);
-    // The baseline freezes what was there before the rules were; the one place is new, and is approved or fails
+    // Taken out before the baseline sees it, which freezes none: it is approved or fails
     let (unapproved_html, unapproved): (Vec<_>, Vec<_>) = sorted
         .forbidden
         .iter()
         .copied()
         .partition(|f| f.rule == Rule::RawHtml);
-    // What the approvals leave is judged by the baseline: a violation it froze passes, and any other fails
     let frozen = crate::baseline::read(tree)?;
     let mut rest = baseline::sort(&unapproved, frozen.entries());
     if copies.unread {
@@ -224,7 +202,6 @@ fn code(
         runs.iter_mut()
             .flat_map(|(view, run)| said(view, std::mem::take(&mut run.locked))),
     ));
-    // The pin is no import: it is neither approved nor frozen by the baseline, so it is never in `forbidden`
     let listings: BTreeMap<String, Listing> = runs
         .iter()
         .flat_map(|(_, run)| run.manifests.listings.clone())
@@ -329,14 +306,11 @@ fn layer_findings(
             .flat_map(|(view, run)| said(view, std::mem::take(&mut run.layers.direction.problems)))
             .chain(of_rule(|rule| *rule == Rule::Direction)),
     ));
-    // No approval or baseline: the way out is a line of the declaration, which says where the code is kept
     report.findings.extend(under(
         UNREAD_HEADING,
         runs.iter()
             .flat_map(|(view, run)| said(view, unread_findings(&run.layers.direction.unread))),
     ));
-    // No approval or baseline, and no line of the declaration: a layer cannot be switched off, so the way out is for
-    // git to track the file, or to move it out of the layers
     report.findings.extend(under(
         UNSEEN_HEADING,
         runs.iter()
@@ -360,7 +334,6 @@ fn layer_findings(
             .flat_map(|(view, run)| said(view, std::mem::take(&mut run.layers.validated.problems)))
             .chain(of_rule(|rule| *rule == Rule::ValidatedType)),
     ));
-    // A copy is in several files, and maybe in several parts: it is said once, and names each
     let copied: Vec<&Forbidden> = left
         .iter()
         .copied()

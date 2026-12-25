@@ -108,8 +108,7 @@ impl Commands for Rotproof<'_> {
 
     fn check(&self, root: &Path) -> Result<Report, String> {
         let files = self.machine.files(root);
-        // Without a declaration nothing can be checked against it: that is no broken rule, as a file that cannot be
-        // read is none, and CI tells a project that has not adopted Rotproof from one that breaks its rules
+        // An error and no finding: the entry point exits 2 for it, not 1
         if crate::declaration::parsed(&*files)
             .map_err(|e| e.to_string())?
             .is_none()
