@@ -2114,12 +2114,19 @@ entry can be told, is one.
 
 ## What `rotproof check` checks
 
+### The tree and the declaration
+
+#### Links in the tree
+
 - **Every link in the tree is followed:** a link that leads to nothing, to itself or into a circle of links, or to a
   directory it is in (which would be walked without end), is read by no check, so it fails, named with why
   (`domain/loop: leads to domain, a directory it is in`, `domain/a.py: leads to itself through domain/b.py`), in a
   repository of records only too. Rotproof reads such a link one link at a time to tell which it is, as each system
   says a circle by an error of its own, so the words are the same on every system. The walk goes on past it: the
   other checks read the rest.
+
+#### Links out of the root
+
 - **No file Rotproof writes lies behind a link out of the root:** every place a Rotproof command writes (see "Rotproof
   writes nothing outside the root" under "Usage") is judged as the command judges it: a file `create` writes once only
   where it is not there (a link to a file that is there passes, a link with no target does not), every other place
@@ -2128,6 +2135,9 @@ entry can be told, is one.
   (`.rotproof/AGENTS.md leads to /home/someone/.bashrc, outside the root, and Rotproof writes there`), in a repository of
   records only too, and in a directory whose name starts with a dot, which the walk of the files does not enter. The
   commands that write it stop on it, so CI tells of it before one is run.
+
+#### The tree and what the declaration says of it
+
 - **The tree matches `.config/rotproof.toml`, either way:** the declaration names a known stack and a UI it offers,
   and only layers that stack and UI have in `absent` (a misspelled field fails; a layer the UI leaves out, as `ui`
   with `ui_design = "none"`, fails until it is taken out, and so does a project with screens whose top `absent` lists
@@ -2155,6 +2165,11 @@ entry can be told, is one.
   (`useForm.test.tsx`, `__tests__/wrapper.tsx`: see "Tests"), and one outside `src/`, which Rotproof does not read.
   A test is no code outside the layers and none beside the levels of a layer, in TypeScript as the files of `tests/`
   are in Python.
+
+### What the layers may import
+
+#### Python imports
+
 - **The layers import only what the table allows** (Python): every `import` and `from ... import` in the layers,
   relative ones and those inside functions or under `if TYPE_CHECKING:` included, and those of the entry file. A
   layer may import itself and what its `imports` name (a layer with its levels, or one level); a level what its own
@@ -2168,6 +2183,9 @@ entry can be told, is one.
   importlib import import_module`) whose module is a string literal is an import of that module, read as one; a module
   that is not a literal (a variable, an f-string, a concatenation with `+`) or is relative (`".x"`) is built at run
   time and is not seen. A file that is not UTF-8 or has a syntax error fails, since its imports cannot all be read.
+
+#### Python imports of a test
+
 - **No code that is not a test imports a test** (Python): a layer, the entry file and a unit's `__init__.py` import
   no module of `tests/` (at the root of the project, in the directory of a unit, and at its root), whatever the place
   they would be in: `imports tests.helper, in tests/, which holds tests; code that is not a test imports no test: move
@@ -2175,6 +2193,9 @@ entry can be told, is one.
   import (`rotproof approve domain/model.py tests.helper --reason ...`). The files of `tests/` are read by no check of
   the direction, so a test imports any layer, and another test. A project with no `tests/` directory has none to
   import: `import tests` names a package of someone else's there.
+
+#### TypeScript imports
+
 - **The layers import only what the table allows** (TypeScript): every `import` (`import type` too), `export ...
   from`, `import x = require(...)`, and `import(...)`, `import.meta.resolve(...)` and `require(...)` with a literal
   string, in the `.ts`, `.tsx`, `.js` and `.jsx` files (and `.mts`, `.cts`, `.mjs`, `.cjs`) of the layers, read with
@@ -2238,6 +2259,9 @@ entry can be told, is one.
   outside every unit's path (`./dist/client.js`) is not judged. Any other import that lands outside every unit is code
   no check reads, which fails until the declaration lists it. The imports of a test (a file named
   `*.test.*` or `*.spec.*`, or in `__tests__/`: see "Tests") are not read: it is no code of a layer.
+
+#### Vite's `import.meta.glob`
+
 - **A glob of Vite imports each file it matches** (TypeScript): a call of `import.meta.glob` (Vite's "Glob Import")
   in a file of a layer or the entry file (and in the code that is `moving`, for where it may go, with no finding of
   its own) is an import of each file its patterns match, on
@@ -2334,6 +2358,9 @@ entry can be told, is one.
   as it matches no file; `(a|b)` is no group but the characters written; `[...]` in a pattern is a class, never a
   directory of that name (write it `\[id\]`); and a pattern that writes a leading dot (`./.storybook/*.ts`) matches no
   file, as no check reads one, so it fails as one that matches none.
+
+#### TypeScript imports of a test
+
 - **No code that is not a test imports a test** (TypeScript): a file of a layer or the entry file whose import lands on
   a test fails: `imports ../domain/song.test (src/domain/song.test), a test (*.test.*, *.spec.*, __tests__/); code that
   is not a test imports no test: move what it needs out of the test into a layer`. The import lands on a test when
@@ -2342,12 +2369,18 @@ entry can be told, is one.
   for it (`./song.test` for `song.test.ts`, `./__tests__` for the `index` in it). It is a forbidden import,
   approved as any other is by its file and its import; a test importing a test, or code, passes. The import is judged
   by this rule alone: a rule of the table that it would also break is not said, since a test is in no layer.
+
+#### References between templates
+
 - **The templates refer only to what the table allows** (Python, `ui_design = "atomic"`): every `{% extends %}`,
   `{% include %}`, `{% import %}` and `{% from %}` of the tags the template languages read have, with a literal name,
   in the templates of the levels of `ui`, judged by the level of the file it names under `ui/` as an import is. Which
   languages and versions the tags are read as is printed on every run, and a unit whose `pyproject.toml` asks for
   another version of a language is not read as it, or not judged at all, which is printed too (see "Views that are
   templates", which also says what is not seen). A forbidden reference is approved as a forbidden import is.
+
+#### The crates of a Rust project
+
 - **The layers import only what the table allows** (Rust): a crate is compiled only against the crates its
   `Cargo.toml` declares, so the declarations are read instead of `use`: every dependency in `[dependencies]` and
   `[build-dependencies]` (and `build_dependencies`), under `[target.<cfg>]` too, of the `Cargo.toml` files in the
@@ -2371,6 +2404,9 @@ entry can be told, is one.
   where its code names them (the `inbound` module of a `protocol` crate may name the `domain` crate of a shared unit,
   and no other). Not seen: `[patch]` and `[replace]`, and source files taken from another crate's
   directory (`include!`, `[lib] path`).
+
+#### The levels of a Rust crate
+
 - **The levels of a crate import only what the table allows** (Rust): a level is a module of its layer's crate,
   which the manifest cannot tell apart, so the code of `src/` is read. Every path from `crate`, `super`, `self` or a
   dependency on another layer, in a `use`, an expression or the tokens of a macro, is judged by the level it lands in
@@ -2383,6 +2419,9 @@ entry can be told, is one.
   not to the module it is written in), and so is a name bound to such a name; the file is read as one scope, so a name
   bound twice stands for both. Not seen: a path a macro builds from pieces, and a name bound in one file and used
   through another.
+
+#### The vocabularies a port imports
+
 - **`protocol.inbound` imports of its own unit's `domain` only the vocabularies, by name, from the file that defines
   them** (every language), which the table alone would refuse: an input port names the kinds it takes and gives back,
   and the kinds are written once, in `domain`, and re-exported by the port, which the entry points, the screens and
@@ -2424,12 +2463,18 @@ entry can be told, is one.
   vocabulary by name. A record is written again in `protocol.inbound` in the shape the port shows, since it changes
   for other reasons than the port does. Nothing checks a copy: a project that writes a vocabulary twice still passes. A
   refused import is approved as any other is, by its file and its import.
+
+#### TypeScript `enum`
+
 - **No layer holds a TypeScript `enum`** (TypeScript): every `enum` declared in a file of a layer or in the entry
   file, at the top or inside a namespace, `const` and `declare` ones too, fails: ``src/domain/song.ts:4: declares enum
   Mode, a TypeScript enum, which no layer holds: write it as an array `as const`, with a type of its elements``. A
   vocabulary is an array `as const`, which gives its values at run time and a type of them without the code an
   `enum` emits. The finding is approved as an import is, by its file and `enum <name>` (`enum Ns.Mode` inside a
   namespace).
+
+#### Imports between units
+
 - **Imports between units follow the units' rules** (every language): the units are the parts of the code that each
   hold the layers (see Units); a project that declares none is one unit, and none of this applies. An import inside a
   unit is judged as above. An import into another unit is judged by what each is, first:
@@ -2529,6 +2574,11 @@ entry can be told, is one.
   file directly at the root, the root package's own (`from .infrastructure.outbound import db` in `__main__.py`); one
   that climbs out above the root is not read (see "What the layers import of code no check reads"). It lands where the
   path does; it is named by its full dotted name in a finding and in an approval.
+
+### The manifests and the lock file
+
+#### The dependencies of a Python project
+
 - **The manifests list the dependencies the code imports, both ways** (Python): the manifest of a package says in the
   tree what its code depends on, and is compared with it as a layer is with the table, from the tree and the declaration
   alone. The manifest is the `pyproject.toml` at the root of each unit, and at the root of the project when it declares
@@ -2573,6 +2623,9 @@ entry can be told, is one.
   names the distribution the environment provides the module as, from the metadata of each `*.dist-info` (the top-level
   names its `RECORD` installs), and the lines to add. This only words the message: the environment is ignored by git and
   differs from one machine to another, so the verdict never reads it.
+
+#### The lock file and the environment of a Python project
+
 - **A Python project is locked, and keeps one virtual environment** (Python): whether a machine runs Python in a virtual
   environment is not in the tree (`.venv` is ignored, and CI starts from nothing), so the rule asks for what the tree
   shows. A package that happens to be installed globally lets an import pass that no manifest lists, and nobody sees it
@@ -2606,6 +2659,9 @@ entry can be told, is one.
   "the same files, the same answer", made on purpose; the other `.gitignore` files that differ between machines (a
   global excludes file, `.git/info/exclude`) are still never read. The findings are listed in the byte order of their
   paths, and only for a project of the `python` stack.
+
+#### The dependencies of a TypeScript project
+
 - **The manifests list the dependencies the code imports, both ways** (TypeScript): the manifest is the `package.json`
   at the root of each unit, and at the root of the project when it declares none; the code is the source files the
   direction check reads (the layers and the entry files in `src/`) and the tests (see "Tests": the files named
@@ -2645,6 +2701,9 @@ entry can be told, is one.
 
   `imports` of the declaration is not used: an import and a dependency are one name. Not read: a file outside `src/`
   (`vite.config.ts`), so a package only that file imports is listed in `devDependencies`, or in `without_import`.
+
+#### The dependencies of a Rust project
+
 - **The manifests list the dependencies the code imports, both ways** (Rust): Cargo stops a crate that names a crate its
   `Cargo.toml` does not list, so the other half is judged: a dependency in `[dependencies]` (`[target.<cfg>.dependencies]`
   too, from a registry, git or a path alike) that no code of the crate names fails. The crates are those the direction
@@ -2664,6 +2723,11 @@ entry can be told, is one.
   pieces, and the name a dependency gives its library in its own `Cargo.toml`, which is not in the project: a crate
   whose code is named otherwise than its package with `-` as `_` (`md-5`, written `md5::`) fails as unused, and passes,
   still judged, when it is listed under the name the code writes (`md5 = { package = "md-5", version = "0.10" }`).
+
+### The environment, the I/O and what a project keeps
+
+#### The environment variables
+
 - **Only `infrastructure` reads or writes the environment variables:** the environment is input from outside, as
   unchecked as a request, so `infrastructure` reads it into a settings type it validates, and `composition` passes
   that on. The code of every other layer, the entry file and the package file of a unit (a Python unit's
@@ -2717,6 +2781,9 @@ entry can be told, is one.
   outside the layers (`tests/` in Python) and the tests (in TypeScript, the files named `*.test.*` or `*.spec.*`, or in
   `__tests__/`; in Rust, the items under `#[cfg(test)]`, the file of a `#[cfg(test)] mod x;` and what is outside a
   crate's `src/`, as the check of the I/O reads them: see "Tests").
+
+#### The I/O of the inner layers
+
 - **The inner layers do no I/O** (see "The inner layers do no I/O"): the code of `domain`, `protocol`, `application` and
   `presentation`, and of their levels, imports nothing of the table Rotproof keeps of what does I/O wholly (in Python
   `shutil`, `subprocess`, `socket`, `urllib.request`, `tempfile` and the like; in TypeScript Node's `fs`, `net`,
@@ -2741,6 +2808,9 @@ entry can be told, is one.
   manifest lists or no file of its place imports fails (see "The inner layers do no I/O", "Packages"). In Rust the
   `[dependencies]` of the crate of the layer is that list, and `allowed` fails. What these layers import of a path in
   `unchecked` or `moving`, which no check judges, is listed on every run, apart from the findings, and fails nothing.
+
+#### The approvals and the baseline
+
 - **Every approval matches a forbidden import or a copy** (see "Approving a forbidden import"): a forbidden import with
   an entry
   in `.config/rotproof-approved.toml` for its file and import passes, and is printed on every run; an entry that
@@ -2760,6 +2830,11 @@ entry can be told, is one.
   printed on every run (how many entries remain); one without fails. An entry that matches none fails, so does a file
   that cannot be read (a `count` missing, an unknown field, an entry with a field empty, two entries for one import,
   a file named otherwise), and more entries than its `count` fails, as one finding that names the file.
+
+### The version, the pin and the pages Rotproof writes
+
+#### The version the files are up to
+
 - **The project's files are up to this version of Rotproof** (see "Upgrading Rotproof"): `files` in the declaration
   (0.1.0 when it is missing) is a version as SemVer writes it, a pre-release such as `2.0.0-rc.1` included, neither
   older nor newer than the running Rotproof,
@@ -2767,6 +2842,9 @@ entry can be told, is one.
   newer says that an older Rotproof than the project's files is running, and to run the one the project pins
   (`uv run rotproof`, `npx rotproof`, the one its CI installs), as an older one on the `PATH` may be what ran. The
   versions are compared as versions, so `2.0.0-rc.10` is newer than `2.0.0-rc.9`.
+
+#### The pin of Rotproof
+
 - **The project pins the Rotproof that runs** (see "Upgrading Rotproof"): `rotproof check` runs by the rules of the
   Rotproof that runs, so it looks at its own installation, which a binary installed by hand or an older one left on the
   `PATH` would otherwise leave unseen. A pin is written in one of three forms, the ones Rotproof writes or tells the
@@ -2809,6 +2887,9 @@ entry can be told, is one.
   neither approved nor frozen by the baseline. Not read as a pin: `[tool.uv.sources]`, which can point a dependency to
   another place, a requirement that names no distribution (a bare URL or path), and a package that is Rotproof under
   another name (`"rp": "npm:rotproof@2.0.0-rc.3"`).
+
+#### The pages Rotproof writes
+
 - **`.rotproof/AGENTS.md` is up to date:** it equals what `rotproof create` writes for the stack with this version of
   Rotproof (see "Upgrading Rotproof"), so it fails after an upgrade until `rotproof init` has run, and when edited by
   hand. The finding names the command that applies: `rotproof create` when `files` names the running version (the
@@ -2820,9 +2901,17 @@ entry can be told, is one.
   layers", and `rotproof create` removes it.
 - **`.rotproof/running.md` is up to date:** it equals what `rotproof create` writes, and fails when missing or edited,
   with the command that applies as for the guide.
+
+#### The pointer to the guide
+
 - **The project answered whether its agent reads the guide:** the root's `AGENTS.md` or `CLAUDE.md` names
   `.rotproof/AGENTS.md`, or `declined` names `guide-pointer` (see "Upgrading Rotproof", at the guide). It reads only
   whether the path is in those files, never what else they say.
+
+### The code itself
+
+#### Markers in comments
+
 - **No comment holds `TODO`, `FIXME`, `XXX`, `HACK` or `NOTE`**: in upper case, as whole words, in any code file
   outside `unchecked` and `moving` (a path there that holds or sits in a layer skips nothing), `tests/` included; in TypeScript, the `//` and `/* */` comments of the source files in `src/`, the tests among them,
   JSX text not counted; in Rust, the `//` and `/* */` comments (doc comments too) of every `.rs` file in `crates/`,
@@ -2837,6 +2926,9 @@ entry can be told, is one.
   was read, it fails (`no code file was read: the <stack> layout finds none in the tree`) instead of passing with
   nothing read. A project that declares `todo_link`
   may keep a `TODO` that names the issue tracking its work: see "Work put off that an issue tracks".
+
+#### Raw types in the protocol layer
+
 - **The protocol layer and its levels write no raw type**: a type that holds any value says nothing of what crosses the
   boundary, and the ports and the plain data of `protocol.inbound` and `protocol.outbound` are that boundary. The code
   of `protocol` and of its levels, in every unit, fails on the following, and no other layer does, nor the entry file,
@@ -2884,6 +2976,9 @@ entry can be told, is one.
   same parameter are one key. A name bound through another module is not followed (`from .types import Json`, where
   `Json` is an alias of `Any` written elsewhere): the alias is judged where it is written, and only if that is in the
   protocol layer. Aliasing a raw type is no fix: it is the type that crosses.
+
+#### The types a port takes
+
 - **A port of `protocol.inbound` takes only types that check their fields when they are made** (Python): a
   `dataclass`, a `TypedDict` or a plain value checks nothing, so data written into one honestly passes whatever it
   holds, where a type that checks its fields runs its check whenever the value is made. A port is a class defined in
@@ -2911,6 +3006,9 @@ entry can be told, is one.
   matches nothing fails, and `rotproof baseline` freezes it. The guide says that which kind checks is the user's to
   say, and that a name of `validated_types` is never added, taken out or changed to pass the check. A kind of a package
   needs the package allowed for `protocol.inbound`, which `rotproof create` writes (see "The layers", `allowed`).
+
+#### Copies of a function
+
 - **No function is a copy of another**: when the rule a function holds changes in one place, its copy keeps the old one,
   and nothing says so. Between units a copy is also the way around the rule that no unit imports another: the code goes
   there with no import. What is compared is the body of each function, wherever it is written (a method, a function
@@ -2976,6 +3074,9 @@ entry can be told, is one.
   tokens or more that share 85 of 100 or more of their runs of 4 tokens, literals aside. A copy that such a function is
   like is named by one of its places. Such a line comes with a finding and is none by itself: it is for the person who
   joins the copies, as a function that was copied and then changed is found so and by no rule.
+
+#### HTML written as a string
+
 - **No code writes a string into the page as HTML** (TypeScript): React escapes what an element holds, and the DOM
   does when text is set as text; a string put in as HTML is parsed, and runs whatever it holds. Whether the string was
   cleaned first cannot be read from the code, so each form fails where it is written, in the code of every layer and in
@@ -3008,6 +3109,9 @@ entry can be told, is one.
   which has no code to read, the declaration fails, as with `todo_link`. The baseline does not freeze the file, and
   `rotproof init` and `rotproof create` never write the key. The guide says that naming the file and approving it are a
   person's decisions.
+
+#### Comments that switch the type checker off
+
 - **No comment switches the type checker off**, in the comments the marker check reads: in Python, `# type: ignore`
   and `# mypy: ignore`, `# pyright: ignore`, `# pyrefly: ignore` or `# ty: ignore`, with or without codes, and the
   file-level `ignore-errors` of mypy and Pyrefly, also after another comment (`# noqa  # type: ignore`) and after
@@ -3022,6 +3126,9 @@ entry can be told, is one.
   `strict-` or `enable-error-code` for mypy, but for one of the first three set to a value mypy reads as false (`0`,
   `no`, `false` or `off`, in any case, quoted or not), which turns it off (`# pyright: basic`,
   `# mypy: allow-untyped-defs` and `# mypy: disallow-untyped-defs=False` warn). Rust has no such comment.
+
+#### `unsafe` without a reason
+
 - **Every `unsafe` says why it is sound**, in the Rust files the marker check reads, tests included. `unsafe` marks
   what the compiler cannot prove, and one with no reason beside it leaves no one able to tell whether it holds: the
   comment does not prove it either, and is read by the person who reviews or changes the code. What uses `unsafe`
@@ -3045,6 +3152,9 @@ entry can be told, is one.
   the way out. A brace that opens an `impl` and holds a brace of its own before its body (`impl Tr<{ N }> for X`) is
   not told as the body of an `impl` of a trait, so its methods need their section. Python and TypeScript have no
   `unsafe`.
+
+#### Nesting
+
 - **No file of code nests deeper than a person writes**, in the files the marker check reads: a file whose code goes
   more than 50 levels deep fails, once, at the line it first goes past them. A level is an open bracket (`(`, `[` or
   `{`) not closed yet, and in Python an indented block too; a bracket in a string, a comment, a template's text or a
@@ -3056,6 +3166,10 @@ entry can be told, is one.
   What nests without a bracket (a sum of many terms, `a ? b : a ? b : ...`) is not counted. A run of `rotproof check`
   has a stack of 256 MiB, which reads such a file some 100,000 levels deep; one deeper still ends the run.
 
+### The checks of the records
+
+#### The files, the names and the areas
+
 - **The bundle is there:** `docs/knowledge/`, `docs/index.md` and `docs/knowledge/rules.md` exist, and the declaration
   with its `areas` can be read. Without them every other check would pass with nothing checked.
 - **Every name is compared exactly,** wherever Rotproof looks for a file or a directory: a link's target, the files
@@ -3064,6 +3178,9 @@ entry can be told, is one.
   (`README.md:secret`) or a short name (`README~1.MD`). Linux and GitHub find none of them, so each fails, and the
   message says what the disk has.
 - **The areas are distinct headings:** none is empty, has a space at either end or a line break, and no two differ only in case.
+
+#### The format of a knowledge document
+
 - **Every knowledge document keeps the format:** `type`, `title`, `description`, `status` (`stable` or `deprecated`)
   and exactly one declared area in `tags`, and, once it is deprecated, a non-empty `# Resolution` as the first
   heading. A field Rotproof does not know passes as an extension, as OKF allows, unless it looks like a misspelling of
@@ -3079,6 +3196,9 @@ entry can be told, is one.
   once. A string of `match` is kept and compared without the spaces around it (`" 403 "` is `403`), is not empty,
   and holds none of the characters above but a tab, which the output it is copied from may hold; `rotproof new
   --match` writes a string by the same rule. A document that breaks one of these is left out of the index, which lists it first, with why.
+
+#### The code a document follows
+
 - **Every knowledge document matches the code it follows:** each key of `follows` names a path from the root with
   `/` (a file; a directory with a `/` at its end; a definition of a Python, TypeScript, JavaScript or Rust file after
   `::`, as `f`, `Class` or `Class.method`; a table of a `.toml` file, as `unit` or `workspace.dependencies`; a
@@ -3094,6 +3214,9 @@ entry can be told, is one.
   there fails, and so does a directory that holds no such file (`migrations/` of `.sql` files alone): its hash would
   be that of nothing, which no change there moves, so it would pass forever; `rotproof follows` refuses to pin it, and
   the message says to follow its files one by one, which are followed in any language. A deprecated document no longer holds, so what it follows is not read.
+
+#### Links in the records
+
 - **Every link in `docs/knowledge/` and the log resolves:** each read from the document's own directory, with heading
   anchors computed as GitHub computes them, a link from the log into the `docs/work/` of an older project included. A
   link that is an anchor alone (`#how`) names a heading of the document itself, and fails when it has none. A query
@@ -3119,6 +3242,9 @@ entry can be told, is one.
   without a word) fail; when the text names nothing, the message says which name to write or lists the names the file
   defines. A file that cannot be parsed far enough to read its definitions can be linked by its own name or a path
   ending in it only.
+
+#### The log and its days
+
 - **The log exists, and its second-level headings are dates, newest first.** Below the title, the log is a flat list
   of entries grouped under the dates (OKF 0.2, section 9): every entry is a list item, and its indented lines (wrapped
   text, nested items) belong to it. A task heading (`### ...`), a paragraph, or an entry before the first date fails.
@@ -3131,6 +3257,9 @@ entry can be told, is one.
   guide of `docs/knowledge/`, deprecated or not, says when someone looked, and is compared as a date heading of the
   log is. `stale_after` is not: it is the day to look again, which is to come. A document that breaks the format is
   not read for it until it is fixed.
+
+#### The documents and the generated files
+
 - **Every markdown file under `docs/knowledge/` is a document Rotproof reads:** it sits in `docs/knowledge/` itself (a
   markdown file in a directory under it fails, as Rotproof would not read it; a picture there passes), is named `.md`
   in lowercase (GitHub shows a `.MD` file, but Rotproof would not read it), is not `log.md`, a name OKF reserves for
@@ -3147,6 +3276,8 @@ entry can be told, is one.
   written from the imports of the code now, when a unit is shared, and is not there when none is (see "Who reads the
   shared units"). It fails as ``out of date, run `rotproof index`: .rotproof/readers.md``, for a list that is missing,
   edited, or no longer what the code says, with the names that changed under it (see "Who reads the shared units").
+
+### The order of the findings, and the warnings
 
 What a check finds file by file (the layers' imports, the markers, `NOTE`, the environment variables, the strings written as HTML, the I/O of the inner layers, the raw types and the
 type-checker suppressions; the dependencies by manifest, each in the order of the files that need it) is listed in the byte order of the whole path, written with `/` from the root and compared
