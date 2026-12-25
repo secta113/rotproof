@@ -1,16 +1,9 @@
 //! The packages of a workspace, as the package manager of a monorepo lists them: which file lists them in each stack
 //! ([`files`]), what it says ([`Members::read`]), and which directories of the project those are ([`Members::dirs`]).
-//! `rotproof init` drafts the units of a new declaration from them (`units_draft.rs`).
+//! `rotproof init` drafts the units of a new declaration from them (`units_draft.rs`). The reading is a start for a
+//! person to edit, so it is simpler than the tools'.
 //!
-//! Three dialects are read, each as its tool documents it: `workspaces` of `package.json` (npm, Yarn and Bun: a list,
-//! or a table with the list in `packages`), `packages` of `pnpm-workspace.yaml`, which pnpm reads in place of
-//! `workspaces`, and `members` and `exclude` of `[tool.uv.workspace]` in `pyproject.toml`. In the first two a pattern
-//! that starts with `!` leaves packages out. The workspace of Cargo is not read: its members are the crates of the
-//! layers, and a crate with a manifest of its own is no unit.
-//!
-//! What is read is a start for a person to edit, so two things are simpler than in the tools: a pattern that leaves
-//! packages out counts wherever it is in the list (npm lets a later one take them in again), and one that climbs out
-//! of the root matches nothing, as nothing there is the project's.
+//! The rule: "The units `rotproof init` drafts" in SPECIFICATION.md.
 
 use serde_json::Value;
 use yaml_rust2::{Yaml, YamlLoader};
@@ -74,8 +67,7 @@ impl Members {
         Ok(dirs)
     }
 
-    /// The members `patterns` list where one that starts with `!` leaves packages out: twice is not at all, as npm
-    /// counts them.
+    /// The members `patterns` list: one with an odd number of `!` at its start leaves packages out.
     fn negated(patterns: &[String]) -> Members {
         let mut members = Members::default();
         for pattern in patterns {

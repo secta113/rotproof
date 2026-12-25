@@ -1,10 +1,6 @@
 //! Which unit and which manifest a file is of, as the declaration says it, whatever order it writes the units in.
 //!
-//! The declaration says two things of a file, each with one answer: the unit whose `path` holds it (no two units have
-//! one path, and of two that hold it the inner one has it), and the manifest it is under (the innermost manifest
-//! directory, which units that share a `root` share). A unit's entry file is its own, wherever it sits. A file that no
-//! unit's path holds, under a manifest several units share, is of none of them: the declaration does not say which, and
-//! no order of the units may say it in its stead.
+//! The rules: "Units" and "Python imports" in SPECIFICATION.md.
 
 use crate::paths::inside;
 use crate::units::Unit;
@@ -35,9 +31,8 @@ pub fn sharing<'a>(units: &'a [Unit], dir: &str) -> Vec<&'a Unit> {
         .collect()
 }
 
-/// The unit the file at `path` is of: the one that declares it its entry file (no two units declare one, and the unit
-/// that holds an entry is the one that declares it), else the one that holds it ([`holding`]), else the one unit of the
-/// manifest it is under. `None` for a file of no unit's path whose manifest is no unit's, or one that units share.
+/// The unit the file at `path` is of, asked of the entry files first, then of the paths ([`holding`]), then of the
+/// manifests. `None` when none of these says one.
 pub fn owner<'a>(units: &'a [Unit], path: &str) -> Option<&'a Unit> {
     units
         .iter()

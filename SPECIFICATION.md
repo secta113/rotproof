@@ -673,33 +673,31 @@ allowed = { domain = ["pydantic"], "presentation.models" = ["zustand"] }  # Pyth
 ```
 
 `todo_link`, `approved_max`, `raw_html`, `raw_types`, `validated_types` and `allowed` (under `[dependencies]`, below)
-are the keys of the
-declaration that `rotproof init` and `rotproof create` never write: a project that wants one adds it by hand, and
-everything else is as without it. Without `todo_link` the marker
-check below fails on every `TODO`; without `approved_max` the number of approvals has no limit; without `raw_html` no
-file may write a string into the page as HTML; without `raw_types` only the raw types of the language fail in the
-protocol layer. `raw_types` is a list of names, each the full name a library's raw type is written with in the code:
-in Python the dotted name its import resolves to (`pydantic.JsonValue`), in TypeScript the specifier of the import and
-the export (`type-fest.JsonValue`, `@prisma/client.Prisma.JsonValue`), in Rust the path of the item
-(`serde_json::Value`). The declaration fails on a name that is empty, holds a space, or is not written so (Python: at
-least two dotted parts, none empty; TypeScript: a dot in it, and not at its start or end; Rust: at least two parts
-joined by `::`, none empty), and with `stack = "none"`, which has no code to read, whether the list holds names or is
-empty. A name that no code writes passes: the
-list says what the project holds raw, and is no list of what exists. `validated_types` (Python only) lists the kinds of
-type that check their fields when a value is made, which a port of `protocol.inbound` takes: each a base class or a
-decorator, by the dotted name its import resolves to (`pydantic.BaseModel`, `pydantic.dataclasses.dataclass`, or a base
-class of the project's own that checks the fields); without it no class is of such a kind, so every type of data a port
-takes fails ("What `rotproof check` checks"). Which kind checks is the user's to say, and Rotproof never reads whether
-it does. The declaration fails on a name that holds a space or is not two dotted parts or more, none empty; on a kind of
-the standard library that checks nothing (`dataclasses.dataclass`, `typing.TypedDict`, `typing_extensions.TypedDict`,
-`typing.NamedTuple`, `typing_extensions.NamedTuple`, `collections.namedtuple`); in a project that is not Python; and
-with `stack = "none"`, whether the list holds names or is empty. `todo_link` is `"number"` for `TODO(#123): what is
-left`, or `"key"`
-for `TODO(ABC-123): what is left`; any other value fails, naming
-the two, and so does the key with `stack = "none"`, which has no code to read. The declaration is read strictly, with
-a field Rotproof does not know failing it, so a Rotproof older than the one that brought `todo_link` cannot read a
-declaration that holds it: a project pins an exact version of Rotproof, and moves it before it adds the key. Whether a
-project declares any of them is a person's decision, which an agent never makes to pass the check, and the guide says so.
+are the keys of the declaration that `rotproof init` and `rotproof create` never write, but for the package of a kind
+`validated_types` names in `allowed` (below): a project that wants one adds it by hand, and everything else is as
+without it. Without `todo_link` the marker check below fails on every `TODO`; without `approved_max` the number of
+approvals has no limit; without `raw_html` no file may write a string into the page as HTML; without `raw_types` only
+the raw types of the language fail in the protocol layer. `raw_types` is a list of names, each the full name a library's
+raw type is written with in the code: in Python the dotted name its import resolves to (`pydantic.JsonValue`), in
+TypeScript the specifier of the import and the export (`type-fest.JsonValue`, `@prisma/client.Prisma.JsonValue`), in
+Rust the path of the item (`serde_json::Value`). The declaration fails on a name that is empty, holds a space, or is not
+written so (Python: at least two dotted parts, none empty; TypeScript: a dot in it, and not at its start or end; Rust:
+at least two parts joined by `::`, none empty), and with `stack = "none"`, which has no code to read, whether the list
+holds names or is empty. A name that no code writes passes: the list says what the project holds raw, and is no list of
+what exists. `validated_types` (Python only) lists the kinds of type that check their fields when a value is made, which
+a port of `protocol.inbound` takes: each a base class or a decorator, by the dotted name its import resolves to
+(`pydantic.BaseModel`, `pydantic.dataclasses.dataclass`, or a base class of the project's own that checks the fields);
+without it no class is of such a kind, so every type of data a port takes fails ("What `rotproof check` checks"). Which
+kind checks is the user's to say, and Rotproof never reads whether it does. The declaration fails on a name that holds a
+space or is not two dotted parts or more, none empty; on a kind of the standard library that checks nothing
+(`dataclasses.dataclass`, `typing.TypedDict`, `typing_extensions.TypedDict`, `typing.NamedTuple`,
+`typing_extensions.NamedTuple`, `collections.namedtuple`); in a project that is not Python; and with `stack = "none"`,
+whether the list holds names or is empty. `todo_link` is `"number"` for `TODO(#123): what is left`, or `"key"` for
+`TODO(ABC-123): what is left`; any other value fails, naming the two, and so does the key with `stack = "none"`, which
+has no code to read. The declaration is read strictly, with a field Rotproof does not know failing it, so a Rotproof
+older than the one that brought `todo_link` cannot read a declaration that holds it: a project pins an exact version of
+Rotproof, and moves it before it adds the key. Whether a project declares any of them is a person's decision, which an
+agent never makes to pass the check, and the guide says so.
 
 `moving` lists the paths of the project's own code that is not in a layer yet, in a project that adopts Rotproof in the
 middle of a refactoring. It is no `unchecked`: `unchecked` is for code that is never moved (generated or vendored
@@ -790,15 +788,16 @@ Presentation Model (Fowler) held to the inward direction of the onion: a model c
 returns to the screen that opened it, a picker) does not decide where to go next: whatever opens it passes the
 destination in (guidance in the role of `presentation.models` and in the guide; no check reads it). `ui_design` says
 whether the project has screens, and `absent` which of the layers and levels it has it leaves out: with `ui_design =
-"atomic"` the two come, and a project with `ui_design = "none"` has neither. A project with screens may declare
-`presentation` absent (a screen that holds no state of its own, as a template the server renders), or a level of `ui`,
-but not both `ui` and `presentation`: that says `ui_design = "none"` a second way, and the declaration fails, naming it.
-A unit has no `ui_design` of its own, so a unit with no screens in a project that has them lists both in its own
-`absent`. In TypeScript, `presentation` also holds no view: a `.tsx` or `.jsx` file there fails `rotproof check`, so the
-state and the hooks of a screen are `.ts` files and a component goes in `ui` or `composition` (a provider keeps its
-context and state hook in `presentation` and its thin component in `ui.pages`, or in `composition` for the whole
-program). The entry file is no layer, and may import `composition` alone. No layer holds general-purpose parts: a part
-goes in the layer whose concept it speaks.
+"atomic"` the two come, and a project with `ui_design = "none"` has neither. A name in `absent` of a layer that the UI
+leaves out fails `rotproof check` and does not stop `rotproof create`, so that an upgrade which adds `ui_design` to a
+declaration still runs. A project with screens may declare `presentation` absent (a screen that holds no state of its
+own, as a template the server renders), or a level of `ui`, but not both `ui` and `presentation`: that says `ui_design =
+"none"` a second way, and the declaration fails, naming it. A unit has no `ui_design` of its own, so a unit with no
+screens in a project that has them lists both in its own `absent`. In TypeScript, `presentation` also holds no view: a
+`.tsx` or `.jsx` file there fails `rotproof check`, so the state and the hooks of a screen are `.ts` files and a
+component goes in `ui` or `composition` (a provider keeps its context and state hook in `presentation` and its thin
+component in `ui.pages`, or in `composition` for the whole program). The entry file is no layer, and may import
+`composition` alone. No layer holds general-purpose parts: a part goes in the layer whose concept it speaks.
 
 Where they live is written once per stack:
 
@@ -811,7 +810,9 @@ Where they live is written once per stack:
 `stack = "none"` declares a repository that keeps records only: `rotproof create` makes no layer, only `docs/`, the
 guide and the project's files, and `rotproof check` checks only the records and prints that it did not check the
 layers. It is a line in the declaration, not a flag, so the structure check is never switched off where the
-declaration still declares layers.
+declaration still declares layers. Such a declaration has no layer and no code to judge, so a field that speaks of them
+fails it: a list in `absent`, `unchecked` or `moving` that is not empty, `ui_design`, `todo_link`, `raw_html`,
+`raw_types`, `validated_types`, `approved_max`, a `[[unit]]` table, or a `[dependencies]` that holds anything.
 
 What is declared absent is imported by no layer of the project (of the unit, once units are declared), though the
 table allows it: the row of a layer is read without it, in the direction check, in the finding, which says that the
@@ -1311,9 +1312,10 @@ of Node, and not a module of the project, whether the unit has a manifest or not
   makes of it. A package named as one of Node's modules (`fs` listed in `package.json`) is two findings under one
   key, the table's and this one, and one approval covers both.
 - **Allowing is a person's decision.** The guide says, as for `todo_link` and `approved_max`, that an agent never adds,
-  changes or takes out a name to pass the check; `rotproof init` and `rotproof create` never write `allowed`, and
-  nothing drafts it from the code. A finding is fixed by moving the code that needs the package to `infrastructure`,
-  behind a port, or, when the package does no I/O, by asking the person whether to allow it for the layer.
+  changes or takes out a name to pass the check; `rotproof init` and `rotproof create` never write `allowed` but for the
+  package of a kind `validated_types` names (see "The layers"), and nothing drafts it from the code. A finding is fixed
+  by moving the code that needs the package to `infrastructure`, behind a port, or, when the package does no I/O, by
+  asking the person whether to allow it for the layer.
 - **The list keeps nothing that is gone:** a name that no manifest of the project lists, or that no file of the layer or
   level it is allowed for imports, fails, and so do the other forms of the declaration that cannot be kept (see "The
   layers"). A `@types/*` package is no exception: a package the code names is a package.
@@ -1477,9 +1479,10 @@ names it (`domain of unit billing is missing: ...`), which a project that declar
 - No code sits outside the layers of a unit: every code file in its `path` is in a layer, or is one of its own entry
   files, or sits in a path the layout says is no layer (`tests/` in Python), or in a path `unchecked` or `moving` keeps, or in the
   `path` of a unit inside it, which is that unit's to judge. A Python unit whose `path` is not the root may hold an
-  `__init__.py` directly in it, read as a place that imports no layer; no other file, and none in a TypeScript or a
-  Rust unit (`index.ts` at the top of a unit is code outside its layers). What the layout says of where code goes
-  (a screen goes in `src/ui/pages`) is left out of a finding about a unit, whose directories are its own.
+  `__init__.py` directly in it, read as a place that imports no layer, of its own unit or of another; no other file, and
+  none in a TypeScript or a Rust unit (`index.ts` at the top of a unit is code outside its layers). What the layout says
+  of where code goes (a screen goes in `src/ui/pages`) is left out of a finding about a unit, whose directories are its
+  own.
 - Code in no unit's path fails too, as code outside the layers (`code outside the layers: helper.py (it is in no
   unit: ...)`), so that moving a file out of every unit does not escape the checks: the layout's scope is walked as in
   a project of one unit (Python: the whole project, TypeScript: `src/`, Rust: `crates/` and the `src/` of the root
@@ -1512,21 +1515,25 @@ unread. `rotproof create` makes no layer of a unit without `--yes`, so a draft t
   file is there, as pnpm reads no other, and `workspaces` of `package.json` when it is not (npm, Yarn and Bun; a list,
   or a table with the list in `packages`). Python: `members` and `exclude` of `[tool.uv.workspace]` in
   `pyproject.toml`. Each is a list of patterns, matched as `import.meta.glob`'s are, and one that starts with `!`, in
-  the first two, leaves packages out wherever it is in the list. A package is a directory they match that holds a
-  `package.json` or a `pyproject.toml`: none in `node_modules`, none git ignores, and none out of the root.
+  the first two, leaves packages out wherever it is in the list (two of them cancel out, as npm counts them). A package
+  is a directory they match that holds a `package.json` or a `pyproject.toml`: none in `node_modules`, none git ignores,
+  and none out of the root.
 - **Rust has none drafted.** A unit there is a directory that holds a crate for each layer and no manifest of its own,
   so a crate of a workspace is no unit until it is split, and `rotproof init` writes the example.
 - **What a table says** is what the tree says: `name`, `path`, `root` when it is not the `path`, and `entry` when the
-  layout's entry file is there (`src/main.tsx`; `__main__.py`, in the package or in the unit). It never says `shared`,
-  which opens a unit to every other, nor `absent`: a person adds them.
+  layout's entry file is there (`src/main.tsx`, `__main__.py`): where a project of one unit has it, in a package of one
+  unit, or directly in the directory of the unit. It never says `shared`, which opens a unit to every other, nor
+  `absent`: a person adds them.
   - In TypeScript, `path` is the `src/` of the package when code is in it, and the package itself when not. The `name`
-    is that of the package's directory, in lowercase and with `_` for what a name may not hold (`ui-kit` is `ui_kit`).
+    is that of the package's directory, in lowercase and with `_` for what a name may not hold, none at either end
+    (`ui-kit` is `ui_kit`).
   - In Python, there is a unit for each directory of the package's `src/` that holds code, or else for each directory
     in the package that holds an `__init__.py`, but `tests`; a package with neither is itself the `path`, and so is a
     directory that holds a layer already. The `name` is that of the directory, as Python imports it.
   - The root of the workspace is a package too, and drafted where it keeps code as a package does (`src/`, or in
     Python a directory with an `__init__.py`, or its layers): a script or a configuration beside the packages makes no
-    unit of it.
+    unit of it. In TypeScript the unit of the root is named for the project, made a name as that of a directory is; in
+    Python a unit that is the root itself is.
 - **What has no table** is listed in a comment under them, with why, and said by the command: a package that holds no
   code, and one whose table would be one of the reasons a declaration cannot be read (above), such as a Python
   directory named `my-cli` or `queue`, or a second package of one name. The declaration `rotproof init` writes is
@@ -1914,7 +1921,8 @@ A declaration fails, from the declaration and the layouts alone, with:
 - `[[part]]` beside `stack`, `ui_design`, `absent`, `raw_html`, `raw_types`, `validated_types`, `[dependencies]` or
   `[[unit]]` at the top;
 - a `root` not written from the root as `unchecked` is, and two parts with one `root`;
-- a part with no `stack`, with `stack = "none"`, or with a `ui_design` its stack does not offer or with none;
+- a part with no `stack`, with `stack = "none"`, or with a `ui_design` its stack does not offer or with none (neither
+  `rotproof create` nor `rotproof init` adds it to a part);
 - a unit whose `path`, `root` or `entry` is outside its part's `root`, and two units with one name in two parts;
 - every reason a unit of the part's stack fails with, in that part.
 

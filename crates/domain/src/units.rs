@@ -1,10 +1,8 @@
-//! The units of a project: the parts of its code that each hold the layers (a package of a monorepo, a module of a
-//! modular monolith).
+//! The units of a project: the parts of its code that each hold the layers. A project that declares none has one
+//! implicit unit, so every check reads units the same way; [`declared`] makes the declared ones and says every reason
+//! they cannot be read, from the declaration and the layout alone.
 //!
-//! A project that declares none has one implicit unit, which holds the layers where the layout puts them and has the
-//! layout's entry file, so every check reads units the same way whether or not the project says so. A project that
-//! declares some (`[[unit]]` in `.config/rotproof.toml`) has those and no implicit one: [`declared`] makes them from
-//! what the declaration says, and says every reason it cannot be read, from the declaration and the layout alone.
+//! The rule: "Units" in SPECIFICATION.md.
 
 use crate::declaration::{Entries, UnitDeclaration, unreadable};
 use crate::layers::{Language, Layout, Place, Table, UnitTag};
@@ -96,8 +94,7 @@ impl Unit {
     }
 
     /// The file `path` that sits directly in this unit's directory and belongs to its package (a Python unit's
-    /// `__init__.py`: [`Layout::unit_files`]), as a place of its own, named by its path: it imports no layer, and what
-    /// it imports of another unit is judged as the rules between units say.
+    /// `__init__.py`: [`Layout::unit_files`]), as a place of its own, named by its path, that imports no layer.
     pub fn own_file_place(&self, layout: &Layout, table: &Table, path: &str) -> Place {
         let mut place = layout.entry_at(table, path, &self.tag());
         place.imports.clear();
@@ -217,16 +214,16 @@ pub fn shown(path: &str) -> &str {
     if path.is_empty() { "." } else { path }
 }
 
-/// A name a unit can have: it starts with a lowercase letter, then lowercase letters, digits and `_`. It is the name of
-/// a crate's prefix in Rust and of the package a Python unit is imported as, so it is no more than both can take.
+/// Whether `name` can name a unit. It is the prefix of a crate's name in Rust and the name of the package a Python unit
+/// is imported as, so it is no more than both can take.
 fn is_name(name: &str) -> bool {
     let mut chars = name.chars();
     chars.next().is_some_and(|c| c.is_ascii_lowercase())
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
 }
 
-/// The names of the directories a unit's own directory must not be named like: a layer's, and a path that is no layer
-/// (`tests`), which the unit around it would read as one.
+/// The names a unit's directory may not have, as the unit around it would read the directory as one of its own: those
+/// of the layers, and of the paths the layout keeps out of them (`tests`).
 fn layer_names(layout: &Layout, table: &Table) -> Vec<String> {
     let layers = layout.places(table);
     let layers = layers.iter().filter(|p| p.parent.is_none());
@@ -422,7 +419,6 @@ fn together(layout: &Layout, table: &Table, units: &[Unit], fit: &[bool], found:
                     )));
                 }
             } else if inside(&unit.path, &around.path) {
-                // A unit may sit inside another, beside its layers, and nowhere else in it
                 let places = layout.places_in(table, &around.path, &around.tag());
                 let layer = places
                     .iter()
@@ -436,8 +432,8 @@ fn together(layout: &Layout, table: &Table, units: &[Unit], fit: &[bool], found:
                 }
             }
         }
-        // The manifest a file is under is the one at the innermost root over it: a unit whose path is inside the root
-        // of another, deeper than its own, would declare one manifest while its files are under another
+        // A file is under the innermost manifest over it, so a unit with a shallower root than the one over its path
+        // would declare a manifest its files are not under
         if let Some(root) = units
             .iter()
             .enumerate()
@@ -479,8 +475,6 @@ fn together(layout: &Layout, table: &Table, units: &[Unit], fit: &[bool], found:
                 )));
                 continue;
             }
-            // The unit that holds an entry is the innermost one whose path holds it: the unit that declares it, or
-            // none
             let inner = units
                 .iter()
                 .enumerate()

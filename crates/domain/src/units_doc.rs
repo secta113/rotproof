@@ -1,14 +1,7 @@
-//! The draft of the knowledge document of the units, `docs/knowledge/units.md`, which `rotproof init` writes once for a
-//! project that declares units and has no document that follows them.
+//! The draft of the knowledge document of the units, `docs/knowledge/units.md`, which `rotproof init` writes
+//! ([`draft`]).
 //!
-//! The document is the intended picture of the units, written by a person or with an agent's help: what each is
-//! responsible for, why the code is split this way, why each edge between them exists, and which edges are left out on
-//! purpose. It follows the `[[unit]]` tables of the declaration and the rules of the units on the page on the layers,
-//! which Rotproof rewrites on an upgrade, so `rotproof check` fails when a unit, or what a unit may import, changes
-//! until the picture is read against them again: a picture that says an edge is left out because the rules forbid it
-//! goes stale when they no longer do. What the draft holds is what the code says now, as a start to write over: the
-//! units as nodes (a shared one and an app marked), an edge for each import found from one unit to another, and a
-//! section for each unit with its responsibility left to write.
+//! The rule: "The document of the units" in SPECIFICATION.md.
 
 use std::collections::BTreeSet;
 
