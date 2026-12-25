@@ -1,37 +1,10 @@
 //! The structure check: the tree agrees with `.config/rotproof.toml`, either way.
 //!
-//! - Every layer of the stack's layout is present or declared absent, and no layer declared absent is present.
-//!   `absent` names no layer the declared UI leaves out.
-//! - No code sits outside the layers, except in the stack's paths that are not layers (`tests/`), a test the layout
-//!   tells by its name (a TypeScript `*.test.*`, which `application` leaves out of what it reads as code: it is no
-//!   layer's, wherever it sits), the entry file and the paths the project lists in `unchecked` or `moving`. Where code
-//!   is looked for is the layout's `scope`, and its
-//!   `also_code` (the root package's `src/` in Rust). A path in `unchecked` or `moving` exists and holds no layer, so a
-//!   layer cannot be switched off by listing it.
-//! - A project that declares units is read unit by unit, and every finding about a layer, a view or code outside the
-//!   layers names its unit (`domain of unit billing is missing: ...`); a project that declares none is one unit, and
-//!   nothing names it. Each declared unit's path and entry files are there, each unit holds a layer, and the code of
-//!   a unit is what is in its path outside its layers, the unit's own entry files, the paths that are not layers, what
-//!   `unchecked` and `moving` keep and the paths of the units inside it (those are judged by their own). Code of the
-//!   layout's scope that is in no unit's path fails as code outside the layers, so that a file moved out of every unit
-//!   does not escape. A unit's own directory holds the code files the layout allows there (a Python package's
-//!   `__init__.py`), unless its path is the root. A path in `unchecked` or `moving` does not hold a unit, so a unit
-//!   cannot be switched off either.
-//! - Only when units are declared, a package's manifest (the layout's `manifest`) sits at the root of a unit or
-//!   below it, at the root of the project, in a layer (a Rust layer is a crate), or in a path `unchecked` or `moving`
-//!   keeps; one anywhere else belongs to no unit, which says that a package of the project has none declared.
-//! - A layer with levels (`ui`) holds only its levels: code in it beside them fails, except the files the layout
-//!   makes for the layer itself. A part there would have no place among the levels, and an import through it
-//!   (`atoms → ui/helpers.py → domain`) would pass every direct check of the direction.
-//! - A layer the layout says holds no view (`presentation` in TypeScript) holds no file with the extension of a view
-//!   (`.tsx`, `.jsx`), whatever its level: the extension is all that tells one, as the check reads imports, not what
-//!   a file draws. A test (`useForm.test.tsx`) is no view, nor any code of a layer.
-//!
-//! The floor: at least one layer is present. A project with every layer declared absent would check nothing. A
-//! repository that keeps records only declares `stack = "none"`, and the check says that it skipped the layers.
-//!
 //! The rules judge what the tree shows ([`Seen`]): whether each path [`named`] gives is there by its exact name, and
-//! the code files of each directory [`listed`] gives.
+//! the code files of each directory [`listed`] gives. A project that declares no unit has one implicit unit here, which
+//! no finding names.
+//!
+//! The rules: "The tree and what the declaration says of it", "The layers", "Tests" and "Units" in SPECIFICATION.md.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -51,17 +24,14 @@ pub struct Seen {
     /// Every manifest (by the layout's [`Layout::is_manifest`]) in the tree, from the root: read only when the project
     /// declares units
     pub manifests: Vec<String>,
-    /// Each path of `unchecked` that is not there and that the project's `.gitignore` files leave out: code a build
-    /// generates, which a fresh checkout has not yet
+    /// Each path of `unchecked` that is not there and that the project's `.gitignore` files leave out
     pub ignored: BTreeSet<String>,
-    /// Each path of `moving` that the project's `.gitignore` files leave out, whether or not it is there: code a build
-    /// generates, which is never moved into a layer
+    /// Each path of `moving` that the project's `.gitignore` files leave out, whether or not it is there
     pub ignored_moving: BTreeSet<String>,
 }
 
 impl Seen {
-    /// Whether an entry has the exact name `path`. By the exact name: `Domain/` is `domain/` on Windows, and a
-    /// directory of its own on Linux and GitHub
+    /// Whether an entry has the exact name `path`
     fn present(&self, path: &str) -> bool {
         self.named(path).is_ok()
     }
@@ -173,9 +143,7 @@ fn of_unit(name: &str) -> String {
 }
 
 /// Whether each unit is there, its entry files are, and each of its places is there or declared absent, and the floor
-/// of each unit: some layer is present. A level is judged only while its layer is there and not declared absent. The
-/// names `absent` holds that the declared UI leaves out come first. A unit that is not there says it all, and its
-/// layers are not judged.
+/// of each unit. The names `absent` holds that the declared UI leaves out come first.
 fn presence(declared: &Declared, layout: &Layout, seen: &Seen) -> Vec<String> {
     let mut found: Vec<String> = declared
         .left_out
@@ -215,7 +183,7 @@ fn presence(declared: &Declared, layout: &Layout, seen: &Seen) -> Vec<String> {
     found
 }
 
-/// The entry files a declared unit names that are not there. The implicit unit's entry is optional, as it was before.
+/// The entry files a declared unit names that are not there. The implicit unit's entry is optional.
 fn missing_entries(unit: &Unit, seen: &Seen) -> Vec<String> {
     let entries = unit.entries.iter().filter(|_| unit.declared);
     entries
@@ -245,8 +213,6 @@ fn places_of(declared: &Declared, unit: &Unit, seen: &Seen) -> Vec<String> {
     let mut found = Vec::new();
     let mut any = false;
     for place in &places {
-        // A level is judged only when its layer is there and not declared absent: otherwise the layer's own finding
-        // says it all
         if let Some(parent) = &place.parent {
             let parent = places
                 .iter()
@@ -325,8 +291,6 @@ fn kept_out_paths<'a>(declared: &'a Declared, seen: &Seen) -> (Vec<String>, Vec<
                 ));
             }
         } else if let Some((last, rest)) = held.split_last() {
-            // What sits in a unit's path outside its layers is the code `unchecked` and `moving` are for; the unit
-            // itself is not
             let units = match rest {
                 [] => format!("the unit {last}"),
                 _ => format!("the units {} and {last}", rest.join(", ")),
@@ -340,22 +304,17 @@ fn kept_out_paths<'a>(declared: &'a Declared, seen: &Seen) -> (Vec<String>, Vec<
                 place.name, place.path
             ));
         } else if field == MOVING && declared.is_tests(path) {
-            // Tests are no code to move into a layer: the layout keeps them where they are, and `unchecked` is the
-            // field for a place whose code no check reads
             found.push(format!(
                 "{field} lists {path}, which the layout reads as tests: tests stay where they are, so take it out of \
                  {field}"
             ));
         } else if field == MOVING && seen.ignored_moving.contains(path) {
-            // What git ignores is made by a build, and is moved nowhere: `moving` would print an order to move it on
-            // every run, and keep `rotproof baseline` from running, for code that is no one's to move
             found.push(format!(
                 "{field} lists {path}, which git ignores: code a build generates is moved into no layer, so take it \
                  out of {field} and list it in {UNCHECKED}"
             ));
         } else if !seen.present(path) {
-            // A path is there or not for the repository, which says so once. Code a build generates and git ignores is
-            // listed before it is there, so that an import of it passes the same on a fresh checkout as after a build
+            // A path is there or not for the repository, not for each part of it, so it is said once
             let generated = field == UNCHECKED && seen.ignored.contains(path);
             if declared.lists && !generated {
                 found.push(format!(
@@ -369,11 +328,9 @@ fn kept_out_paths<'a>(declared: &'a Declared, seen: &Seen) -> (Vec<String>, Vec<
     (found, kept)
 }
 
-/// The code outside the layers, one finding for each entry of each unit's path (of the layout's scope, and of each
-/// directory it also looks in, for the implicit unit) that holds some. Not counted: the paths that are not layers
-/// (`tests/`), the unit's own entry files, `kept_out_paths`, the ones `unchecked` keeps, the paths of the units inside
-/// this one, which are judged by their own, and the files the layout lets a unit's own directory hold (a Python
-/// package's `__init__.py`), which a unit at the root has none of.
+/// The code outside the layers, one finding for each entry that holds some: of each unit's path, or, for the implicit
+/// unit, of the layout's scope and of each directory it also looks in. `unchecked` is what [`kept_out_paths`] keeps, of
+/// both fields.
 fn outside_layers(
     declared: &Declared,
     layout: &Layout,
@@ -443,11 +400,9 @@ fn outside_layers(
     found
 }
 
-/// The code of the layout's scope (and of the directories it also looks in) that sits in no unit's path, one finding
-/// for each entry of the scope that holds some, when the project declares units: moving a file out of every unit would
-/// otherwise escape every check. Not counted: a unit's entry files, the paths that are not layers (in the scope, and
-/// in the root of each unit, where a package keeps its `tests/`) and what `unchecked` keeps. A unit at the root holds
-/// all of it.
+/// The code in no unit's path, one finding for each entry of the layout's scope, and of the directories it also looks
+/// in, that holds some: none when the project declares no unit, or declares one at the root. `unchecked` is as in
+/// [`outside_layers`].
 fn outside_units(
     declared: &Declared,
     layout: &Layout,
@@ -502,8 +457,7 @@ fn outside_levels(declared: &Declared, seen: &Seen) -> Vec<String> {
     found
 }
 
-/// The files of a view in a layer that holds none, one finding each. A layer the project does not have, or declares
-/// absent, is not judged: its own finding says it all.
+/// The files of a view in a layer that holds none, one finding each.
 fn views(declared: &Declared, layout: &Layout, seen: &Seen) -> Vec<String> {
     let Some(no_view) = &layout.no_view else {
         return Vec::new();
@@ -540,10 +494,7 @@ fn views(declared: &Declared, layout: &Layout, seen: &Seen) -> Vec<String> {
     found
 }
 
-/// The manifests of the tree that belong to no unit, one finding each, when the project declares units: a package of
-/// the project that no unit says it is. A manifest belongs to the unit whose root holds its directory, and is the
-/// project's own at the root of the project (the workspace's), in a layer (a Rust layer is a crate of its own) and in
-/// a path `unchecked` keeps.
+/// The manifests of the tree that belong to no unit, one finding each: none when the project declares no unit.
 fn manifests(declared: &Declared, seen: &Seen) -> Vec<String> {
     if !declares_units(declared) {
         return Vec::new();

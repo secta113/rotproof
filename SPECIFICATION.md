@@ -1507,9 +1507,10 @@ names it (`domain of unit billing is missing: ...`), which a project that declar
 - A manifest (`pyproject.toml` in Python, `package.json` in TypeScript, `Cargo.toml` in Rust, in any case: the one
   kind of the stack) belongs to the unit whose `root` holds its directory, and a manifest elsewhere is a package no
   unit says it is: `apps/x/package.json is a manifest outside every unit's root: declare the unit whose root is apps/x
-  (root = "apps/x"), or list apps/x in unchecked`. The manifest at the root of the project (a workspace's), one in a
-  layer (a Rust layer is a crate of its own), and one in a path `unchecked` or `moving` keeps are not counted. A project that
-  declares no unit is not asked, so a project that is one package with others of tooling in it is read as before.
+  (root = "apps/x"), or ask the person whether to list apps/x in unchecked in .config/rotproof.toml`. The manifest at
+  the root of the project (a workspace's), one in a layer (a Rust layer is a crate of its own), and one in a path
+  `unchecked` or `moving` keeps are not counted. A project that declares no unit is not asked, so a project that is one
+  package with others of tooling in it is read as before.
 
 A knowledge document that records why the code is divided so follows the table `.config/rotproof.toml::unit` (see
 The records and "The document of the units"), and is read again when a unit changes, not when `areas` or `files` does.
@@ -2183,18 +2184,19 @@ entry can be told, is one.
   with `ui_design = "none"`, fails until it is taken out, and so does a project with screens whose top `absent` lists
   both `ui` and `presentation`, which is `ui_design = "none"` written another way). Without a declaration nothing is checked, and `rotproof check`
   exits 2, not 1: CI tells a project that has not adopted Rotproof from one that breaks a rule. Every layer of the stack is present or declared
-  absent, and no layer declared absent is present. No code sits outside the layers, the stack's own paths (`tests/`),
-  the entry file, `unchecked` and `moving`. In Rust, the root package's `src/` holds the entry file and nothing else: a `.rs`
-  file there (`src/pricing.rs`, `src/lib.rs`, `src/bin/`, a module of `main.rs`) fails as code outside the layers,
-  and the finding says where code goes, while what Cargo keeps outside `src/` in the root package (`build.rs`,
-  `tests/`, `benches/`, `examples/`) and `xtask/` are not looked at. A path in `unchecked` or `moving` exists (or, in `unchecked`, is left out by the project's own `.gitignore`
-  files: code a build generates) and neither holds nor sits in a layer, so a layer cannot be switched off by listing
-  it. At least one layer is present: with every layer declared absent, nothing would be checked.
-  A project that declares units (see "Units") is checked unit by unit: each unit's `path` and entry files are there, and
-  each of its layers is present or in its own `absent`, with at least one present; its code outside the layers is
-  looked for in its `path` up to the units inside it, and in the scope of the stack outside every unit's `path`; and
-  every manifest of the stack outside the root of every unit fails.
-  A layer with levels holds only its levels: code beside them fails, apart from the layer's own file
+  absent, and no layer declared absent is present. A layer that is missing, or that is declared absent, is judged no
+  further here: the finding of the layer stands for its levels and for the views in it. No code sits outside the layers,
+  the stack's own paths (`tests/`), the entry file, `unchecked` and `moving`. In Rust, the root package's `src/` holds
+  the entry file and nothing else: a `.rs` file there (`src/pricing.rs`, `src/lib.rs`, `src/bin/`, a module of
+  `main.rs`) fails as code outside the layers, and the finding says where code goes, while what Cargo keeps outside
+  `src/` in the root package (`build.rs`, `tests/`, `benches/`, `examples/`) and `xtask/` are not looked at. A path in
+  `unchecked` or `moving` exists (or, in `unchecked`, is left out by the project's own `.gitignore` files: code a build
+  generates) and neither holds nor sits in a layer, so a layer cannot be switched off by listing it. At least one layer
+  is present: with every layer declared absent, nothing would be checked. A project that declares units (see "Units") is
+  checked unit by unit: each unit's `path` and entry files are there, and each of its layers is present or in its own
+  `absent`, with at least one present; its code outside the layers is looked for in its `path` up to the units inside
+  it, and in the scope of the stack outside every unit's `path`; and every manifest of the stack outside the root of
+  every unit fails. A layer with levels holds only its levels: code beside them fails, apart from the layer's own file
   (`ui/__init__.py`). What the whole UI shares goes in a level: a part that knows no project concept, visible or not
   (a design value, one behaviour, a provider of a theme), is an atom, and what a screen holds and decides goes in
   `presentation.models`. A directory of a layer of the table before 0.4.0 (`handler`, `utils`) is named with where
