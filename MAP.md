@@ -175,7 +175,7 @@ its table, or one in a table is not tracked, and on a longer row.
 | Module of `crates/application/src/` | Content |
 |---|---|
 | `lib.rs` | The layer's role, and its modules |
-| `approvals.rs` | The approvals file, read from the tree, and `rotproof approve`: entries added for forbidden imports and for copies kept, those that match nothing removed (`--prune`), the file written back as it was |
+| `approvals.rs` | The approvals file, read from the tree, and `rotproof approve`: entries added for forbidden imports and copies kept, unmatched ones removed (`--prune`), the file written back as it was; what the checks of the layers found (`LayerChecks`, read by `check` too) |
 | `baseline.rs` | The baseline file, read from the tree, and `rotproof baseline`: every violation no approval covers written once, entries that match nothing removed (`--prune`) |
 | `bundle.rs` | Reading `docs/knowledge/` from the tree |
 | `check.rs` | `rotproof check`: every check run against one repository, each with its floor, what each found under its heading, and for a project with parts each code check run on every part |

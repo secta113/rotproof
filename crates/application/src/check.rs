@@ -24,15 +24,11 @@
 use std::collections::BTreeMap;
 use std::io;
 
+use crate::approvals::LayerChecks;
 use crate::dependencies::Checked;
-use crate::direction::Direction;
 use crate::finding::{under, warn};
-use crate::inner_io::Judged;
 use crate::markers::Comments;
-use crate::raw_html::RawHtml;
-use crate::raw_types::RawTypes;
 use crate::tree::{exactly, per_view, read_exact};
-use crate::validated_types::ValidatedTypes;
 use domain::approvals::{over_limit, shown_all, sort, stale};
 use domain::baseline;
 use domain::declaration::Declared;
@@ -105,11 +101,7 @@ pub fn check(tree: &dyn Tree, parsers: &dyn Parsers, now: Time) -> io::Result<Re
 
 /// What each check read of one part of the project (the project itself, when it declares none).
 struct Run {
-    direction: Direction,
-    io: Judged,
-    raw: RawTypes,
-    validated: ValidatedTypes,
-    html: RawHtml,
+    layers: LayerChecks,
     manifests: Checked,
     locked: Vec<String>,
     comments: Comments,
@@ -133,12 +125,17 @@ fn part_lines(
 ) -> PartLines {
     PartLines {
         part,
-        moving: run.direction.moving.take().map(moving),
-        outside: said_in_check(&run.direction.outside),
-        templates: run.direction.templates.take().map(|premise| Templates {
-            read_as: premise.read_as,
-            not_judged: premise.not_judged,
-        }),
+        moving: run.layers.direction.moving.take().map(moving),
+        outside: said_in_check(&run.layers.direction.outside),
+        templates: run
+            .layers
+            .direction
+            .templates
+            .take()
+            .map(|premise| Templates {
+                read_as: premise.read_as,
+                not_judged: premise.not_judged,
+            }),
         tests,
         sizes: Some(std::mem::take(&mut run.sizes)),
         io_net,
@@ -187,11 +184,7 @@ fn code(
 ) -> io::Result<Vec<Warning>> {
     let mut runs: Vec<(&Declared, Run)> = per_view(tree, declared, |tree, view| {
         Ok(Run {
-            direction: crate::direction::read(tree, parsers, view)?,
-            io: crate::inner_io::problems(tree, parsers, view)?,
-            raw: crate::raw_types::problems(tree, parsers, view)?,
-            validated: crate::validated_types::problems(tree, parsers, view)?,
-            html: crate::raw_html::problems(tree, parsers, view)?,
+            layers: LayerChecks::read(tree, parsers, view)?,
             // The manifests the dependencies check read are read no more by the check of the pin of Rotproof
             manifests: crate::dependencies::checked(tree, parsers, view)?,
             locked: crate::locked::problems(tree, view)?,
@@ -207,22 +200,27 @@ fn code(
                 .iter()
                 .position(|(part, _)| *part == root)
                 .map(|at| part_tests.remove(at).1);
-            let io_net = run.io.excluded.line();
+            let io_net = run.layers.io.excluded.line();
             report.parts.push(part_lines(run, tests, root, io_net));
         }
     } else if let Some((_, run)) = runs.first_mut() {
-        report.moving = run.direction.moving.take().map(moving);
-        report.outside = said_in_check(&run.direction.outside);
+        report.moving = run.layers.direction.moving.take().map(moving);
+        report.outside = said_in_check(&run.layers.direction.outside);
         report.sizes = Some(std::mem::take(&mut run.sizes));
-        report.templates = run.direction.templates.take().map(|premise| Templates {
-            read_as: premise.read_as,
-            not_judged: premise.not_judged,
-        });
-        report.io_net = run.io.excluded.line();
+        report.templates = run
+            .layers
+            .direction
+            .templates
+            .take()
+            .map(|premise| Templates {
+                read_as: premise.read_as,
+                not_judged: premise.not_judged,
+            });
+        report.io_net = run.layers.io.excluded.line();
     }
     let reads: Vec<_> = runs
         .iter()
-        .flat_map(|(_, run)| run.direction.reads.iter().cloned())
+        .flat_map(|(_, run)| run.layers.direction.reads.iter().cloned())
         .collect();
     let listed = crate::readers::problems(tree, declared, &reads);
     let approvals = crate::approvals::read(tree)?;
@@ -235,11 +233,7 @@ fn code(
     // copy is among them for the baseline alone, by each file it stands in and its key
     let forbidden: Vec<_> = runs
         .iter()
-        .flat_map(|(_, run)| &run.direction.forbidden)
-        .chain(runs.iter().flat_map(|(_, run)| &run.io.forbidden))
-        .chain(runs.iter().flat_map(|(_, run)| &run.raw.forbidden))
-        .chain(runs.iter().flat_map(|(_, run)| &run.validated.forbidden))
-        .chain(runs.iter().flat_map(|(_, run)| &run.html.forbidden))
+        .flat_map(|(_, run)| run.layers.forbidden())
         .chain(&copies.forbidden)
         .cloned()
         .collect();
@@ -271,38 +265,38 @@ fn code(
     report.findings.extend(under(
         "the layers import only what the layer table in .rotproof/AGENTS.md allows",
         runs.iter_mut()
-            .flat_map(|(view, run)| said(view, std::mem::take(&mut run.direction.problems)))
+            .flat_map(|(view, run)| said(view, std::mem::take(&mut run.layers.direction.problems)))
             .chain(of_rule(|rule| *rule == Rule::Direction)),
     ));
     // No approval or baseline: the way out is a line of the declaration, which says where the code is kept
     report.findings.extend(under(
         UNREAD_HEADING,
         runs.iter()
-            .flat_map(|(view, run)| said(view, unread_findings(&run.direction.unread))),
+            .flat_map(|(view, run)| said(view, unread_findings(&run.layers.direction.unread))),
     ));
     // No approval or baseline, and no line of the declaration: a layer cannot be switched off, so the way out is for
     // git to track the file, or to move it out of the layers
     report.findings.extend(under(
         UNSEEN_HEADING,
         runs.iter()
-            .flat_map(|(view, run)| said(view, unseen_findings(&run.direction.unseen))),
+            .flat_map(|(view, run)| said(view, unseen_findings(&run.layers.direction.unseen))),
     ));
     report.findings.extend(under(
         domain::inner_io::HEADING,
         runs.iter_mut()
-            .flat_map(|(view, run)| said(view, std::mem::take(&mut run.io.problems)))
+            .flat_map(|(view, run)| said(view, std::mem::take(&mut run.layers.io.problems)))
             .chain(of_rule(|rule| matches!(rule, Rule::InnerIo { .. }))),
     ));
     report.findings.extend(under(
         domain::raw_types::HEADING,
         runs.iter_mut()
-            .flat_map(|(view, run)| said(view, std::mem::take(&mut run.raw.problems)))
+            .flat_map(|(view, run)| said(view, std::mem::take(&mut run.layers.raw.problems)))
             .chain(of_rule(|rule| *rule == Rule::RawType)),
     ));
     report.findings.extend(under(
         domain::validated_types::HEADING,
         runs.iter_mut()
-            .flat_map(|(view, run)| said(view, std::mem::take(&mut run.validated.problems)))
+            .flat_map(|(view, run)| said(view, std::mem::take(&mut run.layers.validated.problems)))
             .chain(of_rule(|rule| *rule == Rule::ValidatedType)),
     ));
     // A copy is in several files, and maybe in several parts: it is said once, and names each
@@ -443,7 +437,7 @@ fn code(
     report.findings.extend(under(
         domain::raw_html::heading(),
         runs.iter_mut()
-            .flat_map(|(view, run)| said(view, std::mem::take(&mut run.html.problems)))
+            .flat_map(|(view, run)| said(view, std::mem::take(&mut run.layers.html.problems)))
             .chain(unapproved_html.iter().map(|f| named(f))),
     ));
     report.findings.extend(under(
