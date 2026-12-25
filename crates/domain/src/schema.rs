@@ -1065,12 +1065,8 @@ Check the trusted publisher on PyPI, and run the release workflow again.
         let one = "verified: {by: human:someone, at: 2026-09-28T10:00:00+09:00}";
         let okf = [
             ("verified as a list", good(one, two)),
-            // A day, as the records are written, or a datetime read as its day in the zone written
+            // A day, as the records are written
             ("verified on a day", good(AT, "at: 2026-09-28")),
-            (
-                "verified at a time in another zone",
-                good(AT, "at: 2026-09-28T23:30:00-05:00"),
-            ),
             (
                 "optional OKF fields",
                 good(

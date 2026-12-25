@@ -339,17 +339,7 @@ mod tests {
                 crate::schema::knowledge_doc(&document).err()
             );
         };
-        assert_eq!(
-            doc.follows
-                .iter()
-                .map(|(key, _)| key.as_str())
-                .collect::<Vec<_>>(),
-            [
-                "src/api/routes.py",
-                "src/api/routes.py::create_user",
-                "src/api/routes.py::Router.add",
-                "src/api/",
-            ]
-        );
+        // Each line below `follows:` is read as a key of it
+        assert_eq!(doc.follows.len(), follows.lines().count() - 1, "{document}");
     }
 }

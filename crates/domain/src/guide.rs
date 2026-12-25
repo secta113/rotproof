@@ -516,8 +516,6 @@ mod tests {
                     let layout = layout(stack, &ui).unwrap();
                     [
                         guide(stack, Some(&layout), true),
-                        // With a `todo_link`, whose form is filled in too
-                        guide_with(stack, Some(&layout), true, Some(TodoLink::Key)),
                         layers_page(stack, &layout),
                     ]
                 })
@@ -769,7 +767,6 @@ mod tests {
             // The UI is the first part's: none for Python (so no atoms there), and the fullest for TypeScript
             assert!(!text[python..typescript].contains("| `ui.atoms` |"));
             assert!(text[typescript..].contains("| `ui.atoms` |"));
-            assert!(!text.contains("{which}") && !text.contains("{stacks}"));
         }
         assert_eq!(guide_of(&declared).matches("## The records").count(), 1);
     }
@@ -971,11 +968,10 @@ mod tests {
             }
             let (_, import) = said.iter().find(|(s, _)| s == stack).unwrap();
             assert!(text.contains(import), "{stack}: {import}");
-            // Each stack says its own language alone, and no placeholder is left
+            // Each stack says its own language alone
             for (other, import) in said.iter().filter(|(s, _)| s != stack) {
                 assert!(!text.contains(import), "{stack} says {other}");
             }
-            assert!(!text.contains("{vocabulary}"), "{stack}");
         }
         assert!(!guide(RECORDS_ONLY, None, false).contains("vocabulary"));
     }

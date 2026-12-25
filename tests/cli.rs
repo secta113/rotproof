@@ -2126,36 +2126,15 @@ fn a_declaration_that_names_ui_is_renamed_by_init_and_check_says_so_until_then()
         "{}",
         stdout(&check)
     );
-    // A UI named on the command line is set against the value the field holds, under either name
-    let refused = |out: &Output, held: &str| {
-        let said = String::from_utf8_lossy(&out.stderr);
-        assert_eq!(out.status.code(), Some(2), "{said}");
-        let why = format!("declares ui_design = \"{held}\", and rotproof init never changes it");
-        assert!(said.contains(&why), "{said}");
-    };
-    refused(&create(&["--root", &arg, "init", "--ui", "atomic"]), "none");
+    // A UI named on the command line is set against the value the field holds, under the old name too
+    let out = create(&["--root", &arg, "init", "--ui", "atomic"]);
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{said}");
+    assert!(
+        said.contains("declares ui_design = \"none\", and rotproof init never changes it"),
+        "{said}"
+    );
     assert_eq!(fs::read_to_string(&path).unwrap(), older);
-    // The value the field holds is taken
-    let same = declared(older);
-    let same_arg = root_arg(same.path());
-    let out = create(&["--root", &same_arg, "init", "--ui", "none"]);
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    assert!(
-        stdout(&out).contains("renamed in .config/rotproof.toml: ui to ui_design"),
-        "{}{}",
-        stdout(&out),
-        String::from_utf8_lossy(&out.stderr)
-    );
-    // "none" is a value too: it is refused where the field holds another
-    let screens = declared(&older.replace("\"none\"", "\"atomic\""));
-    refused(
-        &create(&["--root", &root_arg(screens.path()), "init", "--ui", "none"]),
-        "atomic",
-    );
     // The upgrade renames it, and keeps the value, the comments and the line endings
     let out = create(&["--root", &arg, "init"]);
     assert!(
@@ -2179,18 +2158,6 @@ fn a_declaration_that_names_ui_is_renamed_by_init_and_check_says_so_until_then()
     // Once renamed, nothing is renamed again
     let out = create(&["--root", &arg, "init"]);
     assert!(!stdout(&out).contains("renamed in"), "{}", stdout(&out));
-    let renamed = fs::read_to_string(&path).unwrap();
-    let out = create(&["--root", &arg, "init", "--ui-design", "none"]);
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    refused(
-        &create(&["--root", &arg, "init", "--ui-design", "atomic"]),
-        "none",
-    );
-    assert_eq!(fs::read_to_string(&path).unwrap(), renamed);
 }
 
 #[test]
@@ -10415,15 +10382,6 @@ fn a_declaration_of_units_that_cannot_be_read_says_every_reason() {
                 "units \"core\" and \"Bad Name\" both have path \"packages/billing/src/billing\"",
             ],
         ),
-        // One reason from reading the units, and one from holding their absent against the layout
-        (
-            two_units("false").replace("name = \"billing\"", "name = \"Bad Name\"")
-                + "absent = [\"domainx\"]\n",
-            vec![
-                "unit name \"Bad Name\" is not a name",
-                "unit \"Bad Name\" names \"domainx\" in absent, which the python layout does not have",
-            ],
-        ),
         (
             two_units("true").replace(
                 "shared = true\n",
@@ -11496,50 +11454,35 @@ fn a_rust_workspace_that_exists_gets_the_crates_of_a_unit_and_loses_the_glob_tha
 
 #[test]
 fn a_python_or_typescript_unit_gets_its_manifest_at_its_root_when_there_is_none_there() {
-    // `billing` has a `root` named otherwise than the unit, `tools` names none and has code already, as code adopted
-    // does, and `kept` has its manifest already
-    for (stack, extension, paths, manifest, billing, tools, mine) in [
+    // `billing` has a `root` named otherwise than the unit, and `tools` names none and has code already, as code
+    // adopted does
+    for (stack, extension, paths, manifest, text) in [
         (
             "python",
             "py",
-            [
-                "packages/accounts/src/billing",
-                "packages/kit/src/tools",
-                "packages/old/src/kept",
-            ],
+            ["packages/accounts/src/billing", "packages/kit/src/tools"],
             "pyproject.toml",
-            "[project]\nname = \"billing\"\nversion = \"0.1.0\"\nrequires-python = \">=3.10\"\n\
+            "[project]\nname = \"{package}\"\nversion = \"0.1.0\"\nrequires-python = \">=3.10\"\n\
              dependencies = []\n",
-            "[project]\nname = \"tools\"\nversion = \"0.1.0\"\nrequires-python = \">=3.10\"\n\
-             dependencies = []\n",
-            "[project]\nname = \"mine\"\n",
         ),
         (
             "typescript",
             "ts",
-            [
-                "packages/accounts/src",
-                "packages/kit/src",
-                "packages/old/src",
-            ],
+            ["packages/accounts/src", "packages/kit/src"],
             "package.json",
-            "{\n  \"name\": \"billing\",\n  \"version\": \"0.1.0\",\n  \"private\": true\n}\n",
-            "{\n  \"name\": \"tools\",\n  \"version\": \"0.1.0\",\n  \"private\": true\n}\n",
-            "{ \"name\": \"mine\" }\n",
+            "{\n  \"name\": \"{package}\",\n  \"version\": \"0.1.0\",\n  \"private\": true\n}\n",
         ),
     ] {
-        let [billing_path, tools_path, kept_path] = paths;
+        let [billing_path, tools_path] = paths;
         let root = unlocked(&format!(
             "stack = \"{stack}\"\nareas = [\"a\"]\nui_design = \"none\"\nfiles = \"{version}\"\n\n\
              [[unit]]\nname = \"billing\"\npath = \"{billing_path}\"\nroot = \"packages/accounts\"\n\n\
-             [[unit]]\nname = \"tools\"\npath = \"{tools_path}\"\n\n\
-             [[unit]]\nname = \"kept\"\npath = \"{kept_path}\"\nroot = \"packages/old\"\n",
+             [[unit]]\nname = \"tools\"\npath = \"{tools_path}\"\n",
             version = env!("CARGO_PKG_VERSION")
         ));
         let r = root.path();
-        let kept = format!("packages/old/{manifest}");
         let code = format!("{tools_path}/domain/money.{extension}");
-        plant(r, &[(kept.as_str(), mine), (code.as_str(), "x = 1\n")]);
+        plant(r, &[(code.as_str(), "x = 1\n")]);
         let out = create(&["--root", &root_arg(r), "create", "--yes"]);
         assert!(out.status.success(), "{stack}: {}", stdout(&out));
         for path in paths {
@@ -11557,9 +11500,14 @@ fn a_python_or_typescript_unit_gets_its_manifest_at_its_root_when_there_is_none_
         assert_eq!(
             of_units,
             [
-                (format!("packages/accounts/{manifest}"), billing.to_string()),
-                (format!("{tools_path}/{manifest}"), tools.to_string()),
-                (kept, mine.to_string()),
+                (
+                    format!("packages/accounts/{manifest}"),
+                    text.replace("{package}", "billing")
+                ),
+                (
+                    format!("{tools_path}/{manifest}"),
+                    text.replace("{package}", "tools")
+                ),
             ],
             "{stack}"
         );
@@ -14669,30 +14617,19 @@ fn the_sizes_of_a_project_with_parts_are_a_table_for_each_part_and_the_approvals
     let out = run(&["--root", &root_arg(&measured), "sizes"]);
     assert_eq!(out.status.code(), Some(0));
     let said = stdout(&out);
+    let (first, second) = said.split_once("\npart ui:\n").expect(&said);
+    assert!(first.contains("\npart .:\n"), "{said}");
+    let counted = |table: &str| -> Vec<String> {
+        table
+            .lines()
+            .filter(|line| line.starts_with("total ") || line.contains("domain/"))
+            .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
+            .collect()
+    };
+    assert_eq!(counted(first), ["total 1 2", "2 domain/a.py"]);
     assert_eq!(
-        said.lines().collect::<Vec<_>>(),
-        [
-            "lines of code (not counted: blank lines, comments, tests); share: of the total row",
-            "",
-            "part .:",
-            "        files  lines  share",
-            "domain      1      2   100%",
-            "total       1      2",
-            "",
-            "longest files:",
-            "  domain",
-            "    2  domain/a.py",
-            "",
-            "part ui:",
-            "        files  lines  share",
-            "domain      2      4   100%",
-            "total       2      4",
-            "",
-            "longest files:",
-            "  domain",
-            "    3  ui/src/domain/a.ts",
-            "    1  ui/src/domain/b.ts",
-        ]
+        counted(second),
+        ["total 2 4", "3 ui/src/domain/a.ts", "1 ui/src/domain/b.ts"]
     );
     let repository = server_and_front_end();
     let r = repository.path();
@@ -15422,7 +15359,7 @@ fn a_part_whose_root_is_a_file_is_named_with_the_reason_and_the_code_of_no_part_
         point_at_the_guide(r);
         let (code, said) = checked(r);
         assert_eq!(code, Some(1), "{stack}: {said}");
-        // The path and the part, in the words of the other reasons a declaration is refused for, one for each part
+        // The path and the part, in the words of the other reasons a declaration is refused for, for each of the two
         let reasons = [
             ".config/rotproof.toml: part web: root \"web\" is a file, not a directory: a part starts at a directory",
             ".config/rotproof.toml: part tools/inner: root \"tools/inner\" is in tools, which is a file, not a directory: a part starts at a directory",

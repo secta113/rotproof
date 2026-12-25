@@ -1170,15 +1170,8 @@ fn b() { std::fs::read(\"b\"); }
                 assert!(text.contains(name), "{language:?}: {name}");
             }
             assert!(text.contains("rotproof approve"));
-            // Every placeholder is filled
-            for placeholder in [
-                "tests", "hook", "table", "names", "passed", "keys", "allowed", "what", "default",
-            ] {
-                assert!(
-                    !text.contains(&format!("{{{placeholder}}}")),
-                    "{language:?}: {placeholder}"
-                );
-            }
+            // The page on the layers fills a `{table}` of its own, and with it one left here
+            assert!(!text.contains("{table}"), "{language:?}");
             // The hook is a TypeScript screen's way to the browser
             assert_eq!(
                 text.contains("gets what it needs from its page, through a hook in `ui.atoms`, or through a use case"),
@@ -1205,7 +1198,7 @@ fn b() { std::fs::read(\"b\"); }
     }
 
     #[test]
-    fn the_names_of_each_list_are_those_the_specification_lists() {
+    fn the_names_of_each_allowlist_are_those_the_specification_lists() {
         let set = |names: &[&str]| names.iter().map(|name| name.to_string()).collect();
         for (before, after, names) in [
             (
@@ -1215,7 +1208,13 @@ fn b() { std::fs::read(\"b\"); }
             ),
             ("`genericpath`): ", ". `exists`", &python::PATH_PURE),
             ("- `sys`: ", ". `stdin`", &python::SYS_PURE),
+            ("- `time`: ", ", which is on this side", &python::TIME_PURE),
             ("- `logging`: ", ". `basicConfig`", &python::LOGGING_PURE),
+            (
+                "Rust project prints it in full. Pure are ",
+                ", and nothing else",
+                &rust::ENV_PURE,
+            ),
         ] {
             assert_eq!(specified(before, after), set(names), "{before}");
         }

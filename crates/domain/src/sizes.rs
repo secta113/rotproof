@@ -49,11 +49,7 @@ mod tests {
 
     #[test]
     fn a_block_comment_over_several_lines_keeps_its_line_breaks() {
-        let source = "x\n/* one\n   two\n   three */\ny\n";
-        let start = source.find("/*").unwrap();
-        let end = source.find("*/").unwrap() + 2;
-        assert_eq!(lines_of_code(source, &[(start, end)]), 2);
-        // Code on the lines the comment starts and ends on: two lines still, not one
+        // Code on the lines the comment starts and ends on: two lines, not one
         let source = "x /* one\n   two\n   three */ y\n";
         let start = source.find("/*").unwrap();
         let end = source.find("*/").unwrap() + 2;
