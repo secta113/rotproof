@@ -1,34 +1,11 @@
 //! The vocabularies of a unit's `domain` that its `protocol.inbound` may import: an input port names the values it
 //! takes and gives back, and a list of names with no rule in it is what both sides may share.
 //!
-//! `protocol.inbound` imports from its own unit's `domain` the definitions whose shape is [`Shape::Vocabulary`],
-//! **by name, from the file (in Rust, the module) of `domain` that defines them**, and nothing else from there. A name
-//! a file only re-exports is not defined there, so it fails: re-exports are followed nowhere in Rotproof. An import
-//! that names nothing (a whole module, a default export, a side effect, a glob) fails too: what it brings in cannot be
-//! told. The rule judges what the importing language names, so each language hands over the names its import takes and
-//! the outline of the file it lands in; it reads no file itself.
+//! The rule judges what the importing language names, so each language hands over the names its import takes and the
+//! outline of the file it lands in; it reads no file itself. For Rust it reads the crate whole ([`Crate`]), as the
+//! rules of an enum can be written in any file of it, and resolves paths with [`Names`].
 //!
-//! - **Python and TypeScript:** a vocabulary is a definition at the top of the file whose reader gave it the shape
-//!   (the readers' doc comments, on [`Shape`], say which). A TypeScript `enum` is no vocabulary, and the finding says
-//!   to write an array `as const` in its place.
-//! - **Rust:** an `enum` whose shape is a vocabulary is one only while it holds no rule, and its rules are in `impl`
-//!   blocks that can be in any file of the crate, in any module, in a function's body too. The rule reads the crate
-//!   whole ([`Crate`]) and resolves every path an `impl` block, a derive or a `type` alias is written with to the item
-//!   it stands for, in the module it is written in ([`Names`]), so an enum is told from another of the same name in
-//!   another module, and an `impl` through `use .. as K` or `type K = ..` is the enum's. An enum stops being a
-//!   vocabulary when an `impl` block (a) is inherent for it and holds a function, or (b) implements for it a trait
-//!   that resolves to a trait the crate defines, and either the block holds a function or the trait has a method with
-//!   a body, which the type then has, or when (c) it derives such a trait. What a path cannot be resolved to (a name
-//!   that a glob `use m::*;` may bring) is matched by its last name, so what falls to failure is never let through. An
-//!   `impl` of a trait of the standard library or of another crate, and a derive of one, leave it a vocabulary, as
-//!   does an `impl`, inherent or of a trait of the project, that brings constants or types alone (data, with no code to
-//!   run). A reference or a pointer to the enum is the enum; a type that holds it (`Box<Kind>`) is another type.
-//!   What hides the rules of every enum fails the whole crate, and the finding says which and where: a `macro_rules!`
-//!   whose body holds `impl`, a call of any macro (`m!(..)`, `m![..]`, `m!{..}`) with `impl` in its arguments, which
-//!   cannot be read as code (no macro name is exempt), an `include!`, and an `impl` of a trait of the project for a
-//!   type parameter (`impl<T: Bound> Rank for T`, which may hold for the enum), when it holds a function or the trait
-//!   has a method with a body. The `impl` blocks in the body of a function, in a closure or a block inside it, and in
-//!   the initializer of a `const` or a `static` are read ([`nested_impls`]).
+//! The rules: "The vocabularies a port imports" and "TypeScript `enum`" in SPECIFICATION.md.
 
 use std::collections::BTreeMap;
 
@@ -97,10 +74,8 @@ pub enum Class {
     Other,
 }
 
-/// The names a file defines at its top, each with what it is: the part of the landing file the rule reads. A name that
-/// the file defines more than once is a vocabulary only when each of its definitions is (`export const X = [...] as
-/// const` and `export type X = (typeof X)[number]` are one vocabulary), and is otherwise what its first definition
-/// that is none is.
+/// The names a file defines at its top, each with what it is: the part of the landing file the rule reads. A name with
+/// several definitions takes the class of the first that is no vocabulary.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Defined {
     classes: BTreeMap<String, Class>,
@@ -482,8 +457,8 @@ fn holds_function(outline: &[Definition], block: &Definition) -> bool {
 pub const ENUM_INSTEAD: &str = "write it as an array `as const`, with a type of its elements";
 
 /// The finding for a TypeScript `enum` that `file` declares on `line`, named `name` (`Mode`, or `Ns.Mode` inside a
-/// namespace): no layer holds one, wherever it is declared, since a vocabulary is an array `as const`. Not an import,
-/// but kept as one is, so that an approval finds it by its file and the `import` `enum <name>`, which names no module.
+/// namespace). Not an import, but kept as one is, so that an approval finds it by its file and the `import`
+/// `enum <name>`, which names no module.
 pub fn enum_written(file: &str, line: usize, name: &str) -> Forbidden {
     Forbidden {
         file: file.to_string(),

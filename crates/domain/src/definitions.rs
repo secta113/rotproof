@@ -2,6 +2,8 @@
 //! from it: each language's reader gives the outline (`python::outline` and `typescript::outline` in
 //! `infrastructure`, `rust::outline` here), and a key of `follows` selects its pieces here, the same for every
 //! language.
+//!
+//! The rules: "The records" and "The vocabularies a port imports" in SPECIFICATION.md.
 
 /// What a definition is, for a rule that tells what a file defines apart from where it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,13 +24,10 @@ pub enum Kind {
 pub enum Shape {
     /// Nothing more that a rule reads
     Plain,
-    /// A vocabulary of values, with no rule of the domain in it, and at least one value: in TypeScript, a `const` bound
-    /// to an array of string or number literals `as const` (a `satisfies` after it too), or a type alias that takes
-    /// the elements of such a `const` of the same file (`(typeof X)[number]`); in Python, a class whose bases are an
-    /// enum of the module `enum` (with `str` or `int` beside it) and whose body holds only members bound to a literal
-    /// or to `auto()`, a docstring, and methods named `__x__` or `_x_`; in Rust, an `enum` whose variants have no
-    /// fields. The methods of a Rust `enum` are in its `impl` blocks, anywhere in its crate, so the rule reads them
-    /// from [`Shape::Implementation`]
+    /// A vocabulary: one value or more, listed, that hold no rule. In TypeScript a `const` array `as const` or a type
+    /// of its elements, in Python an enum of members, in Rust an `enum` whose variants have no fields. The methods of
+    /// a Rust `enum` are in its `impl` blocks, anywhere in its crate, so the rule reads them from
+    /// [`Shape::Implementation`]
     Vocabulary,
     /// A Python enum that would be a [`Shape::Vocabulary`] but for a method not named `__x__` or `_x_`
     Methods,
@@ -42,9 +41,9 @@ pub enum Shape {
 
 /// An `impl` block of Rust as it is written, for the rule on the vocabularies of `protocol.inbound`: the paths of the
 /// type and of the trait, not yet resolved to an item, which the rule resolves in the module the block is in (the
-/// names of its definition, but the last, are that module). The generic arguments of a path are dropped (`Vec<Kind>`
-/// is `Vec`), and so are the references and pointers before a type (`&'a mut m::Kind` is `m::Kind`): they put no
-/// method on another type than the one they point to, and a rule that reads them as that type fails more, not less.
+/// names of its definition, but the last, are that module). A path is kept without generic arguments, and a type
+/// without the references and pointers before it: they put no method on another type than the one they point to, and
+/// a rule that reads them as that type fails more, not less.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Impl {
     /// The path of the type the block is for (`crate::song::Kind`), whose last name is the last of the definition's

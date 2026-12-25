@@ -1,4 +1,6 @@
 //! The shape of a class at the top of a Python module, read from what the module binds: whether it is a vocabulary.
+//!
+//! The rule: "The vocabularies a port imports" in SPECIFICATION.md.
 
 use std::collections::HashMap;
 
@@ -182,11 +184,8 @@ impl Bindings {
                 && self.member(&call.func) == Some("auto"))
     }
 
-    /// The shape of the class `class` at the top of the module: [`Shape::Vocabulary`] for an enum of the module `enum`
-    /// (with `str` or `int` beside the enum) that holds nothing but its members, a docstring, and methods named
-    /// `__x__` or `_x_`; [`Shape::Methods`] for one that would be, but holds another method too; and
-    /// [`Shape::Plain`] for every other class, one whose metaclass, a decorator or a base could change what it is
-    /// among them.
+    /// The [`Shape`] of the class `class` at the top of the module. [`Shape::Methods`] is a class that would be a
+    /// vocabulary but for its other methods, [`Shape::Plain`] every other class that is none.
     pub(super) fn shape(&self, class: &StmtClassDef) -> Shape {
         match self.enum_of_members(class) {
             Some((members, others)) if members > 0 => {

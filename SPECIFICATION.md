@@ -2419,39 +2419,58 @@ entry can be told, is one.
     takes the elements of one (`type Kind = (typeof KINDS)[number]`). A plain union, an object `as const` and an
     `enum` are none.
   - Python: a class at the top of the module whose bases are `Enum`, `StrEnum`, `IntEnum`, `Flag` or `IntFlag` of the
-    module `enum` (with `str` or `int` beside it), with no keyword and no type parameter, decorated with `unique` or
-    `verify(...)` alone, and whose body holds only members bound to a literal or to `auto()`, a docstring and methods
-    named `__x__` or `_x_`. A subclass of an enum of the project, the functional form `Enum("K", "A B")` and an alias
-    of `Literal[...]` are none, and a class that holds any other method is an enum with methods, which is none.
+    module `enum` (with `str` or `int` beside it; `enum` and its members are known by the `import` statements that stand
+    directly in the module's body, and a name the module binds twice is not taken for one of them), with no keyword and
+    no type parameter, decorated with `unique` or `verify(...)` alone, and whose body holds only members bound to a
+    literal or to `auto()`, a docstring and methods named `__x__` or `_x_`. A subclass of an enum of the project, the
+    functional form `Enum("K", "A B")` and an alias of `Literal[...]` are none, and a class that holds any other method
+    is an enum with methods, which is none.
   - Rust: an `enum` whose variants have no fields (a discriminant, attributes and derives may be there), while nothing
     in its crate gives it a rule: the crate is read whole, every file of `src/` but the items under `#[cfg(test)]`,
     the bodies of functions and the initializers of a `const` or a `static` too, and each path an `impl` block, a
     derive or a `type` alias is written with is resolved to the item it stands for in its module (through `use` and
     `use .. as`). An inherent `impl` that holds a function, an `impl` of a trait the crate defines that holds a
-    function or whose trait has a method with a body, and a derive of such a trait take the enum out; an `impl` or a
-    derive of a trait of the standard library or of another crate, and an `impl` that brings constants or types alone,
-    leave it in. A path that cannot be resolved (a name a glob may bring) is matched by its last name. What hides the
-    rules of every enum fails every enum of the crate, with what and where: a `macro_rules!` whose body holds `impl`,
-    a macro call with `impl` in its arguments, an `include!`, and an `impl` of such a trait for a type parameter.
+    function or whose trait has a method with a body, and a derive of any trait the crate defines take the enum out; an
+    `impl` or a derive of a trait of the standard library or of another crate, and an `impl` that brings constants or
+    types alone, leave it in.
+
+    A path is read as the compiler follows it, in the module it is written in: `crate`, `self` and `super`, the modules
+    below, the names the module defines, and the names it binds with `use` (`as` and groups too) or `type`, through at
+    most 16 such links in a row. The names of a file are one scope for each module, so a `use` or a `type` in the body
+    of a function binds its name in the module around it, and a name bound twice stands for both. The generic arguments
+    of a path are dropped, and so are the references and pointers before the type of an `impl` block: an `impl` for
+    `&Kind` is one for `Kind`, and an `impl` for a type that holds it (`Box<Kind>`) is one for that other type. A name a
+    macro defines, a path a macro builds and a `#[path]` attribute are not followed. A path that cannot be resolved (a
+    name a glob may bring, one past the 16 links, one that a module it goes down into does not have) is matched by the
+    last name it is written with, so a rename that only a glob or more than 16 links bring is not followed; a name that
+    starts a path, that the module neither defines nor binds and that no glob of the module may bring, is a crate's or
+    the prelude's.
+
+    What hides the rules of every enum fails every enum of the crate, with what and where: a `macro_rules!` whose body
+    holds `impl`, a call of any macro with `impl` in its arguments, which cannot be read as code, an `include!`, and an
+    `impl` for a type parameter (`impl<T: Bound> Rank for T`) of a trait the crate defines, when the block holds a
+    function or the trait has a method with a body. Where a file of the crate cannot be read as text or parsed, a rule
+    in it could not be seen, so no enum passes: every `protocol.inbound` import of it is judged by the table.
 
   The import names the vocabularies it takes, each defined in the file it lands in: in TypeScript, `import { KINDS,
   type Kind } from` and `export { KINDS } from` (the file being the first that makes the module there; where none is,
   or it cannot be parsed, the table judges the import); in Python, `from domain.song import Kind`; in Rust, a path the
   `inbound` module of the `protocol` crate writes into the `domain` crate of its own unit, through the module that
-  defines the enum (`domain::song::Kind`, `domain::song::Kind::Major`). A name a file only re-exports is not defined
-  there, so it fails, as re-exports are followed by no rule of Rotproof, and so does an import that takes no name,
-  whatever it brings in: `import * as`, a default import, `export * from` and an import for its side effect in
-  TypeScript, `import domain.song` and `from domain.song import *` in Python, a glob or a module in Rust. In Python a
-  name that is also a module of the one it is taken from (`m/n.py` or `m/n/__init__.py`, inside `domain`) is that
-  module, so `from m import n` then takes no name. The finding says what each name is and how to write it instead:
-  ``protocol/inbound/dto.py:3: imports domain.song.Song, in domain; protocol.inbound may import only vocabularies, by
-  name, from the file of domain that defines them: `Song` is a record, class, function or type, no vocabulary: write the
-  shape the port shows in protocol.inbound, and convert in application``; for an enum with methods, `move the methods
-  into a function of domain that takes the kind`; for a TypeScript `enum`, write it as an array `as const`; for a name
-  not defined there, import it from the file that defines it; for no name, import each vocabulary by name. A record is
-  written again in `protocol.inbound` in the shape the port shows, since it changes for other reasons than the port
-  does. Nothing checks a copy: a project that writes a vocabulary twice still passes. A refused import is approved as
-  any other is, by its file and its import.
+  defines the enum (`domain::song::Kind`, `domain::song::Kind::Major`). A name that the file defines more than once is a
+  vocabulary only when each of its definitions is one, as an array `as const` and the type of its elements under one
+  name are. A name a file only re-exports is not defined there, so it fails, as re-exports are followed by no rule of
+  Rotproof, and so does an import that takes no name, whatever it brings in: `import * as`, a default import, `export *
+  from` and an import for its side effect in TypeScript, `import domain.song` and `from domain.song import *` in Python,
+  a glob or a module in Rust. In Python a name that is also a module of the one it is taken from (`m/n.py` or
+  `m/n/__init__.py`, inside `domain`) is that module, so `from m import n` then takes no name. The finding says what
+  each name is and how to write it instead: ``protocol/inbound/dto.py:3: imports domain.song.Song, in domain;
+  protocol.inbound may import only vocabularies, by name, from the file of domain that defines them: `Song` is a record,
+  class, function or type, no vocabulary: write the shape the port shows in protocol.inbound, and convert in
+  application``; for an enum with methods, `move the methods into a function of domain that takes the kind`; for a
+  TypeScript `enum`, write it as an array `as const`; for a name not defined there, import it from the file that defines
+  it; for no name, import each vocabulary by name. A record is written again in `protocol.inbound` in the shape the port
+  shows, since it changes for other reasons than the port does. Nothing checks a copy: a project that writes a
+  vocabulary twice still passes. A refused import is approved as any other is, by its file and its import.
 
 #### TypeScript `enum`
 

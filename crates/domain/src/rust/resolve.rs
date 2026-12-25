@@ -1,18 +1,10 @@
 //! What a path written in a Rust crate names: the modules of the crate, the names each defines and binds (`use`, a
-//! `type` alias), and the item, module or crate a path stands for where it is written.
+//! `type` alias), and the item, module or crate a path stands for where it is written. The names are read from the
+//! code of each file as one scope per module, which only makes a rule fail more. A path that cannot be told is
+//! [`Resolved::Unknown`], and a rule that needs the item then fails on every item of that last name, which is the
+//! side that never lets a rule through.
 //!
-//! - **A path is read the way the compiler follows it,** in the module it is written in: `crate`, `self` and `super`
-//!   start from the root, the module and its parent; a name that is a module declared in the module (a file `x.rs`,
-//!   `x/mod.rs`, or an inline `mod x`) goes down into it; a name the module defines is that item; a name it binds with
-//!   `use` (`as` followed, groups spread) or with `type` is what it is bound to, read in the same module, as far as
-//!   [`DEPTH`] links.
-//! - **A name that stands for nothing the crate has** is a crate or the prelude ([`Resolved::External`]) when it starts
-//!   a path and no glob (`use m::*;`) of the module could bring it in. With a glob, and for a name looked up below a
-//!   module where it is not, what it stands for cannot be told ([`Resolved::Unknown`]), and a rule that needs the
-//!   item fails on every item of that last name, which is the side that never lets a rule through.
-//! - **The names are read from the code of each file as one scope per module:** a `use` in the body of a function binds
-//!   its name in the module around it, and a name bound twice stands for both, which only makes a rule fail more.
-//!   What is not followed: a name a macro defines, a path a macro builds, and a `#[path]` module.
+//! The rule: "The vocabularies a port imports" in SPECIFICATION.md.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -40,7 +32,8 @@ pub enum Resolved {
     Item(Vec<String>),
     /// A module of the crate, by its path from the root
     Module(Vec<String>),
-    /// A crate of another package, or the prelude: nothing the crate defines
+    /// A crate of another package, or the prelude, nothing the crate defines: what a name stands for that starts a
+    /// path, that the module has no name of and that no glob (`use m::*;`) of the module could bring in
     External,
     /// What cannot be told: the name may come from a glob, or the crate does not define what the path says
     Unknown,
