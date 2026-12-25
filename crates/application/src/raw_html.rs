@@ -43,12 +43,15 @@ pub fn problems(
         return Ok(found);
     }
     // A test is no code of a layer, as in the check of the environment: `program_files` says which files those are
-    let layers = declared
-        .places
-        .iter()
-        .filter(|p| p.is_layer() && !declared.is_absent(p));
     let entries = declared.entries(&table());
-    let files = judged_files(tree, layout, layers, &entries, WHAT, &mut found.problems)?;
+    let files = judged_files(
+        tree,
+        layout,
+        declared.layers(),
+        &entries,
+        WHAT,
+        &mut found.problems,
+    )?;
     let mut seen = false;
     for (path, source, _) in files {
         let read = parsers.typescript(&source, &path);

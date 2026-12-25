@@ -1221,6 +1221,13 @@ impl Declared {
         absent.contains(&place.name) || place.parent.as_ref().is_some_and(|p| absent.contains(p))
     }
 
+    /// The layers that are there, in the order of the places: no level of one, and none declared absent.
+    pub fn layers(&self) -> impl Iterator<Item = &Place> {
+        self.places
+            .iter()
+            .filter(|place| place.is_layer() && !self.is_absent(place))
+    }
+
     /// The paths in `unchecked`, as compared: without a `/` at the end.
     pub fn unchecked(&self) -> impl Iterator<Item = &str> {
         compared(&self.declaration.unchecked)

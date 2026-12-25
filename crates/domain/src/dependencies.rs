@@ -32,6 +32,9 @@ use std::collections::BTreeSet;
 
 use crate::layers::{Language, NO_UI, layout};
 
+/// The heading the findings are printed under.
+pub const HEADING: &str = "the manifests list the dependencies the code imports";
+
 const GUIDE_PYTHON: &str = include_str!("../../../project/rotproof/dependencies-python.md.in");
 const GUIDE_TYPESCRIPT: &str =
     include_str!("../../../project/rotproof/dependencies-typescript.md.in");

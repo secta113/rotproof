@@ -9,7 +9,12 @@ use std::collections::BTreeSet;
 use std::io;
 
 use crate::copies::Copies;
+use crate::direction::Direction;
+use crate::inner_io::Judged;
+use crate::raw_html::RawHtml;
+use crate::raw_types::RawTypes;
 use crate::tree::{Named, named_file};
+use crate::validated_types::ValidatedTypes;
 use domain::approvals::{
     APPROVALS, Approved, Kept, parse, problems, sort, tightened, with_apart, with_kept,
     with_together, without,
@@ -82,6 +87,48 @@ pub fn read(tree: &dyn Tree) -> io::Result<Approvals> {
     })
 }
 
+/// What the checks of the layers found in one view of a project, of those whose forbidden imports an approval or the
+/// baseline may keep: all of them but the copies of a function, which are looked for across the parts. What else they
+/// found, such as a problem or code no check reads, neither keeps.
+pub(crate) struct LayerChecks {
+    pub direction: Direction,
+    /// The I/O of the inner layers is approved as an import is, by its file and the entry of the table it uses
+    pub io: Judged,
+    /// So is a raw type of the protocol layer, by its file and what it is
+    pub raw: RawTypes,
+    /// And a parameter of a port that takes a type of no kind that checks, by its file and the parameter
+    pub validated: ValidatedTypes,
+    /// So is the one file that writes HTML as a string, by its file and the key of its text
+    pub html: RawHtml,
+}
+
+impl LayerChecks {
+    pub(crate) fn read(
+        tree: &dyn Tree,
+        parsers: &dyn Parsers,
+        view: &Declared,
+    ) -> io::Result<Self> {
+        Ok(Self {
+            direction: crate::direction::read(tree, parsers, view)?,
+            io: crate::inner_io::problems(tree, parsers, view)?,
+            raw: crate::raw_types::problems(tree, parsers, view)?,
+            validated: crate::validated_types::problems(tree, parsers, view)?,
+            html: crate::raw_html::problems(tree, parsers, view)?,
+        })
+    }
+
+    /// What an approval or the baseline may keep of what was found, one check after another.
+    pub(crate) fn forbidden(&self) -> impl Iterator<Item = &Forbidden> {
+        self.direction
+            .forbidden
+            .iter()
+            .chain(&self.io.forbidden)
+            .chain(&self.raw.forbidden)
+            .chain(&self.validated.forbidden)
+            .chain(&self.html.forbidden)
+    }
+}
+
 /// What the checks an approval or the baseline answers found in a project.
 pub(crate) struct Project {
     /// The declaration they were found by
@@ -109,16 +156,8 @@ pub(crate) fn project(tree: &dyn Tree, parsers: &dyn Parsers) -> Result<Option<P
     }
     let mut found = Vec::new();
     for (_, part) in crate::tree::per_view(tree, &declared, |tree, view| {
-        let mut found = crate::direction::read(tree, parsers, view)?.forbidden;
-        // The I/O of the inner layers is approved as an import is, by its file and the entry of the table it uses
-        found.extend(crate::inner_io::problems(tree, parsers, view)?.forbidden);
-        // So is a raw type of the protocol layer, by its file and what it is
-        found.extend(crate::raw_types::problems(tree, parsers, view)?.forbidden);
-        // And a parameter of a port that takes a type of no kind that checks, by its file and the parameter
-        found.extend(crate::validated_types::problems(tree, parsers, view)?.forbidden);
-        // So is the one file that writes HTML as a string, by its file and the key of its text
-        found.extend(crate::raw_html::problems(tree, parsers, view)?.forbidden);
-        Ok(found)
+        let checks = LayerChecks::read(tree, parsers, view)?;
+        Ok(checks.forbidden().cloned().collect::<Vec<_>>())
     })
     .map_err(|e| e.to_string())?
     {

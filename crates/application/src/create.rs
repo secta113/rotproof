@@ -563,9 +563,7 @@ fn write_parted_project(
 /// are there or this run makes, and the packages of the entry files.
 fn crates_in(tree: &dyn Tree, view: &Declared, made_crates: &Crates) -> Vec<String> {
     let mut crates: Vec<String> = view
-        .places
-        .iter()
-        .filter(|place| place.is_layer() && !view.is_absent(place))
+        .layers()
         .filter(|place| {
             tree.found(&place.path).is_some()
                 || made_crates
@@ -690,14 +688,9 @@ fn write_indexes(
     made: &mut Made,
 ) -> Result<(), String> {
     let bundle = Bundle::new(tree, declared.declaration.areas.clone());
-    let (files, problems) = bundle.expected().map_err(|e| e.to_string())?;
-    crate::index::spelled_as_written(tree, files.iter().map(|(path, _)| path.as_str()))?;
-    for (path, text) in files {
-        if read_text(tree, &path).ok().as_ref() != Some(&text) {
-            write(out, &path, &text, made)?;
-        }
-    }
-    made.left_out = problems.into_iter().collect();
+    let indexed = crate::index::write_out_of_date(tree, out, &bundle)?;
+    made.written.extend(indexed.written);
+    made.left_out = indexed.left_out;
     Ok(())
 }
 

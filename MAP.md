@@ -175,7 +175,7 @@ its table, or one in a table is not tracked, and on a longer row.
 | Module of `crates/application/src/` | Content |
 |---|---|
 | `lib.rs` | The layer's role, and its modules |
-| `approvals.rs` | The approvals file, read from the tree, and `rotproof approve`: entries added for forbidden imports and for copies kept, those that match nothing removed (`--prune`), the file written back as it was |
+| `approvals.rs` | The approvals file, read from the tree, and `rotproof approve`: entries added for forbidden imports and copies kept, unmatched ones removed (`--prune`), the file written back as it was; what the checks of the layers found (`LayerChecks`, read by `check` too) |
 | `baseline.rs` | The baseline file, read from the tree, and `rotproof baseline`: every violation no approval covers written once, entries that match nothing removed (`--prune`) |
 | `bundle.rs` | Reading `docs/knowledge/` from the tree |
 | `check.rs` | `rotproof check`: every check run against one repository, each with its floor, what each found under its heading, and for a project with parts each code check run on every part |
@@ -196,7 +196,7 @@ its table, or one in a table is not tracked, and on a longer row.
 | `pin.rs` | The pin of Rotproof, read from the tree: manifests at the root of the project (each part) and of each unit, and the workflow; judged by `domain::pin`; `rotproof init` asks `pins` too |
 | `locked.rs` | The locked-project check of a Python project, read from the tree: each unit's manifest and lock file, and the virtual environments found beside them, judged by `domain::locked` |
 | `markers.rs` | The checks of the comments, read from the tree: markers, suppressions, and in Rust `unsafe` (`domain::safety`), from every code file read once |
-| `index.rs` | `rotproof index`: every index file written from the frontmatter, and none of them, for `rotproof create` too, when one is there only under another spelling |
+| `index.rs` | `rotproof index`: every index file written from the frontmatter. `rotproof create` writes them by the same function: those out of date, and none when one is there only under another spelling |
 | `log.rs` | `rotproof log`: the entry added to `docs/log.md` under the day the machine's clock gives, the file read and written back as it was written (its line endings and byte order mark) |
 | `scaffold.rs` | `rotproof new`: a knowledge document written with its frontmatter, the area chosen from the declaration, a name taken refused; no `follows` is pinned and the index is not written |
 | `project.rs` | `rotproof guide`: the guide for a stack; what the map of the project's own `AGENTS.md` has gone behind on; and whether the project has answered if its agent reads the guide |

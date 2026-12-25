@@ -24,8 +24,8 @@ use std::io;
 
 use super::venv::Venv;
 use super::{
-    Ask, ManifestsRead, Needs, by_manifest, counted_for, judge_manifest, manifest_of, only_moving,
-    read_listings, without_import,
+    Ask, Collected, ManifestsRead, Needs, by_manifest, counted_for, judge_manifest, manifest_of,
+    only_moving, read_listings, without_import,
 };
 use crate::direction::layer_files;
 use crate::direction::lookup::{By, Lookup};
@@ -109,6 +109,30 @@ impl Imports<'_> {
         let (package, mapped) = distribution_of(module, self.mapped);
         Needs::Package(package, (!mapped).then(|| first.clone()))
     }
+
+    /// Each import of the file at `path`, which counts for the manifest in the directory `package`: its line, the
+    /// module as a message shows it and what it needs. None of a file that cannot be read.
+    fn of_file(
+        &self,
+        tree: &dyn Tree,
+        parsers: &dyn Parsers,
+        path: &str,
+        package: Option<&str>,
+    ) -> io::Result<Vec<(usize, String, Needs)>> {
+        let Some(source) = read_code(tree, path, "imports", &mut Vec::new())? else {
+            return Ok(Vec::new());
+        };
+        let read = parsers.python(&source, self.declared.in_project(path));
+        Ok(read
+            .imports
+            .into_iter()
+            .zip(&read.forms)
+            .map(|((line, module), form)| {
+                let needed = self.needs(path, package, &module, form.relative);
+                (line, module.join("."), needed)
+            })
+            .collect())
+    }
 }
 
 /// A code file the check reads, with the directory of the manifest it counts for and whether it is a test.
@@ -129,7 +153,6 @@ pub(super) fn python(
     found: &mut Vec<String>,
 ) -> io::Result<ManifestsRead> {
     let units = &declared.units;
-    let entries = declared.entries(&table());
     let listings = read_listings(tree, parsers, layout, units, found)?;
     let imports = Imports {
         declared,
@@ -162,7 +185,58 @@ pub(super) fn python(
         }
         Ask::Whole(moving) => moving,
     };
-    let mut moved_by = by_manifest(moved(tree, parsers, layout, units, &imports, moving)?);
+    let mut collected = Collected {
+        moved_by: by_manifest(moved(tree, parsers, layout, units, &imports, moving)?),
+        ..Collected::default()
+    };
+    for file in files(tree, declared, layout, places)? {
+        let manifest = join(&file.package, &layout.manifest);
+        for (line, shown, needed) in
+            imports.of_file(tree, parsers, &file.path, Some(&file.package))?
+        {
+            collected.take(&manifest, needed, &file.path, line, shown, file.test);
+        }
+    }
+    let without = without_import(declared, Language::Python);
+    let mut read = ManifestsRead {
+        packages: collected.packages,
+        ..ManifestsRead::default()
+    };
+    let mut venvs = Venvs::new(tree, declared);
+    for (manifest, listing) in &listings {
+        read.add_listing(listing);
+        for problem in judge_manifest(
+            Language::Python,
+            manifest,
+            listing,
+            &collected.uses,
+            &collected.moved_by,
+            &without,
+        ) {
+            let hint = match &problem {
+                Problem::Missing { package, .. } => collected
+                    .guesses
+                    .get(&(manifest.clone(), package.clone()))
+                    .map(|import| venvs.hint(parent(manifest), import, package)),
+                _ => None,
+            };
+            found.push(problem.said(Language::Python, manifest, hint.as_deref()));
+        }
+    }
+    read.listings = listings;
+    Ok(read)
+}
+
+/// The files the check reads: the code of the layers, the entry files and the `__init__.py` of each unit, then the
+/// tests.
+fn files(
+    tree: &dyn Tree,
+    declared: &Declared,
+    layout: &Layout,
+    places: &[&Place],
+) -> io::Result<Vec<File>> {
+    let units = &declared.units;
+    let entries = declared.entries(&table());
     let mut files: Vec<File> = Vec::new();
     let package_files = package_files(tree, layout, &table(), units)?;
     let others = entry_files(tree, &entries).into_iter().chain(
@@ -209,67 +283,7 @@ pub(super) fn python(
             }
         }
     }
-    let mut uses: BTreeMap<String, Vec<Use>> = BTreeMap::new();
-    // Every import of a package, whether or not the unit has a manifest to compare it with
-    let mut packages: Vec<Use> = Vec::new();
-    // The first part of the import of each package that is taken to be of the distribution named like it
-    let mut guesses: BTreeMap<(String, String), String> = BTreeMap::new();
-    for file in &files {
-        let manifest = join(&file.package, &layout.manifest);
-        let Some(source) = read_code(tree, &file.path, "imports", &mut Vec::new())? else {
-            continue;
-        };
-        let read = parsers.python(&source, declared.in_project(&file.path));
-        for ((line, module), form) in read.imports.into_iter().zip(&read.forms) {
-            let needed = imports.needs(&file.path, Some(&file.package), &module, form.relative);
-            // Counted with what the code that is moving imports: a use of a dependency the manifest lists, and no
-            // package the manifest must list
-            if let Some(credit) = needed.credit(&file.path, line, module.join("."), file.test) {
-                moved_by.entry(manifest.clone()).or_default().push(credit);
-                continue;
-            }
-            let Some((used, guess)) = needed.used(&file.path, line, module.join("."), file.test)
-            else {
-                continue;
-            };
-            if let Some(guess) = guess {
-                guesses
-                    .entry((manifest.clone(), used.package.clone()))
-                    .or_insert(guess);
-            }
-            if used.unit.is_none() {
-                packages.push(used.clone());
-            }
-            uses.entry(manifest.clone()).or_default().push(used);
-        }
-    }
-    let without = without_import(declared, Language::Python);
-    let mut read = ManifestsRead {
-        packages,
-        ..ManifestsRead::default()
-    };
-    let mut venvs = Venvs::new(tree, declared);
-    for (manifest, listing) in &listings {
-        read.add_listing(listing);
-        for problem in judge_manifest(
-            Language::Python,
-            manifest,
-            listing,
-            &uses,
-            &moved_by,
-            &without,
-        ) {
-            let hint = match &problem {
-                Problem::Missing { package, .. } => guesses
-                    .get(&(manifest.clone(), package.clone()))
-                    .map(|import| venvs.hint(parent(manifest), import, package)),
-                _ => None,
-            };
-            found.push(problem.said(Language::Python, manifest, hint.as_deref()));
-        }
-    }
-    read.listings = listings;
-    Ok(read)
+    Ok(files)
 }
 
 /// Every import of a package, or of another unit's package, in the files `moving`, each with the manifest the file
@@ -285,17 +299,8 @@ fn moved(
     let mut moved = Vec::new();
     for path in moving {
         let (package, manifest) = counted_for(layout, units, path);
-        let Some(source) = read_code(tree, path, "imports", &mut Vec::new())? else {
-            continue;
-        };
-        let read = parsers.python(&source, imports.declared.in_project(path));
-        for ((line, module), form) in read.imports.into_iter().zip(&read.forms) {
-            if let Some((used, _)) = imports.needs(path, package, &module, form.relative).used(
-                path,
-                line,
-                module.join("."),
-                false,
-            ) {
+        for (line, shown, needed) in imports.of_file(tree, parsers, path, package)? {
+            if let Some((used, _)) = needed.used(path, line, shown, false) {
                 moved.push((manifest.clone(), used));
             }
         }
