@@ -1,14 +1,9 @@
-//! The check of what a port of `protocol.inbound` takes, read from the tree: the code of `protocol.inbound` in every
-//! unit of a Python project, read by its reader and judged by `domain::validated_types`. A name a file imports is
-//! found as the direction check finds a module (`direction::lookup`): the class it lands on in a file of
-//! `protocol.inbound`, or a definition of a shared unit's `domain`. What it finds is a [`Forbidden`] of its own rule,
-//! kept as an import is: `rotproof approve` approves it, the baseline freezes it, and an approval that matches nothing
-//! fails.
+//! The check of what a port of `protocol.inbound` takes, read from the tree and judged by `domain::validated_types`.
+//! Where a name that a file imports leads is looked up with `direction::lookup`: a class in a file of
+//! `protocol.inbound`, or a definition of the `domain` of a shared unit. [`unallowed`] and [`allow`] see to the package
+//! of a kind, which `protocol.inbound` has to be allowed to import.
 //!
-//! A kind `validated_types` names from a package needs that package allowed for `protocol.inbound`, or a port could
-//! take no type of it without the I/O of the inner layers failing. The check names a package that is not
-//! ([`unallowed`]), and `rotproof create` writes it into `allowed` ([`allow`]): one decision, written by the person
-//! once and by Rotproof where the other rule reads it, never allowed unseen.
+//! The rule: "The types a port takes" in SPECIFICATION.md.
 
 use std::io;
 
@@ -35,7 +30,7 @@ const WHAT: &str = "validated types";
 /// What the check found.
 #[derive(Debug, Default)]
 pub struct ValidatedTypes {
-    /// A parameter of a port that takes a type of no kind that checks, to be approved or frozen
+    /// What [`domain::validated_types::findings`] finds, to be approved or frozen
     pub forbidden: Vec<Forbidden>,
     /// A file that is not UTF-8, which cannot be read
     pub problems: Vec<String>,
@@ -125,13 +120,9 @@ pub fn problems(
 }
 
 /// The kinds `validated_types` names in the project of `declared` (a part, or the project) whose package the code of
-/// `protocol.inbound` is not allowed to import, each with the package as the inner layers compare its name: the module
-/// of the kind found as the direction check finds a module, from a place of `protocol.inbound` that does not allow the
-/// package, in no directory of the project, and mapped to its distribution as the dependencies check maps an import
-/// (`imports` under `[dependencies]`). Each place is asked, not one for all: a unit finds its own package by its name,
-/// which is a package to another unit. A kind of the project's own code, or of the standard library, is of no package.
-/// Each package once, with the first kind of it. Nothing for a project that is not Python, that names no kind, or that
-/// has no `protocol.inbound`.
+/// `protocol.inbound` is not allowed to import, each with the package as the inner layers compare its name, and each
+/// package once, with its first kind. Nothing for a project that is not Python, that names no kind, or that has no
+/// `protocol.inbound`.
 pub fn unallowed(
     tree: &dyn Tree,
     parsers: &dyn Parsers,

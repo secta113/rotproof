@@ -1,5 +1,7 @@
 //! What a `protocol.inbound` import of its own unit's `domain` is judged by: the outline of a landing file, what each
 //! file defines, and what a Rust `domain` crate defines.
+//!
+//! The rule: "The vocabularies a port imports" in SPECIFICATION.md.
 
 use std::collections::BTreeMap;
 use std::io;
@@ -85,13 +87,10 @@ impl<'p> Landings<'p> {
     }
 }
 
-/// What the Rust crate of `domain` defines, module by module, for the rule that lets a `protocol.inbound` import the
-/// vocabularies of its own unit's `domain` by name (`domain::vocabulary::Crate`): the program files of its `src/`
-/// (a test file is none, and the items under `#[cfg(test)]` are blanked first, as the program does not hold them),
-/// each read as the module it is, since the rules of an enum are written in any of them. `None` when a file cannot be
-/// read as text or parsed, since a rule in it could not be seen and the enum must not be let through for it, so every
-/// import is judged by the table; the Rust walk, which reads the file too, says why. An error is a file that could not
-/// be read at all.
+/// What the Rust crate of `domain` defines, module by module (`domain::vocabulary::Crate`), read from its program
+/// files, each as the module it is. `None` when a file cannot be read as text or parsed: every import into the crate
+/// is then judged by the table, and the Rust walk, which reads the file too, says why. An error is a file that could
+/// not be read at all.
 pub fn domain_crate(
     tree: &dyn Tree,
     parsers: &dyn Parsers,

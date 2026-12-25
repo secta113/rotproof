@@ -1,10 +1,7 @@
 //! The names of Python's packages: how two names compare (PEP 503), the name a requirement string (PEP 508) gives, and
 //! which distribution an import is of.
 //!
-//! An import names a module and a manifest lists a distribution, and the two differ (`dotenv` is `python-dotenv`,
-//! `PIL` is `pillow`, `bs4` is `beautifulsoup4`). What the project's declaration maps (`imports` under
-//! `[dependencies]`) is the answer; an import it does not map is taken to be of the distribution of the same name,
-//! which is what most are, and a finding for one that is not names the line to add.
+//! The rule: "The dependencies of a Python project" in SPECIFICATION.md.
 
 use std::collections::BTreeMap;
 
@@ -51,9 +48,9 @@ pub fn requirement_name(requirement: &str) -> Option<String> {
 }
 
 /// The distribution a module of an import is of, normalized, and whether the declaration says so. `module` is the
-/// dotted name, `mapped` the declaration's `imports` as it writes them (import name, distribution): the longest entry
-/// that is the module or a package above it wins, so `google.cloud.storage` can be mapped without `google` being. An
-/// import that no entry covers is of the distribution named like its first part.
+/// parts of its dotted name, `mapped` the declaration's `imports` as it writes them (import name, distribution). Of the
+/// entries that cover the module the longest answers; with none, its first part names the distribution, as most are
+/// named.
 pub fn distribution_of(module: &[String], mapped: &BTreeMap<String, String>) -> (String, bool) {
     let dotted = module.join(".");
     let found = mapped

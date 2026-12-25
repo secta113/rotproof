@@ -1,18 +1,8 @@
 //! Where a TypeScript or JavaScript file puts a string into the page as HTML by a form the syntax shows, for
-//! `domain::raw_html`, which says which names count ([`written`], [`called_with`]): the attribute of a JSX element,
-//! the key of an object, the property an assignment writes, and the method a call calls with its first argument.
+//! `domain::raw_html`, which says which names count ([`written`], [`called_with`]). The functions of the global
+//! `document` are read from the uses (`uses.rs`), not here: only the scopes tell the global from a name of the file.
 //!
-//! - **A key** is one with a static name: an identifier, a string, a template without expressions, and a shorthand
-//!   (`{ name }`). A computed key (`{ [name]: x }`) is built at run time.
-//! - **An assignment** is any target that is a member: `a.name = x`, `a.name += x`, `a["name"] = x`, and a member in a
-//!   destructuring (`[a.name] = xs`) or at the head of a `for`.
-//! - **A call** is of a member, `a.name(x)`, `a?.name(x)` and `a["name"](x)`. A method taken as a value and called
-//!   another way (`a.name.call(a, x)`) is not seen. Its first argument is read when it is a literal string (a string,
-//!   a template without expressions), for the methods that write HTML only when it names what they write
-//!   (`a.setAttribute("srcdoc", x)`); one spread or built at run time is not seen.
-//!
-//! The functions of the global `document` are read from the uses (`uses.rs`), not here: only the scopes tell the
-//! global from a name of the file.
+//! The rule: "HTML written as a string" in SPECIFICATION.md.
 
 use oxc_ast::ast::{
     CallExpression, Expression, JSXAttribute, JSXAttributeName, ObjectProperty, Program,

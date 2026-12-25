@@ -1,28 +1,8 @@
-//! The marker check: no comment in the code holds a marker, one of the words in [`MARKERS`].
+//! The marker check: the words of [`MARKERS`] in comments. The rules here judge the comments of a file once they are
+//! read; `application` walks the files and reads them by the reader of the layout's language. What a project may keep
+//! with an issue's reference is [`TodoLink`]'s.
 //!
-//! - The first four mark a finding put off where nothing lists it and nothing asks when it is done. The last, at
-//!   [`KNOWLEDGE`], marks knowledge kept in the code, which only someone reading that code finds: it is printed under
-//!   a heading of its own, which asks where it belongs.
-//! - The words count in upper case, as whole words, and only in comments: a task board's status named after one, or
-//!   a phone format written with the letter X, is not a marker. Docstrings are strings, so they are not read.
-//! - Every code file of the layout is read, `tests/` and the other paths that are not layers included (and the tests
-//!   a TypeScript layout tells by their names), except the paths the project lists in `unchecked` (generated code is
-//!   written by a tool the project does not edit).
-//!
-//! The layout's `language` says how the code is read: a Python file's `#` comments with Ruff's parser (`python.rs`), a
-//! TypeScript or JavaScript file's `//` and `/* */` comments with oxc (`typescript.rs`), where JSX text is not a
-//! comment, and a Rust file's `//` and `/* */` comments, doc comments included, with Rotproof's own scanner
-//! (`rust/scan.rs`): the code files of a Rust layout are its crates' manifests, so its `.rs` files are read wherever
-//! the layout looks for code (`crates/`), a crate's `tests/` and `build.rs` included. The floor: at least one source
-//! file is read, or the check fails instead of passing with nothing read.
-//!
-//! A project that declares `todo_link` ([`TodoLink`]) may keep the first marker in a comment when it names the issue
-//! that tracks the work: the marker, a reference in parentheses, a colon and a description, all on one line. Such a
-//! comment is not a finding: it is listed, on every run, in [`Markers::linked`], so work put off has a place that
-//! tracks it. Whether the issue exists or is open is not judged here: the check reads files alone and gives the same
-//! answer every time.
-//!
-//! The rules here judge the comments of a file once they are read; `application` walks the files and reads them.
+//! The rules: "Markers in comments" and "Work put off that an issue tracks" in SPECIFICATION.md.
 
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
@@ -173,10 +153,9 @@ impl Markers {
         )
     }
 
-    /// Sorts in `line`, whose comments hold the markers at its `positions` in [`MARKERS`]: into `found` when one of
-    /// them puts off a finding, as taking the comment out settles the knowledge beside it too, and into `knowledge`
-    /// when the only one is at [`KNOWLEDGE`]. The references on a line that holds no marker of a finding put off are
-    /// listed in `linked`, whether or not the line also holds the marker at [`KNOWLEDGE`], which fails by itself.
+    /// Sorts in `line`, whose comments hold the markers at its `positions` in [`MARKERS`]: a line that puts off a
+    /// finding goes into `found` alone, and one that only keeps knowledge into `knowledge`. The references of a line
+    /// that did not go into `found` are listed in `linked`.
     pub fn add(&mut self, line: Line) {
         let finding = line.finding();
         let put_off: Vec<&'static str> = line

@@ -1,7 +1,7 @@
-//! The check of raw types, read from the tree: the code of the `protocol` layer and its levels, in every unit, read by
-//! the reader of its language and judged by the rules in `domain::raw_types`. What it finds is a [`Forbidden`] of its
-//! own rule, kept as an import is: `rotproof approve` approves it, the baseline freezes it, and an approval that
-//! matches nothing fails.
+//! The check of raw types, read from the tree: the code of `protocol` and of its levels, in every unit, read by the
+//! reader of its language and judged by `domain::raw_types`. What it finds is a [`Forbidden`] of its own rule.
+//!
+//! The rule: "Raw types in the protocol layer" in SPECIFICATION.md.
 
 use std::io;
 

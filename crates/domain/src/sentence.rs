@@ -1,15 +1,9 @@
-//! The first sentence of a paragraph of markdown, in any language, as an index shows it: the paragraph read as
-//! markdown reads it, and a full stop inside parentheses or inline code ending no sentence.
+//! The first sentence of a paragraph of markdown, in any language, as an index shows it.
+//!
+//! The rule: "The records" in SPECIFICATION.md.
 
-/// The first sentence of the first paragraph of `text`, for the index. Bold text at the start counts as a sentence on
-/// its own. Works for any language: a sentence ends at "。" or at "." followed by a space or the end of the paragraph,
-/// but not inside parentheses ("（）" or "()", nested or not, either kind closing either) or inline code, where a full
-/// stop ends a sentence of the aside, not of the paragraph: "実装した（PR #1。CI は pass）。" is one sentence. A
-/// parenthesis or inline code left open is read as text, so the sentence ends at the first full stop after it that no
-/// closed bracket holds, as it would without the bracket, and not at the end of the paragraph.
-///
-/// The paragraph is read as markdown reads it (see `paragraph`), so a sentence wrapped onto the next line is one
-/// sentence, and a paragraph with no full stop is shown whole.
+/// The first sentence of the first paragraph of `text`, for the index: the whole paragraph when nothing ends a
+/// sentence in it.
 pub fn first_sentence(text: &str) -> String {
     let paragraph = paragraph(text);
     if let Some(rest) = paragraph.strip_prefix("**")
@@ -25,11 +19,8 @@ pub fn first_sentence(text: &str) -> String {
     }
 }
 
-/// The first paragraph of `text` as one line: its lines trimmed (which takes a `\r` too) and joined with a space,
-/// except between two lines of Japanese, which are joined with none, as a space would split a word that was wrapped
-/// and Japanese is not written with spaces. The paragraph is the first line, and the lines after it up to the first
-/// that markdown would not read as part of it: a blank line, or one that starts a heading, a fenced code block, a
-/// quote, a table row or a list item (so a list's first item is a paragraph of its own, as is the line before a list).
+/// The first paragraph of `text` as one line, its lines trimmed (which takes a `\r` too) and joined. The first line
+/// is taken whatever it is, and an empty one gives an empty paragraph.
 fn paragraph(text: &str) -> String {
     let mut lines = text.split('\n').map(str::trim);
     let mut paragraph = lines.next().unwrap_or("").to_string();
@@ -40,6 +31,7 @@ fn paragraph(text: &str) -> String {
         if line.is_empty() || starts_a_block(line) {
             break;
         }
+        // No space between two lines of Japanese: it would split a word that was wrapped
         let both_wide = paragraph.chars().next_back().is_some_and(is_wide)
             && line.chars().next().is_some_and(is_wide);
         if !both_wide {
@@ -50,10 +42,8 @@ fn paragraph(text: &str) -> String {
     paragraph
 }
 
-/// Whether a trimmed line starts a block that interrupts a paragraph: `#` (a heading, with a space or nothing after),
-/// a fence of three backticks or tildes, `>`, `|`, a bullet (`-`, `*` or `+` with a space or nothing after) or a number
-/// and a `.` or `)` with a space or nothing after. A line that only starts with such a character is text:
-/// `**bold**`, `#123`, `1.5 times`.
+/// Whether a trimmed line starts a block that interrupts a paragraph. A line that only starts with a character such a
+/// block starts with is text.
 fn starts_a_block(line: &str) -> bool {
     // What follows a marker: nothing, or a space (the line is trimmed, so a tab or more spaces came from inside it)
     let alone = |rest: &str| rest.is_empty() || rest.starts_with(' ');

@@ -1,5 +1,7 @@
 //! The checks of the records, read from the tree: the areas they are grouped by, the floor, the links a reader may
 //! follow, the log, the knowledge documents and the files `rotproof index` writes.
+//!
+//! The rule: "The checks of the records" in SPECIFICATION.md.
 
 use std::collections::BTreeMap;
 use std::io;
@@ -55,9 +57,8 @@ pub fn problems(
     let mut found: Vec<Finding> =
         under("the areas are distinct headings", area_problems(&areas)).collect();
 
-    // The floor: the directory of knowledge and the root index exist, and the rules are found as a document. If a move
-    // or a rename makes the scan come back empty, the checks below see nothing and pass. Each is found by its exact
-    // name: `Rules.md` is found as `rules.md` on Windows, and missing on Linux and GitHub
+    // Each of the floor is found by its exact name: `Rules.md` is found as `rules.md` on Windows, and missing on Linux
+    // and GitHub
     let missing: Vec<String> = floor()
         .into_iter()
         .filter_map(|rel| exactly(tree, rel.trim_end_matches('/')).err())
@@ -190,8 +191,6 @@ fn pairs(problems: &BTreeMap<String, String>) -> Vec<String> {
 
 /// Document -> why, for the documents with a link that does not resolve, in the repository's `tree`. `documents` is
 /// every document read, by its path in `docs/`.
-///
-/// A relative link resolves from the document's directory, and one starting with `/` from the bundle root (`docs/`).
 fn unresolved(
     documents: &BTreeMap<String, String>,
     tree: &dyn Tree,
@@ -218,7 +217,7 @@ fn unresolved(
 }
 
 /// Every knowledge document of `docs`, those directly in `knowledge/`: its path relative to the bundle directory
-/// (with `/`) -> text. The rest of the bundle is the project's, and is not read.
+/// (with `/`) -> text.
 fn concepts(docs: &Docs) -> Docs {
     docs.iter()
         .map(|(name, text)| (format!("{KNOWLEDGE}/{name}"), text.clone()))

@@ -1,10 +1,6 @@
 //! The frontmatter of each document type Rotproof reads in `docs/knowledge/`: knowledge documents and guides.
 //!
-//! OKF lets a producer add any key, and tells readers not to reject one they do not know. So an unknown field passes
-//! as an extension, unless it looks like a misspelling of a field the type reads (OKF's or Rotproof's): that one
-//! fails, as a misspelled optional field would otherwise be silently dropped. Every field OKF defines for a concept
-//! (sections 4 and 5) passes as OKF writes it, so a document another OKF tool wrote correctly does not fail. The
-//! fields of an Attested Computation (section 10) do not, as no such document belongs in the records.
+//! The rules: "The format of a knowledge document" and "The documents and the generated files" in SPECIFICATION.md.
 
 use std::fmt::Display;
 use std::sync::LazyLock;
@@ -24,8 +20,7 @@ static DAY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\d{4}-\d{2}-\d{2}$"
 
 pub const CLOSED_SECTION: &str = "Resolution";
 /// The fields one type reads and the other does not, each with the type that reads it, such as a knowledge document's
-/// `follows`. Found from the readers, so a field added to a type is in it with no list to update. On a type that does
-/// not read it, one is not an extension: it is a sign of the wrong `type`, under which what it says would go unchecked
+/// `follows`. Found from the readers, so a field added to a type is in it with no list to update.
 static OWN_FIELDS: LazyLock<Vec<(&'static str, Vec<&'static str>)>> = LazyLock::new(|| {
     let readers = [
         (
@@ -57,8 +52,8 @@ static OWN_FIELDS: LazyLock<Vec<(&'static str, Vec<&'static str>)>> = LazyLock::
     own
 });
 
-// OKF actors (section 7): `<producer>/<version>` for an agent, `human:<id>` for a person, `process:<id>`. OKF does not
-// limit the characters of `<id>` (its own samples use `human:jsmith@acme`), so only whitespace is excluded
+// OKF does not limit the characters of the `<id>` of an actor (its own samples use `human:jsmith@acme`), so only
+// whitespace is excluded there
 static ACTOR: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(?:human:\S+|process:\S+|[^\s:/]+/\S+)$").unwrap());
 
@@ -104,8 +99,8 @@ pub struct Knowledge {
     pub tag: String,
     /// `Stable` = holds / `Deprecated` = no longer holds. A deprecated document stays, so links to it keep working
     pub status: Status,
-    /// The day from which to look at it again, for what it says of outside the code, which `follows` cannot watch.
-    /// `rotproof check` warns from that day and fails nothing ([`crate::records::due`])
+    /// The day to look at it again, as what it says of the world outside is not something `follows` can watch
+    /// ([`crate::records::due`])
     pub stale_after: Option<NaiveDate>,
     /// Who checked what it says, and on which day: a day that has not come was guessed, and `rotproof check` fails it
     /// ([`crate::records::verified_to_come`])
@@ -117,8 +112,8 @@ pub struct Knowledge {
     pub matches: Vec<String>,
 }
 
-/// The body headings of an alarm: a knowledge document that matters only when something is seen. `# When` says what
-/// is seen and where, as observed; `# Do` what to do then. One without the other is not an alarm
+/// The body headings of an alarm, a knowledge document that matters only when something is seen: `# When` for what
+/// is seen and `# Do` for what to do then
 pub const WHEN_SECTION: &str = "When";
 pub const DO_SECTION: &str = "Do";
 
@@ -139,8 +134,8 @@ pub(crate) fn closed_record(text: &str, resolution: &str) -> String {
     )
 }
 
-/// A closed record opens with `# Resolution`, so a reader who opens it from a link, or an agent reading from the top,
-/// meets the closing before anything that reads as current.
+/// `Err` unless the first heading of `text` is `# Resolution`, so that whoever reads from the top, from a link or as
+/// an agent does, meets the closing before anything that reads as current. `kind` is what the message calls the record.
 fn resolution_first(text: &str, kind: &str) -> Result<(), String> {
     match first_heading(text) {
         Some((1, first)) if first == CLOSED_SECTION => Ok(()),
@@ -250,16 +245,14 @@ fn knowledge_fields(fields: &mut Fields) -> Option<Knowledge> {
     })
 }
 
-/// Whether `c` ends a line or cannot be seen in one: a control character (a line break, a tab, ESC, NUL, U+0085) or
-/// one of the two separators Unicode has for a line and a paragraph (U+2028, U+2029), which a reader of text may
-/// break a line at as it does at a line break.
+/// Whether `c` ends a line or cannot be seen in one: a control character, or Unicode's separator of lines or of
+/// paragraphs.
 fn breaks_a_line(c: char) -> bool {
     c.is_control() || matches!(c, '\u{2028}' | '\u{2029}')
 }
 
-/// A string of `match` as it is kept and compared, without the spaces around it, or why it is none: it is empty, or
-/// holds what [`breaks_a_line`] names. A tab is kept: the output a string is copied from may hold one. The one rule
-/// for the document as it is read and for `rotproof new --match`, which writes it.
+/// `written` as a string of `match` is kept, or why it is none: it is empty, or holds what [`breaks_a_line`] names,
+/// a tab apart. Both the reading of a document and `rotproof new --match` go through here.
 pub(crate) fn match_string(written: &str) -> Result<&str, String> {
     let string = written.trim();
     if string.is_empty() {
@@ -274,8 +267,7 @@ pub(crate) fn match_string(written: &str) -> Result<&str, String> {
     Ok(string)
 }
 
-/// The strings an alarm is found by: a list of short texts, each on one line and named once, as they appear in what is
-/// observed (an error message, an exit code, an HTTP status), each as [`match_string`] keeps it.
+/// The strings of `match`, each as [`match_string`] keeps it, or why they are none.
 fn match_strings(value: &Yaml) -> Result<Vec<String>, String> {
     let Yaml::Array(list) = value else {
         return Err(format!(
@@ -487,9 +479,7 @@ fn non_empty_text(value: &Yaml) -> Result<String, String> {
     })
 }
 
-/// A text the index lists on one line. A line break would end the entry there, and what follows it could read as a
-/// heading or an entry of its own; any other character of [`breaks_a_line`], a tab too, is not seen in the entry or
-/// breaks it for a reader that takes it for a line break.
+/// A text the index lists on one line: not blank, and with nothing [`breaks_a_line`] names in it.
 fn one_line(value: &Yaml) -> Result<String, String> {
     non_empty_text(value).and_then(|s| {
         if s.contains(['\n', '\r']) {
@@ -542,11 +532,9 @@ fn time(value: &Yaml) -> Result<Time, String> {
         .map_err(|_| format!("not a datetime with a time zone (ISO 8601): {s}"))
 }
 
-/// A day of `verified` or `stale_after`: written as a day (YYYY-MM-DD), or as a datetime with a time zone, read as its
-/// day in that zone. The time of day is never kept. An agent has no clock, so a time of day it writes may be a guess,
-/// and no check can tell a guess a few minutes early from a measurement; a day is what a reader acts on. OKF asks for a
-/// datetime here (a SHOULD, section 5): the records depart from it on purpose, and a datetime written by a process
-/// with a clock still passes.
+/// A day of `verified` or `stale_after`, from either form it may be written in. The time of day is never kept: an
+/// agent has no clock, so one it writes may be a guess, no check can tell a guess a few minutes early from a
+/// measurement, and a day is what a reader acts on.
 fn day(value: &Yaml) -> Result<NaiveDate, String> {
     let s = text(value)?;
     calendar_day(&s)
@@ -596,8 +584,7 @@ fn actor(value: &Yaml) -> Result<String, String> {
     }
 }
 
-/// Whether `key` looks like a misspelling of `known`: the same once case, `_` and `-` are ignored, or a few edits
-/// away (one for a name of up to 6 letters, two for a longer one; none for up to 3, where one edit makes another word).
+/// Whether `key` looks like a misspelling of `known`, the name of a field.
 fn misspelled(key: &str, known: &str) -> bool {
     let plain = |s: &str| -> Vec<char> {
         s.chars()
@@ -607,6 +594,7 @@ fn misspelled(key: &str, known: &str) -> bool {
     };
     let (key, known) = (plain(key), plain(known));
     let allowed = match known.len() {
+        // In a name this short, one edit makes another word
         0..=3 => 0,
         4..=6 => 1,
         _ => 2,

@@ -1,20 +1,7 @@
-//! The check of `unsafe` in Rust: every `unsafe` the code writes says, beside it, why it is sound.
+//! The check of `unsafe` in Rust, on the files the marker check reads (`markers.rs`): what each `unsafe` needs is told
+//! by the tokens after it, and its comment is found by walking up the lines.
 //!
-//! - **What uses `unsafe` says why it is sound in a `// SAFETY:` comment:** an `unsafe` block, an `unsafe impl`, an
-//!   `unsafe extern` block and an unsafe attribute (`#[unsafe(no_mangle)]`), and any other `unsafe` this does not
-//!   tell. The comment stands on the lines just above the line the `unsafe` is on (above the attribute it is in),
-//!   with nothing but comments and attributes between them, or, for a block, first inside it. A line of it starts
-//!   with `SAFETY:` (in any case), and a reason follows, on that line or the lines of the comment after it: an empty
-//!   `// SAFETY:` gives none.
-//! - **What declares `unsafe` says what its caller must keep in a `# Safety` section of its doc:** an `unsafe fn` and
-//!   an `unsafe trait`, a heading of any level in a `///` or `/** */` comment above it, with text under it. A method
-//!   of an `impl` of a trait keeps the trait's section and is not read, and an item of an `extern` block is covered by
-//!   the block's comment.
-//! - **Not read:** a function pointer type (`unsafe fn(u8)`, `unsafe extern "C" fn(u8)`), which names a type and
-//!   claims nothing; an `unsafe` in a string or a comment; and a raw identifier (`r#unsafe`).
-//!
-//! The files are those the marker check reads (`markers.rs`), tests included. A comment is the reason, so no approval
-//! and no baseline covers a finding: the way out is to write it.
+//! The rule: "`unsafe` without a reason" in SPECIFICATION.md.
 
 use crate::layers::Language;
 use crate::rust::{Token, code, comments, tokens};

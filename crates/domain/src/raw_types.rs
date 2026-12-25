@@ -1,40 +1,8 @@
-//! Raw types: what a contract says when it says "anything goes". A type that holds any value says nothing of the value
-//! that crosses the boundary, so the `protocol` layer and its levels fail on it.
+//! Raw types: the `protocol` layer and its levels write no type that holds any value. The readers give the facts
+//! ([`crate::code::Typing`] for Python and TypeScript; Rust is read here by Rotproof's scanner), and these functions
+//! judge them.
 //!
-//! - **Where:** the code of the `protocol` layer and of its levels (`protocol.inbound`, `protocol.outbound`), in every
-//!   unit, in Python, TypeScript and Rust ([`is_judged`]). Not another layer, the entry file, a test, or the code that
-//!   is `unchecked` or `moving`: a raw type in `domain` or in `application` is a value's own business, and what a port
-//!   says is what crosses the boundary.
-//! - **A forbidden import, kept as one:** each finding is a [`Forbidden`] of its own rule, so that `rotproof approve`
-//!   approves it with a reason, and `rotproof baseline` freezes it. Its key is what the finding says it is
-//!   (`typing.Any`, `object`, `any`, `parameter x of f has no annotation`), with no line, so that moving the code keeps
-//!   an approval, and one approval covers every line of the file that writes it ([`findings`]).
-//!
-//! What a raw type is, by language, is what the language defines; a library's type that holds anything
-//! (`serde_json::Value`, `pydantic.JsonValue`) is the project's to name, as `raw_types` in the declaration, by the full
-//! name its code writes (`extra` below), in each language:
-//!
-//! - **Python:** `typing.Any` (`typing_extensions.Any` too) and `object`, anywhere in a type position, nested too
-//!   (`list[Any]`, `dict[str, Any]`); a generic container written without its type arguments (`dict`, `list`, `tuple`,
-//!   `set`, `frozenset`, and the same of `typing` and of `collections.abc`: [`CONTAINERS`]); a parameter with no
-//!   annotation, `*args` and `**kwargs` among them, and a function or method with no return annotation. The first
-//!   parameter of a method (`self`, `cls`) needs none. A base class (`class C(object)`) is no type position, and a
-//!   string annotation is not resolved. Which positions count is said in [`crate::code::Typing`]. A name of the project
-//!   is the dotted name its import resolves to (`pydantic.JsonValue`).
-//! - **TypeScript:** the keyword type `any` anywhere in a type (`Array<any>`, `Record<string, any>`, `any[]`), and a
-//!   parameter with no annotation in a function declaration, a method or constructor of a class, and a method or call
-//!   signature of an interface or a type literal. Not the parameter of an arrow function or a function expression,
-//!   which may be typed from where it is written, a callback's for one. `unknown` is not raw, and a return type is not
-//!   required. A name of the project is the specifier of the import and the export it takes (`type-fest.JsonValue`,
-//!   `@prisma/client.Prisma.JsonValue`), whichever way the file imports it (a rename, a namespace); a name no import
-//!   binds is never one.
-//! - **Rust:** `std::any::Any`, and `core::any::Any`, the same trait as the core library names it (a `#![no_std]`
-//!   crate has only this name), each named by its path, through a `use` or a rename, outside `#[cfg(test)]`. A name of
-//!   the project is a path to an item of a module (`serde_json::Value`).
-//!
-//! The readers give the facts ([`crate::code::Typing`] for Python and TypeScript, the text for Rust, which Rotproof's
-//! scanner reads here), and these functions judge them. A declaration that lists a name no code writes is not stale:
-//! the list is a fence for what a project may write, and a name nobody writes yet is no mistake.
+//! The rule: "Raw types in the protocol layer" in SPECIFICATION.md.
 
 use std::collections::BTreeMap;
 
@@ -158,10 +126,10 @@ pub const CONTAINERS: [&str; 24] = [
 /// and named as it is written.
 pub const RUST_ANY: [&str; 2] = ["std::any::Any", "core::any::Any"];
 
-/// Every raw type in a Python file, from its facts: the line, and what it is (`typing.Any`, `object`, `dict without
-/// type arguments`, `parameter x of f has no annotation`, `f has no return annotation`). `extra` is the names of
-/// the project's own raw types, as its code writes them once resolved (`pydantic.JsonValue`), each raw wherever it
-/// sits in a type position, subscripted or not. In the order of the lines.
+/// Every raw type in a Python file, from its facts: the line, and the words a finding names it by, which are the key
+/// of its approval (`typing.Any`, `object`, or what a parameter or a function lacks). `extra` is the names of the
+/// project's own raw types, as its code writes them once resolved (`pydantic.JsonValue`), each raw wherever it sits
+/// in a type position, subscripted or not. In the order of the lines.
 pub fn in_python(typing: &Typing, extra: &[String]) -> Vec<(usize, String)> {
     let mut found: Vec<(usize, String)> = typing
         .names
@@ -281,10 +249,9 @@ pub fn in_rust(source: &str, extra: &[String]) -> Vec<(usize, String)> {
         .collect()
 }
 
-/// The findings for `found`, the raw types of the file at `path` whose text is `source`: **one for each thing it
-/// names, with every line it is on**, as a [`Forbidden`] of the rule. The key of an approval is the file and the name,
-/// so a file that writes `typing.Any` on 13 lines is one finding that says the 13 lines and shows the text of the
-/// first, and one approval covers them. In the order of the first line.
+/// The findings for `found`, the raw types of the file at `path` whose text is `source`: one [`Forbidden`] for each
+/// name, however many lines write it, which shows the text of the first. The key of an approval is the file and the
+/// name, with no line, so that moving the code keeps it. In the order of the first line.
 pub fn findings(path: &str, source: &str, found: &[(usize, String)]) -> Vec<Forbidden> {
     let mut lines: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
     for (line, what) in found {

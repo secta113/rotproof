@@ -1,10 +1,9 @@
 //! What a project's `.venv` provides, read from the metadata of the distributions installed in it, for the hint of a
-//! message: which distribution an import of a module is of, so that the line to add can be named.
+//! message: which distribution an import of a module is of, so that the line to add can be named. A convenience and
+//! never evidence, as an environment differs from one machine to another. It is read through the tree's directories and
+//! files and not its walk, which leaves out a directory that is hidden or ignored.
 //!
-//! This is a convenience and never evidence. A `.venv` is ignored by git and differs from one machine to another, so
-//! the verdict of the check never reads it: the same files give the same answer in CI, which installs nothing. It is
-//! read through the tree's directories and files and not its walk, which leaves out a directory that is hidden or
-//! ignored.
+//! The rule: "The dependencies of a Python project" in SPECIFICATION.md.
 
 use std::collections::BTreeMap;
 

@@ -1,14 +1,8 @@
-//! Whether a link in a record resolves: in the repository, by the exact names of its files, to a heading that is there,
-//! and for a file of code to the name its text shows.
+//! Whether a link in a record resolves, and for a link to a file of code (one of the languages whose definitions
+//! Rotproof reads, [`language_of`]) whether its text names what is there. The rules here judge a link by its target,
+//! and then by what the file it names holds; `application` looks the file up and reads it.
 //!
-//! A link to a file of code (one of the languages whose definitions Rotproof reads, [`language_of`]) is judged by what
-//! the reader sees: its text is code (`` `Router.add` ``) and is either a definition of the file, named as a key of
-//! `follows` names it, or the file's name, or a path that ends in it (`` `lib.rs` ``, `` `src/lib.rs` ``). Prose is
-//! not a name, so a link whose text is prose fails; it is the name the reader reads that is checked, and not a second
-//! place that names it.
-//!
-//! The rules here judge a link by its target, and then by what the file it names holds; `application` looks the file
-//! up and reads it.
+//! The rule: "Links in the records" in SPECIFICATION.md.
 
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
@@ -47,16 +41,8 @@ pub enum Target {
     Here { fragment: String },
 }
 
-/// Where `target` points, or why it cannot resolve anywhere.
-///
-/// `here` is the directory of the document that holds the link, for relative targets. A target starting with `/` is
-/// relative to `bundle_root`. A URL is not checked. A path with a drive letter (`C:/...`) or a `file:` URL fails: it
-/// names a file on one machine, which no other checkout and no reader on GitHub can follow. A path with `\` fails: only
-/// Windows reads it as a separator, so the same link would resolve on one machine and not on another. For the same
-/// reason the file is found by its exact name, and a path that climbs above the repository fails. A target that is a
-/// fragment alone names a heading of the document itself, as it does on GitHub. A query (`?plain=1`) is no part of the
-/// file's name, and is not checked. The target is cut into the path, the query and the fragment before it is decoded,
-/// so an encoded `#` or `?` (`%23`, `%3F`) is part of the name.
+/// Where `target` points, or why it cannot resolve anywhere. `here` is the directory of the document that holds the
+/// link, `bundle_root` that of the bundle.
 pub fn target(target: &str, here: &str, bundle_root: &str) -> Result<Target, String> {
     // A file: URL names a file on one machine as surely as a drive letter does
     if DRIVE.is_match(target) || FILE_URL.is_match(target) {
@@ -129,16 +115,17 @@ pub fn to_heading(target: &str, fragment: &str, source: &str) -> Option<String> 
         .then(|| format!("no heading with this anchor: {target}"))
 }
 
-/// The name a link to a file of code gives, or why it names nothing. The text is one code span (`` `Router.add` ``):
-/// prose is not a name, and a name not shown as code cannot be told from the words around it. A fragment fails: a
-/// heading is not in a file of code, and a line number goes stale without a word.
+/// The name that `text`, the text of a link to a file of code, gives, or why it gives none or the link may not have
+/// its `fragment`.
 pub fn named(text: &str, target: &str, fragment: &str) -> Result<String, String> {
+    // A heading is not in a file of code, and a line number goes stale without a word
     if !fragment.is_empty() {
         return Err(format!(
             "a link to a code file has no fragment (a line number goes stale without a word); name a definition or \
              the file in the link text instead: {target}"
         ));
     }
+    // A name not shown as code cannot be told from the words around it
     let shown = text.trim();
     let Some(code) = shown
         .strip_prefix('`')
@@ -159,12 +146,10 @@ pub fn named(text: &str, target: &str, fragment: &str) -> Result<String, String>
     Ok(name.to_string())
 }
 
-/// Whether `name` is the file `rel` names, or a path that ends in it: its parts are the last parts of `rel`, matched
-/// at the boundaries of the directories and spelled exactly (`lib.rs`, `src/lib.rs` and `rotproof/src/lib.rs` for
-/// `../rotproof/src/lib.rs`; not `rc/lib.rs`, `Lib.rs` or `/src/lib.rs`). A part that is empty, `.` or `..` is no part
-/// of a name: a path that climbs is the link's target, not what a reader is shown.
+/// Whether `name` names the file at `rel`: its name, or a path that ends in it.
 pub fn names_file(name: &str, rel: &str) -> bool {
     let parts: Vec<&str> = name.split('/').collect();
+    // A path that climbs is the link's target, not what a reader is shown
     if parts.iter().any(|p| matches!(*p, "" | "." | "..")) {
         return false;
     }
@@ -173,9 +158,8 @@ pub fn names_file(name: &str, rel: &str) -> bool {
 }
 
 /// Why a link whose text names `name` does not resolve in the file `file` whose text is `source` and whose outline is
-/// `outline`: it is no definition there, as a key of `follows` names one (`Router.add`; a Rust type covers all its
-/// `impl` blocks). The name has to be defined, not only mentioned: a call, a comment or a string can keep a name after
-/// the definition was renamed. The file's own name is judged before, by the caller, which reads no outline for it.
+/// `outline`: it is no definition there, as a key of `follows` names one. The file's own name is judged before, by the
+/// caller, which reads no outline for it.
 pub fn to_definition(
     name: &str,
     target: &str,
@@ -183,6 +167,7 @@ pub fn to_definition(
     source: &str,
     outline: &[Definition],
 ) -> Option<String> {
+    // Defined, not only mentioned: a call, a comment or a string can keep a name after the definition was renamed
     selected(source, outline, name).is_none().then(|| {
         format!(
             "no definition named {name} in {target}; {}",

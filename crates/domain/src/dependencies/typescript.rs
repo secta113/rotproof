@@ -1,10 +1,6 @@
 //! What a TypeScript specifier needs: a Node builtin, or the package an import names.
 //!
-//! A `node:` specifier is a builtin of Node, whatever its name (a new builtin such as `node:sqlite` is written with
-//! the prefix alone). A few names are builtins without it (`fs`, `path`): they are the ones Node had before it asked
-//! for the prefix, and a name that is also a package on npm (`buffer`, `events`, `process`, `punycode`, `url`) is a
-//! package when the manifest lists it ([`Specifier::Bare`]). A specifier that names a package is its name and not its
-//! subpath: `lodash/fp` is `lodash`, and `@shop/kernel/utils` is `@shop/kernel`.
+//! The rule: "The dependencies of a TypeScript project" in SPECIFICATION.md.
 
 use crate::landing::{scheme, without_query};
 
@@ -21,7 +17,8 @@ pub enum Specifier {
 }
 
 /// The builtins of Node that need no `node:` prefix: `module.builtinModules` of Node 22 and 24, the first part of each
-/// (`fs/promises` is `fs`).
+/// (`fs/promises` is `fs`). A builtin that came after Node asked for the prefix is written with it alone, so it is not
+/// listed here.
 const BUILTINS: [&str; 56] = [
     "_http_agent",
     "_http_client",

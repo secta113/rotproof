@@ -1,20 +1,10 @@
-//! The check of copies, read from the tree: the functions of the code of every layer and of the entry files, in every
-//! unit of every part, read by the reader of its language and judged together by the rules in `domain::copies`. What it
-//! finds is a [`Forbidden`] of its own rule, one for each file a copy stands in: the baseline freezes it as it does an
-//! import, and no approval of an import covers it.
+//! The check of copies, read from the tree: the functions of every part, read one part at a time, each through the tree
+//! as that part reads it, and judged at once by `domain::copies`, then by what the project keeps
+//! (`domain::kept_copies`), which takes every function: the copies left are the forbidden ones, each a [`Forbidden`]
+//! for each file it stands in. A file reached two ways is judged once; a file left unread stops an entry being said to
+//! match nothing ([`Copies::unread`]).
 //!
-//! What the project keeps of them (`domain::kept_copies`) is judged here too, as it takes every function: the copies
-//! left are the ones that are forbidden.
-//!
-//! The parts are read one by one, each through the tree as that part reads it, and judged at once, as a copy between
-//! two parts is a copy. A test, and the code that is `unchecked` or `moving`, are not read, as in the check of HTML
-//! written as a string. A file whose reader gives up is left out without a word: the direction check says so of it, but
-//! for one of Rust, which that check reads as far as it goes: a bracket or a string left open is said here. A
-//! copy may be gone for no other reason then, so nothing that is kept of one is said to match nothing
-//! ([`Copies::unread`]).
-//!
-//! No function is a copy of itself: a file that is read by two ways (an entry file inside a layer, a file that a link
-//! brings to a second place) is judged once.
+//! The rules: "Copies of a function" and "Keeping a copy of a function" in SPECIFICATION.md.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;

@@ -1,4 +1,6 @@
 //! `rotproof log`: an entry added to `docs/log.md`, read as the file was written and written back as it was.
+//!
+//! The rule: "The records" in SPECIFICATION.md.
 
 use domain::bundle::log_path;
 use domain::log::{Entry, entry, inserted};
@@ -8,11 +10,8 @@ use protocol::outbound::{Tree, Writer};
 
 use crate::tree::{exactly, read_written};
 
-/// Add `new` to the log at the top, under the heading of the day `now` gives (the day on the machine's own clock, in
-/// its own zone: `rotproof check` compares the days of the log with the latest day anywhere, so a day written in any
-/// zone passes), through `out`, with the heading made when the log has none. The file keeps its line endings and its
-/// byte order mark. Nothing is written when a field is not as the log has it, the log is not there, or the entry would
-/// break a rule the log kept.
+/// Add `new` to the log through `out`, under the heading of the day of `now`: the time on the machine's own clock, in
+/// its own zone. On `Err` nothing is written.
 pub fn write(
     tree: &dyn Tree,
     out: &dyn Writer,

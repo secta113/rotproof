@@ -1,17 +1,6 @@
-//! The dependencies check of a Rust project: the `[dependencies]` of each crate's `Cargo.toml` that its code does not
-//! name.
+//! The dependencies check of a Rust project: the dependencies of each crate's manifest that its code does not name.
 //!
-//! Cargo stops a crate that names a crate its manifest does not list, so only the other half is judged here. The
-//! crates are those the direction check reads (the crate of each layer, and the package of each unit's entry files),
-//! and the code of one is its `.rs` files in `src/`, `tests/`, `benches/` and `examples/`, where Cargo lets a crate use
-//! its `[dependencies]` (not `build.rs`, which uses `[build-dependencies]`, which are never judged). A dependency is
-//! named by a path that starts with it (`serde::Serialize`, in a `use`, an expression, an attribute or a macro), by a
-//! name bound to it with `as`, by `extern crate`, or by a `use` of the crate alone, with `-` and `_` one name; what the
-//! manifest calls a dependency with `package = ...` is the name it is used by. A crate used and never named (a `-sys`
-//! crate that is only linked) is listed in `without_import`.
-//!
-//! Not read: a `[lib] path` or `[[bin]] path` that puts code outside those directories, a file taken in with
-//! `include!` or `#[path]`, and `[workspace.dependencies]`, which is no crate's dependency until one takes it.
+//! The rule: "The dependencies of a Rust project" in SPECIFICATION.md.
 
 use std::collections::BTreeSet;
 use std::io;

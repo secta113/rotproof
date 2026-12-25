@@ -4,6 +4,8 @@
 //!
 //! It parses the file itself and, unlike [`read`](super::read), gives up on a file oxc gives up on: a program that is
 //! empty because of an error would say every definition is gone.
+//!
+//! The rule: "The records" in SPECIFICATION.md.
 
 use std::collections::HashSet;
 
@@ -23,34 +25,12 @@ use domain::layers::Language;
 
 use super::{first_error, source_type};
 
-/// The outline of a TypeScript or JavaScript file: every definition in it, each with its names from the outermost
-/// (`f`, `Class.method`, `Namespace.f`, `Enum.Member`) and its range, from its first decorator, or the `export` or
-/// `declare` before it, to its end, for a knowledge document that follows one (`follows.rs` in `domain`). Every name
-/// counts, exported or not:
+/// The outline of a TypeScript or JavaScript file: every definition in it, each with its names from the outermost (`f`,
+/// `Class.method`, `Namespace.f`, `Enum.Member`), its range, and its [`Shape`], for a knowledge document that follows
+/// one (`follows.rs` in `domain`) and for the vocabularies of `protocol.inbound`.
 ///
-/// - **A statement** that declares a function (an overload signature too), class, interface, type, enum or namespace
-///   (`module` too) by an identifier, and each variable it declares by one (`export const f = () => ...`): the range is
-///   the whole statement, so `const a = 1, b = 2;` is the range of both `a` and `b`. An `export default` of a function,
-///   a class or an interface is named by its own name, and `default` when it has none; any other `export default` is
-///   `default`.
-/// - **A member** of a class (a method, a getter or setter, a property, an `accessor`), of an interface (a property or
-///   a method signature), of an enum, or a declaration inside a namespace, named after the one that holds it.
-///
-/// Left out: a comment before a definition (a JSDoc block too), the body of a function (what is declared inside it),
-/// a member named by a computed key that is not a string, by a number or by `#name`, a call, construct or index
-/// signature, a static block, `declare module "x"` and `declare global`, a variable declared by destructuring.
-///
-/// Each definition also has a [`Shape`], for the vocabularies of `protocol.inbound`; every one not named here is
-/// `Plain`:
-///
-/// - **`Vocabulary`**: a `const` at the top of the file (not in a namespace) bound to an array of string or number
-///   literals `as const` (a `satisfies` after it too), with no spread, hole or template and at least one element; and
-///   a type alias without type parameters that takes the elements of such a `const` of the same file, before or after
-///   it (`typeof X[number]`).
-/// - **`Enum`**: every `enum` (`const` and `declare` too), wherever it is declared. Its members stay `Plain`.
-///
-/// `Err` with the first error when oxc gives up on the file: it then gives an empty program, and reading that would
-/// say every definition is gone, those above the error too. A file oxc recovers from is read as far as it recovers.
+/// `Err` with the first error when oxc gives up on the file: it then gives an empty program, and reading that would say
+/// every definition is gone, those above the error too. A file oxc recovers from is read as far as it recovers.
 pub fn outline(source: &str, path: &str) -> Result<Vec<Definition>, (usize, String)> {
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, source, source_type(path)).parse();
@@ -339,9 +319,8 @@ fn unparenthesized<'a, 'b>(mut value: &'b Expression<'a>) -> &'b Expression<'a> 
     value
 }
 
-/// Whether a value is the initializer of a vocabulary: an array of string or number literals `as const`, with a
-/// `satisfies` after it once at most. A spread, a hole, a template or any other element, and an empty array, say that
-/// the values are not all written there.
+/// Whether a value is what the `const` of a vocabulary is bound to. A spread, a hole, a template or any other element,
+/// and an empty array, say that the values are not all written there.
 fn is_vocabulary(value: Option<&Expression>) -> bool {
     let Some(value) = value else {
         return false;

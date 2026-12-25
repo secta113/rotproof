@@ -1,34 +1,7 @@
-//! What a port of `protocol.inbound` takes, in Python: each type of data a method of a port takes is one that checks
-//! its fields when it is made, of a kind the project names as `validated_types` in the declaration.
+//! What a port of `protocol.inbound` takes, in Python: the types its methods take, judged by the kinds the project
+//! names as `validated_types`. A finding is a [`Forbidden`] of its own rule, keyed by the parameter.
 //!
-//! - **Why:** a contract that is a `dataclass` or a `TypedDict` checks nothing, so an honest `Req(**json.loads(s))`
-//!   passes whatever the data is. A type that checks its fields when it is made (a `pydantic.BaseModel`, or a base
-//!   class or decorator of the project's own that checks them) runs its check whenever the value is made honestly: what
-//!   is left is a lie in an annotation, which no reader of syntax can see. The kind is the project's to name, as the
-//!   way it checks is the project's to choose; Rotproof reads that the contract is of that kind, never that the kind
-//!   checks.
-//! - **What is judged:** each parameter of each method of each port defined in the code of `protocol.inbound`, in every
-//!   unit ([`is_judged`]), but the first of one that is no `@staticmethod`. A port is a class with
-//!   `typing.Protocol` among its bases and a method in its body ([`PROTOCOLS`]); a `Protocol` with no method is a type
-//!   of data, judged as any other. A parameter with no annotation is the raw types' to fail (`crate::raw_types`), and
-//!   is not judged here. What a method gives back is no input, and is not judged.
-//! - **How an annotation is read:** to the types at its leaves. A union (`Req | None`, `Optional`, `Union`) is each of
-//!   its alternatives, `None` none; `Annotated[Req, ...]` is `Req`; a subscript of a container (`list[Req]`,
-//!   `dict[str, Req]`) is its arguments, and one of a class of the project is that class and its arguments; a
-//!   `Callable` is no data, and passes with whatever it holds.
-//! - **What a leaf may be:** a class of `protocol.inbound` that is a port, or that is of a kind `validated_types`
-//!   names: a decorator of it, or a base of it, or a base that is such a class of `protocol.inbound` again, in any of
-//!   its files ([`Target::Class`]); a class of the `domain` of a shared unit, which every unit's `protocol.inbound` may
-//!   import ([`Target::Shared`]): it is not judged, as asking it to check would put a library of checks into `domain`;
-//!   and a name `validated_types` lists itself. Anything else fails: `str`, `int`, `Path`, an `Enum` (a vocabulary of
-//!   `domain` among them), a `dataclass`, a class of a library, a type variable, and an annotation that is no name
-//!   (a string, which is not resolved).
-//! - **A forbidden import, kept as one:** each finding is a [`Forbidden`] of its own rule, so that `rotproof approve`
-//!   approves it with a reason (a port whose data is checked by a function, not by its type) and `rotproof baseline`
-//!   freezes it. Its key is the parameter (`parameter limit of Search.run`), with no line.
-//!
-//! What a kind of the standard library is, the language says: a `dataclass`, a `TypedDict` and a `NamedTuple` check
-//! nothing, so a declaration that names one of them as a kind that checks fails ([`UNCHECKED`]).
+//! The rule: "The types a port takes" in SPECIFICATION.md.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -131,8 +104,7 @@ pub fn problems(language: Language, validated_types: &[String]) -> Vec<String> {
 }
 
 /// The finding of a kind `validated_types` names, `kind`, whose package `package` the code of `protocol.inbound` is not
-/// allowed to import, so that a port could take no type of it without the I/O of the inner layers failing: one
-/// decision written in two places, of which `rotproof create` writes the second (`declaration_text::with_allowed`).
+/// allowed to import: `rotproof create` writes it into `allowed` (`declaration_text::with_allowed`).
 /// `part` is the `root` of the part whose declaration it is, `None` for a project that declares none.
 pub fn not_allowed(kind: &str, package: &str, part: Option<&str>) -> String {
     let table = if part.is_some() {

@@ -1,19 +1,7 @@
-//! Reading what a `pyproject.toml` lists as dependencies, with toml_edit, and the name of its package.
+//! Reading what a `pyproject.toml` lists as dependencies, with toml_edit, and the name of its package: each with its
+//! kind, the line it is written on, and what it asks of the version as it is written ([`Requirement`]).
 //!
-//! - **Runtime:** `[project] dependencies`, each a PEP 508 string whose distribution is cut out
-//!   ([`domain::dependencies::python::requirement_name`]), and, for a project that uses Poetry, the keys of
-//!   `[tool.poetry.dependencies]` but `python`.
-//! - **Optional:** each list of `[project.optional-dependencies]`, the extras the package offers.
-//! - **Development:** each group of `[dependency-groups]` (PEP 735; an entry that is a table,
-//!   `{ include-group = ... }`, names no distribution), `[tool.uv] dev-dependencies`, each group of
-//!   `[tool.pdm.dev-dependencies]`, and Poetry's `[tool.poetry.dev-dependencies]` and
-//!   `[tool.poetry.group.<name>.dependencies]`.
-//! - **The name:** `[project] name`, or `[tool.poetry] name`.
-//!
-//! A requirement that names no distribution (a path, a URL) is left out. Names are compared as PEP 508 and PEP 503
-//! say, and the line is the one the requirement is written on. What a dependency asks of the version is kept as written
-//! ([`Requirement`]): what follows the name of a PEP 508 string, and, for Poetry, the string of its table or the
-//! `version` of its inline table, or the source that stands for a version (`git`, `path`, `url`).
+//! The rule: "The dependencies of a Python project" in SPECIFICATION.md.
 
 use toml_edit::{Item, TableLike};
 

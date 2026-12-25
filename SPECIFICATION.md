@@ -1947,72 +1947,117 @@ JavaScript and Rust also a definition, written `<file>::<Name>.<Name>` in all of
 `<file>::<name>` (`.config/rotproof.toml::unit`, `Cargo.toml::workspace.dependencies`); in a `.md` file also a
 section, written `<file>::<anchor>` (`.rotproof/layers.md::the-layers`, `README.md::install-it`); or every file
 Rotproof reads as code under a directory (`src/api/`: `.py`, `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs`, `.cjs` and `.rs`, in any case,
-whatever the stack of the project). A definition is hashed on its own source, so a change elsewhere in its file does
-not fail it. A name that is more than one piece in its file (overloads, a getter and its setter, a Python property and
-its `@x.setter`, an interface merged with a class, the `impl` blocks of a Rust type) is hashed on all of them, in the
-order they appear, joined with a line break. Every definition counts, exported or not. In Python, a function or class
-and its methods, from the first decorator; in TypeScript and JavaScript, a function, class, interface, type, enum or
-namespace, a variable (`export const f = () => ...`, the whole statement), the members of a class, an interface and an
-enum, and `default` for an `export default` that has no name; in Rust, a `fn`, `struct`, `enum` and its variants,
-`union`, `trait` and its items, `type`, `const`, `static`, `macro_rules!` and an inline `mod` with its items
-(`tests.helper`). A Rust type's key covers its definition and every `impl` block for it in the file, `Type.method` is
-the method of that name in any of them, and a Rust definition starts at its first attribute or `///` doc comment, and one
-named by a raw identifier (`pub fn r#match`) is written without the `r#` (`src/lib.rs::match`). What
-a macro defines is not seen. A table is a heading, `[unit]` or `[[unit]]`, and a piece of it is that table as it is read, up to
-the next heading in the file. A name selects every table whose heading begins with it, as a class holds its methods: `unit` is
-each `[[unit]]` and each `[unit.x]` below one, `workspace` the `[workspace]` table and `[workspace.dependencies]`,
-and `workspace.dependencies` that table alone; the pieces are joined in the order they appear, as an overload's are.
-The keys above the first heading are in no table, so a document that follows `.config/rotproof.toml::unit` fails when
-a unit changes and not when `areas` or `files` does (the file as a key fails for both). A table is hashed as it is read,
-not as it is written: its heading and then each field on a line, `key = value`, in the byte order of the keys (a dotted
-key written out in full), strings in double quotes with `\`, `"` and the control characters escaped, arrays and inline
-tables on one line (an inline table's keys in order), so a comment, a blank line, the quotes of a string, how an array
-is wrapped, and the order of the keys leave the hash as it was, while a value written as another one (`a = "x"` for
-`a = ["x"]`) is another value, and an array keeps the order it is written in. The units of the declaration are hashed
-on what it says of them instead: `.config/rotproof.toml::unit`, and `::part.unit` in a project of parts, on each unit's
-fields, the units in the order of their names, a path as it is compared (`.` and a `/` at its end as for `unchecked`),
-a `root` left out as the `path` it defaults to, and the strings of `absent`, `entry` and each list of `allowed` as sets,
-whatever form `allowed` is written in; a unit of a part with the root of its part. So the units, or the parts, moved
-to other places in the file, a list written in another order, and a field written with the value it has when it is
-left out (`shared = false`, `absent = []`) leave the hash as it was: the project declares the same. A value written as
-another one is still another value, which is why a unit's `entry` has one way to be written (see "Units"); a table
-below the units (`::unit.allowed`), the parts as a table (`::part`), and any table of another file are hashed on their
-tables. Until 2.0.0-rc.5 the units were hashed on their tables too, and `rotproof init` pins again a document that
-pinned them so while the declaration says of them what it said then (see "Upgrading Rotproof"). A name is bare keys
-joined by dots (letters, digits, `-` and `_`). A table with no heading of its own (a
-value, `x = [{ ... }]`, or one made by a dotted key) is not named, so it is "not there", except the units of the
-declaration, which are what the declaration reads, `unit = [{ ... }]` too; a `.toml` file that is not TOML cannot be
-read, which the check says as it says it of a Python file that does not parse, and a declaration that cannot be read
-cannot have its units followed. A `.toml` file is no code of a directory: `src/` is hashed on the same
-files as before. A section of a `.md` file is named by the anchor a link to its heading writes after `#`, as GitHub
-makes it from the heading and the check reads a link to a heading (lower case, a `-` for each space, punctuation
-dropped), and a heading repeated in its file by `-1`, `-2`, ... as there: `## Install it` is `install-it`. It runs
-from the line of its heading to the next heading of its level or above, or to the end, so it holds the sections below
-it, as a class holds its methods; it is hashed as it is written, its code blocks and comments included, without the
-white space at its end. A heading in a fenced code block or a comment starts no section and ends none, as it gives no
-anchor, and a heading gone is a section gone. A document that restates what Rotproof's guide says follows its section
-of `.rotproof/layers.md`, which `rotproof init` rewrites on an upgrade, so it fails when that section changes, and not
-when another one does. Once the document is reviewed against the code, `rotproof follows knowledge/api.md <key>...`
-(or `docs/knowledge/api.md`) pins each key at its hash as the code is now, adding a key `follows` lacks with
-its hash quoted, and writes all the keys or none: pinning changes the document, so its commit records the review.
-Nothing else in the document changes: it keeps a byte order mark and its line endings (CRLF on every line when one
-line had it). Run it when a document starts to follow something, and when `rotproof check` fails because what it
-follows changed since: the check names the command to run. It pins only the keys named, needs no terminal, and leaves
-a key gone from the code to edit by hand. There is no command that re-pins every changed hash in one act: a hash says
+whatever the stack of the project). Each key names a path from the root with `/`, a directory with a `/` at its end. Its
+hash is the first 8 lower-case hex digits of the SHA-256 of what it names, read with every line ending as `\n` and
+without a byte order mark, so a checkout with CRLF has the same one: of a file, its text; of a directory, every such
+file under it, outside what the project's `.gitignore` files exclude, and hidden ones, each with its path; of a
+definition, its source from its first decorator or attribute to its end, so a change elsewhere in its file does not fail
+it. A name that is more than one piece in its file (overloads, a getter and its setter, a Python property and its
+`@x.setter`, an interface merged with a class, the `impl` blocks of a Rust type) is hashed on all of them, in the order
+they appear, joined with a line break. Every definition counts, exported or not, and each name of one is letters, digits
+and `_`, not starting with a digit (in TypeScript and JavaScript `$` is a letter). A file with a syntax error is read as
+far as its parser recovers, but a TypeScript or JavaScript file the parser gives up on cannot be read.
+
+In Python, the definitions are every function and class at the top of the file and inside a class or a function (a
+method, a function in a function), each from its first decorator; one that stands in any other statement (`if`, `try`,
+`with`, `for`, `while`, `match`) is not named. In TypeScript and JavaScript, they are a function (an overload signature
+too), class, interface, type, enum or namespace (`module` too); a variable (`export const f = () => ...`, the whole
+statement, so that `const a = 1, b = 2;` is what both `a` and `b` name); the members of a class (a method, a getter or
+setter, a property, an `accessor`), of an interface (a property or a method signature) and of an enum; what a namespace
+declares, named after it; and `default` for an `export default` that has no name of its own. A definition runs from its
+first decorator, or the `export` or `declare` before it, to its end. Left out are a comment before a definition (a JSDoc
+block too), what the body of a function declares, a member named by a computed key that is not a string, by a number or
+by `#name`, a call, construct or index signature, a static block, `declare module "x"` and `declare global`, and a
+variable declared by destructuring.
+
+In Rust, they are a `fn`, `struct`, `enum` and its variants, `union`, `trait` and its items, `type`, `const`, `static`,
+`macro_rules!` and an inline `mod` with its items (`tests.helper`). A type's key covers its definition and every `impl`
+block for it in the same module of the file, of a trait or not (a block in an inline `mod ext` is a piece of
+`ext.Type`), and `Type.method` is the method of that name in any of them. A block is for the last name of the type after
+`for`, or after `impl` where there is no `for`, references and pointers before it passed over: one for `Vec<Table>` is a
+piece of `Vec`, one for `&mut Table` of `Table`, and one for a type with no name, as `[T]`, of none. A definition starts
+at its first outer attribute or doc comment (`///` or `/** */`), wherever the doc comment stands among the attributes,
+and leaves out the comments before that; it ends at its closing brace or semicolon, the first outside any brackets, the
+`<` `>` of generics among them, so the `{` of a const argument or default (`Table<{ 3 }>`, `<const N: usize = { 3 }>`)
+does not open its body. One named by a raw identifier (`pub fn r#match`) is written without the `r#`
+(`src/lib.rs::match`). Not seen: what a macro defines, a `mod name;` without a body, an `extern` block, the fields of a
+struct, and what stands in the body of a function or in the initializer of a `const` or a `static`, an `impl` block too.
+
+A table is a heading, `[unit]` or `[[unit]]`, and a piece of it is that table as it is read, up to the next heading in
+the file. A name selects every table whose heading begins with it, as a class holds its methods: `unit` is each
+`[[unit]]` and each `[unit.x]` below one, `workspace` the `[workspace]` table and `[workspace.dependencies]`, and
+`workspace.dependencies` that table alone; the pieces are joined in the order they appear, as an overload's are. The
+keys above the first heading are in no table, so a document that follows `.config/rotproof.toml::unit` fails when a unit
+changes and not when `areas` or `files` does (the file as a key fails for both). A table is hashed as it is read, not as
+it is written: its heading and then each field on a line, `key = value`, in the byte order of the keys (a dotted key
+written out in full), strings in double quotes with `\`, `"` and the control characters escaped, arrays and inline
+tables on one line (an inline table's keys in order), so a comment, a blank line, the indentation, the quotes of a
+string, how an array is wrapped, and the order of the keys leave the hash as it was, while a value written as another
+one (`a = "x"` for `a = ["x"]`) is another value, and an array keeps the order it is written in. The units of the
+declaration are hashed on what it says of them instead: `.config/rotproof.toml::unit`, and `::part.unit` in a project of
+parts, on each unit's fields, the units in the order of their names, a path as it is compared (`.` and a `/` at its end
+as for `unchecked`), a `root` left out as the `path` it defaults to, and the strings of `absent`, `entry` and each list
+of `allowed` as sets, whatever form `allowed` is written in; a unit of a part with the root of its part. So the units,
+or the parts, moved to other places in the file, a list written in another order, and a field written with the value it
+has when it is left out (`shared = false`, `absent = []`) leave the hash as it was: the project declares the same. A
+value written as another one is still another value, which is why a unit's `entry` has one way to be written (see
+"Units"); a table below the units (`::unit.allowed`), the parts as a table (`::part`), and any table of another file are
+hashed on their tables. Until 2.0.0-rc.5 the units were hashed on their tables too, and `rotproof init` pins again a
+document that pinned them so while the declaration says of them what it said then (see "Upgrading Rotproof"). A name is
+bare keys joined by dots (letters, digits, `-` and `_`). A table with no heading of its own (a value, `x = [{ ... }]`,
+or one made by a dotted key) is not named, so it is "not there", except the units of the declaration, which are what the
+declaration reads, `unit = [{ ... }]` too; a `.toml` file that is not TOML cannot be read, which the check says as it
+says it of a TypeScript file the parser gives up on, and a declaration that cannot be read cannot have its units
+followed. A `.toml` file is no code of a directory: `src/` is hashed on the same files as before. A section of a `.md`
+file is named by the anchor a link to its heading writes after `#`, as GitHub makes it from the heading and the check
+reads a link to a heading (lower case, a `-` for each space, punctuation dropped), and a heading repeated in its file by
+`-1`, `-2`, ... as there: `## Install it` is `install-it`. It runs from the line of its heading to the next heading of
+its level or above, or to the end, so it holds the sections below it, as a class holds its methods; it is hashed as it
+is written, its code blocks and comments included, without the white space at its end. A heading in a fenced code block
+or a comment starts no section and ends none, as it gives no anchor, and a heading gone is a section gone. A document
+that restates what Rotproof's guide says follows its section of `.rotproof/layers.md`, which `rotproof init` rewrites on
+an upgrade, so it fails when that section changes, and not when another one does. Once the document is reviewed against
+the code, `rotproof follows knowledge/api.md <key>...` (or `docs/knowledge/api.md`, with `\` too, as a Windows shell
+completes it) pins each key at its hash as the code is now, adding a key `follows` lacks with its hash quoted, and
+writes all the keys or none: pinning changes the document, so its commit records the review. Nothing else in the
+document changes: it keeps a byte order mark and its line endings (CRLF on every line when one line had it). Run it when
+a document starts to follow something, and when `rotproof check` fails because what it follows changed since: the check
+names the command to run. It pins only the keys named, needs no terminal, and leaves a key gone from the code to edit by
+hand. It writes into a `follows` that has a key on each line, so one written otherwise, as `{...}`, is left to a person
+to edit, and it pins no deprecated document. There is no command that re-pins every changed hash in one act: a hash says
 only that the code changed, so each document is read against its code and pinned with the keys named.
 
 Some knowledge matters only when something is seen: a service refuses an upload, a CI image moves. Such a document is
 an alarm, with `# When` (what is seen and where, in the words of the output) and `# Do` (what to do then, usually
 opening an issue), and optionally `match`, the short strings of the output that stay when its wording changes. It is
 knowledge and not work: nothing waits yet, and it may never come, so an issue for it would stay open forever. The
-knowledge index lists the alarms first, under `# When something happens`, with what is seen and the strings: whoever
-meets a message searches `docs/` for it, and reading the index before work watches for them.
+knowledge index lists the alarms ahead of every area, under `# When something happens`, with what is seen and the
+strings: whoever meets a message searches `docs/` for it, and reading the index before work watches for them.
 
 Every knowledge document belongs to exactly one area: its only tag, one of the `areas` the declaration lists. The
 index groups by area, in the order of `areas`, so the project puts the largest or most active area first. An area says
 where a document belongs (the layers, billing), and never closes. A declared area that no document uses passes, so an
 area is declared before its first document. Renaming an area is editing `areas` and the tag of every document in it,
 deprecated ones included. Guides keep their optional tags, which name no area.
+
+`docs/knowledge/index.md` lists, in this order: the guides under `# Guides`, so that the rules are found before the
+records; the documents left out, under `# Left out`; the alarms that hold, under `# When something happens`; the other
+documents that hold, each under its area, the areas in the order of `areas`; and the deprecated ones of every area,
+under `# Closed`. A group with nothing in it has no heading, and within one the documents come in the order of their
+file names. An entry is the title, linked to the document, and the description. The entry of an alarm adds what is seen
+and its `match` strings, each as code, whatever it holds, and the entry of a closed document what replaced it. The index
+shows no more than the first sentence under `# When` and under `# Resolution`, so write first the one that says it:
+
+- The sentence is taken from the first paragraph of the section: its first line, and the lines after it up to one that
+  is blank or starts a heading, a fenced code block, a quote, a table row or a list item (a line that opens with `#123`,
+  `**bold**` or `1.5` starts none). The lines are joined with a space, and with none where one ends and the next begins
+  in Japanese or Chinese (kana, an ideograph up to U+FFFF, a mark of full width), so a sentence wrapped onto the next
+  line stays one.
+- Bold text (`**...**`) that opens the paragraph and holds no `*` counts as a sentence on its own.
+- Otherwise the sentence ends at `。`, or at a `.` followed by a space or the end of the paragraph, but not inside
+  parentheses (`()` or `（）`, nested or not, either kind closing either) or inline code, where a full stop ends a
+  sentence of the aside: `実装した（PR #1。CI は pass）。` is one sentence. A parenthesis or inline code left open is read as
+  text, so the sentence ends where it would without it. A paragraph with no full stop is shown whole.
 
 A knowledge document has this frontmatter; its body is free, apart from `# Resolution` and an alarm's two headings:
 
@@ -2037,7 +2082,8 @@ stale_after: 2027-01-01
 - `verified`, optional: who reviewed it, and the day (`at`). A datetime with a time zone passes too, read as its day
   there.
 - `stale_after`, optional: the day from which to look at it again, for what it says of outside the code. From that
-  day `rotproof check` warns of it, and fails nothing.
+  day, as it comes on the clock of the machine that runs the check, in its zone, `rotproof check` warns of the document
+  while it holds (a deprecated one is warned of no more), and fails nothing.
 
 `rotproof new <slug>` starts a document: it writes `docs/knowledge/<slug>.md` with this frontmatter, the part that is
 easy to write wrongly, and no body. `type`, a `title` made from the slug (its words, the first one capitalised, for a
@@ -2054,10 +2100,11 @@ field is left out). Nothing else is written into the body: a heading left empty 
 first day, so the questions to ask are printed instead (why it is so, what was considered and dropped, how it should
 behave, what one must know that lies outside the code), and the answers are the person's or the task's, not what the
 code says. The slug is lower-case words and digits joined by single hyphens, never `index`, `log` or `rules`, and it
-never changes once the file exists. A document that is there already is never written over, whatever the case of its
-name or the dots and spaces at its end (as Windows reads names). The index is not written, as the document is not
-read until its description is: run `rotproof index` then. It exits 2, writing nothing, when the slug, the area or a
-string of `match` is not as above, a document of that name is there already, or `docs/knowledge/` is not.
+never changes once the file exists, as commit messages and other documents refer to it. A document that is there already
+is never written over, whatever the case of its name or the dots and spaces at its end (as Windows reads names). The
+index is not written, as the document is not read until its description is: run `rotproof index` then. It exits 2,
+writing nothing, when the slug, the area or a string of `match` is not as above, a document of that name is there
+already, or `docs/knowledge/` is not.
 
 The log holds one entry per task, under the day's `## YYYY-MM-DD` heading, newest first: the task, its issue, what went
 wrong and what was learned, which is found nowhere else, and searchable in the repository when something breaks. What
@@ -2067,9 +2114,10 @@ changed is in the commits, what was measured and decided along the way in the ta
 `rotproof log` adds the entry, so that nobody writes a day from memory or reads the whole log to place one. It reads
 today from the clock of the machine (the day there, in its own zone: the check compares the days of the log with the
 latest day anywhere, so a day written in any zone passes), writes the entry at the top under the `## YYYY-MM-DD`
-heading of that day, and makes the heading when there is none, above the first heading of an older day, so the days
-stay newest first. The entry has the form of the guide, `* **<task>**` with `**Issue**`, `**Problems**` and
-`**Lessons**` as nested items, the issue left out when there is none:
+heading of that day, and makes the heading when there is none, above the first heading of an older day, or at the end
+when no day is older, so the days stay newest first; a blank line separates the entry from the next. The entry has the
+form of the guide, `* **<task>**` with `**Issue**`, `**Problems**` and `**Lessons**` as nested items, the issue left out
+when there is none:
 
 ```sh
 rotproof log --title <task> [--issue <owner/repo#n>] --problem <text>... --lesson <text>...
@@ -2415,43 +2463,64 @@ entry can be told, is one.
   the tests use; `application` converts nothing between two copies. A vocabulary is a list of values with no rule of
   the domain in it, and at least one value:
   - TypeScript: a `const` at the top of the file bound to an array of string or number literals `as const` (with a
-    `satisfies` after it, once at most), with no spread, hole or template, and a type alias of the same file that
-    takes the elements of one (`type Kind = (typeof KINDS)[number]`). A plain union, an object `as const` and an
-    `enum` are none.
+    `satisfies` after it, once at most), with no spread, hole or template, and a type alias with no type parameters,
+    before or after it in the same file, that takes the elements of one (`type Kind = (typeof KINDS)[number]`). A plain
+    union, an object `as const` and an `enum` are none.
   - Python: a class at the top of the module whose bases are `Enum`, `StrEnum`, `IntEnum`, `Flag` or `IntFlag` of the
-    module `enum` (with `str` or `int` beside it), with no keyword and no type parameter, decorated with `unique` or
-    `verify(...)` alone, and whose body holds only members bound to a literal or to `auto()`, a docstring and methods
-    named `__x__` or `_x_`. A subclass of an enum of the project, the functional form `Enum("K", "A B")` and an alias
-    of `Literal[...]` are none, and a class that holds any other method is an enum with methods, which is none.
-  - Rust: an `enum` whose variants have no fields (a discriminant, attributes and derives may be there), while nothing
-    in its crate gives it a rule: the crate is read whole, every file of `src/` but the items under `#[cfg(test)]`,
-    the bodies of functions and the initializers of a `const` or a `static` too, and each path an `impl` block, a
-    derive or a `type` alias is written with is resolved to the item it stands for in its module (through `use` and
-    `use .. as`). An inherent `impl` that holds a function, an `impl` of a trait the crate defines that holds a
-    function or whose trait has a method with a body, and a derive of such a trait take the enum out; an `impl` or a
-    derive of a trait of the standard library or of another crate, and an `impl` that brings constants or types alone,
-    leave it in. A path that cannot be resolved (a name a glob may bring) is matched by its last name. What hides the
-    rules of every enum fails every enum of the crate, with what and where: a `macro_rules!` whose body holds `impl`,
-    a macro call with `impl` in its arguments, an `include!`, and an `impl` of such a trait for a type parameter.
+    module `enum` (with `str` or `int` beside it; `enum` and its members are known by the `import` statements that stand
+    directly in the module's body, and a name the module binds twice is not taken for one of them), with no keyword and
+    no type parameter, decorated with `unique` or `verify(...)` alone, and whose body holds only members bound to a
+    literal or to `auto()`, a docstring and methods named `__x__` or `_x_`. A subclass of an enum of the project, the
+    functional form `Enum("K", "A B")` and an alias of `Literal[...]` are none, and a class that holds any other method
+    is an enum with methods, which is none.
+  - Rust: an `enum` with no generic parameters whose variants have no fields (a discriminant, attributes and derives may
+    be there), while nothing in its crate gives it a rule: the crate is read whole, every file of `src/` but the items
+    under `#[cfg(test)]`, the bodies of functions and the initializers of a `const` or a `static` too, and each path an
+    `impl` block, a derive or a `type` alias is written with is resolved to the item it stands for in its module
+    (through `use` and `use .. as`). An inherent `impl` that holds a function, an `impl` of a trait the crate defines
+    that holds a function or whose trait has a method with a body, and a derive of any trait the crate defines take the
+    enum out; an `impl` or a derive of a trait of the standard library or of another crate, and an `impl` that brings
+    constants or types alone, leave it in.
+
+    A path is read as the compiler follows it, in the module it is written in: `crate`, `self` and `super`, the modules
+    below, the names the module defines, and the names it binds with `use` (`as` and groups too) or `type`, through at
+    most 16 such links in a row. The names of a file are one scope for each module, so a `use` or a `type` in the body
+    of a function binds its name in the module around it, and a name bound twice stands for both. The generic arguments
+    of a path are dropped, and so are the references and pointers before the type of an `impl` block: an `impl` for
+    `&Kind` is one for `Kind`, and an `impl` for a type that holds it (`Box<Kind>`) is one for that other type. A name a
+    macro defines, a path a macro builds and a `#[path]` attribute are not followed. A path that cannot be resolved (a
+    name a glob may bring, one past the 16 links, one that a module it goes down into does not have) is matched by the
+    last name it is written with, so a rename that only a glob or more than 16 links bring is not followed; a name that
+    starts a path, that the module neither defines nor binds and that no glob of the module may bring, is a crate's or
+    the prelude's.
+
+    What hides the rules of every enum fails every enum of the crate, with what and where: a `macro_rules!` whose body
+    holds `impl`, a call of any macro with `impl` in its arguments, which cannot be read as code, an `include!`, and an
+    `impl` for a type parameter (`impl<T: Bound> Rank for T`) of a trait the crate defines, when the block holds a
+    function or the trait has a method with a body. An `impl` that a macro writes without the word standing in its body
+    or in the call's arguments is not seen, and neither is a function that a macro writes inside an `impl`. Where a file
+    of the crate cannot be read as text or parsed, a rule in it could not be seen, so no enum passes: every
+    `protocol.inbound` import of it is judged by the table.
 
   The import names the vocabularies it takes, each defined in the file it lands in: in TypeScript, `import { KINDS,
   type Kind } from` and `export { KINDS } from` (the file being the first that makes the module there; where none is,
   or it cannot be parsed, the table judges the import); in Python, `from domain.song import Kind`; in Rust, a path the
   `inbound` module of the `protocol` crate writes into the `domain` crate of its own unit, through the module that
-  defines the enum (`domain::song::Kind`, `domain::song::Kind::Major`). A name a file only re-exports is not defined
-  there, so it fails, as re-exports are followed by no rule of Rotproof, and so does an import that takes no name,
-  whatever it brings in: `import * as`, a default import, `export * from` and an import for its side effect in
-  TypeScript, `import domain.song` and `from domain.song import *` in Python, a glob or a module in Rust. In Python a
-  name that is also a module of the one it is taken from (`m/n.py` or `m/n/__init__.py`, inside `domain`) is that
-  module, so `from m import n` then takes no name. The finding says what each name is and how to write it instead:
-  ``protocol/inbound/dto.py:3: imports domain.song.Song, in domain; protocol.inbound may import only vocabularies, by
-  name, from the file of domain that defines them: `Song` is a record, class, function or type, no vocabulary: write the
-  shape the port shows in protocol.inbound, and convert in application``; for an enum with methods, `move the methods
-  into a function of domain that takes the kind`; for a TypeScript `enum`, write it as an array `as const`; for a name
-  not defined there, import it from the file that defines it; for no name, import each vocabulary by name. A record is
-  written again in `protocol.inbound` in the shape the port shows, since it changes for other reasons than the port
-  does. Nothing checks a copy: a project that writes a vocabulary twice still passes. A refused import is approved as
-  any other is, by its file and its import.
+  defines the enum (`domain::song::Kind`, `domain::song::Kind::Major`). A name that the file defines more than once is a
+  vocabulary only when each of its definitions is one, as an array `as const` and the type of its elements under one
+  name are. A name a file only re-exports is not defined there, so it fails, as re-exports are followed by no rule of
+  Rotproof, and so does an import that takes no name, whatever it brings in: `import * as`, a default import, `export *
+  from` and an import for its side effect in TypeScript, `import domain.song` and `from domain.song import *` in Python,
+  a glob or a module in Rust. In Python a name that is also a module of the one it is taken from (`m/n.py` or
+  `m/n/__init__.py`, inside `domain`) is that module, so `from m import n` then takes no name. The finding says what
+  each name is and how to write it instead: ``protocol/inbound/dto.py:3: imports domain.song.Song, in domain;
+  protocol.inbound may import only vocabularies, by name, from the file of domain that defines them: `Song` is a record,
+  class, function or type, no vocabulary: write the shape the port shows in protocol.inbound, and convert in
+  application``; for an enum with methods, `move the methods into a function of domain that takes the kind`; for a
+  TypeScript `enum`, write it as an array `as const`; for a name not defined there, import it from the file that defines
+  it; for no name, import each vocabulary by name. A record is written again in `protocol.inbound` in the shape the port
+  shows, since it changes for other reasons than the port does. Nothing checks a copy: a project that writes a
+  vocabulary twice still passes. A refused import is approved as any other is, by its file and its import.
 
 #### TypeScript `enum`
 
@@ -2627,12 +2696,15 @@ entry can be told, is one.
   for the manifest of its unit, and the tests, the code files in `tests/` of a unit's directory or its root, which are
   no layer and count for the manifest they are under, whichever unit's directory names them. A path in `unchecked` is not read,
   and one in `moving` is read for rule 3 alone. A unit with no `pyproject.toml` at its root is not compared with one (the next rule fails it), and a `pyproject.toml` that cannot be read as
-  UTF-8 or TOML fails. What is listed is read as the tools that write the file say: `[project] dependencies` and the
-  keys of `[tool.poetry.dependencies]` are the runtime dependencies (each a PEP 508 string, whose distribution is cut
-  out of its extras, version and marker), each list of `[project.optional-dependencies]` is optional, and each group of
-  `[dependency-groups]`, `[tool.uv] dev-dependencies`, `[tool.pdm.dev-dependencies]`, and Poetry's dev tables is for
-  development. Names compare as PEP 503 says (case and runs of `-`, `_` and `.` count for nothing). Then, in each
-  manifest:
+  UTF-8 or TOML fails. What is listed is read as the tools that write the file say: `[project] dependencies` (each a PEP
+  508 string, whose distribution is cut out of its extras, version and marker) and the keys of
+  `[tool.poetry.dependencies]` but `python`, which is the interpreter, are the runtime dependencies, each list of
+  `[project.optional-dependencies]` is optional, and each group of `[dependency-groups]`, `[tool.uv] dev-dependencies`,
+  each group of `[tool.pdm.dev-dependencies]`, and Poetry's `[tool.poetry.dev-dependencies]` and
+  `[tool.poetry.group.<name>.dependencies]` are for development. An entry of a group that is a table (`{ include-group =
+  ... }`) names no distribution, and a requirement that names none (a path, a URL) is left out. The name of a package is
+  `[project] name`, or else `[tool.poetry] name`. Names compare as PEP 503 says (case and runs of `-`, `_` and `.` count
+  for nothing). Then, in each manifest:
   1. **an import of a package the manifest does not list fails**, once for the package, at its first import, with how
      many more there are; the extras a dependency brings are no dependency of the package, so importing what one brings
      fails as well. The message says to add it to `dependencies` in `[project]`, and to a group of `[dependency-groups]`
@@ -2650,12 +2722,12 @@ entry can be told, is one.
      `[dependency-groups]` alone lists fails, and says to move it, or to import it in a test; a test uses all of them;
   3. **a runtime dependency that no code imports fails**, and one that only tests import fails too, and says to move it
      to a development group. An optional or development dependency is never judged unused: `ruff` and `mypy` are
-     imported by nothing. A dependency the code uses without importing it is listed in `without_import`, which
-     counts as an import; the package of the manifest itself is no dependency of it. The imports of the code in
-     `moving` count as uses of a runtime dependency (of a unit's package too), by code that is no test, so a
-     dependency only moving code imports is neither unused nor imported by tests only: a project that adopts Rotproof
-     keeps its manifest while the code moves. They are counted for the manifest the file is under (the one at the
-     innermost `root` of a unit that holds it, the project's when it declares no unit; a file under no unit's `root`
+     imported by nothing. A dependency the code uses without importing it (a driver a library loads by name) is listed
+     in `without_import`, which counts as an import; the package of the manifest itself is no dependency of it. The
+     imports of the code in `moving` count as uses of a runtime dependency (of a unit's package too), by code that is no
+     test, so a dependency only moving code imports is neither unused nor imported by tests only: a project that adopts
+     Rotproof keeps its manifest while the code moves. They are counted for the manifest the file is under (the one at
+     the innermost `root` of a unit that holds it, the project's when it declares no unit; a file under no unit's `root`
      counts for none) and judged by no other rule: an import of a package the
      manifest lacks (1) or lists for development only (2) is no finding of code that is moving. `unchecked` is not
      read, so a dependency only code there imports is listed in `without_import`.
@@ -2710,19 +2782,19 @@ entry can be told, is one.
   `unchecked` and `moving`), with the imports it collects (`import`, `export ...
   from`, `import(...)` and `require(...)` with a literal string). A unit with no `package.json` at its root is not compared
   with one, and one that cannot be read as UTF-8 or JSON fails. The runtime dependencies are `dependencies`; the
-  optional ones `peerDependencies` and `optionalDependencies`; the development ones `devDependencies`. An import is
-  placed as the direction check places it: a relative path, one from the root, an alias of `paths` and a module under
-  a `baseUrl` are files of the project and need nothing; a specifier that starts with the `name` of another unit's
-  `package.json` (`@shop/kernel/domain`, wherever it lands, or if its subpath is not exported) needs that package,
-  which the importing unit's manifest lists by that name (`"@shop/kernel": "workspace:*"`), and the message names the
-  unit it lands in (the package, for one that units share when the import lands in none of them); a subpath import
-  (`#name`) is what the `imports` of the nearest `package.json` map it to, a file of the project or a package's
-  specifier read as written there, and needs nothing where they map it to neither (the direction check fails it);
-  `node:` names, a path, a scheme (`npm:`, `virtual:`) and a specifier written `@/...` or `~/...` (which the
-  direction check fails when no `paths` maps it) need nothing; any other specifier needs the package it
-  names, without its subpath (`lodash/fp` is `lodash`, `@shop/kernel/utils` is `@shop/kernel`). A name Node reads as
-  a builtin without `node:` (`fs`, `path/posix`, `buffer`) is Node's, unless the manifest lists a package of that
-  name, which then is used. Then, in each manifest:
+  optional ones `peerDependencies` and `optionalDependencies`; the development ones `devDependencies`. Names are npm's,
+  compared as written. An import is placed as the direction check places it: a relative path, one from the root, an
+  alias of `paths` and a module under a `baseUrl` are files of the project and need nothing; a specifier that starts
+  with the `name` of another unit's `package.json` (`@shop/kernel/domain`, wherever it lands, or if its subpath is not
+  exported) needs that package, which the importing unit's manifest lists by that name (`"@shop/kernel":
+  "workspace:*"`), and the message names the unit it lands in (the package, for one that units share when the import
+  lands in none of them); a subpath import (`#name`) is what the `imports` of the nearest `package.json` map it to, a
+  file of the project or a package's specifier read as written there, and needs nothing where they map it to neither
+  (the direction check fails it); `node:` names, a path, a scheme (`npm:`, `virtual:`) and a specifier written `@/...`
+  or `~/...` (which the direction check fails when no `paths` maps it) need nothing; any other specifier needs the
+  package it names, without its subpath (`lodash/fp` is `lodash`, `@shop/kernel/utils` is `@shop/kernel`). A name Node
+  reads as a builtin without `node:` (`fs`, `path/posix`, `buffer`; the names `module.builtinModules` gives in Node 22
+  and 24) is Node's, unless the manifest lists a package of that name, which then is used. Then, in each manifest:
   1. **an import of a package the manifest does not list fails**, once for the package with how many more imports there
      are of it; any kind of dependency lists it. The message says to add it to `dependencies`, and to `devDependencies`
      when every import of it is in a test, as in Python. A unit below the root of the project may also use the
@@ -2752,18 +2824,19 @@ entry can be told, is one.
   the crate's `src/`, `tests/`, `benches/` and `examples/`, where Cargo lets a crate use `[dependencies]` (not
   `build.rs`). A dependency is named by a path that starts with it (`serde::Serialize`, in a `use`, an expression, an
   attribute or the tokens of a macro, `serde_json::json!` too), by a name bound to it with `as`, by `extern crate`, and by
-  a `use` of the crate alone, in code with the comments and the literals taken out; `-` and `_` are one name, and a
-  dependency renamed with `package = ...` is named by the key it is listed under. `[dev-dependencies]` and
-  `[build-dependencies]` (the latter are used by a script that is not read) are never judged, and neither are the entries
-  of `[workspace.dependencies]`, which are no crate's dependency until one takes them with `workspace = true`. A
-  dependency the code uses without naming it (a `-sys` crate that is only linked) is listed in `without_import`, as the
-  manifest lists it (`openssl-sys` or `openssl_sys`); `imports` of the declaration is not used. This reads the `use` of
-  the crates of every layer, which the direction check does only for a crate that depends on a crate of a shared unit. A
-  manifest that cannot be read is the direction check's finding. Not read: a `[lib] path` or `[[bin]] path` that puts a
-  crate's code outside those directories, a file taken in with `include!` or `#[path]`, a name a macro builds from
-  pieces, and the name a dependency gives its library in its own `Cargo.toml`, which is not in the project: a crate
-  whose code is named otherwise than its package with `-` as `_` (`md-5`, written `md5::`) fails as unused, and passes,
-  still judged, when it is listed under the name the code writes (`md5 = { package = "md-5", version = "0.10" }`).
+  a `use` of the crate alone, in code with the comments and the literals taken out (`::serde` counts as `serde`); `-`
+  and `_` are one name, and a dependency renamed with `package = ...` is named by the key it is listed under.
+  `[dev-dependencies]` and `[build-dependencies]` (the latter are used by a script that is not read) are never judged,
+  and neither are the entries of `[workspace.dependencies]`, which are no crate's dependency until one takes them with
+  `workspace = true`. A dependency the code uses without naming it (a `-sys` crate that is only linked) is listed in
+  `without_import`, as the manifest lists it (`openssl-sys` or `openssl_sys`); `imports` of the declaration is not used.
+  This reads the `use` of the crates of every layer, which the direction check does only for a crate that depends on a
+  crate of a shared unit. A manifest that cannot be read is the direction check's finding. Not read: a `[lib] path` or
+  `[[bin]] path` that puts a crate's code outside those directories, a file taken in with `include!` or `#[path]`, a
+  name a macro builds from pieces, and the name a dependency gives its library in its own `Cargo.toml`, which is not in
+  the project: a crate whose code is named otherwise than its package with `-` as `_` (`md-5`, written `md5::`) fails as
+  unused, and passes, still judged, when it is listed under the name the code writes (`md5 = { package = "md-5", version
+  = "0.10" }`).
 
 ### The environment, the I/O and what a project keeps
 
@@ -2992,10 +3065,11 @@ entry can be told, is one.
     (`class C(object)`) or a string annotation, which is not resolved.
   - **TypeScript:** the keyword type `any` anywhere in a type (`any[]`, `Array<any>`, `Record<string, any>`), and a
     parameter with no annotation and no default in a function declaration (an overload and `declare function` too), a
-    method, accessor or constructor of a class, a method or call signature of an interface or a type literal, and a
-    function type; not in an arrow function, a function expression or the method of an object literal, which may be
-    typed from where it is written. `unknown` is not raw, no return is asked of, and nothing is read inside a function
-    body, a `static {}` block or a cast (`as`, `satisfies`, `<T>x`). A `.js` file has none.
+    method, accessor or constructor of a class (an abstract one too), a method, call or construct signature of an
+    interface or a type literal, and a function type or a constructor type (`new (x) => T`), a destructured parameter
+    and `...rest` counting as any other; not in an arrow function, a function expression or the method of an object
+    literal, which may be typed from where it is written. `unknown` is not raw, no return is asked of, and nothing is
+    read inside a function body, a `static {}` block or a cast (`as`, `satisfies`, `<T>x`). A `.js` file has none.
   - **Rust:** `std::any::Any`, and `core::any::Any`, the same trait as the core library names it (all a `#![no_std]`
     crate has), each named by its path, through a `use`, a rename or a glob of its module (`std::any`, `core::any`),
     outside `#[cfg(test)]`, and named as it is written: a file that writes both is two findings.
@@ -3061,16 +3135,21 @@ entry can be told, is one.
   here), in the code of every layer, `composition` with them, and in the entry files, never its name or its signature. A
   body is its tokens:
   names, literals (a string, a number), and marks (a keyword, an operator, a bracket), with the depth of the blocks in
-  Python. A name inside a string that takes names (`f"{x}"`, a template literal, `"{x}"` in Rust) is a name.
+  Python. A name inside a string that takes names (`f"{x}"`, a template literal, `"{x}"` in Rust) is a name. In Rust
+  every string is read so, as which call reads it is not told: two bodies of which one holds such a name in a string
+  where the other holds none, as a route (`"/items/{id}"`) may, are not found to be copies.
   - **What a formatter decides by the width of a line is left out,** as the same function stands deeper in one file than
-    in another: line breaks, a comma before a closing bracket, the parentheses round a whole value (`return (a and b)`),
-    the braces round the one value of a `match` arm or a closure in Rust and the semicolon after a `return`, a `break`
-    or a `continue` that stands alone in its braces, the `|` before the first type of a union in TypeScript and the
-    semicolon after the last member of an object type or a mapped type, and whether a string is written in one piece or
-    in several, as are the kind of quotes round a string of Python that is not in triple quotes and the break in one of
-    Rust that a `\` carries on in the next line. So are comments and docstrings. What a formatter writes one way
-    everywhere is not left out (quotes in TypeScript, the other semicolons, `(x) => y` for `x => y`, an `if` and its
-    block on one line): in a project that runs one, every copy has it alike.
+    in another: line breaks, a comma before a closing bracket (but for the one that makes a tuple of one value, `(x,)`,
+    which is another value than `(x)`), the parentheses round a whole value (`return (a and b)`), in TypeScript those
+    round a union in a tuple and round a conditional type in a branch of another, how the text of a JSX element is
+    broken over lines, with the `{" "}` that writes a space there, the braces round the one value of a `match` arm or a
+    closure in Rust and the semicolon after a `return`, a `break` or a `continue` that stands alone in its braces, the
+    `|` before the first type of a union in TypeScript and the semicolon after the last member of an object type or a
+    mapped type, and whether a string is written in one piece or in several (in an f-string of Python `{{` is the one
+    brace it writes, as in a piece that takes no name), as are the kind of quotes round a string of Python that is not
+    in triple quotes and the break in one of Rust that a `\` carries on in the next line. So are comments and
+    docstrings. What a formatter writes one way everywhere is not left out (quotes in TypeScript, the other semicolons,
+    `(x) => y` for `x => y`, an `if` and its block on one line): in a project that runs one, every copy has it alike.
   - **A body of fewer than 30 tokens is not compared,** nor is a type, a constant, or what a module runs as it is
     loaded. The 30 leave out the depth of the blocks.
   - **Two functions of two units are a copy** when their bodies are the same but for literals; when they are the same
@@ -3079,14 +3158,17 @@ entry can be told, is one.
     not: a save and a delete of another table have the form of each other and no rule in common.
   - **Two functions of one unit are a copy** only when their bodies are the same, names and literals included.
   - **Functions that are each a copy of a third are one copy with it,** whatever they are to each other. A longer
-    function in which two copies stand whole is named with each, and does not make them one.
+    function in which two copies stand whole is named with each, and does not make them one. A function that holds
+    another's body only because it defines a copy of that function inside itself is not named: the one inside is.
   - **Two parts of one stack are compared as two units are,** and two languages never. A project that declares no unit
     is one unit.
-  - **Not read:** a test (in Rust an item under `#[cfg(test)]` and a function under `#[test]` too), the code that is
-    `unchecked` or `moving`, a file with a syntax error, which the direction check names (in Rust one that leaves a
-    bracket, a string or a comment open, which this check names), a function that stands in 50 others or more, and in
-    Rust one written in the arguments of a macro. A file that a link brings to a second place is
-    one file, of the unit it is in and not of the one that has the link.
+  - **Not read:** a test (in Rust an item under `#[cfg(test)]` too, and a function under `#[test]`, or under another
+    attribute whose last name is `test`, as `#[tokio::test]`, with what it holds), the code that is `unchecked` or
+    `moving`, a file with a syntax error, which the direction check names (in Rust one that leaves a bracket, a string
+    or a comment open, which this check names), a function that stands in 50 others or more, and in Rust one written in
+    the arguments of a macro. A file that a link brings to a second place is one file, of the unit it is in and not of
+    the one that has the link; one that only links bring into the code is of the unit of the first of them, by their
+    paths.
 
   A finding is one for each copy, whatever number of functions hold it, under the heading `no function is a copy of
   another`: its key, `copy:` and the first 8 hex digits of the hash of its form (the language, and the body with each
@@ -3104,21 +3186,25 @@ entry can be told, is one.
   move it into a shared unit (core), and call it from mail and orders
   ```
 
-  A copy of a function that holds others is said once, not again for each function inside it. A shared unit is said to
-  have the function only where it is one to call: not where it stands in a longer one, or is defined inside another. The
-  way out within a unit is to call the one that is kept, and between units a shared unit that holds it: a rule in its
-  `domain`, I/O in its `infrastructure`, a use case in its `application`, which the app's `composition` passes in, with
-  what differs as an argument. Between two parts, the finding says how to make them one part, or to say that the
-  functions change together. `rotproof baseline` freezes the copies there are (see "Freezing the violations there
-  are"), and `rotproof approve --apart` keeps one of two rules that are only written alike (see "Keeping a copy of a
-  function"). The guide says that writing a copy in other words, or cutting it up, to pass the
-  check ends nothing: this check reads how a function is written, and cannot tell a rule written twice in two ways.
+  A copy of a function that holds others is said once, not again for each function inside it. Two functions that each
+  hold the same third one and are no copies of each other take nothing along: a copy between functions inside those two
+  is still said. A shared unit is said to have the function only where it is one to call: not where it stands in a
+  longer one, or is defined inside another. The way out within a unit is to call the one that is kept, and between units
+  a shared unit that holds it: a rule in its `domain`, I/O in its `infrastructure`, a use case in its `application`,
+  which the app's `composition` passes in, with what differs as an argument. Between two parts, the finding says how to
+  make them one part, or to say that the functions change together. `rotproof baseline` freezes the copies there are
+  (see "Freezing the violations there are"), and `rotproof approve --apart` keeps one of two rules that are only written
+  alike (see "Keeping a copy of a function"). The guide says that writing a copy in other words, or cutting it up, to
+  pass the check ends nothing: this check reads how a function is written, and cannot tell a rule written twice in two
+  ways.
 
   Beside the copies between two units, functions of those units that are nearly alike are named, as `no copy by the
   rule, but each 88% alike or more to another, or to a copy of it: ...: see whether it was copied too`: bodies of 60
   tokens or more that share 85 of 100 or more of their runs of 4 tokens, literals aside. A copy that such a function is
-  like is named by one of its places. Such a line comes with a finding and is none by itself: it is for the person who
-  joins the copies, as a function that was copied and then changed is found so and by no rule.
+  like is named by one of its places. Two functions that are copies of each other, or that stand in two that are, are
+  not named so again, also when the copy is one the project keeps. Such a line comes with a finding and is none by
+  itself: it is for the person who joins the copies, as a function that was copied and then changed is found so and by
+  no rule.
 
 #### HTML written as a string
 
@@ -3130,46 +3216,46 @@ entry can be told, is one.
   dangerouslySetInnerHTML }`); an assignment to `innerHTML`, `outerHTML` or `srcdoc` (`=`, `+=`, `||=`, a member in a
   destructuring or at the head of a `for`); a call of `insertAdjacentHTML`, `setHTMLUnsafe`, `createContextualFragment`
   or `parseHTMLUnsafe` (`a.name(x)`, `a?.name(x)`); a call of `setAttribute` whose first argument is the literal string
-  `"srcdoc"`, and of `execCommand` whose first argument is `"insertHTML"`, in any ASCII case, as an HTML document folds
-  the name of an attribute and of a command to lower case (`a.setAttribute("srcDoc", x)`, `a.execCommand("insertHTML",
-  false, x)`); and `document.write` and `document.writeln`, called or taken as a value. A property is told by its name
-  alone, also written with a literal in brackets (`el["innerHTML"]`), as the type of what holds it is not read: an
-  object of the project's own with a property called `innerHTML` fails as an element does. `document` is the global, by
-  the scopes the environment check reads names with: a parameter called `document` is not, and `window.document.write`
-  is. The document of an `iframe` fails whatever its `sandbox` says, as what a `sandbox` allows is not judged. Not
-  judged: `setHTML`, which cleans the string as it parses it; `DOMParser`, whose document runs nothing until its nodes
-  are put into the page, and which reads XML and SVG as often; a test; the code that is `unchecked` or `moving`; a name
-  built at run time, a method taken as a value and called another way (`el.insertAdjacentHTML.call(el, x)`), an
-  attribute or a command named by anything but a literal string (`setAttribute(name, x)`), jQuery's `.html(x)`, as
-  `html` is a method of many other libraries and its name alone tells nothing, and what a package does inside. **A
-  project that must write such a string keeps it in one file,** which it names in the declaration, from the root
-  (`raw_html = "src/ui/atoms/RawHtml.tsx"`): one path and never a list, so that whether a string is safe is read in one
-  file, where it is cleaned before it is written. That file fails too until it is approved as it is, by the command, the
-  file and the reason of a forbidden import (see "Approving a forbidden import"): the finding names the lines and prints
-  the command with the key, `raw-html:` and the hash of the file's text. Any change to the file is another key, so the
-  file fails again and the entry of the old key matches nothing: what was taken out or added beside the write is read
-  before it is approved again. Every other file fails as without `raw_html`. A `raw_html` that names a file the check
-  does not read (no code of a layer, a test, a path written otherwise than from the root with `/`) fails, and so does
-  one that names a file that writes no such string, and one in a project that is not TypeScript; with `stack = "none"`,
-  which has no code to read, the declaration fails, as with `todo_link`. The baseline does not freeze the file, and
-  `rotproof init` and `rotproof create` never write the key. The guide says that naming the file and approving it are a
-  person's decisions.
+  `"srcdoc"` (a template with no expression is one too), and of `execCommand` whose first argument is `"insertHTML"`, in
+  any ASCII case, as an HTML document folds the name of an attribute and of a command to lower case
+  (`a.setAttribute("srcDoc", x)`, `a.execCommand("insertHTML", false, x)`); and `document.write` and `document.writeln`,
+  called or taken as a value. A property is told by its name alone, also written with a literal in brackets
+  (`el["innerHTML"]`), as the type of what holds it is not read: an object of the project's own with a property called
+  `innerHTML` fails as an element does. `document` is the global, by the scopes the environment check reads names with:
+  a parameter called `document` is not, and `window.document.write` is. The document of an `iframe` fails whatever its
+  `sandbox` says, as what a `sandbox` allows is not judged. Not judged: `setHTML`, which cleans the string as it parses
+  it; `DOMParser`, whose document runs nothing until its nodes are put into the page, and which reads XML and SVG as
+  often; a test; the code that is `unchecked` or `moving`; a name built at run time, a method taken as a value and
+  called another way (`el.insertAdjacentHTML.call(el, x)`), an attribute or a command named by anything but a literal
+  string (`setAttribute(name, x)`), jQuery's `.html(x)`, as `html` is a method of many other libraries and its name
+  alone tells nothing, and what a package does inside. **A project that must write such a string keeps it in one file,**
+  which it names in the declaration, from the root (`raw_html = "src/ui/atoms/RawHtml.tsx"`): one path and never a list,
+  so that whether a string is safe is read in one file, where it is cleaned before it is written, and how it is cleaned
+  is the reason its approval gives. That file fails too until it is approved as it is, by the command, the file and the
+  reason of a forbidden import (see "Approving a forbidden import"): the finding names the lines and prints the command
+  with the key, `raw-html:` and the hash of the file's text. Any change to the file is another key, so the file fails
+  again and the entry of the old key matches nothing: what was taken out or added beside the write is read before it is
+  approved again. Every other file fails as without `raw_html`. A `raw_html` that names a file the check does not read
+  (no code of a layer, a test, a path written otherwise than from the root with `/`) fails, and so does one that names a
+  file that writes no such string, and one in a project that is not TypeScript; with `stack = "none"`, which has no code
+  to read, the declaration fails, as with `todo_link`. The baseline does not freeze the file, and `rotproof init` and
+  `rotproof create` never write the key. The guide says that naming the file and approving it are a person's decisions.
 
 #### Comments that switch the type checker off
 
 - **No comment switches the type checker off**, in the comments the marker check reads: in Python, `# type: ignore`
-  and `# mypy: ignore`, `# pyright: ignore`, `# pyrefly: ignore` or `# ty: ignore`, with or without codes, and the
-  file-level `ignore-errors` of mypy and Pyrefly, also after another comment (`# noqa  # type: ignore`) and after
-  another option of the checker's comment, which mypy splits at the commas
-  (`# mypy: warn-unreachable, ignore-errors`); in
-  TypeScript, `@ts-ignore` and `@ts-expect-error` where the compiler reads them, at the start of a `//` comment or of
-  the last line of a `/* */` comment, and `@ts-nocheck` at the start of a `//` comment; as the compiler does, the start
-  of the name counts (`@ts-ignored` silences it too). Data from outside becomes a validated type where it comes in, and a comment that hides the
-  checker's error hides where that is missing. Lint suppressions (`eslint-disable`, `# noqa`) are not read. Any other
-  comment of those four checkers is a warning, which fails nothing, unless every option in it only makes the checker
-  stricter: `strict` and `report<Rule>=error` for Pyright, and an option that starts with `disallow-`, `warn-`,
-  `strict-` or `enable-error-code` for mypy, but for one of the first three set to a value mypy reads as false (`0`,
-  `no`, `false` or `off`, in any case, quoted or not), which turns it off (`# pyright: basic`,
+  and `# mypy: ignore`, `# pyright: ignore`, `# pyrefly: ignore` or `# ty: ignore`, with or without codes, and any
+  option of a checker's comment that starts with `ignore`, as the file-level `ignore-errors` of mypy and Pyrefly does,
+  also after another comment (`# noqa # type: ignore`) and after another option of the checker's comment, which mypy
+  splits at the commas (`# mypy: warn-unreachable, ignore-errors`); in TypeScript, `@ts-ignore` and `@ts-expect-error`
+  where the compiler reads them, at the start of a `//` comment or of the last line of a `/* */` comment, and
+  `@ts-nocheck` at the start of a `//` comment; as the compiler does, the start of the name counts (`@ts-ignored`
+  silences it too). Data from outside becomes a validated type where it comes in, and a comment that hides the checker's
+  error hides where that is missing. Lint suppressions (`eslint-disable`, `# noqa`) are not read. Any other comment of
+  those four checkers is a warning, which fails nothing, unless every option in it only makes the checker stricter:
+  `strict` and `report<Rule>=error` for Pyright, and an option that starts with `disallow-`, `warn-`, `strict-` or
+  `enable-error-code` for mypy (which reads an `_` in the name as `-`), but for one of the first three set to a value
+  mypy reads as false (`0`, `no`, `false` or `off`, in any case, quoted or not), which turns it off (`# pyright: basic`,
   `# mypy: allow-untyped-defs` and `# mypy: disallow-untyped-defs=False` warn). Rust has no such comment.
 
 #### `unsafe` without a reason
@@ -3230,7 +3316,11 @@ entry can be told, is one.
   and exactly one declared area in `tags`, and, once it is deprecated, a non-empty `# Resolution` as the first
   heading. A field Rotproof does not know passes as an extension, as OKF allows, unless it looks like a misspelling of
   a field a knowledge document has (`stale_afer`, `staleAfter`, `Title`): that fails, as a misspelled optional field
-  would otherwise be silently dropped. The `at` of `verified` and `stale_after` are a day, or a datetime with a time
+  would otherwise be silently dropped. A field looks like a misspelling when it is the same once case, `_` and `-` are
+  ignored, or a few edits from it (a letter added, left out or changed, or two neighbours swapped): one edit for a name
+  of 4 to 6 letters, two for a longer one, and none for a shorter one. The `by` of `verified` and of `generated` is an
+  actor as OKF writes one: `human:<id>` for a person, `process:<id>`, or `<producer>/<version>` for an agent (a producer
+  with no `:`), with no white space in it. The `at` of `verified` and `stale_after` are a day, or a datetime with a time
   zone read as its day there. A day is written `YYYY-MM-DD` with every digit, as a heading of the log is: `2026-9-5`
   fails. A required text is not blank (spaces alone are empty), and no tag is empty. What the
   index lists (`title`, `description` and the tags) is on one line: a line break would end the entry and start a
@@ -3238,70 +3328,73 @@ entry can be told, is one.
   or paragraph separator of Unicode (U+2028, U+2029), which a reader of text may break a line at. A title is written into the index with `[`, `]` and `\` escaped, so it stays the text
   of its own link. The one tag is a declared area, and the message lists the declared ones. An alarm has both
   `# When` and `# Do`, neither empty, and only an alarm has `match`: a list of strings, each on one line and named
-  once. A string of `match` is kept and compared without the spaces around it (`" 403 "` is `403`), is not empty,
-  and holds none of the characters above but a tab, which the output it is copied from may hold; `rotproof new
-  --match` writes a string by the same rule. A document that breaks one of these is left out of the index, which lists it first, with why.
+  once (a whole number counts as its digits, so `match: [403]` holds `403`; any other number is written in quotes). A
+  string of `match` is kept and compared without the spaces around it (`" 403 "` is `403`), is not empty, and holds none
+  of the characters above but a tab, which the output it is copied from may hold; `rotproof new --match` writes a string
+  by the same rule. A document that breaks one of these is left out of the index, which names it under `# Left out`,
+  after its guides, with why.
 
-The frontmatter is read as YAML 1.2: quoting a date or a datetime never changes whether it passes. It holds no comment:
-a `#` after a space or at the start of a line starts one, which YAML reads as nothing, so an unquoted `title: PR #1`
-would be the title `PR`; quote a value that holds one. Its closing `---` may end the file. The body is read as GitHub
-renders it: an HTML comment or a fenced code block (``` or ~~~, indented by up to 3 spaces, running to the end when it
-is not closed) is not text, so a heading, a link or the only text of a section inside one counts for nothing. A heading
-may be indented by up to 3 spaces, and a closing run of `#` (`## Notes ##`) is not part of it.
+The frontmatter is the YAML between a first line of `---` and the next line that is `---` and nothing more (`----` or
+`--- x` closes nothing). It is read as YAML 1.2: quoting a date or a datetime never changes whether it passes. It holds
+no comment: a `#` after a space or at the start of a line starts one, which YAML reads as nothing, so an unquoted
+`title: PR #1` would be the title `PR`; quote a value that holds one. Its closing `---` may end the file. The body is
+read as GitHub renders it: an HTML comment or a fenced code block (``` or ~~~, indented by up to 3 spaces, running to
+the end when it is not closed) is not text, so a heading, a link or the only text of a section inside one counts for
+nothing. A fence opens with a line of three or more backticks or tildes; a line of backticks with another backtick
+further on is inline code instead. It is closed by a line of the same character and nothing else, at least as long,
+indented by up to 3 spaces, and what looks like a comment inside it is code, as a fence inside a comment is none. A
+comment ends at the next `-->`, over as many lines as it takes, and the text before and after it on those lines stays. A
+heading is 1 to 6 `#`, then a space or a tab before its text; it may be indented by up to 3 spaces, and a closing run of
+`#` after a space (`## Notes ##`) is not part of it. One with no text has no anchor, and ends a section as any heading
+does. The sections the format names (`# Resolution`, `# When`, `# Do`) are what stands under a heading of the first
+level, up to the next one, and one written twice holds the text of both.
 
 #### The code a document follows
 
-- **Every knowledge document matches the code it follows:** each key of `follows` names a path from the root with
-  `/` (a file; a directory with a `/` at its end; a definition of a Python, TypeScript, JavaScript or Rust file after
-  `::`, as `f`, `Class` or `Class.method`; a table of a `.toml` file, as `unit` or `workspace.dependencies`; a
-  section of a `.md` file, as the anchor of its heading, `the-layers`) with a hash of 8 lower-case hex digits, and that
-  hash is what it names now:
-  the file's text, every line ending as `\n`; the definition's source from its first decorator or attribute to its
-  end, all the pieces of a name defined more than once in the order they appear, joined with `\n`; a table's
-  headings, each to the next heading in the file, joined in the same way, and the units of the declaration what it
-  says of them (see "The records"); a section from its heading to the next heading of its level or above, without the
-  white space at its end; or every file read
-  as code under the directory (`.py`, `.rs` and the TypeScript and JavaScript extensions, in any case, whatever the
-  stack; outside what the project's `.gitignore` files exclude, and hidden ones), each with its path. What is not
-  there fails, and so does a directory that holds no such file (`migrations/` of `.sql` files alone): its hash would
-  be that of nothing, which no change there moves, so it would pass forever; `rotproof follows` refuses to pin it, and
-  the message says to follow its files one by one, which are followed in any language. A deprecated document no longer holds, so what it follows is not read.
+- **Every knowledge document matches the code it follows:** each key of `follows` names a file, a directory, a
+  definition, a table or a section, with the hash it was last pinned at, and that hash is what it names now (what a key
+  may name, and what of it is hashed: see "The records"). What is not there fails, and so does a directory that holds no
+  file read as code (`migrations/` of `.sql` files alone): its hash would be that of nothing, which no change there
+  moves, so it would pass forever; `rotproof follows` refuses to pin it, and the message says to follow its files one by
+  one, which are followed in any language. A deprecated document no longer holds, so what it follows is not read.
 
 #### Links in the records
 
 - **Every link in `docs/knowledge/` and the log resolves:** each read from the document's own directory, with heading
-  anchors computed as GitHub computes them, a link from the log into the `docs/work/` of an older project included. A
-  link that is an anchor alone (`#how`) names a heading of the document itself, and fails when it has none. A query
-  (`rules.md?plain=1`, `rules.md?plain=1#how`) is no part of the file's name and is not checked. A target is cut into
-  its path, query and fragment before it is decoded, as a URL is read, so an encoded `#` or `?` is part of the name
-  (`a%23b.md` is the file `a#b.md`, and `x.md%23how` names no heading). A
-  path with a drive letter (`C:/...`) or a `file:` URL fails: it names a file on one machine. Only a URL (`https:`,
-  `mailto:`) is not checked, and a file name with a line number (`check.rs:104`) is a path, not a URL. A path is
-  separated with `/`: only Windows reads a backslash as a separator, so a path with one fails. A path that climbs
-  above the repository fails: GitHub serves only the repository. Links are read as a CommonMark reader reads them:
-  with a title (`[a](b.md "title")`), in angle brackets, as reference links defined in the document, as images, and as
-  `href` in HTML, and not inside code or comments. A link to a file of code (`.py`, `.rs`, and TypeScript and
-  JavaScript source, in any case) shows a name the check has looked up: its text is one code span, either the name of
-  a definition in the file, written as a key of `follows` writes it after `::` (``[`render_index`](../src/bundle.py)``,
-  a method with its type ``[`Router.add`](../src/api.ts)``, a Rust type covering its definition and every `impl` block
-  for it ``[`Table`](../src/table.rs)``), or the file's own name (``[`bundle.py`](../src/bundle.py)``) or a path that
+  anchors computed as GitHub computes them (the heading in lower case, its letters, numbers, marks, `-`, `_` and spaces
+  kept and every other character dropped, punctuation and symbols of full width too, then each space made a `-`, so two
+  spaces give two), a link from the log into the `docs/work/` of an older project included. A link that is an anchor
+  alone (`#how`) names a heading of the document itself, and fails when it has none. A query (`rules.md?plain=1`,
+  `rules.md?plain=1#how`) is no part of the file's name and is not checked. A target is cut into its path, query and
+  fragment before it is decoded, as a URL is read, so an encoded `#` or `?` is part of the name (`a%23b.md` is the file
+  `a#b.md`, and `x.md%23how` names no heading). A path with a drive letter (`C:/...`) or a `file:` URL fails: it names a
+  file on one machine. Only a URL (`https:`, `mailto:`) is not checked, and a file name with a line number
+  (`check.rs:104`) is a path, not a URL. A path is separated with `/`: only Windows reads a backslash as a separator, so
+  a path with one fails. A path that climbs above the repository fails: GitHub serves only the repository. Links are
+  read as a CommonMark reader reads them: with a title (`[a](b.md "title")`), in angle brackets, with parentheses in the
+  target (`b(1).md`) or escaped brackets in the text, as reference links defined in the document, as images, and as
+  `href` in HTML, and not inside code or comments. A link to a file of code (`.py`, `.rs`, and TypeScript and JavaScript
+  source, in any case) shows a name the check has looked up: its text is one code span, either the name of a definition
+  in the file, written as a key of `follows` writes it after `::` (``[`render_index`](../src/bundle.py)``, a method with
+  its type ``[`Router.add`](../src/api.ts)``, a Rust type covering its definition and every `impl` block for it in its
+  module ``[`Table`](../src/table.rs)``), or the file's own name (``[`bundle.py`](../src/bundle.py)``) or a path that
   ends in it (``[`src/bundle.py`](../src/bundle.py)``): its last parts, whole and spelled exactly, from a directory
-  boundary, with none that is empty, `.` or `..` (`rc/bundle.py`, `Bundle.py`, `lib/bundle.py` for a file in `src/`
-  and `/src/bundle.py` fail), which tells a reader which file when several share a name (`lib.rs`, `index.ts`). The
-  names are those of the outline `follows` reads, so a `def` line inside a string or a docstring does not count, and
-  what sits in an `if` or a `try` is not named. A text in prose (`[the router](../src/api.ts)`), a name not in a code
-  span, a call (`render_index()`), a method without its type (`add`) and a fragment (`#L12`, whose number goes stale
-  without a word) fail; when the text names nothing, the message says which name to write or lists the names the file
-  defines. A file that cannot be parsed far enough to read its definitions can be linked by its own name or a path
-  ending in it only.
+  boundary, with none that is empty, `.` or `..` (`rc/bundle.py`, `Bundle.py`, `lib/bundle.py` for a file in `src/` and
+  `/src/bundle.py` fail), which tells a reader which file when several share a name (`lib.rs`, `index.ts`). The names
+  are those a key of `follows` can name (see "The records"), so a `def` line inside a string or a docstring does not
+  count. A text in prose (`[the router](../src/api.ts)`), a name not in a code span, a call (`render_index()`), a method
+  without its type (`add`) and a fragment (`#L12`, whose number goes stale without a word) fail; when the text names
+  nothing, the message says which name to write or lists the names the file defines. A file that cannot be parsed far
+  enough to read its definitions can be linked by its own name or a path ending in it only.
 
 #### The log and its days
 
-- **The log exists, and its second-level headings are dates, newest first.** Below the title, the log is a flat list
-  of entries grouped under the dates (OKF 0.2, section 9): every entry is a list item, and its indented lines (wrapped
-  text, nested items) belong to it. A task heading (`### ...`), a paragraph, or an entry before the first date fails.
-  A new log, with only its title and HTML comments, passes. Its entries' fields are not checked: an entry written
-  before 1.0 keeps the fields it had.
+- **The log exists, and its second-level headings are dates, newest first,** each day once. Below the title, the log is
+  a flat list of entries grouped under the dates (OKF 0.2, section 9): every entry is a list item with a bullet (`*`,
+  `-` or `+`), and its indented lines (wrapped text, nested items) belong to it. A task heading (`### ...`), a date
+  written at another level, a paragraph, or an entry before the first date fails. A new log, with only its title and
+  HTML comments, or with nothing, passes. Its entries' fields are not checked: an entry written before 1.0 keeps the
+  fields it had.
 - **No day in the log is later than today:** its date headings are read from the clock when written, and one that
   has not come was guessed. Each is compared with the latest day anywhere (the day in UTC+14), so CI in UTC passes a
   day written in Tokyo before 09:00. Time alone only makes one pass, so this never turns CI red with no change.
@@ -3317,7 +3410,11 @@ may be indented by up to 3 spaces, and a closing run of `#` (`## Notes ##`) is n
   in lowercase (GitHub shows a `.MD` file, but Rotproof would not read it), is not `log.md`, a name OKF reserves for
   the log in `docs/`, and is a knowledge document or a guide. The fields OKF defines for a document pass as OKF writes
   them (`generated` needs only `by`; every entry of `sources` needs a `resource`; `usage_window` is a `{from, to}`
-  range).
+  range), and every timestamp in `generated`, `sources` and `usage_window` is a datetime with a time zone, so a date
+  alone fails there. A guide (`type: Guide`) has a `title` and a `description`, on one line each, and may have `status`
+  (`draft`, `stable` or `deprecated`), `tags`, `verified` and `stale_after`. An unknown field of a guide passes unless
+  it looks like a misspelling of one a guide has, and a field of a knowledge document alone (`follows`, `match`), or a
+  misspelling of one, fails: it is a sign of the wrong `type`, under which what the field says would go unchecked.
 - **Every file Rotproof generates equals what `rotproof index` writes:** `docs/index.md` and `docs/knowledge/index.md`,
   so nobody maintains a list by hand, and `docs/knowledge/rules.md`, so the rules a project reads are the rules its
   Rotproof checks. A project's own rules go in another guide beside it. When one of them is there only under another

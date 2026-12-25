@@ -1,6 +1,8 @@
 //! The rules of the records that `rotproof check` runs on what it has read: the files under `docs/knowledge/` Rotproof
 //! would not read, the knowledge documents that are due, the days of `verified` that have not come, and the floor of
 //! the bundle. The rules of the log are in `log.rs`.
+//!
+//! The rules: "The records" and "The checks of the records" in SPECIFICATION.md.
 
 use std::collections::BTreeMap;
 
@@ -11,11 +13,6 @@ use crate::schema::{Knowledge, Stamp, Status, Time};
 
 /// Path -> why, for the files under `docs/knowledge/` (paths relative to `docs/`) that a reader takes for knowledge
 /// and Rotproof would not read.
-///
-/// Rotproof reads the documents directly in `docs/knowledge/`, so a markdown file in a directory under it would pass
-/// unchecked. A reserved name (OKF 0.2, section 3.1) is read only where Rotproof writes it, `index.md`; a `log.md`
-/// there would follow the structure of a log, and nothing would check that. A markdown file whose extension is not
-/// `.md` in lowercase (`.MD`) is shown by GitHub, but not read as a document, so a broken one would pass.
 pub fn unread_paths(paths: &[String]) -> BTreeMap<String, String> {
     let mut bad = BTreeMap::new();
     for path in paths {
@@ -34,6 +31,7 @@ pub fn unread_paths(paths: &[String]) -> BTreeMap<String, String> {
                 );
             }
         } else if name == LOG_FILE {
+            // A `log.md` here would follow the structure of a log, which nothing would check
             bad.insert(
                 path.clone(),
                 format!(
@@ -66,10 +64,9 @@ pub fn floor() -> Vec<String> {
 pub const DUE_HEADING: &str = "to look at again, past their stale_after";
 
 /// The knowledge documents that hold, of `documents` (name -> document), whose `stale_after` has come on the day of
-/// `now` in its own zone, the zone of the machine that runs the check, each with what to do. A warning, never a broken
-/// rule: time alone turns no check from green to red, and a line on every run is enough for whoever reads the check to
-/// look again. Unlike the log's days it is not compared with [`latest_day`](crate::log::latest_day): that bound keeps
-/// a failure from depending on where CI runs, and a warning that fails nothing needs no such bound.
+/// `now` in its own zone, each with what to do, as a warning. Unlike the log's days it is not compared with
+/// [`latest_day`](crate::log::latest_day): that bound keeps a failure from depending on where CI runs, and a warning
+/// that fails nothing needs no such bound.
 pub fn due(documents: &BTreeMap<String, Knowledge>, now: Time) -> Vec<String> {
     let today = now.date_naive();
     documents
@@ -89,11 +86,8 @@ pub fn due(documents: &BTreeMap<String, Knowledge>, now: Time) -> Vec<String> {
 /// The heading the days of `verified` that have not come are printed under.
 pub const VERIFIED_HEADING: &str = "no day in verified is later than today";
 
-/// Each day of `verified` in `documents` (the name of a document in `docs/knowledge/` and its stamps) that has not come
-/// anywhere at `now`, as a day of the log is judged ([`latest_day`]): who verified a document wrote the day they did,
-/// read from the clock, so a day still to come was guessed. A deprecated document and a guide are judged too: the day
-/// is a record of when someone looked, whatever the document says now. `stale_after` is not judged: it is a day to
-/// come on purpose.
+/// A line for each day of `verified` in `documents` (the name of a document in `docs/knowledge/` and its stamps) that
+/// has not come anywhere at `now` ([`latest_day`]).
 pub fn verified_to_come(documents: &[(&str, &[Stamp])], now: Time) -> Vec<String> {
     let today = latest_day(now);
     let shown = now.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
