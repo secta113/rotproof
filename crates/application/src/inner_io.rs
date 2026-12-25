@@ -18,6 +18,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
 use crate::code::{lands, stands_for};
+use crate::dependencies::Packages;
 use crate::direction::python::at_the_root;
 use crate::tree::{code_files, judged_files, read_code};
 use domain::code::{
@@ -74,6 +75,21 @@ enum Parsed {
     Python(Source<Vec<String>>),
     TypeScript(Source<Import>),
     Rust,
+}
+
+/// The file at `path`, whose text is `source`, read by the reader of `language`.
+fn parsed(
+    parsers: &dyn Parsers,
+    declared: &Declared,
+    language: Language,
+    path: &str,
+    source: &str,
+) -> Parsed {
+    match language {
+        Language::Python => Parsed::Python(parsers.python(source, declared.in_project(path))),
+        Language::TypeScript => Parsed::TypeScript(parsers.typescript(source, path)),
+        Language::Rust => Parsed::Rust,
+    }
 }
 
 /// The aliases of a TypeScript project, which say where a specifier lands: `None` in another language.
@@ -175,31 +191,8 @@ pub fn problems(tree: &dyn Tree, parsers: &dyn Parsers, declared: &Declared) -> 
         // A repository of records only has no code to read
         return Ok(judged);
     };
-    let layers = declared
-        .places
-        .iter()
-        .filter(|p| p.is_layer() && !declared.is_absent(p) && is_judged(p));
     let aliases = aliases_of(tree, parsers, declared, layout)?;
-    // The files of the layers that are not tests, with their text, in the byte order of their paths: the findings are
-    // made file by file below, so they come in that order with no sort here. No entry file is judged
-    let mut files = Vec::new();
-    for (path, source, layer) in
-        judged_files(tree, layout, layers, &[], "I/O", &mut judged.problems)?
-    {
-        let parsed = match layout.language {
-            Language::Python => Parsed::Python(parsers.python(&source, declared.in_project(&path))),
-            Language::TypeScript => Parsed::TypeScript(parsers.typescript(&source, &path)),
-            Language::Rust => Parsed::Rust,
-        };
-        files.push(LayerFile {
-            place: place_of(declared, layer, &path),
-            path,
-            source,
-            layer: layer.name.clone(),
-            unit: layer.unit.name.clone(),
-            parsed,
-        });
-    }
+    let files = read_layers(tree, parsers, declared, layout, &mut judged.problems)?;
     match layout.language {
         Language::Python => {
             judged.excluded =
@@ -210,45 +203,25 @@ pub fn problems(tree: &dyn Tree, parsers: &dyn Parsers, declared: &Declared) -> 
         }
         Language::TypeScript => {}
     }
-    // The packages the files import, by file: what the allowlist of each layer and level is judged by. A Rust crate
-    // lists its own, which Cargo and the dependencies check hold to what its code names
-    let mut imported: BTreeMap<&str, Vec<Imported>> = BTreeMap::new();
+    // A Rust crate lists its own packages, which Cargo and the dependencies check hold to what its code names
     let packages = match layout.language {
         Language::Python | Language::TypeScript => {
             Some(crate::dependencies::packages(tree, parsers, declared)?)
         }
         Language::Rust => None,
     };
-    if let Some(packages) = &packages {
-        let judged_files: BTreeSet<&str> = files.iter().map(|file| file.path.as_str()).collect();
-        for used in packages
-            .uses
-            .iter()
-            .filter(|used| judged_files.contains(used.file.as_str()))
-        {
-            imported.entry(&used.file).or_default().push(Imported {
-                line: used.line,
-                shown: used.shown.clone(),
-                package: used.package.clone(),
-                at_root: at_root(tree, declared, layout.language, &used.shown),
-            });
-        }
-    }
+    let imported = packages.as_ref().map_or_else(BTreeMap::new, |packages| {
+        imports_by_file(tree, declared, layout.language, packages, &files)
+    });
     for file in &files {
-        let found = match &file.parsed {
-            Parsed::Python(read) => {
-                let mut found =
-                    in_python(&read.imports, &read.uses, &read.methods, &judged.excluded);
-                found.extend(unread(&read.unread));
-                found
-            }
-            Parsed::TypeScript(read) => {
-                let mut found = typescript_found(tree, aliases.as_ref(), &file.path, read);
-                found.extend(unread(&read.unread));
-                found
-            }
-            Parsed::Rust => in_rust(&file.source, &judged.excluded),
-        };
+        let found = found_in(
+            tree,
+            aliases.as_ref(),
+            &judged.excluded,
+            &file.path,
+            &file.source,
+            &file.parsed,
+        );
         judged.forbidden.extend(findings(
             &file.path,
             &file.source,
@@ -268,29 +241,118 @@ pub fn problems(tree: &dyn Tree, parsers: &dyn Parsers, declared: &Declared) -> 
         }
     }
     if let Some(packages) = &packages {
-        // What the declaration allows that is gone: no manifest lists it, or no file of its place imports it
-        let placed: Vec<Placed> = files
-            .iter()
-            .flat_map(|file| {
-                imported
-                    .get(file.path.as_str())
-                    .into_iter()
-                    .flatten()
-                    .map(|used| Placed {
-                        unit: &file.unit,
-                        place: &file.place,
-                        package: &used.package,
-                    })
-            })
-            .collect();
-        judged.problems.extend(
-            declared
-                .allowed
-                .stale(&placed, packages.manifests.then_some(&packages.listed)),
-        );
+        judged
+            .problems
+            .extend(stale(declared, &files, &imported, packages));
     }
     judged.problems.sort();
     Ok(judged)
+}
+
+/// The files of the inner layers that are not tests, each read by the reader of its language. A file that cannot be
+/// read is a problem in `problems`.
+fn read_layers(
+    tree: &dyn Tree,
+    parsers: &dyn Parsers,
+    declared: &Declared,
+    layout: &Layout,
+    problems: &mut Vec<String>,
+) -> io::Result<Vec<LayerFile>> {
+    let layers = declared
+        .places
+        .iter()
+        .filter(|p| p.is_layer() && !declared.is_absent(p) && is_judged(p));
+    // The files of the layers that are not tests, with their text, in the byte order of their paths: the findings are
+    // made file by file, so they come in that order with no sort. No entry file is judged
+    let mut files = Vec::new();
+    for (path, source, layer) in judged_files(tree, layout, layers, &[], "I/O", problems)? {
+        let parsed = parsed(parsers, declared, layout.language, &path, &source);
+        files.push(LayerFile {
+            place: place_of(declared, layer, &path),
+            path,
+            source,
+            layer: layer.name.clone(),
+            unit: layer.unit.name.clone(),
+            parsed,
+        });
+    }
+    Ok(files)
+}
+
+/// The packages the files of `files` import, by file: what the allowlist of each layer and level is judged by.
+fn imports_by_file<'a>(
+    tree: &dyn Tree,
+    declared: &Declared,
+    language: Language,
+    packages: &'a Packages,
+    files: &[LayerFile],
+) -> BTreeMap<&'a str, Vec<Imported>> {
+    let mut imported: BTreeMap<&str, Vec<Imported>> = BTreeMap::new();
+    let judged_files: BTreeSet<&str> = files.iter().map(|file| file.path.as_str()).collect();
+    for used in packages
+        .uses
+        .iter()
+        .filter(|used| judged_files.contains(used.file.as_str()))
+    {
+        imported.entry(&used.file).or_default().push(Imported {
+            line: used.line,
+            shown: used.shown.clone(),
+            package: used.package.clone(),
+            at_root: at_root(tree, declared, language, &used.shown),
+        });
+    }
+    imported
+}
+
+/// What the file at `path` does that the check fails, by the reader of its language: the one question asked of a file
+/// of a layer and of a file that is moving. `source` is the text of the file, which Rust is judged from.
+fn found_in(
+    tree: &dyn Tree,
+    aliases: Option<&Aliases>,
+    excluded: &Excluded,
+    path: &str,
+    source: &str,
+    parsed: &Parsed,
+) -> Vec<Found> {
+    match parsed {
+        Parsed::Python(read) => {
+            let mut found = in_python(&read.imports, &read.uses, &read.methods, excluded);
+            found.extend(unread(&read.unread));
+            found
+        }
+        Parsed::TypeScript(read) => {
+            let mut found = typescript_found(tree, aliases, path, read);
+            found.extend(unread(&read.unread));
+            found
+        }
+        Parsed::Rust => in_rust(source, excluded),
+    }
+}
+
+/// What the declaration allows that is gone: no manifest lists it, or no file of its place imports it.
+fn stale(
+    declared: &Declared,
+    files: &[LayerFile],
+    imported: &BTreeMap<&str, Vec<Imported>>,
+    packages: &Packages,
+) -> Vec<String> {
+    let placed: Vec<Placed> = files
+        .iter()
+        .flat_map(|file| {
+            imported
+                .get(file.path.as_str())
+                .into_iter()
+                .flatten()
+                .map(|used| Placed {
+                    unit: &file.unit,
+                    place: &file.place,
+                    package: &used.package,
+                })
+        })
+        .collect();
+    declared
+        .allowed
+        .stale(&placed, packages.manifests.then_some(&packages.listed))
 }
 
 /// What each of `files` does that this check fails in an inner layer, for the code that is moving into the layers: the
@@ -326,21 +388,8 @@ pub(crate) fn of_files(
         let Some(source) = read_code(tree, path, "I/O", &mut Vec::new())? else {
             continue;
         };
-        let does = match layout.language {
-            Language::Python => {
-                let read = parsers.python(&source, declared.in_project(path));
-                let mut seen = in_python(&read.imports, &read.uses, &read.methods, &excluded);
-                seen.extend(unread(&read.unread));
-                !seen.is_empty()
-            }
-            Language::TypeScript => {
-                let read = parsers.typescript(&source, path);
-                let mut seen = typescript_found(tree, aliases.as_ref(), path, &read);
-                seen.extend(unread(&read.unread));
-                !seen.is_empty()
-            }
-            Language::Rust => continue,
-        };
+        let read = parsed(parsers, declared, layout.language, path, &source);
+        let does = !found_in(tree, aliases.as_ref(), &excluded, path, &source, &read).is_empty();
         found.insert(
             path.clone(),
             Does {
