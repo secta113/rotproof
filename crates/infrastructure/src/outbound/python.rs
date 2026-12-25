@@ -1,31 +1,11 @@
-//! Reading Python with Ruff's parser: what a file imports, as the modules it names, its comments, the names it uses,
-//! and the functions and classes it defines.
+//! Reading Python with Ruff's parser: what a file imports, as the modules it names (how each was written is in
+//! `Source::forms`, what is built at run time in `Source::unread`), how deep it nests, its comments and, apart, its
+//! docstrings. A relative import is given as a path from the root, resolved against the file's package.
 //!
-//! - **What a file imports:** every module an `import` or `from ... import` names, inside functions, classes and
-//!   `if TYPE_CHECKING:` too. `from m import n` names `m.n`, which is the module `n` when there is one and `m`
-//!   otherwise; both sit in the place of `m` unless `m.n` is a place itself (`from ui import atoms`). A relative import
-//!   is resolved against the file's package, as a path from the root: one that climbs above the top package to the
-//!   root is the root's (Python runs it when the root is a package imported from its parent), and one that climbs out
-//!   above the root is left out, as code outside the project.
-//!   A call that resolves to `importlib.import_module` or to the builtin `__import__` (`builtins.__import__`, or a name
-//!   bound to either by `from importlib import import_module`) with a string literal as its module is an import of
-//!   that module, as `import` of it is. A name that is not a literal (a variable, an f-string, a concatenation), and a
-//!   relative one (`".x"`), is built at run time and is not seen: the reader says so in `Source::unread`. How each
-//!   entry was written is in `Source::forms` (`domain::code::Form`): the module and the name taken from it, none for
-//!   an `import`, so that `from m import n` and `import m.n` are told apart.
-//! - **How deep it nests** (`domain::nesting`), from Ruff's tokens: a bracket, and an indented block, is a level.
-//! - **Its comments,** `#` to the end of the line. A docstring is a string, so it is not a comment; its range is given
-//!   apart (`Source::docstrings`), for the count of the lines of code, which leaves documentation out.
-//! - **Its uses** (`uses.rs`, `domain::code::Use`): every name that resolves to something outside the file's own code,
-//!   as Python's scopes resolve it, which the environment check, and the checks after it, judge.
-//! - **What it says of types** (`uses.rs`, `domain::code::Typing`, for `domain::raw_types`): the names in the type
-//!   positions of its contract, resolved as a use is and with whether a subscript follows, and the parameters and
-//!   returns it leaves with no annotation.
-//! - **Its outline** ([`outline()`]), every function and class with its names and its range, for a knowledge document
-//!   that follows one and for a link that names one, and the shape of a class at the top that is a vocabulary: bases
-//!   from `enum` (with `str` or `int` beside them), and a body of literal or `auto()` members and dunder or sunder
-//!   methods, for the rule that lets `protocol.inbound` read one.
-//! - **The body of each of its functions** ([`bodies()`]), as the tokens Ruff's parser gives, for the check of copies.
+//! Read by a module each in `python/`: its uses of names and what it says of types (`uses.rs`), its outline
+//! ([`outline()`]) with the shape of a vocabulary (`shape.rs`), and the body of each function ([`bodies()`]).
+//!
+//! The rule: "Python imports" in SPECIFICATION.md.
 
 mod bodies;
 mod outline;
@@ -162,9 +142,8 @@ impl<'a> StatementVisitor<'a> for Docstrings {
 }
 
 /// The package a relative import of `level` dots starts from, followed by the module it names, as a path from the
-/// root: one that climbs above the top package to the root itself is resolved there, as Python does when the root is
-/// a package imported from its parent (`from ..infrastructure import db` in `domain/x.py` is
-/// `infrastructure.db`). `None` when it climbs out above the root, which is outside the project.
+/// root, which it may climb to: `from ..infrastructure import db` in `domain/x.py` is `infrastructure.db`. `None` when
+/// it climbs out above the root.
 fn base_of(package: &[String], level: u32, module: Option<&str>) -> Option<Vec<String>> {
     let level = level as usize;
     let mut base: Vec<String> = if level == 0 {

@@ -1,6 +1,8 @@
 //! The direction check, read from the tree: each language's code read through the ports, every import resolved to a
 //! place, and judged by the rules in `domain`; and, from the imports from a shared unit to another, the cycles among
 //! the shared units.
+//!
+//! The rules: "What the layers may import" and "What a unit may import" in SPECIFICATION.md.
 
 pub(crate) mod lookup;
 mod moving;
@@ -234,8 +236,7 @@ pub(crate) fn moving_files(tree: &dyn Tree, declared: &Declared) -> io::Result<V
     Ok(Moving::list(tree, layout, declared)?.files())
 }
 
-/// The places of `declared` that are there. An import of a layer declared absent names a module the project does not
-/// have, so it is not judged.
+/// The places of `declared` that are there.
 pub(crate) fn present_places<'a>(tree: &dyn Tree, declared: &'a Declared) -> Vec<&'a Place> {
     declared
         .places
@@ -244,9 +245,9 @@ pub(crate) fn present_places<'a>(tree: &dyn Tree, declared: &'a Declared) -> Vec
         .collect()
 }
 
-/// The files of the program that sit in no layer, each as a place of its own: the entry files, and the package file
-/// of a unit (a Python unit's `__init__.py`: [`python::package_files`]), which is counted and judged with them. An
-/// entry file is named whether or not it is there; a package file is one that is.
+/// The files that are judged and counted though they sit in no layer, each as a place of its own: the entry files and
+/// the [`python::package_files`] of the units. An entry file is named whether or not it is there; a package file is one
+/// that is.
 pub(crate) fn outside_the_layers(
     tree: &dyn Tree,
     declared: &Declared,
@@ -291,9 +292,7 @@ pub(crate) fn layer_files<'a>(
     Ok(files)
 }
 
-/// The directories of the project that hold tests and are no layer (`tests/` in Python, at the root of the project and
-/// in the directory and the root of each unit), those that are there. An import that lands in one is an import of a
-/// test.
+/// The directories that hold tests and are no layer, of the project and of each unit, those that are there.
 pub(crate) fn test_dirs(tree: &dyn Tree, layout: &Layout, units: &[Unit]) -> Vec<String> {
     let mut dirs = layout.not_layers_in(&layout.scope);
     for unit in units {

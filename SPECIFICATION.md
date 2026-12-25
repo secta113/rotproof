@@ -782,21 +782,23 @@ What the layers are is written once, in `layers/table.toml`, on the onion archit
 One import is allowed beside the table: `protocol.inbound` imports, of its own unit's `domain`, the vocabularies (the
 kinds a value may have, with no rule of the domain in them) by name, from the file that defines them (see "What
 `rotproof check` checks").
-The levels of a layer other than `ui` and `presentation` never import each other. `ui` is the view and
-`presentation` the state and behaviour of the screens apart from it, the Presentation Model (Fowler) held to the
-inward direction of the onion: a model calls the use cases through `protocol.inbound`, as an entry point does, and
-draws nothing. A screen that serves several flows (a sign-in that returns to the screen that opened it, a picker)
-does not decide where to go next: whatever opens it passes the destination in (guidance in the role of
-`presentation.models` and in the guide; no check reads it). `ui_design` says whether the project has screens, and `absent` which of the layers and levels it has it leaves out:
-with `ui_design = "atomic"` the two come, and a project with `ui_design = "none"` has neither. A project with screens
-may declare `presentation` absent (a screen that holds no state of its own, as a template the server renders), or a
-level of `ui`, but not both `ui` and `presentation`: that says `ui_design = "none"` a second way, and the declaration
-fails, naming it. A unit has no `ui_design` of its own, so a unit with no screens in a project that has them lists
-both in its own `absent`. In TypeScript, `presentation` also holds
-no view: a `.tsx` or `.jsx` file there fails `rotproof check`, so the state and the hooks of a screen are `.ts` files
-and a component goes in `ui` or `composition` (a provider keeps its context and state hook in `presentation` and its
-thin component in `ui.pages`, or in `composition` for the whole program). The entry file is no layer, and may
-import `composition` alone. No layer holds general-purpose parts: a part goes in the layer whose concept it speaks.
+The levels of a layer other than `ui` and `presentation` never import each other. A layer imports itself, its levels
+included, and a level imports itself; no level imports the file of its own layer beside the levels (`ui/__init__.py`,
+`src/ui/index.ts`). `ui` is the view and `presentation` the state and behaviour of the screens apart from it, the
+Presentation Model (Fowler) held to the inward direction of the onion: a model calls the use cases through
+`protocol.inbound`, as an entry point does, and draws nothing. A screen that serves several flows (a sign-in that
+returns to the screen that opened it, a picker) does not decide where to go next: whatever opens it passes the
+destination in (guidance in the role of `presentation.models` and in the guide; no check reads it). `ui_design` says
+whether the project has screens, and `absent` which of the layers and levels it has it leaves out: with `ui_design =
+"atomic"` the two come, and a project with `ui_design = "none"` has neither. A project with screens may declare
+`presentation` absent (a screen that holds no state of its own, as a template the server renders), or a level of `ui`,
+but not both `ui` and `presentation`: that says `ui_design = "none"` a second way, and the declaration fails, naming it.
+A unit has no `ui_design` of its own, so a unit with no screens in a project that has them lists both in its own
+`absent`. In TypeScript, `presentation` also holds no view: a `.tsx` or `.jsx` file there fails `rotproof check`, so the
+state and the hooks of a screen are `.ts` files and a component goes in `ui` or `composition` (a provider keeps its
+context and state hook in `presentation` and its thin component in `ui.pages`, or in `composition` for the whole
+program). The entry file is no layer, and may import `composition` alone. No layer holds general-purpose parts: a part
+goes in the layer whose concept it speaks.
 
 Where they live is written once per stack:
 
@@ -1532,33 +1534,35 @@ unread. `rotproof create` makes no layer of a unit without `--yes`, so a draft t
 
 ### What a unit may import
 
-A unit imports the layers of its own unit as the table says, without those it declares absent. Only direct imports
-are judged, as everywhere. Between
-units, the rules are these, applied to an import from one unit's layer into another unit's, from the top:
+A unit imports the layers of its own unit as the table says, without those it declares absent; an import into its own
+directory outside its layers is not one the table refuses. Only direct imports are judged, as everywhere. Between units,
+the rules are these, applied to an import from one unit's layer into another unit's, from the top:
 
 1. An import that lands in the directory of another unit outside its layers fails: what is read from it afterwards
    cannot be seen. A layer is named, never the unit as a whole: the finding says how the stack imports one (a Python
    module, `billing.protocol.inbound`; a TypeScript subpath of the unit's package, `@acme/billing/protocol/inbound`, or
    its path from the importing file when the unit has no package; a Rust dependency on the crate of the layer,
    `billing_protocol`), with a layer the unit holds as the example: `billing.domain` for a unit that lacks `protocol`.
-2. A unit that is not shared is imported by no other, except that the `composition` of an app wires the units: it
-   imports the `composition` and the `protocol` (both levels) of the units it wires, and no other layer of them, and
-   never another app's. Each unit builds its own insides in its own `composition`, and the app wires the units to each
-   other. The `composition` of a unit that is no app imports no unit that is not shared. Of a shared unit it reads
-   what rule 4 says.
+   A unit at the root of its project (`path = "."`) has no such directory: a name or a path that is in none of its
+   layers is taken as any other, and not as code of that unit.
+2. A unit that is not shared is imported by no other, except that the `composition` of an app (a unit with `entry`)
+   wires the units: it imports the `composition` and the `protocol` (both levels) of the units it wires, and no other
+   layer of them, and never another app's. Each unit builds its own insides in its own `composition`, and the app wires
+   the units to each other. The `composition` of a unit that is no app imports no unit that is not shared. Of a shared
+   unit it reads what rule 4 says.
 3. A shared unit imports shared units only.
 4. Into a shared unit, a layer imports what the table lets it import, the layers of the other unit standing where those
-   of its own do (`infrastructure.inbound` imports `protocol.inbound` of a shared unit), except that `application`
-   never imports another unit's `application`, which `composition` passes in as use cases, and that the `composition`
-   of a unit is imported by the `composition` of an app alone, and with two more. The `protocol.inbound` of any unit
-   also imports the `domain` of a shared unit, where the value types used across units live: an input port that could
-   not name them would copy their shape into its own data, and a copy drops what the original has (the currency of a
-   sum of money). Of its own unit's `domain` it imports only the vocabularies, by name, and nothing of a unit that is
-   not shared.
-   And a `composition` imports of a shared unit its `protocol` and its `domain` (a kernel of value types such as
-   `Money` and `OrderId` is what the ports take and the app builds), an app's its `composition` too, and no other layer
-   of it: each unit, a shared one included, builds its own insides in its own `composition`, and the app wires them (a
-   shared database client offers a factory there), as rule 2 says of a unit that is not shared.
+   of its own do (`infrastructure.inbound` imports `protocol.inbound` of a shared unit), and so the layer of its own
+   name too (`billing.domain` imports `core.domain`), except that `application` never imports another unit's
+   `application`, which `composition` passes in as use cases, and that the `composition` of a unit is imported by the
+   `composition` of an app alone, and with two more. The `protocol.inbound` of any unit also imports the `domain` of a
+   shared unit, where the value types used across units live: an input port that could not name them would copy their
+   shape into its own data, and a copy drops what the original has (the currency of a sum of money). Of its own unit's
+   `domain` it imports only the vocabularies, by name, and nothing of a unit that is not shared. And a `composition`
+   imports of a shared unit its `protocol` and its `domain` (a kernel of value types such as `Money` and `OrderId` is
+   what the ports take and the app builds), an app's its `composition` too, and no other layer of it: each unit, a
+   shared one included, builds its own insides in its own `composition`, and the app wires them (a shared database
+   client offers a factory there), as rule 2 says of a unit that is not shared.
 5. An entry file imports the `composition` of its own unit alone.
 6. Shared units do not import each other in a cycle. This finding names the cycle and the imports that close it, and
    cannot be approved.
@@ -1570,8 +1574,9 @@ of allowed imports across units can reach a layer that one import could not, in 
 - The entry file of an app, as in a project of one unit, imports its `composition`, which imports what the entry file
   may not.
 - A `composition` builds its own unit, and the places it imports there import places of other units that it may not
-  import itself; it imports the `protocol` of another unit, and an app's the `composition` too, which import what it
-  may not read there (the ports of a `protocol` carry that unit's own `domain`, as they do in any unit).
+  import itself; it imports the `protocol` of another unit (and the `domain` of a shared one), and an app's the
+  `composition` too, which import what it may not read there (the ports of a `protocol` carry that unit's own `domain`,
+  as they do in any unit).
 - A place that imports a `protocol.inbound` (the `ui`, `presentation.models`, `infrastructure.inbound`, `application`
   and `composition`, in its own unit and, by rule 4, in another) meets the types of a shared unit's `domain` in the
   data of its ports, though it may not import that `domain`. This holds in what the data carries and in no import:
@@ -1803,19 +1808,22 @@ says. The `[[part]]` tables come last in the file, as `[[unit]]` tables do: a ke
     manifest to list it, and a dependency the manifest lists by that name is used by the import.
   - **Python:** the path the module is looked up at from the part's root (a part inside this one by its path; a unit of
     this part by the name of its directory); else, when the first name is that of a unit of another part, the path in
-    the directory that holds that unit. A name this part has is its own, whatever another part has. Such a module is no
-    package: the dependencies check and the allowlist of the inner layers do not ask for it, so it is said once, as an
-    import of another part. A manifest that lists the part as a dependency (a path dependency, by the distribution
-    named like the first name of the module, or the one `imports` under `[dependencies]` maps it to) does not leave it
-    unused: the import is a use of it, whether the import is approved or not. A module is not looked up from the root of the repository, where a program started there
-    would find it: which directories Python looks in is set where the program starts, which Rotproof does not read, so
-    a module of a part beside this one, named by its path from the root (`import apps.admin.domain.x`), is a package,
-    as it is in a project of one stack. The one exception is what the declaration lists: a module whose path from the
-    root of the repository lies in a path of `unchecked` or `moving` (`import scripts.run`, with `unchecked =
-    ["scripts"]`) is that code, no package, and its import is listed as an import of a listed path is. One that is not
-    listed fails as a package the manifest lacks and the inner layers may not import, and when a directory or a `.py`
-    file of that name sits at the root of the repository, outside the part, both findings say it is likely code of the
-    repository, to list in `unchecked`.
+    the directory that holds that unit. A name this part has is its own, whatever another part has. Whether the module
+    is there is not asked: one that is not is that part's all the same, as one in a place of the layers is the layer's.
+    Such a module is no package: the dependencies check and the allowlist of the inner layers do not ask for it, so it
+    is said once, as an import of another part. A manifest that lists the part as a dependency (a path dependency, by
+    the distribution named like the first name of the module, or the one `imports` under `[dependencies]` maps it to)
+    does not leave it unused: the import is a use of it, whether the import is approved or not. A module is not looked
+    up from the root of the repository, where a program started there would find it: which directories Python looks in
+    is set where the program starts, which Rotproof does not read, so a module of a part beside this one, named by its
+    path from the root (`import apps.admin.domain.x`), is a package, as it is in a project of one stack. The one
+    exception is what the declaration lists: a module whose path from the root of the repository lies in a path of
+    `unchecked` or `moving` (`import scripts.run`, with `unchecked = ["scripts"]`) is that code, no package, and its
+    import is listed as an import of a listed path is. One that is not listed fails as a package the manifest lacks and
+    the inner layers may not import, and when a directory or a `.py` file of that name sits at the root of the
+    repository, outside the part, both findings say it is likely code of the repository, to list in `unchecked`. A
+    directory counts when it holds a `.py` file, in it or below, and is no part's: neither a directory that holds parts
+    (`apps/`, around the part `apps/web`) nor the part's own root.
   - **Rust:** the path a crate's dependency comes from, directly or through its workspace, which Rotproof finds as
     Cargo does, the nearest `[workspace]` above the crate with no regard to parts. `rotproof sizes` and the dependencies
     check read the dependency as they read any other: the crate is named by the code that uses it, so a dependency whose
@@ -2137,13 +2145,16 @@ entry can be told, is one.
   `imports` name, and in `ui` and `presentation` the levels below it. Only direct imports
   are judged: what the table allows is closed under chaining, so a chain of allowed imports inside a unit never reaches
   a forbidden layer, but for the vocabularies `protocol.inbound` re-exports (below; between units it can: see "Units").
-  A module is placed where its parts, as a path, land as the operating system that runs the check resolves
-  them: on Windows, `Infrastructure.db` lands in `infrastructure`, as Python imports it with `PYTHONCASEOK` set.
-  Imports of modules in no layer (the standard library, packages) are not judged. A call of
-  `importlib.import_module` or `__import__` (also as `builtins.__import__`, or by a name imported with `from
-  importlib import import_module`) whose module is a string literal is an import of that module, read as one; a module
-  that is not a literal (a variable, an f-string, a concatenation with `+`) or is relative (`".x"`) is built at run
-  time and is not seen. A file that is not UTF-8 or has a syntax error fails, since its imports cannot all be read.
+  `from m import n` is the import of `m.n`: the module `n` when there is one, and otherwise a name of `m`, placed where
+  `m` is, unless `m.n` is a place of its own (`from ui import atoms`). Where a module is looked up, in a project that
+  declares units or in one that declares none, is said under [Imports between units](#imports-between-units). A module
+  is placed where its parts, as a path, land as the operating system that runs the check resolves them: on Windows,
+  `Infrastructure.db` lands in `infrastructure`, as Python imports it with `PYTHONCASEOK` set. Imports of modules in no
+  layer (the standard library, packages) are not judged. A call of `importlib.import_module` or `__import__` (also as
+  `builtins.__import__`, or by a name imported with `from importlib import import_module`) whose module is a string
+  literal is an import of that module, read as one; a module that is not a literal (a variable, an f-string, a
+  concatenation with `+`) or is relative (`".x"`) is built at run time and is not seen. A file that is not UTF-8 or has
+  a syntax error fails, since its imports cannot all be read.
 
 #### Python imports of a test
 
@@ -2415,15 +2426,17 @@ entry can be told, is one.
   defines the enum (`domain::song::Kind`, `domain::song::Kind::Major`). A name a file only re-exports is not defined
   there, so it fails, as re-exports are followed by no rule of Rotproof, and so does an import that takes no name,
   whatever it brings in: `import * as`, a default import, `export * from` and an import for its side effect in
-  TypeScript, `import domain.song` in Python, a glob or a module in Rust. The finding says what each name is and how to
-  write it instead: ``protocol/inbound/dto.py:3: imports domain.song.Song, in domain; protocol.inbound may import
-  only vocabularies, by name, from the file of domain that defines them: `Song` is a record, class, function or type,
-  no vocabulary: write the shape the port shows in protocol.inbound, and convert in application``; for an enum with
-  methods, `move the methods into a function of domain that takes the kind`; for a TypeScript `enum`, write it as an
-  array `as const`; for a name not defined there, import it from the file that defines it; for no name, import each
-  vocabulary by name. A record is written again in `protocol.inbound` in the shape the port shows, since it changes
-  for other reasons than the port does. Nothing checks a copy: a project that writes a vocabulary twice still passes. A
-  refused import is approved as any other is, by its file and its import.
+  TypeScript, `import domain.song` and `from domain.song import *` in Python, a glob or a module in Rust. In Python a
+  name that is also a module of the one it is taken from (`m/n.py` or `m/n/__init__.py`, inside `domain`) is that
+  module, so `from m import n` then takes no name. The finding says what each name is and how to write it instead:
+  ``protocol/inbound/dto.py:3: imports domain.song.Song, in domain; protocol.inbound may import only vocabularies, by
+  name, from the file of domain that defines them: `Song` is a record, class, function or type, no vocabulary: write the
+  shape the port shows in protocol.inbound, and convert in application``; for an enum with methods, `move the methods
+  into a function of domain that takes the kind`; for a TypeScript `enum`, write it as an array `as const`; for a name
+  not defined there, import it from the file that defines it; for no name, import each vocabulary by name. A record is
+  written again in `protocol.inbound` in the shape the port shows, since it changes for other reasons than the port
+  does. Nothing checks a copy: a project that writes a vocabulary twice still passes. A refused import is approved as
+  any other is, by its file and its import.
 
 #### TypeScript `enum`
 
@@ -2437,8 +2450,9 @@ entry can be told, is one.
 #### Imports between units
 
 - **Imports between units follow the units' rules** (every language): the units are the parts of the code that each
-  hold the layers (see Units); a project that declares none is one unit, and none of this applies. An import inside a
-  unit is judged as above. An import into another unit is judged by what each is, first:
+  hold the layers (see Units); a project that declares none is one unit, with no import between units. An import inside
+  a unit is judged as above. What a unit may import of another is said under [What a unit may
+  import](#what-a-unit-may-import); here is what the findings say of each:
   1. the code of another unit outside its layers fails (`imports billing, in the unit billing outside its layers`):
      import the module of a layer, such as `billing.protocol.inbound` (in TypeScript, a layer through the package of
      the unit, such as `@acme/billing/protocol/inbound`, or by its path from the importing file when the unit has no
@@ -2447,43 +2461,25 @@ entry can be told, is one.
      has of `protocol.outbound`, `domain`, `application`, `composition`, `infrastructure.inbound`,
      `infrastructure.outbound`, `presentation.models` and `ui.pages` (`billing.domain` for a unit that lacks
      `protocol`);
-  2. a shared unit imports only shared units (`the shared unit core imports only shared units, and billing is not
+  2. a shared unit that imports one that is not (`the shared unit core imports only shared units, and billing is not
      shared`);
-  3. a unit that is not shared is imported by the `composition` of an app, which is a unit with an entry, and by no
-     other place, nor by an app's `composition` into another app, and the `composition` of an app reads of it its
-     `composition` and its `protocol` (both levels) and no other layer (`the composition of an app imports only the
-     composition and protocol of a unit that is not shared: billing builds its own insides in its own composition`):
-     each unit builds its own insides, and `composition` wires the units and nothing else does; the `composition` of a
-     unit that is no app reads none of them;
-  4. a shared unit is read as if its place sat in the importer's own unit, so the table decides, with these more
-     rules: `application` never imports another unit's `application` (`composition` passes a shared unit's use cases
-     in), the `composition` of a shared unit is imported by the `composition` of an app alone, the `domain` of a shared
-     unit is imported by the `protocol.inbound` of any unit, which the table lets import nothing (the value types used
-     across units live in a shared unit, and an input port that cannot name them copies their shape into its own
-     data; a `protocol.inbound` imports of its own unit's `domain` only the vocabularies, by name, and nothing of a
-     unit that is not shared), and a
-     `composition` reads of it its `protocol` and its `domain` (the value types the ports take) and no other layer,
-     an app's its `composition` too (`the composition of a unit imports only the protocol and domain of a shared
-     unit: core builds its own insides in its own composition`; of an app, `...imports only the composition, protocol
-     and domain of a shared unit: ...`): a shared unit builds its own insides as any unit does.
+  3. a layer of a unit that is not shared that an app's `composition` may not read (`the composition of an app imports
+     only the composition and protocol of a unit that is not shared: billing builds its own insides in its own
+     composition`);
+  4. a layer of a shared unit that a `composition` may not read (`the composition of a unit imports only the protocol
+     and domain of a shared unit: core builds its own insides in its own composition`; of an app, `...imports only the
+     composition, protocol and domain of a shared unit: ...`);
+  5. a unit that is not shared, imported by any other code of a unit that is not shared (`shipping imports no unit that
+     is not shared, and billing is not: an app's composition wires the two`; of an app, `...and cli is not: it has an
+     entry, and no unit imports an app`).
 
-  The entry file reads the `composition` of its own unit and nothing of another unit. Only direct imports are
-  judged, and what these rules allow is closed under chaining except in four places. An entry file imports a
-  `composition` that wires what the entry file may not import. A `composition` builds its own unit, whose places
-  import places of other units that the `composition` may not import itself, and imports the `protocol` of another
-  unit (an app's `composition` its `composition` too, and a shared unit's `domain`), which import what it may not
-  read there. And every place that imports a
-  `protocol.inbound` (the `ui`, `presentation.models`, `infrastructure.inbound`, `application` and `composition`)
-  meets in the data of its ports the types of the shared `domain` that `protocol.inbound` imports, which it may not
-  import itself: this holds in what the data carries, and in no import, since nothing but a `protocol.inbound`
-  imports that `domain`. And every such place reaches the vocabularies of that unit's own `domain` that the
-  `protocol.inbound` re-exports, as inside a unit. A forbidden import between units is approved as any
-  other. The shared units that import each other, one way round or more, fail once each, as one finding that names
-  the units in a cycle and the first import of each step (`the shared units import each other in a cycle: core →
-  steps → core (core/application/x.py:3 imports steps.domain.a; steps/domain/b.py:1 imports core.domain.c)`); it is
-  no import of a file, so no approval covers it. In Python, a name that is a layer's alone (`domain`) that fails in
-  another unit also says where the unit's own is: Python finds `domain` from where the program starts, and the
-  unit's own layer is `billing.domain`.
+  The shared units that import each other, one way round or more, fail once for each group of them that all reach each
+  other, as one finding that names the units of the shortest way round from the first of the group by name, and the
+  first import of each step, by file and line (`the shared units import each other in a cycle: core → steps → core
+  (core/application/x.py:3 imports steps.domain.a; steps/domain/b.py:1 imports core.domain.c)`); it is no import of a
+  file, so no approval covers it. In Python, a name that is a layer's alone (`domain`) that fails in another unit also
+  says where the unit's own is: Python finds `domain` from where the program starts, and the unit's own layer is
+  `billing.domain`.
 
   In Python a unit is imported as the name of its directory, so an import whose first part is that name is looked up
   in the directory that holds the unit (`packages/billing/src` for `packages/billing/src/billing`) and lands in a layer
