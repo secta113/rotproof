@@ -108,7 +108,7 @@ its table, or one in a table is not tracked, and on a longer row.
 | `owners.rs` | Which unit and which manifest a file is of, as the declaration says it whatever order it writes the units in: the unit whose path holds it (`holding`), the manifest it is under (`manifest_dir_of`), the units of one manifest (`sharing`), and `owner`, none for a file the declaration gives no unit |
 | `links.rs` | Whether a link in a record resolves: by its target alone, then by the exact names of its files and a heading that is there, and, in a file of code, by the name its text shows |
 | `markers.rs` | The marker check: no comment holds `TODO`, `FIXME`, `XXX`, `HACK` or `NOTE`; with `todo_link`, a `TODO` that names its issue (`TodoLink`) is listed in `Markers::linked` instead |
-| `inner_io.rs` | The check that the inner layers do no I/O, by import: an entry of Rotproof's table in what a file imports (`in_python`, `in_typescript`, `in_rust`), `unread`, `findings` |
+| `inner_io.rs` | The check that the inner layers do no I/O, by import: an entry of Rotproof's table in what a file imports (`in_python`, `in_typescript`, `in_rust`), `unread` |
 | `environment.rs` | The environment check: only `infrastructure` reads or writes environment variables, judged from the uses of a Python or TypeScript file and from the scanner's items in Rust |
 | `sizes.rs` | How many lines of a file are code: those with something on them outside the ranges of comments, docstrings and tests it is given |
 | `suppressions.rs` | The suppression check: no comment switches the type checker off (`# type: ignore`, `@ts-ignore`), and a warning for one that may make a Python checker check less |
@@ -154,6 +154,7 @@ its table, or one in a table is not tracked, and on a longer row.
 | Module of `crates/domain/src/inner_io/` | Content |
 |---|---|
 | `allowed.rs` | The packages the inner layers may import (Python, TypeScript): `Allowlist::allows` by layer or level, every reason a list cannot be kept, `findings` as a `Forbidden`, and `stale` |
+| `findings.rs` | What the check says of what it found (`findings`): one finding for each entry of a file, with what to do about it by layer, what it does and its lines (`on_lines`) |
 | `groups.rs` | What the stacks share beyond the table: the groups of one act (`clock`, `random`, `terminal`, `argv`), what a finding says to do by layer, and the method net's exclusion (`Excluded`) |
 | `python.rs` | Python's names that do I/O in part: the allowlists of `os`, `os.path`, `sys`, `time`, `logging`, the groups of one act, `pathlib.Path`, and the net of method names |
 | `rust.rs` | Rust's names that do I/O in part: the allowlist of `std::env`, the clocks, `std::path::Path` and the net of `Path` method names, and `extern` blocks as what cannot be read |
