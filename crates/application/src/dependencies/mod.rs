@@ -25,9 +25,6 @@ use domain::paths::join;
 use domain::units::Unit;
 use protocol::outbound::{Parsers, Tree};
 
-/// The heading the findings are printed under.
-pub const HEADING: &str = "the manifests list the dependencies the code imports";
-
 /// What one run read of the manifests of the project, for the check of the declaration that names them.
 #[derive(Debug, Default)]
 struct ManifestsRead {

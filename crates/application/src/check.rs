@@ -24,12 +24,14 @@
 use std::collections::BTreeMap;
 use std::io;
 
-use crate::approvals::LayerChecks;
+use crate::approvals::{Approvals, LayerChecks};
+use crate::baseline::Frozen;
+use crate::copies::Copies;
 use crate::dependencies::Checked;
 use crate::finding::{under, warn};
 use crate::markers::Comments;
 use crate::tree::{exactly, per_view, read_exact};
-use domain::approvals::{over_limit, shown_all, sort, stale};
+use domain::approvals::{self, over_limit, shown_all, sort, stale};
 use domain::baseline;
 use domain::declaration::Declared;
 use domain::dependencies::Listing;
@@ -117,12 +119,7 @@ fn said(view: &Declared, lines: impl IntoIterator<Item = String>) -> impl Iterat
 }
 
 /// The lines `rotproof check` says of the code of one part on every run, with the tests its structure check counted.
-fn part_lines(
-    run: &mut Run,
-    tests: Option<TestFiles>,
-    part: String,
-    io_net: Option<String>,
-) -> PartLines {
+fn part_lines(run: &mut Run, tests: Option<TestFiles>, part: String) -> PartLines {
     PartLines {
         part,
         moving: run.layers.direction.moving.take().map(moving),
@@ -138,7 +135,7 @@ fn part_lines(
             }),
         tests,
         sizes: Some(std::mem::take(&mut run.sizes)),
-        io_net,
+        io_net: run.layers.io.excluded.line(),
     }
 }
 
@@ -179,45 +176,11 @@ fn code(
     tree: &dyn Tree,
     parsers: &dyn Parsers,
     declared: &Declared,
-    mut part_tests: Vec<(String, TestFiles)>,
+    part_tests: Vec<(String, TestFiles)>,
     report: &mut Report,
 ) -> io::Result<Vec<Warning>> {
-    let mut runs: Vec<(&Declared, Run)> = per_view(tree, declared, |tree, view| {
-        Ok(Run {
-            layers: LayerChecks::read(tree, parsers, view)?,
-            // The manifests the dependencies check read are read no more by the check of the pin of Rotproof
-            manifests: crate::dependencies::checked(tree, parsers, view)?,
-            locked: crate::locked::problems(tree, view)?,
-            comments: crate::markers::problems(tree, parsers, view)?,
-            environment: crate::environment::problems(tree, parsers, view)?,
-            sizes: crate::sizes::measure(tree, parsers, view, None)?,
-        })
-    })?;
-    if declared.is_parted() {
-        for (view, run) in &mut runs {
-            let root = view.part.clone().unwrap_or_default();
-            let tests = part_tests
-                .iter()
-                .position(|(part, _)| *part == root)
-                .map(|at| part_tests.remove(at).1);
-            let io_net = run.layers.io.excluded.line();
-            report.parts.push(part_lines(run, tests, root, io_net));
-        }
-    } else if let Some((_, run)) = runs.first_mut() {
-        report.moving = run.layers.direction.moving.take().map(moving);
-        report.outside = said_in_check(&run.layers.direction.outside);
-        report.sizes = Some(std::mem::take(&mut run.sizes));
-        report.templates = run
-            .layers
-            .direction
-            .templates
-            .take()
-            .map(|premise| Templates {
-                read_as: premise.read_as,
-                not_judged: premise.not_judged,
-            });
-        report.io_net = run.layers.io.excluded.line();
-    }
+    let mut runs = read_parts(tree, parsers, declared)?;
+    report_lines(declared, &mut runs, part_tests, report);
     let reads: Vec<_> = runs
         .iter()
         .flat_map(|(_, run)| run.layers.direction.reads.iter().cloned())
@@ -250,20 +213,118 @@ fn code(
     if copies.unread {
         rest = rest.but_copies();
     }
-    // A forbidden import is the part's whose root holds its file
-    let named = |f: &Forbidden| {
-        let part = declared.part_of(&f.file).map(Declared::said_of);
-        format!("{}{}", part.unwrap_or_default(), f.detail)
-    };
+    layer_findings(declared, &mut runs, &rest.forbidden, &mut copies, report);
+    report.findings.extend(under(
+        domain::dependencies::HEADING,
+        runs.iter_mut()
+            .flat_map(|(view, run)| said(view, std::mem::take(&mut run.manifests.found))),
+    ));
+    report.findings.extend(under(
+        domain::locked::HEADING,
+        runs.iter_mut()
+            .flat_map(|(view, run)| said(view, std::mem::take(&mut run.locked))),
+    ));
+    // The pin is no import: it is neither approved nor frozen by the baseline, so it is never in `forbidden`
+    let listings: BTreeMap<String, Listing> = runs
+        .iter()
+        .flat_map(|(_, run)| run.manifests.listings.clone())
+        .collect();
+    report.findings.extend(under(
+        domain::pin::HEADING,
+        crate::pin::problems(tree, parsers, declared, &listings)?,
+    ));
+    approval_findings(&approvals, &sorted, &mut copies, declared, report);
+    baseline_findings(&frozen, &rest, report);
+    report
+        .findings
+        .extend(under(domain::readers::HEADING, listed));
+    report.approved = shown_all(&sorted);
+    report
+        .approved
+        .append(&mut std::mem::take(&mut copies.judged.shown));
+    report.approved.sort();
+    report.approved.dedup();
+    marker_findings(declared, &mut runs, report);
+    Ok(source_findings(
+        declared,
+        &mut runs,
+        &unapproved_html,
+        report,
+    ))
+}
+
+/// What each check reads of each part of the project, in the order of the parts.
+fn read_parts<'a>(
+    tree: &dyn Tree,
+    parsers: &dyn Parsers,
+    declared: &'a Declared,
+) -> io::Result<Vec<(&'a Declared, Run)>> {
+    per_view(tree, declared, |tree, view| {
+        Ok(Run {
+            layers: LayerChecks::read(tree, parsers, view)?,
+            // The manifests the dependencies check read are read no more by the check of the pin of Rotproof
+            manifests: crate::dependencies::checked(tree, parsers, view)?,
+            locked: crate::locked::problems(tree, view)?,
+            comments: crate::markers::problems(tree, parsers, view)?,
+            environment: crate::environment::problems(tree, parsers, view)?,
+            sizes: crate::sizes::measure(tree, parsers, view, None)?,
+        })
+    })
+}
+
+/// The lines `rotproof check` says of the code on every run, into `report`: each part's apart, with the tests counted
+/// in it, or those of a project that declares no part.
+fn report_lines(
+    declared: &Declared,
+    runs: &mut [(&Declared, Run)],
+    mut part_tests: Vec<(String, TestFiles)>,
+    report: &mut Report,
+) {
+    if declared.is_parted() {
+        for (view, run) in runs {
+            let root = view.part.clone().unwrap_or_default();
+            let tests = part_tests
+                .iter()
+                .position(|(part, _)| *part == root)
+                .map(|at| part_tests.remove(at).1);
+            report.parts.push(part_lines(run, tests, root));
+        }
+    } else if let Some((_, run)) = runs.first_mut() {
+        // The tests of a project that declares no part are in the report already, from its structure check
+        let lines = part_lines(run, None, String::new());
+        report.moving = lines.moving;
+        report.outside = lines.outside;
+        report.sizes = lines.sizes;
+        report.templates = lines.templates;
+        report.io_net = lines.io_net;
+    }
+}
+
+/// What a forbidden import says, after the name of the part whose root holds its file.
+fn named(declared: &Declared, f: &Forbidden) -> String {
+    let part = declared.part_of(&f.file).map(Declared::said_of);
+    format!("{}{}", part.unwrap_or_default(), f.detail)
+}
+
+/// What the checks of the layers found, into `report`, each under its heading: the direction, the code no check reads,
+/// the I/O of the inner layers, the raw and the validated types, and the copies of a function. `left` holds the
+/// forbidden imports and the copies that neither an approval nor the baseline keeps, but for the raw HTML, which is
+/// said beside its approvals.
+fn layer_findings(
+    declared: &Declared,
+    runs: &mut [(&Declared, Run)],
+    left: &[&Forbidden],
+    copies: &mut Copies,
+    report: &mut Report,
+) {
     let of_rule = |is: fn(&Rule) -> bool| {
-        rest.forbidden
-            .iter()
+        left.iter()
             .filter(move |f| is(&f.rule))
-            .map(|f| named(f))
+            .map(|f| named(declared, f))
             .collect::<Vec<_>>()
     };
     report.findings.extend(under(
-        "the layers import only what the layer table in .rotproof/AGENTS.md allows",
+        domain::direction::HEADING,
         runs.iter_mut()
             .flat_map(|(view, run)| said(view, std::mem::take(&mut run.layers.direction.problems)))
             .chain(of_rule(|rule| *rule == Rule::Direction)),
@@ -300,8 +361,7 @@ fn code(
             .chain(of_rule(|rule| *rule == Rule::ValidatedType)),
     ));
     // A copy is in several files, and maybe in several parts: it is said once, and names each
-    let copied: Vec<&Forbidden> = rest
-        .forbidden
+    let copied: Vec<&Forbidden> = left
         .iter()
         .copied()
         .filter(|f| matches!(f.rule, Rule::Copy(_)))
@@ -317,27 +377,19 @@ fn code(
         domain::kept_copies::HEADING,
         std::mem::take(&mut copies.judged.differing),
     ));
+}
+
+/// The entries of the approvals file that are wrong or match nothing, and more of them than `approved_max` allows, into
+/// `report`.
+fn approval_findings(
+    approvals: &Approvals,
+    sorted: &approvals::Sorted,
+    copies: &mut Copies,
+    declared: &Declared,
+    report: &mut Report,
+) {
     report.findings.extend(under(
-        crate::dependencies::HEADING,
-        runs.iter_mut()
-            .flat_map(|(view, run)| said(view, std::mem::take(&mut run.manifests.found))),
-    ));
-    report.findings.extend(under(
-        domain::locked::HEADING,
-        runs.iter_mut()
-            .flat_map(|(view, run)| said(view, std::mem::take(&mut run.locked))),
-    ));
-    // The pin is no import: it is neither approved nor frozen by the baseline, so it is never in `forbidden`
-    let listings: BTreeMap<String, Listing> = runs
-        .iter()
-        .flat_map(|(_, run)| run.manifests.listings.clone())
-        .collect();
-    report.findings.extend(under(
-        domain::pin::HEADING,
-        crate::pin::problems(tree, parsers, declared, &listings)?,
-    ));
-    report.findings.extend(under(
-        "every approval matches a forbidden import or a copy",
+        domain::approvals::HEADING,
         approvals
             .problems
             .iter()
@@ -349,9 +401,14 @@ fn code(
             })),
     ));
     report.findings.extend(under(
-        "the approvals stay within approved_max",
+        domain::approvals::MAX_HEADING,
         over_limit(approvals.count(), declared.declaration.approved_max),
     ));
+}
+
+/// The entries of the baseline that are wrong or match nothing, and more of them than its count, into `report`, with
+/// the line that says how many remain.
+fn baseline_findings(frozen: &Frozen, rest: &baseline::Sorted, report: &mut Report) {
     report.findings.extend(under(
         baseline::HEADING,
         frozen
@@ -376,18 +433,13 @@ fn code(
         .baseline
         .as_ref()
         .map(|b| baseline::remaining(b.entries.len()));
-    report
-        .findings
-        .extend(under(domain::readers::HEADING, listed));
-    report.approved = shown_all(&sorted);
-    report
-        .approved
-        .append(&mut std::mem::take(&mut copies.judged.shown));
-    report.approved.sort();
-    report.approved.dedup();
+}
+
+/// The markers in the comments of the code, into `report`, and the comments tied to an issue.
+fn marker_findings(declared: &Declared, runs: &mut [(&Declared, Run)], report: &mut Report) {
     // The markers of every part, as one check: the heading says the words found in any of them
     let mut markers = Markers::default();
-    for (view, run) in &mut runs {
+    for (view, run) in runs {
         let own = &mut run.comments.markers;
         markers
             .found
@@ -429,6 +481,18 @@ fn code(
     report
         .findings
         .extend(under(KNOWLEDGE_HEADING, markers.knowledge));
+}
+
+/// What the checks of the source files found beside the layers and the markers, into `report`: who reads the
+/// environment, the HTML written as a string, what switches the type checker off, `unsafe` with no reason and nesting
+/// that is too deep. `unapproved_html` is the one place that writes HTML, when no approval holds it. The comments that
+/// may make the checker check less are returned, as warnings.
+fn source_findings(
+    declared: &Declared,
+    runs: &mut [(&Declared, Run)],
+    unapproved_html: &[&Forbidden],
+    report: &mut Report,
+) -> Vec<Warning> {
     report.findings.extend(under(
         domain::environment::HEADING,
         runs.iter_mut()
@@ -438,7 +502,7 @@ fn code(
         domain::raw_html::heading(),
         runs.iter_mut()
             .flat_map(|(view, run)| said(view, std::mem::take(&mut run.layers.html.problems)))
-            .chain(unapproved_html.iter().map(|f| named(f))),
+            .chain(unapproved_html.iter().map(|f| named(declared, f))),
     ));
     report.findings.extend(under(
         domain::suppressions::HEADING,
@@ -455,13 +519,13 @@ fn code(
         runs.iter_mut()
             .flat_map(|(view, run)| said(view, std::mem::take(&mut run.comments.deep))),
     ));
-    Ok(warn(
+    warn(
         WEAKENS_HEADING,
         runs.iter_mut()
             .flat_map(|(view, run)| said(view, std::mem::take(&mut run.comments.weakened)))
             .collect::<Vec<_>>(),
     )
-    .collect())
+    .collect()
 }
 
 /// Every broken rule of the files Rotproof writes into the project of `declared`: they are up to this version

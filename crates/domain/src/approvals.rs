@@ -29,6 +29,12 @@ use crate::toml_text::{entries_of, put_entry, remove_entries, remove_where, repl
 /// The approvals file, from the root.
 pub const APPROVALS: &str = ".config/rotproof-approved.toml";
 
+/// The heading an entry that is wrong or matches nothing is printed under.
+pub const HEADING: &str = "every approval matches a forbidden import or a copy";
+
+/// The heading more entries than `approved_max` of the declaration are printed under.
+pub const MAX_HEADING: &str = "the approvals stay within approved_max";
+
 /// What the approvals file says at its top, when `rotproof approve` starts it.
 const HEADER: &str = "\
 # Imports the layer table forbids, and the I/O and the raw types that are named as an import is, kept with a reason.

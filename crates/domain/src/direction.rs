@@ -81,6 +81,10 @@ use crate::layers::{Place, importable, is_or_holds, of_unit};
 use crate::paths::within;
 use crate::units::Unit;
 
+/// The heading the findings are printed under.
+pub const HEADING: &str =
+    "the layers import only what the layer table in .rotproof/AGENTS.md allows";
+
 /// The layer that wires, which only the app of a unit may use to reach another unit's `composition`.
 const COMPOSITION: &str = "composition";
 /// The layer of the use cases, which no other unit's use cases import.
