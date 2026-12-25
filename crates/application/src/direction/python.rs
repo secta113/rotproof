@@ -53,7 +53,6 @@ pub(super) fn python<'a>(
     moving: &mut Moving<'a>,
 ) -> io::Result<Direction> {
     let units = &declared.units;
-    let mut direction = Direction::default();
     let package_files = package_files(tree, layout, &table(), units)?;
     let others = entry_files(tree, entries).into_iter().chain(
         package_files
@@ -63,127 +62,246 @@ pub(super) fn python<'a>(
     let files = layer_files(tree, layout, places, others, |path| {
         module_parts(path).join("/")
     })?;
-    // Where each unit is looked up: the directory that holds it, by the name Python imports it as
-    let imported: BTreeMap<&str, &str> = units.iter().filter_map(Unit::python_import).collect();
-    let lookup = Lookup::read(tree, parsers, declared, layout)?;
-    // The files read are the layers', the entry files' and the packages': none is a test, and no test is read
-    let tests = test_dirs(tree, layout, units);
-    let resolver = Resolver::new(tree);
-    let seen = Seen::new(tree);
-    // What the files that `protocol.inbound` imports from its own unit's `domain` define, each read once
-    let mut landings = Landings::new(tree, parsers, layout.language);
+    let mut walk = Walk {
+        tree,
+        parsers,
+        declared,
+        layout,
+        places,
+        // Where each unit is looked up: the directory that holds it, by the name Python imports it as
+        imported: units.iter().filter_map(Unit::python_import).collect(),
+        lookup: Lookup::read(tree, parsers, declared, layout)?,
+        // The files read are the layers', the entry files' and the packages': none is a test, and no test is read
+        tests: test_dirs(tree, layout, units),
+        resolver: Resolver::new(tree),
+        seen: Seen::new(tree),
+        landings: Landings::new(tree, parsers, layout.language),
+        moving,
+        direction: Direction::default(),
+    };
     for (path, from) in files {
-        let Some(source) = read_code(tree, &path, "imports", &mut direction.problems)? else {
-            continue;
+        walk.file(&path, from)?;
+    }
+    walk.finish()
+}
+
+/// The walk of the files of a Python project: what it has found, and what every import is judged with.
+struct Walk<'a, 'r> {
+    tree: &'r dyn Tree,
+    parsers: &'r dyn Parsers,
+    declared: &'a Declared,
+    layout: &'r Layout,
+    places: &'r [&'a Place],
+    /// The directory that holds each unit, by the name Python imports the unit as
+    imported: BTreeMap<&'a str, &'a str>,
+    lookup: Lookup<'r>,
+    /// The directories of tests ([`test_dirs`])
+    tests: Vec<String>,
+    resolver: Resolver<'r>,
+    seen: Seen<'r>,
+    /// What the files that `protocol.inbound` imports from its own unit's `domain` define, each read once
+    landings: Landings<'r>,
+    moving: &'r mut Moving<'a>,
+    direction: Direction,
+}
+
+impl Walk<'_, '_> {
+    /// One file of a layer, an entry file or the package file of a unit: each of its imports.
+    fn file(&mut self, path: &str, from: &Place) -> io::Result<()> {
+        let problems = &mut self.direction.problems;
+        let Some(source) = read_code(self.tree, path, "imports", problems)? else {
+            return Ok(());
         };
-        let read = parsers.python(&source, declared.in_project(&path));
-        if let Some((line, why)) = read.error {
-            direction
-                .problems
-                .push(misread(&path, "Python", line, &why));
+        let read = self.parsers.python(&source, self.declared.in_project(path));
+        if let Some((line, why)) = &read.error {
+            problems.push(misread(path, "Python", *line, why));
         }
         for (index, (line, module)) in read.imports.into_iter().enumerate() {
-            let relative = read.forms.get(index).is_some_and(|form| form.relative);
-            let found = lookup.find(&path, &module, relative);
             let dotted = module.join(".");
-            // A file this check reads is always of a unit, so it never finds the package units share as code of no
-            // unit. Should a declaration give one none, its import by that name lands in no layer, and says so
-            if found.by == By::Shared {
-                let name = lookup.shared_name(&path).unwrap_or_default();
-                direction.problems.push(format!(
-                    "{path}:{line}: imports {dotted} by {name}, the name of the package that units share, and lands \
-                     in no layer, so its layer cannot be judged: import a module of a layer, through the name of its \
-                     unit or by the layer's name from the root of the project"
-                ));
-                continue;
-            }
-            let at = resolver.of(&found.path);
-            let written = At {
-                path: &path,
+            let at = At {
+                path,
                 line,
                 from,
                 name: &dotted,
             };
-            // Before the place it lands in, whatever that is: no part imports another, and `unchecked` and `moving`,
-            // which leave out what a part checks, leave no import of another part out
-            if let Some((other, landed)) = beside_module(declared, &imported, &module, &at) {
-                direction.of_another_part(written, &format!("imports {dotted} ({landed})"), other);
-                continue;
-            }
-            moving.read_by(from, || python_files(&at));
-            if let Some(dir) = tests.iter().find(|dir| within(&at, dir)) {
-                direction.of_a_test(
-                    written,
-                    &format!("imports {dotted}"),
-                    &format!("in {dir}/, which holds tests"),
-                );
-                continue;
-            }
-            // What an inner layer reads of the code that no check reads, which the direction check lets through, and
-            // what a file of any layer does, for the share of its layer that reads it
-            let mut lands = python_files(&at);
-            if landing_of(&at, places, units).is_none() {
-                lands.extend(listed_module(declared, &module).unwrap_or_default());
-            }
-            direction.listed(declared, written, places, || lands.clone());
-            let Some(to) = landing_of(&at, places, units) else {
-                if let Some(name) = lookup.own_name(&path).filter(|_| found.by == By::Own)
-                    && listed_in(declared, &lands).is_none()
-                {
-                    direction.problems.push(format!(
-                        "{path}:{line}: imports {dotted} by {name}, the name of its own package, and lands in no \
-                         layer, so its layer cannot be judged: import a module of a layer, through the name of the \
-                         package or by the layer's name from the root of the project"
-                    ));
-                }
-                continue;
-            };
-            direction
-                .file_imports
-                .push(FileImport::of(&path, from, places, to));
-            // A file of a layer that the walk leaves out, which no check reads
-            if let Landing::Place(layer) = to
-                && let Some(found) = unseen_module(tree, &seen, &layer.path, &at)?
-            {
-                direction.unseen(written, layer, found);
-            }
-            let what = format!("imports {dotted}");
-            // A `protocol.inbound` importing its own unit's `domain` is judged by the names it takes, not by the table
-            let named = landings.named(from, to, |place| {
-                let form = read.forms.get(index)?;
-                named_in(tree, &resolver, &lookup, &path, place, form)
-            })?;
-            if let Some((taken, defined)) = named {
-                direction.forbidden.extend(vocabulary::judged(
-                    &path, line, &dotted, &what, &taken, defined,
-                ));
-            } else {
-                // A name that no unit gives, found in a layer of a unit at the root
-                let bare = !matches!(found.by, By::Unit | By::Own) && at_root(to, units);
-                direction.forbidden.extend(judged_landing(
-                    &path,
-                    line,
-                    &dotted,
-                    &what,
-                    from,
-                    to,
-                    &Way::Module { bare },
-                ));
-            }
-            direction.linked(written, to);
-            direction.reads.extend(read_of(from, to, &dotted));
+            self.import(at, &module, read.forms.get(index))?;
+        }
+        Ok(())
+    }
+
+    /// One import, through the steps [`At`] lists. `module` is what it names, and `form` how it is written.
+    fn import(&mut self, at: At, module: &[String], form: Option<&Form>) -> io::Result<()> {
+        let (tree, declared, places) = (self.tree, self.declared, self.places);
+        let Some((target, by)) = self.resolve(at, module, form) else {
+            return Ok(());
+        };
+        let what = format!("imports {}", at.name);
+        // Before the place it lands in, whatever that is: no part imports another, and `unchecked` and `moving`,
+        // which leave out what a part checks, leave no import of another part out
+        if let Some((other, landed)) = beside_module(declared, &self.imported, module, &target) {
+            self.direction
+                .of_another_part(at, &format!("{what} ({landed})"), other);
+            return Ok(());
+        }
+        self.moving.read_by(at.from, || python_files(&target));
+        if let Some(dir) = self.tests.iter().find(|dir| within(&target, dir)) {
+            let test = format!("in {dir}/, which holds tests");
+            self.direction.of_a_test(at, &what, &test);
+            return Ok(());
+        }
+        // What an inner layer reads of the code that no check reads, which the direction check lets through, and
+        // what a file of any layer does, for the share of its layer that reads it
+        let to = landing_of(&target, places, &declared.units);
+        let mut files = python_files(&target);
+        if to.is_none() {
+            files.extend(listed_module(declared, module).unwrap_or_default());
+        }
+        self.direction
+            .listed(declared, at, places, || files.clone());
+        let Some(to) = to else {
+            self.judge_nowhere(at, by, &files);
+            return Ok(());
+        };
+        self.direction
+            .file_imports
+            .push(FileImport::of(at.path, at.from, places, to));
+        // A file of a layer that the walk leaves out, which no check reads
+        if let Landing::Place(layer) = to
+            && let Some(found) = unseen_module(tree, &self.seen, &layer.path, &target)?
+        {
+            self.direction.unseen(at, layer, found);
+        }
+        self.judge(at, to, &what, by, form)?;
+        self.direction.linked(at, to);
+        self.direction.reads.extend(read_of(at.from, to, at.name));
+        Ok(())
+    }
+
+    /// Where the module is, from the root, and how it was found. `None` ends the import there: it is by the name of
+    /// the package that units share, which is a problem.
+    fn resolve(&mut self, at: At, module: &[String], form: Option<&Form>) -> Option<(String, By)> {
+        let At {
+            path,
+            line,
+            name: dotted,
+            ..
+        } = at;
+        let relative = form.is_some_and(|form| form.relative);
+        let found = self.lookup.find(path, module, relative);
+        // A file this check reads is always of a unit, so it never finds the package units share as code of no
+        // unit. Should a declaration give one none, its import by that name lands in no layer, and says so
+        if found.by == By::Shared {
+            let name = self.lookup.shared_name(path).unwrap_or_default();
+            self.direction.problems.push(format!(
+                "{path}:{line}: imports {dotted} by {name}, the name of the package that units share, and lands \
+                 in no layer, so its layer cannot be judged: import a module of a layer, through the name of its \
+                 unit or by the layer's name from the root of the project"
+            ));
+            return None;
+        }
+        Some((self.resolver.of(&found.path), found.by))
+    }
+
+    /// An import that lands in no unit: a problem when it is by the name of the file's own package and in no path the
+    /// declaration lists (`files`), as nothing else would say that it is not judged.
+    fn judge_nowhere(&mut self, at: At, by: By, files: &[String]) {
+        let At {
+            path,
+            line,
+            name: dotted,
+            ..
+        } = at;
+        if let Some(name) = self.lookup.own_name(path).filter(|_| by == By::Own)
+            && listed_in(self.declared, files).is_none()
+        {
+            self.direction.problems.push(format!(
+                "{path}:{line}: imports {dotted} by {name}, the name of its own package, and lands in no \
+                 layer, so its layer cannot be judged: import a module of a layer, through the name of the \
+                 package or by the layer's name from the root of the project"
+            ));
         }
     }
-    read_moving(tree, parsers, &resolver, &lookup, places, declared, moving)?;
-    direction.templates = templates(
-        tree,
-        layout,
-        places,
-        units,
-        &mut direction.problems,
-        &mut direction.forbidden,
-    )?;
-    Ok(direction)
+
+    /// The finding for the import, when it has one. A `protocol.inbound` importing its own unit's `domain` is judged
+    /// by the names it takes, not by the table.
+    fn judge(
+        &mut self,
+        at: At,
+        to: Landing,
+        what: &str,
+        by: By,
+        form: Option<&Form>,
+    ) -> io::Result<()> {
+        let named = self.landings.named(at.from, to, |place| {
+            named_in(
+                self.tree,
+                &self.resolver,
+                &self.lookup,
+                at.path,
+                place,
+                form?,
+            )
+        })?;
+        if let Some((taken, defined)) = named {
+            self.direction.forbidden.extend(vocabulary::judged(
+                at.path, at.line, at.name, what, &taken, defined,
+            ));
+        } else {
+            // A name that no unit gives, found in a layer of a unit at the root
+            let bare = !matches!(by, By::Unit | By::Own) && at_root(to, &self.declared.units);
+            self.direction.forbidden.extend(judged_landing(
+                at.path,
+                at.line,
+                at.name,
+                what,
+                at.from,
+                to,
+                &Way::Module { bare },
+            ));
+        }
+        Ok(())
+    }
+
+    /// What the walk says once every file is read: the code that is moving, then the templates.
+    fn finish(mut self) -> io::Result<Direction> {
+        self.read_moving()?;
+        self.direction.templates = templates(
+            self.tree,
+            self.layout,
+            self.places,
+            &self.declared.units,
+            &mut self.direction.problems,
+            &mut self.direction.forbidden,
+        )?;
+        Ok(self.direction)
+    }
+
+    /// What each of the files that are moving imports, as the module it names: a file or a package of another that is
+    /// moving, or else where it lands in the layers. A file it cannot read is no finding: the code that is moving is
+    /// not checked.
+    fn read_moving(&mut self) -> io::Result<()> {
+        let (tree, declared) = (self.tree, self.declared);
+        for path in self.moving.files() {
+            let Some(source) = read_code(tree, &path, "imports", &mut Vec::new())? else {
+                continue;
+            };
+            let read = self.parsers.python(&source, declared.in_project(&path));
+            for ((_, module), form) in read.imports.iter().zip(&read.forms) {
+                let found = self.lookup.find(&path, module, form.relative);
+                // The package units share, of no unit, lands nowhere: it says nothing of where the file would go
+                if found.by == By::Shared {
+                    continue;
+                }
+                let at = self.resolver.of(&found.path);
+                self.moving.imports(
+                    &path,
+                    python_files(&at),
+                    landing_of(&at, self.places, &declared.units),
+                );
+            }
+        }
+        Ok(())
+    }
 }
 
 /// The file of the module at `at`, from the root, imported into the directory `layer` that no check reads, with why
@@ -221,40 +339,6 @@ fn unseen_module(
         module = parent(module);
     }
     Ok(None)
-}
-
-/// What each of the files that are moving imports, as the module it names: a file or a package of another that is
-/// moving, or else where it lands in the layers. A file it cannot read is no finding: the code that is moving is not
-/// checked.
-fn read_moving<'a>(
-    tree: &dyn Tree,
-    parsers: &dyn Parsers,
-    resolver: &Resolver,
-    lookup: &Lookup,
-    places: &[&'a Place],
-    declared: &'a Declared,
-    moving: &mut Moving<'a>,
-) -> io::Result<()> {
-    for path in moving.files() {
-        let Some(source) = read_code(tree, &path, "imports", &mut Vec::new())? else {
-            continue;
-        };
-        let read = parsers.python(&source, declared.in_project(&path));
-        for ((_, module), form) in read.imports.iter().zip(&read.forms) {
-            let found = lookup.find(&path, module, form.relative);
-            // The package units share, of no unit, lands nowhere: it says nothing of where the file would go
-            if found.by == By::Shared {
-                continue;
-            }
-            let at = resolver.of(&found.path);
-            moving.imports(
-                &path,
-                python_files(&at),
-                landing_of(&at, places, &declared.units),
-            );
-        }
-    }
-    Ok(())
 }
 
 /// The part beside this one that `module` is in, and the path it is at, when it is code of another part. Python looks a
