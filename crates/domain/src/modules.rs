@@ -31,7 +31,9 @@
 use crate::direction::judged;
 use crate::forbidden::Forbidden;
 use crate::layers::Place;
-use crate::rust::{Token, attributes, code, inline_modules, paths, renames, tokens};
+use crate::rust::{
+    Token, attributes, code, in_modules, inline_modules, join, paths, renames, tokens,
+};
 use crate::text::line_of;
 use crate::vocabulary::{Crate, applies};
 use std::collections::BTreeMap;
@@ -168,14 +170,7 @@ pub fn judged_crate(
 
 /// The module a path written at offset `at` is in: the file's, then each module with a body around it.
 fn base_at(module: &[String], bodies: &[(String, usize, usize)], at: usize) -> Vec<String> {
-    let mut base = module.to_vec();
-    base.extend(
-        bodies
-            .iter()
-            .filter(|(_, open, close)| *open < at && at < *close)
-            .map(|(name, _, _)| name.clone()),
-    );
-    base
+    join(module, &in_modules(bodies, at))
 }
 
 /// The names a file binds with `as` to a path that starts in the crate or in a dependency on another layer, each with

@@ -16,7 +16,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{aliases, bindings, inline_modules};
+use super::{aliases, bindings, in_modules, inline_modules};
 use crate::definitions::{Definition, Shape};
 
 /// The most links of `use` and `type` a path is followed through, which ends a cycle.
@@ -219,16 +219,6 @@ impl Names {
 /// `module` and then `names`.
 pub(crate) fn join(module: &[String], names: &[String]) -> Vec<String> {
     module.iter().chain(names).cloned().collect()
-}
-
-/// The modules with a body that the offset `at` is in, from the outermost: the modules a file declares inline, read
-/// with [`inline_modules`].
-fn in_modules(bodies: &[(String, usize, usize)], at: usize) -> Vec<String> {
-    bodies
-        .iter()
-        .filter(|(_, open, close)| *open <= at && at <= *close)
-        .map(|(name, _, _)| name.clone())
-        .collect()
 }
 
 /// The path, from the file's own module, of every module with a body the code declares (`mod a { mod b { } }` is `a`
