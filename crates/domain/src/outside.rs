@@ -35,6 +35,20 @@ pub const UNREAD_HEADING: &str =
 /// The imports of one directory a finding names before it says how many more there are.
 const UNREAD_SHOWN: usize = 3;
 
+/// The imports as a finding names them, each a file, a line and what is imported: the first [`UNREAD_SHOWN`] of them,
+/// then how many more there are.
+fn shown<'a>(imports: impl ExactSizeIterator<Item = (&'a str, usize, &'a str)>) -> String {
+    let all = imports.len();
+    let mut shown: Vec<String> = imports
+        .take(UNREAD_SHOWN)
+        .map(|(file, line, import)| format!("{file}:{line} imports {import}"))
+        .collect();
+    if all > UNREAD_SHOWN {
+        shown.push(format!("{} more", all - UNREAD_SHOWN));
+    }
+    shown.join(", ")
+}
+
 /// One import from the code of a layer or an entry file into code that no check reads, in a path neither `unchecked`
 /// nor `moving` lists.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -70,20 +84,15 @@ pub fn unread_findings(all: &[Unread]) -> Vec<String> {
         .into_iter()
         .map(|dir| {
             let of: Vec<&Unread> = all.iter().filter(|u| u.directory() == dir).collect();
-            let mut shown: Vec<String> = of
+            let imports = of
                 .iter()
-                .take(UNREAD_SHOWN)
-                .map(|u| format!("{}:{} imports {}", u.file, u.line, u.import))
-                .collect();
-            if of.len() > UNREAD_SHOWN {
-                shown.push(format!("{} more", of.len() - UNREAD_SHOWN));
-            }
+                .map(|u| (u.file.as_str(), u.line, u.import.as_str()));
             format!(
                 "{dir}: {}; no check reads the code there, so what it does is judged nowhere: move what the layers \
                  need into a layer, or add \"{dir}\" to {MOVING} in .config/rotproof.toml for code of the project on \
                  its way into the layers; code that stays out of them goes in {UNCHECKED}, which the person decides \
                  unless git ignores it (code a build generates)",
-                shown.join(", ")
+                shown(imports)
             )
         })
         .collect()
@@ -157,20 +166,15 @@ pub fn unseen_findings(all: &[Unseen]) -> Vec<String> {
         .into_iter()
         .map(|target| {
             let of: Vec<&Unseen> = all.iter().filter(|u| u.target == target).collect();
-            let mut shown: Vec<String> = of
+            let imports = of
                 .iter()
-                .take(UNREAD_SHOWN)
-                .map(|u| format!("{}:{} imports {}", u.file, u.line, u.import))
-                .collect();
-            if of.len() > UNREAD_SHOWN {
-                shown.push(format!("{} more", of.len() - UNREAD_SHOWN));
-            }
+                .map(|u| (u.file.as_str(), u.line, u.import.as_str()));
             let first = of[0];
             format!(
                 "{target}: {}; no check reads it, though it sits in the layer {} ({}/), because {}, so what it does is \
                  judged nowhere: {}, or move it out of the layers and list it in {UNCHECKED} in \
                  .config/rotproof.toml, which the person decides unless git ignores it (code a build generates)",
-                shown.join(", "),
+                shown(imports),
                 first.layer,
                 first.layer_path,
                 first.why.said(),

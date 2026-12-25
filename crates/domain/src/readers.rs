@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::direction::Landing;
 use crate::layers::Place;
-use crate::units::Unit;
+use crate::units::{Unit, shown};
 
 /// Where the list is, from the root
 pub const FILE: &str = ".rotproof/readers.md";
@@ -89,11 +89,7 @@ pub fn render(units: &[Unit], reads: &[Read]) -> Option<String> {
         let names = &listing[&unit.name];
         let many: Vec<_> = names.iter().filter(|(_, by)| by.len() > 1).collect();
         let one: Vec<_> = names.iter().filter(|(_, by)| by.len() == 1).collect();
-        let path = if unit.path.is_empty() {
-            "."
-        } else {
-            &unit.path
-        };
+        let path = shown(&unit.path);
         text.push_str(&format!("\n## {}\n\n`{path}`\n", unit.name));
         if names.is_empty() {
             text.push_str(&format!("\n{NONE}\n"));

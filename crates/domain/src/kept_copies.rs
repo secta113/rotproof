@@ -169,15 +169,6 @@ pub fn judge(functions: &[Function], groups: &[Group], kept: &KeptCopies, unread
     let mut judged = Judged::default();
     let units: Vec<String> = functions.iter().map(|f| unit_of(&f.home)).collect();
     let places = places(functions);
-    let own = |group: &Group| kept.apart.iter().any(|e| group.named.is_own(&e.copy));
-    let apart = |entry: &Apart, group: &Group, pair: &Pair| {
-        let (one, other) = (&units[pair.first], &units[pair.second]);
-        group.named.is(&entry.copy)
-            && (group.named.is_own(&entry.copy) || !own(group))
-            && entry.units.contains(one)
-            && entry.units.contains(other)
-            && (one != other || entry.units.iter().all(|unit| unit == one))
-    };
     let together = |pair: &Pair| {
         functions[pair.first].home.part != functions[pair.second].home.part
             && kept.together.iter().any(|entry| {
@@ -190,7 +181,8 @@ pub fn judge(functions: &[Function], groups: &[Group], kept: &KeptCopies, unread
             .pairs
             .iter()
             .filter(|pair| {
-                !together(pair) && !kept.apart.iter().any(|entry| apart(entry, group, pair))
+                !together(pair)
+                    && !(kept.apart.iter()).any(|entry| covers(kept, &units, entry, group, pair))
             })
             .copied()
             .collect();
@@ -201,11 +193,42 @@ pub fn judge(functions: &[Function], groups: &[Group], kept: &KeptCopies, unread
             });
         }
     }
+    judge_apart(functions, groups, kept, &units, unread, &mut judged);
+    judge_together(functions, &places, kept, unread, &mut judged);
+    judged
+}
+
+/// Whether the copy `group` is kept apart by a key of its own.
+fn kept_by_own(kept: &KeptCopies, group: &Group) -> bool {
+    kept.apart.iter().any(|e| group.named.is_own(&e.copy))
+}
+
+/// Whether `entry`, one of `kept`, covers the two functions of `pair`, of the copy `group`, as [`judge`] says.
+/// `units` names the unit of each function.
+fn covers(kept: &KeptCopies, units: &[String], entry: &Apart, group: &Group, pair: &Pair) -> bool {
+    let (one, other) = (&units[pair.first], &units[pair.second]);
+    group.named.is(&entry.copy)
+        && (group.named.is_own(&entry.copy) || !kept_by_own(kept, group))
+        && entry.units.contains(one)
+        && entry.units.contains(other)
+        && (one != other || entry.units.iter().all(|unit| unit == one))
+}
+
+/// Each entry of [`Apart`] against the copies, once `judged` holds the pairs left: what it covers, to print, and
+/// whether it names more than that, or none of two copies of its form.
+fn judge_apart(
+    functions: &[Function],
+    groups: &[Group],
+    kept: &KeptCopies,
+    units: &[String],
+    unread: bool,
+    judged: &mut Judged,
+) {
     for (n, entry) in kept.apart.iter().enumerate() {
         let covered: BTreeSet<usize> = groups
             .iter()
             .flat_map(|group| group.pairs.iter().map(move |pair| (group, pair)))
-            .filter(|(group, pair)| apart(entry, group, pair))
+            .filter(|(group, pair)| covers(kept, units, entry, group, pair))
             .flat_map(|(_, pair)| [pair.first, pair.second])
             .collect();
         let used: BTreeSet<String> = covered.iter().map(|&at| units[at].clone()).collect();
@@ -221,12 +244,17 @@ pub fn judge(functions: &[Function], groups: &[Group], kept: &KeptCopies, unread
             ));
         }
         let of_two = |group: &&Group| group.named.is_of_two(&entry.copy);
-        let kept: Vec<String> = (groups.iter().filter(of_two))
-            .filter(|group| own(group))
+        let keyed: Vec<String> = (groups.iter().filter(of_two))
+            .filter(|group| kept_by_own(kept, group))
             .map(Group::key)
             .collect();
-        if judged.left.iter().filter(of_two).any(|group| !own(group)) {
-            let end = if kept.is_empty() {
+        if judged
+            .left
+            .iter()
+            .filter(of_two)
+            .any(|group| !kept_by_own(kept, group))
+        {
+            let end = if keyed.is_empty() {
                 "Join the one that came, and the entry holds again; or, when the user says that both may stay, keep each \
                  by its own key"
                     .to_string()
@@ -234,7 +262,7 @@ pub fn judge(functions: &[Function], groups: &[Group], kept: &KeptCopies, unread
                 format!(
                     "An entry of its own is there for {} already: join what is left, or keep it by its own key too when \
                      the user says that it may stay, and `rotproof approve --prune` then takes this one out",
-                    listed(kept)
+                    listed(keyed)
                 )
             };
             judged.of_two.push(format!(
@@ -247,6 +275,16 @@ pub fn judge(functions: &[Function], groups: &[Group], kept: &KeptCopies, unread
             judged.loose.push((n, used));
         }
     }
+}
+
+/// Each entry of [`Together`] against the functions, named as `places` names them.
+fn judge_together(
+    functions: &[Function],
+    places: &[String],
+    kept: &KeptCopies,
+    unread: bool,
+    judged: &mut Judged,
+) {
     let at: BTreeMap<&String, usize> = places.iter().zip(0..).collect();
     for entry in &kept.together {
         let held: Vec<&Function> = entry
@@ -274,13 +312,12 @@ pub fn judge(functions: &[Function], groups: &[Group], kept: &KeptCopies, unread
         }
         match differing(entry, &held, gone) {
             Some(why) => {
-                let again = defined_again(functions, &places, &entry.places);
+                let again = defined_again(functions, places, &entry.places);
                 judged.differing.push(format!("{why}{again}"));
             }
             None => judged.shown.push(shown),
         }
     }
-    judged
 }
 
 /// The key of each of `groups` whose form is the one that `key` is of, when more than one has it.

@@ -348,25 +348,7 @@ impl Reader {
     /// attributes: its definitions found, and the index after it.
     fn item(&mut self, mut i: usize, hi: usize, start: usize, scope: &mut Vec<String>) -> usize {
         let test = std::mem::take(&mut self.test);
-        if self.word(i) == Some("pub") {
-            i += 1;
-            if self.punct(i, '(') {
-                i = self.skip_group(i);
-            }
-        }
-        // Qualifiers, which `const` is only when a `fn` or another qualifier follows it
-        loop {
-            match self.word(i) {
-                Some("async" | "unsafe" | "safe" | "default" | "auto") => i += 1,
-                Some("const")
-                    if matches!(self.word(i + 1), Some("fn" | "unsafe" | "async" | "extern")) =>
-                {
-                    i += 1
-                }
-                Some("extern") if self.word(i + 1) != Some("crate") => i += 1,
-                _ => break,
-            }
-        }
+        i = self.past_qualifiers(i);
         if i >= hi {
             return hi;
         }
@@ -381,32 +363,13 @@ impl Reader {
         let name = self.word(i + 1).map(|w| plain(w).to_string());
         match (keyword.as_str(), name) {
             ("fn", Some(name)) => {
-                let end = self.item_end(i + 2, hi, true);
-                // A signature in a trait has no body, and runs nothing
-                let kind = if self.punct(end.saturating_sub(1), ';') {
-                    Kind::Other
-                } else {
-                    Kind::Function
-                };
-                let open = self.body(i + 2, hi);
-                let done = self.finish(scope, &name, kind, start, end);
-                if let Some(open) = open
-                    && kind == Kind::Function
-                {
-                    let held = self.blocks.len();
-                    let last = end.saturating_sub(1).max(open);
-                    self.blocks.push(Block {
-                        name,
-                        start: self.tokens[i].0,
-                        end: self.end(last),
-                        body: Some((self.end(open), self.tokens[last].0.max(self.end(open)))),
-                    });
-                    self.enter(open + 1, end.saturating_sub(1));
-                    if test {
-                        self.blocks.truncate(held);
-                    }
+                let held = self.blocks.len();
+                let end = self.function(i, hi, name, start, scope);
+                // A test is no part of the program: its block and those of what it holds are dropped
+                if test {
+                    self.blocks.truncate(held);
                 }
-                done
+                end
             }
             ("struct" | "type", Some(name)) => {
                 let end = self.item_end(i + 2, hi, keyword == "struct");
@@ -482,6 +445,64 @@ impl Reader {
             }
             _ => i + 1,
         }
+    }
+
+    /// The index after the visibility and the qualifiers that start at token `i`, where the keyword of an item is.
+    fn past_qualifiers(&self, mut i: usize) -> usize {
+        if self.word(i) == Some("pub") {
+            i += 1;
+            if self.punct(i, '(') {
+                i = self.skip_group(i);
+            }
+        }
+        // Qualifiers, which `const` is only when a `fn` or another qualifier follows it
+        loop {
+            match self.word(i) {
+                Some("async" | "unsafe" | "safe" | "default" | "auto") => i += 1,
+                Some("const")
+                    if matches!(self.word(i + 1), Some("fn" | "unsafe" | "async" | "extern")) =>
+                {
+                    i += 1
+                }
+                Some("extern") if self.word(i + 1) != Some("crate") => i += 1,
+                _ => break,
+            }
+        }
+        i
+    }
+
+    /// The function `name` whose `fn` is at token `i`, which began at `start`: its definition, the block of what it
+    /// runs, and what its body holds. The index after it.
+    fn function(
+        &mut self,
+        i: usize,
+        hi: usize,
+        name: String,
+        start: usize,
+        scope: &[String],
+    ) -> usize {
+        let end = self.item_end(i + 2, hi, true);
+        // A signature in a trait has no body, and runs nothing
+        let kind = if self.punct(end.saturating_sub(1), ';') {
+            Kind::Other
+        } else {
+            Kind::Function
+        };
+        let open = self.body(i + 2, hi);
+        let done = self.finish(scope, &name, kind, start, end);
+        if let Some(open) = open
+            && kind == Kind::Function
+        {
+            let last = end.saturating_sub(1).max(open);
+            self.blocks.push(Block {
+                name,
+                start: self.tokens[i].0,
+                end: self.end(last),
+                body: Some((self.end(open), self.tokens[last].0.max(self.end(open)))),
+            });
+            self.enter(open + 1, end.saturating_sub(1));
+        }
+        done
     }
 
     /// Define `name` from `start` to the end of the token before `end`, and give back `end`.

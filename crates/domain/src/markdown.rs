@@ -43,40 +43,18 @@ fn shown_lines(text: &str, mut each: impl FnMut(usize, &str)) {
             }
             continue;
         }
-        let mut rest = line;
-        let (from, mut shown) = match comment.take() {
-            Some((from, before)) => match rest.find("-->") {
-                Some(end) => {
-                    rest = &rest[end + 3..];
-                    (from, before)
-                }
-                None => {
-                    comment = Some((from, before));
-                    continue;
-                }
-            },
+        let (from, mut shown, mut in_comment) = match comment.take() {
+            Some((from, before)) => (from, before, true),
             None => {
                 if let Some(opened) = fence_opening(line) {
                     fence = Some(opened);
                     continue;
                 }
-                (start, String::new())
+                (start, String::new(), false)
             }
         };
-        let mut open = false;
-        while let Some(start) = rest.find("<!--") {
-            shown.push_str(&rest[..start]);
-            match rest[start + 4..].find("-->") {
-                Some(end) => rest = &rest[start + 4 + end + 3..],
-                None => {
-                    open = true;
-                    rest = "";
-                    break;
-                }
-            }
-        }
-        shown.push_str(rest);
-        if open {
+        shown.push_str(&outside_comments(line, &mut in_comment));
+        if in_comment {
             comment = Some((from, shown));
         } else {
             each(from, &shown);
@@ -276,13 +254,13 @@ pub fn links(text: &str) -> Vec<(String, String)> {
 /// What ends an HTML comment.
 const COMMENT_END: &str = "-->";
 
-/// The parts of `html` that are in no HTML comment, which a reader of the page does not see. `in_comment` says whether
-/// a comment was open before `html`, and is left saying whether one is open after it. A comment runs from `<!--` to
-/// the next `-->` after it, as [`visible`] reads one; this reads only what the parser gave as HTML, so a `<!--` in
-/// inline code opens none.
-fn outside_comments(html: &str, in_comment: &mut bool) -> String {
+/// The parts of `text` that are in no HTML comment, which a reader of the page does not see. `in_comment` says whether
+/// a comment was open before `text`, and is left saying whether one is open after it. A comment runs from `<!--` to
+/// the next `-->` after it. [`shown_lines`] gives it each line outside a fence, and [`links`] only what the parser gave
+/// as HTML, so for a link a `<!--` in inline code opens none.
+fn outside_comments(text: &str, in_comment: &mut bool) -> String {
     let mut out = String::new();
-    let mut rest = html;
+    let mut rest = text;
     loop {
         if *in_comment {
             let Some(end) = rest.find(COMMENT_END) else {
@@ -404,6 +382,8 @@ Text <!-- one line --> and text <!--
         .into();
         assert_eq!(anchors(text), expected);
         assert_eq!(visible("a <!-- b --> c\n<!--\nd\n-->\ne\n"), "a  c\n\ne\n");
+        // A comment that ends on a line may be followed by one that opens there and ends on a later one
+        assert_eq!(visible("a <!--\nb --> c <!--\nd --> e\n"), "a  c  e\n");
     }
 
     #[test]

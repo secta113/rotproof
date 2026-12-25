@@ -269,30 +269,57 @@ struct TakenOut {
 /// What the files of a crate take out of its enums: from every `impl` block, derive and macro of every file, with each
 /// path resolved in the module it is written in.
 fn disqualified(files: &[Source], names: &Names) -> TakenOut {
-    let mut traits: BTreeMap<Vec<String>, bool> = BTreeMap::new();
+    let traits = CrateTraits::of(files, names);
+    let mut enums = BTreeMap::new();
+    let mut hidden = Hidden::default();
+    // File by file, as the first reason met for an enum is the one said
     for file in files {
-        for definition in file.outline {
-            if definition.shape == Shape::Trait {
-                // Two traits of one path are one: a method with a body in either counts
-                *traits
-                    .entry(join(file.module, &definition.names))
-                    .or_default() |= holds_function(file.outline, definition);
+        hidden.seen(file);
+        taken_by_blocks(file, &traits, &mut enums, &mut hidden);
+        taken_by_derives(file, &traits, &mut enums);
+    }
+    TakenOut {
+        enums,
+        unseen: hidden.said(),
+    }
+}
+
+/// The names of a crate and the traits it defines, which its `impl` blocks and derives are read against.
+struct CrateTraits<'a> {
+    names: &'a Names,
+    /// Each trait of the crate, by its path from the root, and whether it has a method with a body
+    traits: BTreeMap<Vec<String>, bool>,
+}
+
+impl<'a> CrateTraits<'a> {
+    fn of(files: &[Source], names: &'a Names) -> Self {
+        let mut traits: BTreeMap<Vec<String>, bool> = BTreeMap::new();
+        for file in files {
+            for definition in file.outline {
+                if definition.shape == Shape::Trait {
+                    // Two traits of one path are one: a method with a body in either counts
+                    *traits
+                        .entry(join(file.module, &definition.names))
+                        .or_default() |= holds_function(file.outline, definition);
+                }
             }
         }
+        CrateTraits { names, traits }
     }
-    // Which of the project's traits a path written in `module` can be, each by its name and whether it has a method
-    // with a body: the traits it resolves to, and every trait of its last name where it cannot be told
-    let project = |module: &[String], path: &[String]| -> Vec<(String, bool)> {
+
+    /// Which of the project's traits a path written in `module` can be, each by its name and whether it has a method
+    /// with a body: the traits it resolves to, and every trait of its last name where it cannot be told
+    fn traits_at(&self, module: &[String], path: &[String]) -> Vec<(String, bool)> {
         let mut found = Vec::new();
-        for resolved in names.resolve(module, path) {
+        for resolved in self.names.resolve(module, path) {
             match resolved {
                 Resolved::Item(item) => {
-                    if let (Some(bodied), Some(name)) = (traits.get(&item), item.last()) {
+                    if let (Some(bodied), Some(name)) = (self.traits.get(&item), item.last()) {
                         found.push((name.clone(), *bodied));
                     }
                 }
                 Resolved::Unknown => found.extend(
-                    traits
+                    self.traits
                         .iter()
                         .filter(|(item, _)| item.last() == path.last())
                         .filter_map(|(item, bodied)| Some((item.last()?.clone(), *bodied))),
@@ -301,107 +328,140 @@ fn disqualified(files: &[Source], names: &Names) -> TakenOut {
             }
         }
         found
-    };
-    let mut found = TakenOut::default();
-    let mut macros = None;
-    let mut calls = None;
-    let mut includes = None;
-    let mut blanket = None;
-    for file in files {
-        let at = |offset: usize| format!("{}:{}", file.path, line_of(file.code, offset));
-        if macros.is_none()
+    }
+}
+
+/// What hides the rules of every enum of a crate, each kind at the first place it is met, as the finding says it.
+#[derive(Default)]
+struct Hidden {
+    macros: Option<String>,
+    calls: Option<String>,
+    includes: Option<String>,
+    blanket: Option<String>,
+}
+
+impl Hidden {
+    /// The macros, calls and `include!`s of `file` that hide them. A kind already met is not looked for again.
+    fn seen(&mut self, file: &Source) {
+        if self.macros.is_none()
             && let Some((offset, name)) = macros_holding(file.code, "impl").into_iter().next()
         {
-            macros = Some(format!(
+            self.macros = Some(format!(
                 "the macro `{name}` holds `impl` blocks, which are not followed, at {}",
-                at(offset)
+                place(file, offset)
             ));
         }
-        if calls.is_none()
+        if self.calls.is_none()
             && let Some((offset, name)) = calls_holding(file.code, "impl").into_iter().next()
         {
-            calls = Some(format!(
+            self.calls = Some(format!(
                 "the call `{name}!` has `impl` in its arguments, which cannot be read as code, at {}",
-                at(offset)
+                place(file, offset)
             ));
         }
-        if includes.is_none()
+        if self.includes.is_none()
             && let Some(offset) = invocations(file.code, "include").into_iter().next()
         {
-            includes = Some(format!(
+            self.includes = Some(format!(
                 "`include!` takes in code that is not followed, at {}",
-                at(offset)
+                place(file, offset)
             ));
         }
-        for block in file.outline {
-            let Shape::Implementation(implementation) = &block.shape else {
-                continue;
-            };
-            let Some((_, scope)) = block.names.split_last() else {
-                continue;
-            };
-            let module = join(file.module, scope);
-            let holds = holds_function(file.outline, block);
-            let why = match &implementation.of {
-                None if holds => Disqualified::Methods,
-                None => continue,
-                Some(of) => {
-                    let traits = project(&module, of);
-                    let bodied = traits.iter().any(|(_, bodied)| *bodied);
-                    let Some((name, _)) = traits.first() else {
-                        continue;
-                    };
-                    if !(holds || bodied) {
-                        continue;
-                    }
-                    Disqualified::Trait(name.clone())
-                }
-            };
-            if implementation.blanket {
-                // Every type that meets its bound has it, and which do cannot be told
-                if blanket.is_none() {
-                    let Disqualified::Trait(of) = &why else {
-                        continue;
-                    };
-                    blanket = Some(format!(
-                        "the trait {of} of the project is implemented for a type parameter, which stands for any \
-                         type, at {}",
-                        at(block.start)
-                    ));
-                }
-                continue;
-            }
-            for resolved in names.resolve(&module, &implementation.target) {
-                let items = match resolved {
-                    Resolved::Item(item) => vec![item],
-                    Resolved::Unknown => implementation
-                        .target
-                        .last()
-                        .map(|name| names.items_named(name))
-                        .unwrap_or_default(),
-                    Resolved::Module(_) | Resolved::External => Vec::new(),
+    }
+
+    /// Why no enum of the crate can be told a vocabulary, or `None` when nothing hides the rules of one.
+    fn said(self) -> Option<String> {
+        let unseen: Vec<String> = [self.macros, self.calls, self.includes, self.blanket]
+            .into_iter()
+            .flatten()
+            .collect();
+        (!unseen.is_empty()).then(|| unseen.join("; "))
+    }
+}
+
+/// Where the offset `offset` of `file` is, as a finding says it.
+fn place(file: &Source, offset: usize) -> String {
+    format!("{}:{}", file.path, line_of(file.code, offset))
+}
+
+/// The enums that the `impl` blocks of `file` take out, into `enums`, and into `hidden` the block that implements a
+/// trait of the project for a type parameter.
+fn taken_by_blocks(
+    file: &Source,
+    crate_traits: &CrateTraits,
+    enums: &mut BTreeMap<Vec<String>, Disqualified>,
+    hidden: &mut Hidden,
+) {
+    for block in file.outline {
+        let Shape::Implementation(implementation) = &block.shape else {
+            continue;
+        };
+        let Some((_, scope)) = block.names.split_last() else {
+            continue;
+        };
+        let module = join(file.module, scope);
+        let holds = holds_function(file.outline, block);
+        let why = match &implementation.of {
+            None if holds => Disqualified::Methods,
+            None => continue,
+            Some(of) => {
+                let traits = crate_traits.traits_at(&module, of);
+                let bodied = traits.iter().any(|(_, bodied)| *bodied);
+                let Some((name, _)) = traits.first() else {
+                    continue;
                 };
-                for item in items {
-                    found.enums.entry(item).or_insert_with(|| why.clone());
+                if !(holds || bodied) {
+                    continue;
                 }
+                Disqualified::Trait(name.clone())
             }
+        };
+        if implementation.blanket {
+            // Every type that meets its bound has it, and which do cannot be told
+            if hidden.blanket.is_none() {
+                let Disqualified::Trait(of) = &why else {
+                    continue;
+                };
+                hidden.blanket = Some(format!(
+                    "the trait {of} of the project is implemented for a type parameter, which stands for any \
+                     type, at {}",
+                    place(file, block.start)
+                ));
+            }
+            continue;
         }
-        for (offset, name, derived) in derives(file.code) {
-            let module = join(file.module, &module_at(file.code, offset));
-            for path in derived {
-                if let Some((of, _)) = project(&module, &path).into_iter().next() {
-                    let item = join(&module, std::slice::from_ref(&name));
-                    found.enums.entry(item).or_insert(Disqualified::Derive(of));
-                }
+        for resolved in crate_traits.names.resolve(&module, &implementation.target) {
+            let items = match resolved {
+                Resolved::Item(item) => vec![item],
+                Resolved::Unknown => implementation
+                    .target
+                    .last()
+                    .map(|name| crate_traits.names.items_named(name))
+                    .unwrap_or_default(),
+                Resolved::Module(_) | Resolved::External => Vec::new(),
+            };
+            for item in items {
+                enums.entry(item).or_insert_with(|| why.clone());
             }
         }
     }
-    let unseen: Vec<String> = [macros, calls, includes, blanket]
-        .into_iter()
-        .flatten()
-        .collect();
-    found.unseen = (!unseen.is_empty()).then(|| unseen.join("; "));
-    found
+}
+
+/// The enums that the derives of `file` take out, into `enums`.
+fn taken_by_derives(
+    file: &Source,
+    crate_traits: &CrateTraits,
+    enums: &mut BTreeMap<Vec<String>, Disqualified>,
+) {
+    for (offset, name, derived) in derives(file.code) {
+        let module = join(file.module, &module_at(file.code, offset));
+        for path in derived {
+            if let Some((of, _)) = crate_traits.traits_at(&module, &path).into_iter().next() {
+                let item = join(&module, std::slice::from_ref(&name));
+                enums.entry(item).or_insert(Disqualified::Derive(of));
+            }
+        }
+    }
 }
 
 /// Whether the `impl` block or the trait `block` of `outline` holds a function: an item named under the block's own
@@ -1473,6 +1533,57 @@ pub(crate) mod tests {
         for word in ["copy", "twice", "duplicate", "again", "same"] {
             assert!(!found.contains(word), "{word}: {found}");
         }
+    }
+
+    #[test]
+    fn an_enum_taken_out_by_an_impl_and_by_a_derive_is_said_by_the_one_read_first() {
+        const METHODS: &str = "`Kind` is an enum that has methods";
+        const DERIVED: &str = "`Kind` is an enum that derives the trait Rank of the project";
+        let rank = ("rank", "pub trait Rank { const R: u8; }\n");
+        // In one file the blocks are read before the derives, wherever each is written
+        let here = "pub mod rank;\nuse rank::Rank;\n#[derive(Rank)]\npub enum Kind { A }\n\
+                    impl Kind { fn f(&self) {} }\n";
+        let found = said(&[("", here), rank], "Kind").unwrap();
+        assert!(found.contains(METHODS), "{found}");
+        // Across files, the file that comes first
+        let derived = "use crate::rank::Rank;\n#[derive(Rank)]\npub enum Kind { A }\n";
+        let block = "impl crate::song::Kind { fn f(&self) {} }\n";
+        let root = ("", "pub mod rank;\npub mod song;\npub mod rest;\n");
+        for (files, said) in [
+            ([root, rank, ("song", derived), ("rest", block)], DERIVED),
+            ([root, rank, ("rest", block), ("song", derived)], METHODS),
+        ] {
+            let krate = krate(&files);
+            let found = detail(&["Kind"], krate.module(&strings(&["song"])).unwrap()).unwrap();
+            assert!(found.contains(said), "{found}");
+        }
+    }
+
+    #[test]
+    fn what_hides_the_rules_is_said_kind_by_kind_each_at_its_first_place() {
+        let krate = krate(&[
+            (
+                "",
+                "pub mod rank;\npub mod song;\nimpl<T> rank::Rank for T {}\n",
+            ),
+            ("rank", "pub trait Rank { fn rank(&self) -> u8 { 0 } }\n"),
+            ("song", "pub enum Kind { A }\ninclude!(\"a.rs\");\n"),
+            (
+                "rest",
+                "include!(\"b.rs\");\n\ncall!(impl X {});\nmacro_rules! made { () => { impl X {} }; }\n",
+            ),
+        ]);
+        let found = detail(&["Kind"], krate.module(&strings(&["song"])).unwrap()).unwrap();
+        assert!(
+            found.contains(
+                "(the macro `made` holds `impl` blocks, which are not followed, at crates/domain/src/rest.rs:4; the \
+                 call `call!` has `impl` in its arguments, which cannot be read as code, at \
+                 crates/domain/src/rest.rs:3; `include!` takes in code that is not followed, at \
+                 crates/domain/src/song.rs:2; the trait Rank of the project is implemented for a type parameter, \
+                 which stands for any type, at crates/domain/src/lib.rs:3)"
+            ),
+            "{found}"
+        );
     }
 
     #[test]

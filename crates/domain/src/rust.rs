@@ -200,7 +200,7 @@ pub fn renames(code: &str) -> Vec<(usize, String, Vec<String>)> {
     let word = |i: usize, w: &str| matches!(tokens.get(i), Some((_, Token::Word(x))) if x == w);
     let mut out = Vec::new();
     for (i, (at, _)) in tokens.iter().enumerate() {
-        let mut start = if word(i, "use") {
+        let start = if word(i, "use") {
             i + 1
         } else if word(i, "extern") && word(i + 1, "crate") {
             if word(i + 2, "self") && word(i + 3, "as") {
@@ -215,12 +215,7 @@ pub fn renames(code: &str) -> Vec<(usize, String, Vec<String>)> {
         } else {
             continue;
         };
-        if tokens.get(start).map(|(_, t)| t) == Some(&Token::PathSep) {
-            start += 1;
-        }
-        let mut found = Vec::new();
-        path_tree(&tokens, start, Vec::new(), &mut found);
-        for (mut segments, alias) in found {
+        for (mut segments, alias) in use_paths(&tokens, start) {
             if segments.len() > 1 && segments.last().map(String::as_str) == Some("self") {
                 segments.pop();
             }
@@ -243,13 +238,7 @@ pub fn bindings(code: &str) -> Vec<(usize, Option<String>, Vec<String>)> {
         if !matches!(token, Token::Word(w) if w == "use") {
             continue;
         }
-        let mut start = i + 1;
-        if tokens.get(start).map(|(_, t)| t) == Some(&Token::PathSep) {
-            start += 1;
-        }
-        let mut found = Vec::new();
-        path_tree(&tokens, start, Vec::new(), &mut found);
-        for (mut segments, alias) in found {
+        for (mut segments, alias) in use_paths(&tokens, i + 1) {
             if segments.last().map(String::as_str) == Some("*") {
                 segments.pop();
                 out.push((*at, None, segments));
@@ -421,22 +410,7 @@ pub fn calls_holding(code: &str, word: &str) -> Vec<(usize, String)> {
         {
             continue;
         }
-        let mut depth = 0usize;
-        let mut holds = false;
-        for (_, inner) in &t[i + 2..] {
-            match inner {
-                Token::Punct('{' | '(' | '[') => depth += 1,
-                Token::Punct('}' | ')' | ']') => {
-                    depth = depth.saturating_sub(1);
-                    if depth == 0 {
-                        break;
-                    }
-                }
-                Token::Word(w) if w == word => holds = true,
-                _ => {}
-            }
-        }
-        if holds {
+        if holds(&t, i + 2, word) {
             out.push((*at, name.clone()));
         }
     }
@@ -504,26 +478,31 @@ pub fn macros_holding(code: &str, word: &str) -> Vec<(usize, String)> {
         else {
             continue;
         };
-        let mut depth = 0usize;
-        let mut holds = false;
-        for (_, inner) in &t[i + 3..] {
-            match inner {
-                Token::Punct('{' | '(' | '[') => depth += 1,
-                Token::Punct('}' | ')' | ']') => {
-                    depth = depth.saturating_sub(1);
-                    if depth == 0 {
-                        break;
-                    }
-                }
-                Token::Word(w) if w == word => holds = true,
-                _ => {}
-            }
-        }
-        if holds {
+        if holds(&t, i + 3, word) {
             out.push((*at, name.clone()));
         }
     }
     out
+}
+
+/// Whether the group that opens at token `open` holds the word `word`, at any depth. One left open runs to the end.
+fn holds(tokens: &[(usize, Token)], open: usize, word: &str) -> bool {
+    let mut depth = 0usize;
+    let mut holds = false;
+    for (_, inner) in &tokens[open..] {
+        match inner {
+            Token::Punct('{' | '(' | '[') => depth += 1,
+            Token::Punct('}' | ')' | ']') => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    break;
+                }
+            }
+            Token::Word(w) if w == word => holds = true,
+            _ => {}
+        }
+    }
+    holds
 }
 
 /// The paths of one path, or of one item of a `use` group, that starts at token `i` after `prefix`, into `out`, each
@@ -587,6 +566,17 @@ fn path_tree(
             }
         }
     }
+}
+
+/// The paths of the `use` or `extern crate` whose tree starts at token `start`, each with the name a rename gives it
+/// ([`path_tree`]). A `::` before the first is passed.
+fn use_paths(tokens: &[(usize, Token)], mut start: usize) -> Vec<(Vec<String>, Option<String>)> {
+    if tokens.get(start).map(|(_, t)| t) == Some(&Token::PathSep) {
+        start += 1;
+    }
+    let mut found = Vec::new();
+    path_tree(tokens, start, Vec::new(), &mut found);
+    found
 }
 
 /// What the code names of a module: an item of it, or every item of it or of a module above it at once.
@@ -764,6 +754,16 @@ pub fn inline_modules(code: &str) -> Vec<(String, usize, usize)> {
     out
 }
 
+/// The modules with a body that the offset `at` is in, from the outermost: the modules a file declares inline, read
+/// with [`inline_modules`].
+pub(crate) fn in_modules(bodies: &[(String, usize, usize)], at: usize) -> Vec<String> {
+    bodies
+        .iter()
+        .filter(|(_, open, close)| *open <= at && at <= *close)
+        .map(|(name, _, _)| name.clone())
+        .collect()
+}
+
 /// Every module the code alone ([`code`]) declares without a body (`mod x;`, `pub mod x;`), each with the offset of its
 /// keyword and the names that lead to its file from the directory of the file's own module: the modules with a body it
 /// sits in, then its own name. `mod b;` in `mod a { .. }` is `a`, `b`: the file `a/b.rs`.
@@ -783,16 +783,7 @@ pub fn declared_modules(code: &str) -> Vec<(usize, Vec<String>)> {
         if keyword != "mod" {
             continue;
         }
-        let mut inside: Vec<(usize, &String)> = bodies
-            .iter()
-            .filter(|(_, open, close)| open < at && at < close)
-            .map(|(module, open, _)| (*open, module))
-            .collect();
-        inside.sort();
-        let mut names: Vec<String> = inside
-            .into_iter()
-            .map(|(_, module)| module.clone())
-            .collect();
+        let mut names = in_modules(&bodies, *at);
         names.push(name.clone());
         found.push((*at, names));
     }

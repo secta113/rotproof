@@ -208,72 +208,106 @@ pub fn groups(functions: &[Function]) -> Vec<Group> {
     // Each group, with how long the body it holds is
     let mut found: Vec<(Group, usize)> = Vec::new();
     for ((language, form), members) in &alike {
-        let mut pairs = BTreeSet::new();
-        let mut sets = Sets::default();
-        // The first function held of those with the same names: what is held of one is held of all
-        let mut held: HashMap<&[u32], usize> = HashMap::new();
-        for (n, &first) in members.iter().enumerate() {
-            for &second in &members[n + 1..] {
-                if let (Some(one), Some(other)) = (&bodies[first], &bodies[second])
-                    && let Some(alike) = as_one(&functions[first], one, &functions[second], other)
-                {
-                    sets.join(first, second);
-                    let pair = Pair {
-                        first,
-                        second,
-                        alike,
-                    };
-                    pairs.insert((pair, first));
-                }
-            }
-            for &holder in holders.get(&first).into_iter().flatten() {
-                // A function that defines a copy of this one in its body holds that, and is no copy for it
-                let defines = |member: usize| {
-                    is_in(&functions[member], &functions[holder])
-                        && bodies[first]
-                            .as_ref()
-                            .zip(bodies[member].as_ref())
-                            .and_then(|(one, other)| {
-                                as_one(&functions[first], one, &functions[member], other)
-                            })
-                            .is_some()
-                };
-                if !members.iter().any(|&member| defines(member)) {
-                    let pair = Pair {
-                        first: first.min(holder),
-                        second: first.max(holder),
-                        alike: Alike::Held,
-                    };
-                    pairs.insert((pair, first));
-                    if let Some(body) = &bodies[first] {
-                        sets.join(*held.entry(&body.named).or_insert(first), first);
-                    }
-                }
-            }
-        }
+        let (pairs, sets) = pairs_of(functions, &bodies, &holders, members);
         let size = bodies[members[0]].as_ref().map_or(0, |of| of.named.len());
-        let form = format!("{language}\n{form}");
-        // The pairs of each copy, with the function of this form that each is of: the one held, and not what holds it
-        let mut copies: BTreeMap<usize, Vec<(Pair, usize)>> = BTreeMap::new();
-        for (pair, of) in pairs {
-            let copy = copies.entry(sets.first_of(of)).or_default();
-            copy.push((pair, of));
-        }
-        for pairs in copies.into_values() {
-            let key = |of: &str| format!("{KEY}{}", content_hash(of));
-            let own = shared(functions, &pairs).into_iter();
-            let own = own.map(|of| key(&format!("{form}{of}"))).collect();
-            let named = CopyKey::alone(key(&form), own);
-            let pairs = pairs.into_iter().map(|(pair, _)| pair).collect();
-            found.push((Group { named, pairs }, size));
-        }
+        let copies = copies_of(functions, &format!("{language}\n{form}"), pairs, &sets);
+        found.extend(copies.into_iter().map(|group| (group, size)));
     }
     if found.is_empty() {
         return Vec::new();
     }
-    // A copy of a function takes the functions in it along, and saying so of each says one copy many times: a group
-    // each pair of which stands in a pair of a longer body is left out. Two functions that hold the same third one, and
-    // are no copies of each other, do not take along what else they have alike.
+    let mut groups = outermost(functions, &found);
+    groups.sort_by(|a, b| a.pairs.cmp(&b.pairs));
+    keyed_apart(&mut groups);
+    groups
+}
+
+/// The pairs among `members`, the functions of one form, and with those that hold one of them, each with the function
+/// of the form that it is of: the one held, and not what holds it. The sets say which of those are of one copy.
+fn pairs_of(
+    functions: &[Function],
+    bodies: &[Option<Compared>],
+    holders: &BTreeMap<usize, Vec<usize>>,
+    members: &[usize],
+) -> (BTreeSet<(Pair, usize)>, Sets) {
+    let mut pairs = BTreeSet::new();
+    let mut sets = Sets::default();
+    // The first function held of those with the same names: what is held of one is held of all
+    let mut held: HashMap<&[u32], usize> = HashMap::new();
+    for (n, &first) in members.iter().enumerate() {
+        for &second in &members[n + 1..] {
+            if let (Some(one), Some(other)) = (&bodies[first], &bodies[second])
+                && let Some(alike) = as_one(&functions[first], one, &functions[second], other)
+            {
+                sets.join(first, second);
+                let pair = Pair {
+                    first,
+                    second,
+                    alike,
+                };
+                pairs.insert((pair, first));
+            }
+        }
+        for &holder in holders.get(&first).into_iter().flatten() {
+            // A function that defines a copy of this one in its body holds that, and is no copy for it
+            let defines = |member: usize| {
+                is_in(&functions[member], &functions[holder])
+                    && bodies[first]
+                        .as_ref()
+                        .zip(bodies[member].as_ref())
+                        .and_then(|(one, other)| {
+                            as_one(&functions[first], one, &functions[member], other)
+                        })
+                        .is_some()
+            };
+            if !members.iter().any(|&member| defines(member)) {
+                let pair = Pair {
+                    first: first.min(holder),
+                    second: first.max(holder),
+                    alike: Alike::Held,
+                };
+                pairs.insert((pair, first));
+                if let Some(body) = &bodies[first] {
+                    sets.join(*held.entry(&body.named).or_insert(first), first);
+                }
+            }
+        }
+    }
+    (pairs, sets)
+}
+
+/// The copies `pairs` make, one for each of the `sets`, each named by `form` and by what its functions share.
+fn copies_of(
+    functions: &[Function],
+    form: &str,
+    pairs: BTreeSet<(Pair, usize)>,
+    sets: &Sets,
+) -> Vec<Group> {
+    // The pairs of each copy, with the function of this form that each is of: the one held, and not what holds it
+    let mut copies: BTreeMap<usize, Vec<(Pair, usize)>> = BTreeMap::new();
+    for (pair, of) in pairs {
+        let copy = copies.entry(sets.first_of(of)).or_default();
+        copy.push((pair, of));
+    }
+    copies
+        .into_values()
+        .map(|pairs| {
+            let key = |of: &str| format!("{KEY}{}", content_hash(of));
+            let own = shared(functions, &pairs).into_iter();
+            let own = own.map(|of| key(&format!("{form}{of}"))).collect();
+            let named = CopyKey::alone(key(form), own);
+            let pairs = pairs.into_iter().map(|(pair, _)| pair).collect();
+            Group { named, pairs }
+        })
+        .collect()
+}
+
+/// The groups of `found`, each with how long the body it holds is, that are not said by a longer one.
+///
+/// A copy of a function takes the functions in it along, and saying so of each says one copy many times: a group
+/// each pair of which stands in a pair of a longer body is left out. Two functions that hold the same third one, and
+/// are no copies of each other, do not take along what else they have alike.
+fn outermost(functions: &[Function], found: &[(Group, usize)]) -> Vec<Group> {
     let around = around(functions);
     let of: HashMap<(usize, usize), usize> = found
         .iter()
@@ -284,7 +318,7 @@ pub fn groups(functions: &[Function]) -> Vec<Group> {
                 .map(|pair| ((pair.first, pair.second), *size))
         })
         .collect();
-    let mut groups: Vec<Group> = found
+    found
         .iter()
         .filter(|(group, size)| {
             !group.pairs.iter().all(|pair| {
@@ -293,10 +327,13 @@ pub fn groups(functions: &[Function]) -> Vec<Group> {
             })
         })
         .map(|(group, _)| group.clone())
-        .collect();
-    groups.sort_by(|a, b| a.pairs.cmp(&b.pairs));
+        .collect()
+}
+
+/// Gives each of `groups` that has the form of another a key of its own.
+fn keyed_apart(groups: &mut [Group]) {
     let mut having: HashMap<String, usize> = HashMap::new();
-    for group in &groups {
+    for group in groups.iter() {
         *having.entry(group.named.form.clone()).or_default() += 1;
     }
     // A function that holds one of two of the same names, and defines a copy of the other in its body, makes them two
@@ -304,13 +341,12 @@ pub fn groups(functions: &[Function]) -> Vec<Group> {
     let written: HashSet<String> = (groups.iter())
         .filter_map(|group| group.named.own.first().cloned())
         .collect();
-    for group in &mut groups {
+    for group in groups {
         group.named.beside = having[&group.named.form] > 1;
         let own = std::mem::take(&mut group.named.own).into_iter().enumerate();
         let own = own.filter(|(n, key)| *n == 0 || !written.contains(key));
         group.named.own = own.map(|(_, key)| key).collect();
     }
-    groups
 }
 
 /// What two functions of a copy can share beside their form.

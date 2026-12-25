@@ -37,6 +37,13 @@ pub fn line_text(source: &str, line: usize) -> &str {
         .trim()
 }
 
+/// What a finding says of one line: the file at `path`, whose text is `source`, the line, `what`, and under them the
+/// text of the line.
+pub fn finding(path: &str, source: &str, line: usize, what: &str) -> String {
+    let text = line_text(source, line);
+    format!("{path}:{line}: {what}\n{text}")
+}
+
 /// The line breaks of a text, found once, for a reader that asks the line of many offsets of the same text: each answer
 /// is the one [`line_of`] gives, found by a search instead of a count from the start, so that a file is read in a time
 /// that grows with its size and not with its size times the names it uses.

@@ -137,18 +137,11 @@ fn compared(language: Language, name: &str) -> String {
 
 /// The layers and levels `allowed` may be written for: those of the table the rule judges.
 fn judged_keys() -> Vec<String> {
-    let mut keys = Vec::new();
-    for layer in table().layers {
-        if super::LAYERS.contains(&layer.name.as_str()) {
-            keys.push(layer.name.clone());
-            keys.extend(
-                layer
-                    .levels
-                    .iter()
-                    .map(|l| format!("{}.{}", layer.name, l.name)),
-            );
-        }
-    }
+    let mut keys = table_keys();
+    keys.retain(|key| {
+        let layer = key.split('.').next().unwrap_or_default();
+        super::LAYERS.contains(&layer)
+    });
     keys
 }
 
