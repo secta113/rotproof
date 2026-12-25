@@ -5,7 +5,7 @@
   its `root`.** The sections below are the layers and the rules of the code of each stack the parts use, written as for
   a project of that stack: every path in them is from the root of the part, so a part at `ui` has its `src/domain/` at
   `ui/src/domain/`. Each rule is kept in every part of the stack it is written for, and a finding names the part it is
-  about (`part ui: ...`).
+  about (`part ui: ...`); only a copy of a function is looked for across the parts.
 - **`stack`, `ui_design`, `absent`, `raw_html`, `raw_types`, `validated_types`, the units and `[dependencies]` are a
   part's, and the top of the declaration holds none of them.** The units of a part are `[[part.unit]]` inside it, with
   the fields of a unit below, and their `path`, `root` and `entry` are written from the root of the repository. The top

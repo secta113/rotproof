@@ -407,11 +407,22 @@ pub struct Logged {
     pub day: String,
 }
 
-/// An approval `rotproof approve --prune` removed: what it kept, and in which file.
+/// An approval `rotproof approve --prune` removed: what it kept, and in which file, or in which units for a copy.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PrunedEntry {
     pub import: String,
     pub from: String,
+}
+
+/// A copy of a function `rotproof approve` kept.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeptCopy {
+    /// The approvals file, from the root
+    pub path: String,
+    /// What the entry names: the units the copy is kept apart in, or the functions that change together
+    pub named: Vec<String>,
+    /// The copy as `rotproof check` said it before
+    pub was: Vec<String>,
 }
 
 /// What `rotproof baseline` wrote.
@@ -478,12 +489,27 @@ pub trait Commands {
         reason: &str,
         by: &str,
     ) -> Result<String, String>;
-    /// Remove every approval that matches no forbidden import.
+    /// Keep the copy of a function whose key is `copy` apart, approved now by `by` for `reason`: each of its functions
+    /// may change alone. `Err`, writing nothing, when there is no such copy, it is kept already, or it stands twice
+    /// in one of two units.
+    fn keep_apart(
+        &self,
+        root: &Path,
+        copy: &str,
+        reason: &str,
+        by: &str,
+    ) -> Result<KeptCopy, String>;
+    /// Say of the copy whose key is `copy`, a function in each of two parts or more, that its functions change
+    /// together, for `reason`. `Err`, writing nothing, when there is no such copy, it is kept already, two of the
+    /// functions are in one part or are not the same, or an entry that names one of them names another that is there
+    /// still.
+    fn keep_together(&self, root: &Path, copy: &str, reason: &str) -> Result<KeptCopy, String>;
+    /// Remove every approval that matches no forbidden import, and the units that hold a copy kept apart no more.
     fn prune(&self, root: &Path) -> Result<Vec<PrunedEntry>, String>;
     /// Freeze every violation there is that no approval covers, once, in the baseline file. `Err`, writing nothing,
     /// when the file is there, `moving` lists a path, or there is none to freeze.
     fn baseline(&self, root: &Path) -> Result<Baselined, String>;
-    /// Remove every baseline entry that matches no forbidden import, and lower `count` to the entries left.
+    /// Remove every baseline entry that matches no forbidden import and no copy, and lower `count` to the entries left.
     fn prune_baseline(&self, root: &Path) -> Result<BaselinePruned, String>;
     /// Pin each of `keys` in the knowledge document `document` names, at its hash now: all of them, or none.
     fn pin(&self, root: &Path, document: &str, keys: &[String]) -> Result<Pinned, String>;

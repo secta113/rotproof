@@ -12,8 +12,8 @@ use domain::readers::FILE;
 use domain::version::VERSION;
 use domain::written::By;
 use protocol::inbound::{
-    BaselinePruned, Baselined, Commands, Indexed, Initialized, LogEntry, Logged, Made, Names,
-    NewDocument, Pinned, PrunedEntry, Report, Sizes, Started,
+    BaselinePruned, Baselined, Commands, Indexed, Initialized, KeptCopy, LogEntry, Logged, Made,
+    Names, NewDocument, Pinned, PrunedEntry, Report, Sizes, Started,
 };
 use protocol::outbound::{Files, Machine};
 
@@ -31,6 +31,17 @@ impl<'a> Rotproof<'a> {
 }
 
 impl Rotproof<'_> {
+    /// An approval by `by`, now.
+    fn signed(&self, by: &str) -> Approved {
+        Approved {
+            by: by.to_string(),
+            at: self
+                .machine
+                .now()
+                .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        }
+    }
+
     /// Write the list of who reads the shared units, or take it away, and say which into `written` or `removed`.
     fn list_readers(
         &self,
@@ -165,37 +176,44 @@ impl Commands for Rotproof<'_> {
         by: &str,
     ) -> Result<String, String> {
         let files = self.machine.files(root);
-        let at = self
-            .machine
-            .now()
-            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        let approved = self.signed(by);
         let entries: Vec<Kept> = imports
             .iter()
             .map(|import| Kept {
                 from: file.to_string(),
                 import: import.clone(),
                 reason: reason.to_string(),
-                approved: Approved {
-                    by: by.to_string(),
-                    at: at.clone(),
-                },
+                approved: approved.clone(),
             })
             .collect();
         crate::written::refuse(&*files, By::Approve, None, &[])?;
         crate::approvals::approve(&*files, &*files, &entries).map(String::from)
     }
 
+    fn keep_apart(
+        &self,
+        root: &Path,
+        copy: &str,
+        reason: &str,
+        by: &str,
+    ) -> Result<KeptCopy, String> {
+        let files = self.machine.files(root);
+        crate::written::refuse(&*files, By::Approve, None, &[])?;
+        let parsers = self.machine.parsers();
+        crate::approvals::keep_apart(&*files, parsers, &*files, copy, reason, self.signed(by))
+    }
+
+    fn keep_together(&self, root: &Path, copy: &str, reason: &str) -> Result<KeptCopy, String> {
+        let files = self.machine.files(root);
+        crate::written::refuse(&*files, By::Approve, None, &[])?;
+        let parsers = self.machine.parsers();
+        crate::approvals::keep_together(&*files, parsers, &*files, copy, reason)
+    }
+
     fn prune(&self, root: &Path) -> Result<Vec<PrunedEntry>, String> {
         let files = self.machine.files(root);
         crate::written::refuse(&*files, By::Approve, None, &[])?;
-        let removed = crate::approvals::prune(&*files, self.machine.parsers(), &*files)?;
-        Ok(removed
-            .into_iter()
-            .map(|entry| PrunedEntry {
-                import: entry.import,
-                from: entry.from,
-            })
-            .collect())
+        crate::approvals::prune(&*files, self.machine.parsers(), &*files)
     }
 
     fn baseline(&self, root: &Path) -> Result<Baselined, String> {

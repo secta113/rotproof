@@ -477,7 +477,8 @@ stack = "typescript"
 ui_design = "atomic"
 ```
 
-Every check of the code then runs on each part, and a finding names its part (`part ui: ui/src/domain/a.ts:1: ...`).
+Every check of the code then runs on each part, and a finding names its part (`part ui: ui/src/domain/a.ts:1: ...`);
+only a copy of a function is looked for across the parts.
 What the repository has once, such as the records and `.rotproof/AGENTS.md`, is checked once. A part reads nothing
 inside a part within it, and an import that lands in another part of the same stack fails: two parts that share code
 are one part, with units. `rotproof create` makes each part's layers; where the parts are of several stacks,
@@ -509,7 +510,7 @@ rule is in [Parts](https://github.com/secta113/rotproof/blob/main/SPECIFICATION.
   and only while the declaration says of them what it said then: nothing the review read has changed.
   `rotproof new` starts a document with the
   frontmatter, which is easy to write wrongly, and an empty description that the check fails on, and no body.
-  `rotproof log` adds an entry to the log under today's heading, read from the clock. And `rotproof approve --prune` removes the approvals that match no forbidden import, which
+  `rotproof log` adds an entry to the log under today's heading, read from the clock. And `rotproof approve --prune` removes the approvals that match no forbidden import and no copy, which
   `rotproof check` fails on: it only takes away, so nothing passes that failed before. `rotproof baseline` writes once the
   violations there are, which `rotproof check` then lets pass and counts, and its `--prune` only takes entries away too.
   Code it never moves: when the

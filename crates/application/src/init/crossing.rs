@@ -19,23 +19,24 @@
 //! `extern crate self` binds is the crate; a project with knowledge documents, that a day of `verified` to come and a
 //! key of `follows` naming a directory with no code fail; a repository of records only that still has the page on the
 //! layers, that `rotproof check` fails it and the upgrade removes it. From 2.0.0-rc.5 a TypeScript project is told
-//! that `setAttribute("srcdoc", x)` and `execCommand("insertHTML", ...)` write HTML and fail, and a Python project
-//! that a port of `protocol.inbound` takes only types of a kind `validated_types` names. A project that pins
-//! Rotproof is told that a pin of another version than the one that runs fails, and that no binary is released for
-//! macOS.
+//! that `setAttribute("srcdoc", x)` and `execCommand("insertHTML", ...)` write HTML and fail, a Python project that a
+//! port of `protocol.inbound` takes only types of a kind `validated_types` names, and a project with code that a
+//! function that is a copy of another fails. A project that pins Rotproof is told that a pin of another version than
+//! the one that runs fails, and that no binary is released for macOS.
 
 use crate::create::ui_in_tree;
 use crate::declaration::declared;
 use crate::tree::exactly;
 use domain::crossing::{
-    ALIASES_READ, DAYS_WRITTEN, ENCODED_HASH, ENTRY_COMMENTS_READ, GLOB_IMPORTS, GLOB_PART_ROOT,
-    IGNORE_AFTER_OPTION, INDEX_SPELLED, KNOWLEDGE_RC4, LAYERS_PAGE_LEFT, LINKS_FOLLOWED, LINKS_OUT,
-    LOCKED, LOCKED_MOVES, LOCKED_REQUIREMENTS, MACOS_DROPPED, NESTED_CRATES_READ, NESTING_FAILS,
-    ONION, OWN_NAME_JUDGED, PACKAGE_FILE_JUDGED, PIN_MATCHES, PORTS_MOVED, PRESENTATION,
-    PRESENTATION_ADDED, PYTHON_LOOKUP, PYTHON_OTHER_UNITS, RAW_HTML_CALLS, RAW_TYPES_FAIL,
-    RESOLUTION_FIRST, ROOT_INNERMOST, RUST_RC4, STRICTER, STRICTER_RC4, STRICTER_RC5,
-    SUBPATH_IMPORTS, TEXTS_ON_ONE_LINE, UI_NONE, UI_SPLIT, UNREAD_FAILS, UNSAFE_SAID, UNSEEN_FAILS,
-    VALIDATED_TYPES_FAIL, WORK_LEFT, WORK_STOPPED, crosses, old_paths, retired,
+    ALIASES_READ, COPIES_FAIL, DAYS_WRITTEN, ENCODED_HASH, ENTRY_COMMENTS_READ, GLOB_IMPORTS,
+    GLOB_PART_ROOT, IGNORE_AFTER_OPTION, INDEX_SPELLED, KNOWLEDGE_RC4, LAYERS_PAGE_LEFT,
+    LINKS_FOLLOWED, LINKS_OUT, LOCKED, LOCKED_MOVES, LOCKED_REQUIREMENTS, MACOS_DROPPED,
+    NESTED_CRATES_READ, NESTING_FAILS, ONION, OWN_NAME_JUDGED, PACKAGE_FILE_JUDGED, PIN_MATCHES,
+    PORTS_MOVED, PRESENTATION, PRESENTATION_ADDED, PYTHON_LOOKUP, PYTHON_OTHER_UNITS,
+    RAW_HTML_CALLS, RAW_TYPES_FAIL, RESOLUTION_FIRST, ROOT_INNERMOST, RUST_RC4, STRICTER,
+    STRICTER_RC4, STRICTER_RC5, SUBPATH_IMPORTS, TEXTS_ON_ONE_LINE, UI_NONE, UI_SPLIT,
+    UNREAD_FAILS, UNSAFE_SAID, UNSEEN_FAILS, VALIDATED_TYPES_FAIL, WORK_LEFT, WORK_STOPPED,
+    crosses, old_paths, retired,
 };
 use domain::declaration_upgrade::Fields;
 use domain::guide::LAYERS;
@@ -80,6 +81,14 @@ struct Project<'a> {
     absent: &'a [String],
     /// Whether it declares units
     units: bool,
+}
+
+impl Project<'_> {
+    /// Whether it has layers, which a repository of records only has not.
+    fn has_code(&self) -> bool {
+        self.stack
+            .is_some_and(|stack| layout(stack, NO_UI).is_some())
+    }
 }
 
 /// The projects the upgrade of a declaration reads, in the order the declaration writes them.
@@ -195,25 +204,13 @@ pub(super) fn moves(tree: &dyn Tree, declared: &Fields, from: &str, running: &st
     // Said to a project with code, whether or not its protocol layer holds a raw type or a layer imports a file that no
     // check reads: none is looked for, as `rotproof check` names each one it finds. A repository of records only has no
     // layer to judge
-    if crosses(STRICTER, from, running)
-        && projects.iter().any(|project| {
-            project
-                .stack
-                .is_some_and(|stack| layout(stack, NO_UI).is_some())
-        })
-    {
+    if crosses(STRICTER, from, running) && projects.iter().any(Project::has_code) {
         moves.push(format!("protocol: {RAW_TYPES_FAIL}"));
         moves.push(format!("layers: {UNREAD_FAILS}"));
         moves.push(format!("layers: {UNSEEN_FAILS}"));
     }
     // Said to a project with code, as above: no file is read here for how deep it nests, as `rotproof check` names each
-    if crosses(STRICTER_RC4, from, running)
-        && projects.iter().any(|project| {
-            project
-                .stack
-                .is_some_and(|stack| layout(stack, NO_UI).is_some())
-        })
-    {
+    if crosses(STRICTER_RC4, from, running) && projects.iter().any(Project::has_code) {
         moves.push(format!("nesting: {NESTING_FAILS}"));
     }
     // Said to a TypeScript project, whether or not it writes such an import, as for the aliases
@@ -259,6 +256,10 @@ pub(super) fn moves(tree: &dyn Tree, declared: &Fields, from: &str, running: &st
             .any(|project| project.stack == Some("python"))
     {
         moves.push(format!("validated types: {VALIDATED_TYPES_FAIL}"));
+    }
+    // Said to a project with code, whether or not it holds a copy: no code is read here, as `rotproof check` names each
+    if crosses(STRICTER_RC5, from, running) && projects.iter().any(Project::has_code) {
+        moves.push(format!("copies: {COPIES_FAIL}"));
     }
     // Said to a project that declares units, whether or not one sits so: `rotproof check` names it
     if crosses(STRICTER_RC5, from, running) && projects.iter().any(|project| project.units) {
@@ -924,12 +925,15 @@ mod tests {
                 next.push(format!("import.meta.glob: {GLOB_IMPORTS}"));
                 next.push(format!("raw html: {RAW_HTML_CALLS}"));
             }
+            if stack == "python" {
+                next.push(format!("validated types: {VALIDATED_TYPES_FAIL}"));
+            }
+            next.push(format!("copies: {COPIES_FAIL}"));
             if stack == "rust" {
                 next.push(format!("unsafe: {UNSAFE_SAID}"));
                 next.push(format!("rust: {RUST_RC4}"));
             }
             if stack == "python" {
-                next.push(format!("validated types: {VALIDATED_TYPES_FAIL}"));
                 next.push(format!("python imports: {PYTHON_LOOKUP}"));
             }
             assert_eq!(
@@ -1031,6 +1035,37 @@ mod tests {
         }
         for word in ["setAttribute", "execCommand", "raw_html", "the person"] {
             assert!(RAW_HTML_CALLS.contains(word), "{word}");
+        }
+    }
+
+    #[test]
+    fn crossing_the_version_that_fails_a_copy_says_so_once_to_every_project_with_code() {
+        let said = |declaration: &str, from: &str, running: &str| -> Vec<String> {
+            let declared = fields(declaration).unwrap();
+            moves(&Fake::default(), &declared, from, running)
+                .into_iter()
+                .filter(|said| said.starts_with("copies: "))
+                .collect()
+        };
+        let parted = "areas = []\n\n[[part]]\nroot = \".\"\nstack = \"rust\"\n\n[[part]]\nroot = \"ui\"\nstack = \"typescript\"\n";
+        for declaration in [
+            "stack = \"python\"\nareas = []\n",
+            "stack = \"typescript\"\nareas = []\n",
+            "stack = \"rust\"\nareas = []\n",
+            parted,
+        ] {
+            assert_eq!(
+                said(declaration, STRICTER_RC4, STRICTER_RC5),
+                [format!("copies: {COPIES_FAIL}")],
+                "{declaration}"
+            );
+            assert!(said(declaration, STRICTER_RC5, "2.0.0").is_empty());
+            assert!(said(declaration, STRICTER, STRICTER_RC4).is_empty());
+        }
+        let records = "stack = \"none\"\nareas = []\n";
+        assert!(said(records, STRICTER_RC4, STRICTER_RC5).is_empty());
+        for word in ["shared unit", "argument", "in other words", "baseline"] {
+            assert!(COPIES_FAIL.contains(word), "{word}");
         }
     }
 

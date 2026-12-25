@@ -109,7 +109,12 @@ resolves them; not in another layer, the entry file, a test or moving code; appr
 file and the name the finding prints, one finding for each name of a file), that in Python a port of \
 protocol.inbound takes only types that check their fields when they are made (a class of a kind validated_types in \
 the declaration names, the person's decision, by a decorator or a base; not a plain value, an Enum or a dataclass; \
-approved or frozen as an import is, by its file and the parameter), that no \
+approved or frozen as an import is, by its file and the parameter), that no function is a copy of another (the bodies \
+of 30 tokens or more, in every layer and the entry files, not in a test or moving code: between two units, or two \
+parts of one stack, but for strings and numbers or but for names, or one whole in the other; within a unit, the same to \
+the last string; frozen by each file it stands in and its key, copy: and a hash: keep one and call it; \
+kept by `rotproof approve --apart` in the units it is in, when the user says that each may change alone), that the \
+functions `rotproof approve --together` named, one in each of two parts, are the same to the last name and string, that no \
 comment holds {markers}, that no comment switches the type checker off (# type: ignore, # pyright: ignore and the \
 like in Python, @ts-ignore, @ts-expect-error and @ts-nocheck in TypeScript), that every unsafe of Rust says why it is \
 sound (a // SAFETY: comment with the reason just above an unsafe block, impl, extern block or attribute, a # Safety \
@@ -159,7 +164,8 @@ one line for each unit, and says apart which layer holds no code, and a domain t
 when it is so; `rotproof sizes` gives the numbers behind it. It fails nothing for them. \
 In a repository whose code is in more than one stack, which the declaration says with a [[part]] table for each, \
 every check of the code runs on each part, as on a project of its stack that starts at the part's root, and every \
-finding, and every line said on every run, names the part (part ui:); what the repository has once (the records, the \
+finding but a copy of a function, which is looked for across the parts, and every line said on every run, names the \
+part (part ui:); what the repository has once (the records, the \
 approvals and the baseline, the guide, the version of the files) is checked once. A part imports nothing of another \
 part of its stack: an import that lands in one fails, and is approved as any forbidden import is. \
 Writes nothing. Exits 1 when a rule is broken, 2 when there is no .config/rotproof.toml or a file \

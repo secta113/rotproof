@@ -41,12 +41,14 @@ its table, or one in a table is not tracked, and on a longer row.
 
 | Module of `crates/infrastructure/src/outbound/python/` | Content |
 |---|---|
+| `bodies.rs` | The body of each function of a Python file, wherever it is written, as `domain::bodies::Token`s, from the tokens Ruff gives, without the parentheses that only group a whole value |
 | `outline.rs` | The outline of a file: every function and class with its names and range, and a class at the top with the shape `Bindings` of `shape.rs` gives it |
 | `shape.rs` | The shape of a class at the top of a module, read from what the module binds (`Bindings`): a vocabulary, a vocabulary with methods, or plain |
 | `uses.rs` | The one reader of names the Python checks share, with Python's static scopes: `domain::code::Use`, `Method`, `Defined` and the `Typing` of the contract, and what it leaves `unread` |
 
 | Module of `crates/infrastructure/src/outbound/typescript/` | Content |
 |---|---|
+| `bodies.rs` | The body of each function of a TypeScript or JavaScript file, wherever it is written, as `domain::bodies::Token`s, from the tokens oxc collects, and the name each goes by |
 | `uses.rs` | The one reader of names the TypeScript checks share, on `oxc_semantic`'s scopes: `domain::code::Use` of imports, `require` and globals, and what it leaves in `unread` |
 | `outline.rs` | The outline of a TypeScript or JavaScript file: each definition with its names, range and shape (vocabulary consts and enums), and `Err` when oxc gives up |
 | `raw_html.rs` | Where a TypeScript or JavaScript file writes a string as HTML, for `domain::raw_html`: a JSX attribute, an object key, an assigned property, a call and its first argument |
@@ -71,10 +73,12 @@ its table, or one in a table is not tracked, and on a longer row.
 | Module of `crates/domain/src/` | Content |
 |---|---|
 | `lib.rs` | The layer's role, and its modules |
-| `approvals.rs` | The approvals file `.config/rotproof-approved.toml`: forbidden imports approved with a reason, keyed by file and import (`sort`, `shown_all`, `over_limit`, `with_kept`, `without`) |
-| `baseline.rs` | The baseline file `.config/rotproof-baseline.toml`, written once by `rotproof baseline`: violations no approval covers, keyed like approvals, with a `count` (`sort`, `over_count`) |
+| `approvals.rs` | The approvals file `.config/rotproof-approved.toml`: forbidden imports approved with a reason, keyed by file and import (`sort`, `shown_all`, `over_limit`, `with_kept`, `without`), and the text of the copies it keeps |
+| `kept_copies.rs` | The copies of a function a project keeps: `Apart` (each may change alone, in the units named) and `Together` (the same in each part, on every run), judged against the copies found (`judge`) |
+| `baseline.rs` | The baseline file `.config/rotproof-baseline.toml`, written once by `rotproof baseline`: violations no approval covers, keyed like approvals, copies of a function too, with a `count` (`sort`, `over_count`) |
 | `entries.rs` | What approval and baseline entries share: the key (file and import), the imports an entry covers, and findings on one file's entries (empty field, key twice, covers nothing) |
-| `forbidden.rs` | `Forbidden`, the finding of an import that a rule forbids and an approval can cover (layer table, I/O, raw type, vocabulary, raw HTML), and the `Rule` that found it |
+| `forbidden.rs` | `Forbidden`, the finding of an import that a rule forbids and an approval can cover (layer table, I/O, raw type, vocabulary, raw HTML), or a copy, which the baseline alone keeps, and the `Rule` that found it |
+| `bodies.rs` | The body of each function as tokens every language gives in one form (`Token`, `Body`), cut from the tokens of a file by the functions a reader `Found`, without what the width of a line decides |
 | `bundle.rs` | The part of `docs/` Rotproof keeps, as one OKF bundle: the knowledge documents once read (`knowledge`), the generated files (index files, rules), and their tags (`record_tags`) |
 | `schema.rs` | The frontmatter of a knowledge document and of a guide |
 | `follows.rs` | What a knowledge document follows: the forms of a `follows` key (file, directory, definition, TOML table), its hash and drift (`drifted`), and pinning it in the frontmatter |
@@ -113,6 +117,7 @@ its table, or one in a table is not tracked, and on a longer row.
 | `raw_html.rs` | The check of HTML written as a string in TypeScript, seen by name alone; the one file `raw_html` names may, approved by the hash of its text, which no baseline freezes |
 | `raw_types.rs` | The raw types that say "anything goes" (`typing.Any`, `any`, `std::any::Any`, a missing annotation) in the `protocol` layer: `in_python`, `in_typescript`, `in_rust`, `findings` |
 | `validated_types.rs` | What a Python port of `protocol.inbound` takes: a type of a kind `validated_types` names, found across files (`Target`, `findings`), and what the declaration may name |
+| `copies.rs` | When two functions are one written twice, between units or in one: the pairs of one form (`groups`), what ends each (`findings`), and what is nearly alike beside them (`near`) |
 | `templates.rs` | The templates of a Python project with screens: the references one makes to another by a literal name, the template languages and versions read, and which a manifest leaves out |
 | `hook.rs` | The commands of the stop hook and the time hook Rotproof wrote into Claude Code's settings before, which `rotproof init` takes out |
 | `import_glob.rs` | Vite's `import.meta.glob`: where each pattern starts (`./`, `/`, `base`, `**`, an alias through `paths` or `imports`), its dialect, and the import each file it matches makes |
@@ -137,7 +142,7 @@ its table, or one in a table is not tracked, and on a longer row.
 | `rust.rs` | Reading Rust source with a scanner of Rotproof's own: comments, code with strings blanked, tokens, paths and what `use` and `as` bind, `without_tests`; `rust/` holds outline and names |
 | `paths.rs` | Paths from the root with `/`: the parent, the name, a join, the path from one directory to another, whether one sits in another, and paths in messages |
 | `text.rs` | The line at a position in a text, for messages, and `Lines`, the line breaks of a text found once for a reader that asks the line of many offsets |
-| `toml_text.rs` | The edits of the text of a TOML file that keep its comments and spacing: a value replaced, and entries of an array of tables taken out (approvals and baseline) |
+| `toml_text.rs` | The edits of the text of a TOML file that keep its comments and spacing: a value replaced, and entries of an array of tables put in or taken out (approvals and baseline) |
 | `written.rs` | The places Rotproof writes in every project, with the commands that write each (`places`), and what is said of one a link takes out of the root (`Outside`, `stopped`) |
 
 | Module of `crates/domain/src/dependencies/` | Content |
@@ -157,13 +162,14 @@ its table, or one in a table is not tracked, and on a longer row.
 
 | Module of `crates/domain/src/rust/` | Content |
 |---|---|
-| `outline.rs` | The outline of a Rust file from the scanner's tokens: every definition with its variants and `impl` items, the shape of each (vocabulary, trait, `impl`), and `nested_impls` |
+| `bodies.rs` | The body of each function of a Rust file outside its tests, from the scanner's tokens, with the names a string takes (`"{name}"`) as names |
+| `outline.rs` | The outline of a Rust file from the scanner's tokens: every definition with its variants and `impl` items, the shape of each (vocabulary, trait, `impl`), `nested_impls` and `functions` |
 | `resolve.rs` | The names of a Rust crate (`Names`): its modules, what each defines and binds, and `resolve`, what a path stands for: an item, a module, an outside crate, or what cannot be told |
 
 | Module of `crates/application/src/` | Content |
 |---|---|
 | `lib.rs` | The layer's role, and its modules |
-| `approvals.rs` | The approvals file, read from the tree, and `rotproof approve`: entries added for forbidden imports, those that match nothing removed (`--prune`), the file written back as it was |
+| `approvals.rs` | The approvals file, read from the tree, and `rotproof approve`: entries added for forbidden imports and for copies kept, those that match nothing removed (`--prune`), the file written back as it was |
 | `baseline.rs` | The baseline file, read from the tree, and `rotproof baseline`: every violation no approval covers written once, entries that match nothing removed (`--prune`) |
 | `bundle.rs` | Reading `docs/knowledge/` from the tree |
 | `check.rs` | `rotproof check`: every check run against one repository, each with its floor, what each found under its heading, and for a project with parts each code check run on every part |
@@ -179,6 +185,7 @@ its table, or one in a table is not tracked, and on a longer row.
 | `raw_html.rs` | The check of HTML written as a string, read from the tree: the code of every layer and entry file of a TypeScript project, no test; the one file `raw_html` names is approved by key |
 | `raw_types.rs` | The check of raw types, read from the tree: the `protocol` layer and its levels in every unit, no test, judged by `domain::raw_types`; findings are `Forbidden` of their own rule |
 | `validated_types.rs` | The check of what a port takes, read from the tree: `protocol.inbound` of a Python project, each import found as `direction::lookup` finds it; `Forbidden` of their own rule |
+| `copies.rs` | The check of copies, read from the tree: the functions of the layers and the entry files of every unit of every part, judged together by `domain::copies`; `Forbidden` of their own rule |
 | `inner_io.rs` | The check that the inner layers do no I/O, read from the tree and judged by `domain::inner_io`: methods of the project, packages against allowlists, `of_files` for moving code |
 | `pin.rs` | The pin of Rotproof, read from the tree: manifests at the root of the project (each part) and of each unit, and the workflow; judged by `domain::pin`; `rotproof init` asks `pins` too |
 | `locked.rs` | The locked-project check of a Python project, read from the tree: each unit's manifest and lock file, and the virtual environments found beside them, judged by `domain::locked` |

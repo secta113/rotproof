@@ -7,6 +7,7 @@
 use std::io;
 use std::path::Path;
 
+use domain::bodies::Body;
 use domain::code::{Aliases, Import, Manifest, Source};
 use domain::definitions::Definition;
 use domain::dependencies::Listing;
@@ -101,6 +102,16 @@ pub trait Parsers {
         source: &str,
         path: &str,
     ) -> Result<Vec<Definition>, (usize, String)>;
+    /// The body of every function of a file of `language`, wherever it is written, as tokens that say the same of every
+    /// language (`domain::bodies`): what the check of copies compares. `path` is the file's from the root. A test in
+    /// Rust gives none. `Err` with the line of the first error and what the parser says when there is one, though it
+    /// reads on: a function it lost would be a copy that is gone.
+    fn bodies(
+        &self,
+        language: Language,
+        source: &str,
+        path: &str,
+    ) -> Result<Vec<Body>, (usize, String)>;
     /// A TypeScript or JavaScript file, whose path from the root says how to read it: every specifier it imports, with
     /// the names it takes from each.
     fn typescript(&self, source: &str, path: &str) -> Source<Import>;

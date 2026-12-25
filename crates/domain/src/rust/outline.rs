@@ -36,14 +36,18 @@
 //!   `<` opens generics, as an expression there is only inside braces, and a `>` closes them unless it ends `->`.
 //! - **Not seen:** what a macro defines, a `mod name;` without a body, an `extern` block, the fields of a struct, and
 //!   whatever a function holds (an item inside a body).
+//! - **Every function with a body is given by [`functions`],** for the check of copies: those in a body, and those of
+//!   an `impl` block for a type with no path (`impl X for [T]`), too. No key selects one, so the outline holds none of
+//!   these.
 
 use super::{Token, code, comments, is_arrow, tokens};
+use crate::bodies::{DEEPEST, Found};
 use crate::definitions::{Definition, Impl, Kind, Shape};
 
 /// Every definition of a Rust file, a container before what it holds. A name defined more than once appears once for
 /// each piece.
 pub fn outline(source: &str) -> Vec<Definition> {
-    read(source).0
+    read(source).found
 }
 
 /// The `impl` blocks of a Rust file that [`outline`] does not hold, each with the items in it, as the outline gives
@@ -51,11 +55,39 @@ pub fn outline(source: &str) -> Vec<Definition> {
 /// the order they are written, and the traits declared there, which such a block may implement. What a key of
 /// `follows` selects never comes from here.
 pub fn nested_impls(source: &str) -> Vec<Definition> {
-    read(source).1
+    read(source).nested
 }
 
-/// The outline of the file, and the `impl` blocks it leaves out.
-fn read(source: &str) -> (Vec<Definition>, Vec<Definition>) {
+/// Every function of a Rust file that has a body, wherever it is written, but for one under `#[test]` (or another
+/// attribute whose last name is `test`: `#[tokio::test]`) and what it holds. Each is named under the modules, the types
+/// and the functions around it, from its `fn` to its closing brace, and one under more names than [`DEEPEST`] is left
+/// out. The arguments of a macro call are not read.
+pub(super) fn functions(source: &str) -> Vec<Found> {
+    let mut blocks = read(source).blocks;
+    blocks.sort_by_key(|block| block.start);
+    let mut around: Vec<(String, usize)> = Vec::new();
+    let mut found = Vec::new();
+    for block in blocks {
+        while around.last().is_some_and(|(_, end)| *end <= block.start) {
+            around.pop();
+        }
+        around.push((block.name, block.end));
+        if let Some(body) = block.body
+            && around.len() <= DEEPEST
+        {
+            found.push(Found {
+                names: around.iter().map(|(name, _)| name.clone()).collect(),
+                start: block.start,
+                end: block.end,
+                body,
+            });
+        }
+    }
+    found
+}
+
+/// The file, read once.
+fn read(source: &str) -> Reader {
     let code = code(source);
     let tokens = raw_identifiers(tokens(&code));
     let docs = comments(source)
@@ -70,17 +102,19 @@ fn read(source: &str) -> (Vec<Definition>, Vec<Definition>) {
         associated: false,
         chain: Vec::new(),
         nested: Vec::new(),
+        blocks: Vec::new(),
+        test: false,
     };
     let end = reader.tokens.len();
     reader.items(0, end, 0, &mut Vec::new());
     // The blocks were found where the walk met them, an inner body before the one around it
     reader.nested.sort_by_key(|definition| definition.start);
-    (reader.found, reader.nested)
+    reader
 }
 
 /// The tokens with each raw identifier (`r#match`: an `r`, a `#` and a word, written together) made one word that keeps
 /// its `r#`, so that it is neither a keyword (`r#fn` starts no function) nor a word the scanner cut in three.
-fn raw_identifiers(tokens: Vec<(usize, Token)>) -> Vec<(usize, Token)> {
+pub(super) fn raw_identifiers(tokens: Vec<(usize, Token)>) -> Vec<(usize, Token)> {
     let mut out = Vec::with_capacity(tokens.len());
     let mut i = 0;
     while i < tokens.len() {
@@ -128,7 +162,24 @@ struct Reader {
     chain: Vec<String>,
     /// The `impl` blocks found in bodies and initializers, with their items
     nested: Vec<Definition>,
+    /// Every function with a body, and what one is named under, as they are met
+    blocks: Vec<Block>,
+    /// Whether the item to read next is a test
+    test: bool,
 }
+
+/// What stands between two braces and names what it holds: a module, a trait, an `impl` block, a function.
+struct Block {
+    name: String,
+    /// Where it opens: at the `fn` of a function, at the brace of any other
+    start: usize,
+    end: usize,
+    /// What a function runs, without its braces: `None` for any other
+    body: Option<(usize, usize)>,
+}
+
+/// The name of an `impl` block for a type that has none (`[T]`, `(A, B)`), as the functions in it are named under it.
+const UNNAMED: &str = "impl";
 
 impl Reader {
     fn word(&self, i: usize) -> Option<&str> {
@@ -268,6 +319,7 @@ impl Reader {
                 break;
             }
             let start = self.start(first, since);
+            self.test = self.is_test(first, i);
             let done = self.item(i, hi, start, scope);
             // Always on: a token that starts no item is passed
             i = done.max(i + 1).min(hi);
@@ -275,9 +327,27 @@ impl Reader {
         }
     }
 
+    /// Whether one of the attributes in the tokens `lo` to `hi` makes its item a test: `#[test]`, `#[tokio::test]`,
+    /// `#[tokio::test(flavor = "current_thread")]`.
+    fn is_test(&self, lo: usize, hi: usize) -> bool {
+        let mut i = lo;
+        while i < hi {
+            let mut name = i + 2;
+            while matches!(self.tokens.get(name + 1), Some((_, Token::PathSep))) {
+                name += 2;
+            }
+            if self.word(name) == Some("test") {
+                return true;
+            }
+            i = self.skip_group(i + 1);
+        }
+        false
+    }
+
     /// The item whose head (visibility, qualifiers and keyword) starts at token `i`, which began at `start` with its
     /// attributes: its definitions found, and the index after it.
     fn item(&mut self, mut i: usize, hi: usize, start: usize, scope: &mut Vec<String>) -> usize {
+        let test = std::mem::take(&mut self.test);
         if self.word(i) == Some("pub") {
             i += 1;
             if self.punct(i, '(') {
@@ -320,11 +390,21 @@ impl Reader {
                 };
                 let open = self.body(i + 2, hi);
                 let done = self.finish(scope, &name, kind, start, end);
-                match open {
-                    Some(open) if kind == Kind::Function => {
-                        self.enter(open + 1, end.saturating_sub(1))
+                if let Some(open) = open
+                    && kind == Kind::Function
+                {
+                    let held = self.blocks.len();
+                    let last = end.saturating_sub(1).max(open);
+                    self.blocks.push(Block {
+                        name,
+                        start: self.tokens[i].0,
+                        end: self.end(last),
+                        body: Some((self.end(open), self.tokens[last].0.max(self.end(open)))),
+                    });
+                    self.enter(open + 1, end.saturating_sub(1));
+                    if test {
+                        self.blocks.truncate(held);
                     }
-                    _ => {}
                 }
                 done
             }
@@ -452,6 +532,7 @@ impl Reader {
         let after = self.skip_group(open).min(hi);
         let close = after.saturating_sub(1).max(open + 1);
         let end = self.finish(scope, name, kind, start, after);
+        self.holds(name, open, after);
         scope.push(name.to_string());
         let since = self.end(open);
         // The items of a trait are its associated items, as those of an `impl` block
@@ -460,6 +541,16 @@ impl Reader {
         self.associated = outer;
         scope.pop();
         end
+    }
+
+    /// The functions between the brace at token `open` and the token before `after` are named under `name`.
+    fn holds(&mut self, name: &str, open: usize, after: usize) {
+        self.blocks.push(Block {
+            name: name.to_string(),
+            start: self.tokens[open].0,
+            end: self.end(after.max(open + 1) - 1),
+            body: None,
+        });
     }
 
     /// An enum whose keyword is at token `i`: the definition, and each variant as a definition of its own.
@@ -543,6 +634,7 @@ impl Reader {
             let at = self.found.len();
             let end = self.finish(scope, &name, Kind::Other, start, after);
             self.found[at].shape = shape;
+            self.holds(&name, open, after);
             scope.push(name);
             let since = self.end(open);
             let outer = std::mem::replace(&mut self.associated, true);
@@ -551,6 +643,12 @@ impl Reader {
             scope.pop();
             return end;
         }
+        // No key can name what the block holds, so nothing of it is kept but its functions
+        let kept = (self.found.len(), self.nested.len());
+        self.holds(UNNAMED, open, after);
+        self.items(open + 1, close.min(after), self.end(open), scope);
+        self.found.truncate(kept.0);
+        self.nested.truncate(kept.1);
         after
     }
 

@@ -3,8 +3,9 @@
 //!
 //! - **An entry is keyed as an approval is,** by the file that imports and what it imports as `rotproof check` names it
 //!   (the entry of Rotproof's table, for the I/O of the inner layers; the raw type, for the `protocol` layer), never by
-//!   the line. It has no reason and no name:
-//!   nobody decided to keep it, it was there.
+//!   the line. A copy of a function is an entry for each file it stands in, with the key of the copy ([`copies`]). An
+//!   entry has no reason and no name: nobody decided to keep it, it was there. While a second copy has the form of a
+//!   frozen one, the entry names neither: both fail, and the entry stays for when one of them is joined.
 //! - **A baselined violation passes, and nothing is printed for it** but one line with how many entries remain. A new
 //!   violation fails.
 //! - **The baseline only shrinks.** An entry that matches nothing fails, and `rotproof baseline --prune` removes
@@ -20,15 +21,17 @@ use std::collections::BTreeSet;
 use serde::Deserialize;
 use toml_edit::DocumentMut;
 
-use crate::entries::{Key, empty_fields, key_of, two_entries, unmatched};
-use crate::forbidden::Forbidden;
+use crate::approvals::APPROVALS;
+use crate::copies;
+use crate::entries::{Key, empty_fields, two_entries};
+use crate::forbidden::{Forbidden, Rule};
 use crate::toml_text::{remove_entries, replace_value};
 
 /// The baseline file, from the root.
 pub const BASELINE: &str = ".config/rotproof-baseline.toml";
 
 /// The heading the entries that match nothing are printed under.
-pub const HEADING: &str = "every baseline entry matches a forbidden import";
+pub const HEADING: &str = "every baseline entry matches a forbidden import or a copy";
 
 /// The heading the count is printed under.
 pub const COUNT_HEADING: &str = "the baseline stays within its count";
@@ -36,10 +39,11 @@ pub const COUNT_HEADING: &str = "the baseline stays within its count";
 /// What the baseline file says at its top.
 const HEADER: &str = "\
 # The violations the project had when `rotproof baseline` froze them: forbidden imports, uses of the I/O the inner
-# layers do none of and raw types of the protocol layer, each as `rotproof check` names it. `rotproof check` passes
-# them, and fails on any other, on an entry that matches nothing, and on more entries than `count`, which is the number
-# written. The file only shrinks: fix a violation and run `rotproof baseline --prune`, which removes the entries that
-# match nothing and lowers `count`. Never write this file again and never raise `count` to pass the check.
+# layers do none of, raw types of the protocol layer and copies of a function (an entry for each file one stands in),
+# each as `rotproof check` names it. `rotproof check` passes them, and fails on any other, on an entry that matches
+# nothing, and on more entries than `count`, which is the number written. The file only shrinks: fix a violation and
+# run `rotproof baseline --prune`, which removes the entries that match nothing and lowers `count`. Never write this
+# file again and never raise `count` to pass the check.
 ";
 
 /// A violation the project froze.
@@ -109,6 +113,8 @@ pub struct Sorted<'a> {
     pub forbidden: Vec<&'a Forbidden>,
     /// Each entry that freezes nothing found
     pub stale: Vec<&'a Entry>,
+    /// Each entry of a copy whose form another copy has too, with the keys of those in its file: it freezes neither
+    pub of_two: Vec<(&'a Entry, BTreeSet<&'a str>)>,
 }
 
 /// Sort `found`, what the approvals left forbidden, by the baseline `entries`: an entry freezes every forbidden import
@@ -118,29 +124,70 @@ pub fn sort<'a>(found: &[&'a Forbidden], entries: &'a [Entry]) -> Sorted<'a> {
         baselined: Vec::new(),
         forbidden: Vec::new(),
         stale: Vec::new(),
+        of_two: Vec::new(),
     };
+    let freezes = |entry: &Entry, f: &Forbidden| entry.from == f.file && f.is(&entry.import);
     for f in found {
-        if entries.iter().any(|entry| entry.key() == key_of(f)) {
+        if entries.iter().any(|entry| freezes(entry, f)) {
             sorted.baselined.push(f);
         } else {
             sorted.forbidden.push(f);
         }
     }
-    let keys: Vec<Key> = entries.iter().map(Entry::key).collect();
-    let found_keys: Vec<Key> = found.iter().map(|f| key_of(f)).collect();
-    sorted.stale = unmatched(&keys, &found_keys)
-        .into_iter()
-        .map(|at| &entries[at])
-        .collect();
+    for entry in entries {
+        if found.iter().any(|f| freezes(entry, f)) {
+            continue;
+        }
+        let of_two: BTreeSet<&str> = found
+            .iter()
+            .filter(|f| f.file == entry.from)
+            .filter(|f| matches!(&f.rule, Rule::Copy(named) if named.is_of_two(&entry.import)))
+            .map(|f| f.import.as_str())
+            .collect();
+        if of_two.is_empty() {
+            sorted.stale.push(entry);
+        } else {
+            sorted.of_two.push((entry, of_two));
+        }
+    }
     sorted
 }
 
-/// The finding for an entry that matches no forbidden import.
+impl Sorted<'_> {
+    /// Without the copies among the stale entries, for when a file of the code could not be read: a copy is two
+    /// functions, and that nothing is found of one does not say that it is gone.
+    pub fn but_copies(mut self) -> Self {
+        self.stale
+            .retain(|entry| !entry.import.starts_with(copies::KEY));
+        self
+    }
+}
+
+/// The finding for an entry that matches no forbidden import, or no copy.
 pub fn stale(entry: &Entry) -> String {
+    if entry.import.starts_with(copies::KEY) {
+        return format!(
+            "{BASELINE}: baselined, but no such copy: {} in {} (one of its functions was taken out, moved or changed, \
+             or {APPROVALS} keeps it now). Run `rotproof baseline --prune`",
+            entry.import, entry.from
+        );
+    }
     format!(
         "{BASELINE}: baselined, but no such forbidden import: {} in {} (it was fixed, moved, allowed or approved). Run \
          `rotproof baseline --prune`",
         entry.import, entry.from
+    )
+}
+
+/// The finding for an entry of a copy whose form another copy has too, `copies` the keys of those in its file.
+pub fn of_two(entry: &Entry, copies: &BTreeSet<&str>) -> String {
+    format!(
+        "{BASELINE}: {} in {} freezes nothing now, as another copy of its form came beside it: {} here. Join the one \
+         that came, and the entry holds again; or, when the user says that both may stay, keep each by its own key \
+         (`rotproof approve --apart`)",
+        entry.import,
+        entry.from,
+        copies::listed(copies.iter().map(|key| key.to_string()).collect())
     )
 }
 
@@ -197,7 +244,10 @@ pub fn without(text: &str, gone: &[&Entry]) -> Result<String, String> {
         .iter()
         .map(|g| (g.from.as_str(), g.import.as_str()))
         .collect();
-    remove_entries(&mut document, "entry", &keys);
+    if !keys.is_empty() {
+        remove_entries(&mut document, "entry", &keys)
+            .map_err(|why| format!("{BASELINE}: {why}"))?;
+    }
     let left = document
         .get("entry")
         .and_then(|item| item.as_array_of_tables())
@@ -213,7 +263,9 @@ pub fn without(text: &str, gone: &[&Entry]) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::forbidden::Rule;
+    use crate::bodies::{Body, Token};
+    use crate::copies::{Function, Home};
+    use crate::layers::Language;
 
     fn forbidden(file: &str, line: usize, import: &str) -> Forbidden {
         Forbidden {
@@ -284,6 +336,70 @@ mod tests {
             ]
         );
         assert_eq!(sorted.stale, [&entries[1]]);
+    }
+
+    /// What the check finds of a copy of each of `names` in two units, all of one form and none of another.
+    fn copied(names: &[&str]) -> Vec<Forbidden> {
+        let function = |unit: &str, name: &str| Function {
+            home: Home {
+                part: None,
+                unit: unit.to_string(),
+                shared: false,
+            },
+            file: format!("{unit}/{name}.py"),
+            line: 1,
+            language: Language::Python,
+            body: Body {
+                names: vec![name.to_string()],
+                start: 0,
+                end: 9,
+                tokens: [Token::Name(name.into()), Token::Literal(name.into())]
+                    .into_iter()
+                    .chain((0..30).map(|n| Token::Mark(n.to_string())))
+                    .collect(),
+            },
+        };
+        let functions: Vec<Function> = names
+            .iter()
+            .flat_map(|name| [function("mail", name), function("orders", name)])
+            .collect();
+        copies::findings(&functions, &copies::groups(&functions), &[])
+    }
+
+    #[test]
+    fn an_entry_of_a_copy_names_neither_of_two_that_have_its_form_and_holds_when_one_is_left() {
+        let (one, two) = (copied(&["save"]), copied(&["save", "drop"]));
+        let frozen = |found: &[Forbidden]| -> Vec<Entry> {
+            found.iter().map(|f| entry(&f.file, &f.import)).collect()
+        };
+        let sorted = |found: &[Forbidden], entries: &[Entry]| {
+            let found: Vec<&Forbidden> = found.iter().collect();
+            let sorted = sort(&found, entries);
+            [
+                sorted.baselined.len(),
+                sorted.forbidden.len(),
+                sorted.stale.len(),
+                sorted.of_two.len(),
+            ]
+        };
+        assert_eq!(sorted(&one, &frozen(&one)), [2, 0, 0, 0]);
+        // Another copy of its form came: both fail, and no entry is one to prune
+        assert_eq!(sorted(&two, &frozen(&one)), [0, 4, 0, 2]);
+        // Two were frozen, and one of them is joined: the other is frozen still, and the entries of that one go
+        assert_eq!(sorted(&two, &frozen(&two)), [4, 0, 0, 0]);
+        assert_eq!(sorted(&one, &frozen(&two)), [2, 0, 2, 0]);
+        let (found, entries): (Vec<&Forbidden>, _) = (two.iter().collect(), frozen(&one));
+        let rest = sort(&found, &entries);
+        let (entry, keys) = &rest.of_two[0];
+        let said = of_two(entry, keys);
+        assert!(
+            said.starts_with(&format!(
+                ".config/rotproof-baseline.toml: {} in mail/save.py freezes nothing now, as another copy of its form \
+                 came beside it: {} here.",
+                one[0].import, two[0].import
+            )),
+            "{said}"
+        );
     }
 
     #[test]

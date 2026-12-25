@@ -7,6 +7,9 @@
 //! - **An entry that matches no forbidden import fails.** The import moved away, was fixed, or became allowed: the
 //!   approval goes with it, through `rotproof approve --prune`, instead of waiting for the next import to cover.
 //!
+//! The file holds, too, the copies of a function that are kept ([`crate::kept_copies`]), which are no import: they are
+//! read and written here, and judged there.
+//!
 //! `rotproof approve` adds an entry, with the reason it is given by `--reason`. The rules here take the file's text
 //! and the forbidden imports `application` found, and give back what passes and what fails.
 
@@ -14,12 +17,14 @@ use std::collections::BTreeSet;
 
 use chrono::DateTime;
 use serde::Deserialize;
-use toml_edit::{ArrayOfTables, DocumentMut, InlineTable, Item, Table, value};
+use toml_edit::{DocumentMut, InlineTable, Table, value};
 
+use crate::copies::CopyKey;
 use crate::declaration::DECLARATION;
 use crate::entries::{Key, empty_fields, key_of, named, two_entries, unmatched};
 use crate::forbidden::{Forbidden, Rule};
-use crate::toml_text::{remove_entries, trailing};
+use crate::kept_copies::{Apart, KeptCopies, Together, lines};
+use crate::toml_text::{entries_of, put_entry, remove_entries, remove_where, replace_list};
 
 /// The approvals file, from the root.
 pub const APPROVALS: &str = ".config/rotproof-approved.toml";
@@ -29,7 +34,9 @@ const HEADER: &str = "\
 # Imports the layer table forbids, and the I/O and the raw types that are named as an import is, kept with a reason.
 # `rotproof check` passes each one and prints it on every run, and fails on an entry that matches no forbidden import.
 # `rotproof approve <file> <import>... --reason \"<why>\"` adds an entry for each, when the user asked for the exception;
-# `rotproof approve --prune` removes the entries that match nothing.
+# `rotproof approve --prune` removes the entries that match nothing. A copy of a function is kept here too: as `apart`,
+# when the user says that each may change alone (`--apart`), or as `together`, when it is in two parts of one stack and
+# all change as one (`--together`).
 ";
 
 /// An import the project keeps for good.
@@ -59,13 +66,40 @@ pub struct Approved {
 struct File {
     #[serde(default)]
     kept: Vec<Kept>,
+    #[serde(default)]
+    apart: Vec<Apart>,
+    #[serde(default)]
+    together: Vec<Together>,
 }
 
-/// The entries the approvals file `text` holds, or why it cannot be read.
-pub fn parse(text: &str) -> Result<Vec<Kept>, String> {
+/// The entries the approvals file `text` holds, the imports and the copies, or why it cannot be read.
+pub fn parse(text: &str) -> Result<(Vec<Kept>, KeptCopies), String> {
     toml::from_str::<File>(text)
-        .map(|file| file.kept)
+        .map(|file| {
+            let copies = KeptCopies {
+                apart: file.apart,
+                together: file.together,
+            };
+            (file.kept, copies)
+        })
         .map_err(|e| format!("{APPROVALS}: {}", e.message()))
+}
+
+/// What is wrong with the reason and the signature of the entry called `name`: one left empty, and a time that is not a
+/// datetime with a time zone.
+pub(crate) fn unsigned(name: &str, reason: &str, approved: &Approved) -> Vec<String> {
+    let mut found: Vec<String> = [("reason", reason), ("approved.by", &approved.by)]
+        .into_iter()
+        .filter(|(_, text)| text.trim().is_empty())
+        .map(|(field, _)| format!("{APPROVALS}: {name} has no {field}"))
+        .collect();
+    if DateTime::parse_from_rfc3339(&approved.at).is_err() {
+        found.push(format!(
+            "{APPROVALS}: {name} has approved.at {:?}, not a datetime with a time zone (2026-10-06T09:00:00+09:00)",
+            approved.at
+        ));
+    }
+    found
 }
 
 /// What is wrong with the entries, each said once: a field left empty, a time that is not a datetime with a time
@@ -76,25 +110,11 @@ pub fn problems(entries: &[Kept]) -> Vec<String> {
     for entry in entries {
         let key = entry.key();
         found.extend(empty_fields(APPROVALS, key));
-        for (field, text) in [
-            ("reason", &entry.reason),
-            ("approved.by", &entry.approved.by),
-        ] {
-            if text.trim().is_empty() {
-                found.push(format!(
-                    "{APPROVALS}: the entry for {} has no {field}",
-                    named(key)
-                ));
-            }
-        }
-        if DateTime::parse_from_rfc3339(&entry.approved.at).is_err() {
-            found.push(format!(
-                "{APPROVALS}: the entry for {} has approved.at {:?}, not a datetime with a time zone \
-                 (2026-10-06T09:00:00+09:00)",
-                named(key),
-                entry.approved.at
-            ));
-        }
+        found.extend(unsigned(
+            &format!("the entry for {}", named(key)),
+            &entry.reason,
+            &entry.approved,
+        ));
         found.extend(two_entries(APPROVALS, &mut seen, key));
     }
     found
@@ -112,9 +132,14 @@ pub struct Sorted<'a> {
 }
 
 /// Sort `found` by the approvals `entries`: an entry approves every forbidden import of its import in its file, on any
-/// line.
+/// line. None approves a copy, which is no import: an entry written by hand for one matches nothing.
 pub fn sort<'a>(found: &'a [Forbidden], entries: &'a [Kept]) -> Sorted<'a> {
-    let entry_for = |f: &Forbidden| entries.iter().find(|entry| entry.key() == key_of(f));
+    let approvable = |f: &&Forbidden| !matches!(f.rule, Rule::Copy(_));
+    let entry_for = |f: &Forbidden| {
+        entries
+            .iter()
+            .find(|entry| approvable(&f) && entry.key() == key_of(f))
+    };
     let mut sorted = Sorted {
         approved: Vec::new(),
         forbidden: Vec::new(),
@@ -127,7 +152,7 @@ pub fn sort<'a>(found: &'a [Forbidden], entries: &'a [Kept]) -> Sorted<'a> {
         }
     }
     let keys: Vec<Key> = entries.iter().map(Kept::key).collect();
-    let found_keys: Vec<Key> = found.iter().map(key_of).collect();
+    let found_keys: Vec<Key> = found.iter().filter(approvable).map(key_of).collect();
     sorted.stale = unmatched(&keys, &found_keys)
         .into_iter()
         .map(|at| &entries[at])
@@ -142,9 +167,9 @@ pub fn over_limit(count: usize, max: Option<u32>) -> Option<String> {
     let max = max?;
     (count > usize::try_from(max).unwrap_or(usize::MAX)).then(|| {
         format!(
-            "{APPROVALS}: {count} approvals, and approved_max in {DECLARATION} is {max}: fix an approved import and run \
-             `rotproof approve --prune`, or let the user decide to raise approved_max, which is never raised to pass \
-             the check"
+            "{APPROVALS}: {count} approvals, and approved_max in {DECLARATION} is {max}: fix an approved import, or a \
+             copy kept apart, and run `rotproof approve --prune`, or let the user decide to raise approved_max, which \
+             is never raised to pass the check"
         )
     })
 }
@@ -209,10 +234,6 @@ pub fn stale(entry: &Kept) -> String {
 /// The approvals file `text` (`None` when it does not exist yet) with `entry` added at its end. The comments and the
 /// entries already there are kept.
 pub fn with_kept(text: Option<&str>, entry: &Kept) -> Result<String, String> {
-    let mut document = text
-        .unwrap_or(HEADER)
-        .parse::<DocumentMut>()
-        .map_err(|e| format!("{APPROVALS}: {e}"))?;
     let mut table = Table::new();
     table.insert("from", value(&entry.from));
     table.insert("import", value(&entry.import));
@@ -221,20 +242,71 @@ pub fn with_kept(text: Option<&str>, entry: &Kept) -> Result<String, String> {
     approved.insert("by", entry.approved.by.as_str().into());
     approved.insert("at", entry.approved.at.as_str().into());
     table.insert("approved", value(approved));
-    match document.get_mut("kept") {
-        Some(Item::ArrayOfTables(kept)) => {
-            table.decor_mut().set_prefix("\n");
-            kept.push(table);
+    with_entry(text, "kept", table, |_| false)
+}
+
+/// The approvals file `text` with the copy `entry` kept apart, over the entry for that copy when there is one, by
+/// either key that `named` answers to.
+pub fn with_apart(text: Option<&str>, entry: &Apart, named: &CopyKey) -> Result<String, String> {
+    with_entry(text, "apart", entry.table(), |table| {
+        let key = table.get("copy").and_then(|item| item.as_str());
+        key.is_some_and(|key| named.is(key))
+    })
+}
+
+/// The approvals file `text` with the functions of `entry` said to change together, in the place of every entry that
+/// names one of them: what [`crate::kept_copies::places_together`] lets go.
+pub fn with_together(text: Option<&str>, entry: &Together) -> Result<String, String> {
+    with_entry(text, "together", entry.table(), |table| {
+        let places = table.get("places").and_then(|item| item.as_array());
+        places.is_some_and(|places| {
+            places
+                .iter()
+                .filter_map(|place| place.as_str())
+                .any(|place| entry.places.iter().any(|named| named == place))
+        })
+    })
+}
+
+/// The approvals file `text` with `table` in its list `array`, as [`put_entry`] puts it there.
+fn with_entry(
+    text: Option<&str>,
+    array: &str,
+    table: Table,
+    is: impl Fn(&Table) -> bool,
+) -> Result<String, String> {
+    let mut document = text
+        .unwrap_or(HEADER)
+        .parse::<DocumentMut>()
+        .map_err(|e| format!("{APPROVALS}: {e}"))?;
+    put_entry(&mut document, array, table, is).map_err(|why| format!("{APPROVALS}: {why}"))?;
+    Ok(document.to_string())
+}
+
+/// The approvals file `text` with each copy of `loose` kept apart in the units it is given with alone, and its entry
+/// taken out when there are none.
+pub fn tightened(text: &str, loose: &[(&Apart, &BTreeSet<String>)]) -> Result<String, String> {
+    let mut document = text
+        .parse::<DocumentMut>()
+        .map_err(|e| format!("{APPROVALS}: {e}"))?;
+    let is = |table: &Table, entry: &Apart| {
+        table.get("copy").and_then(|item| item.as_str()) == Some(&entry.copy)
+    };
+    for (entry, units) in loose {
+        if units.is_empty() {
+            remove_where(&mut document, "apart", |table| is(table, entry))
+                .map_err(|why| format!("{APPROVALS}: {why}"))?;
+            continue;
         }
-        Some(_) => return Err(format!("{APPROVALS}: kept is not a list of entries")),
-        None => {
-            // A file of comments only holds them after its last item: they go before the first entry, where they were
-            let comments = trailing(&document);
-            document.set_trailing("");
-            table.decor_mut().set_prefix(format!("{comments}\n"));
-            let mut kept = ArrayOfTables::new();
-            kept.push(table);
-            document.insert("kept", Item::ArrayOfTables(kept));
+        let entries =
+            entries_of(&mut document, "apart").map_err(|why| format!("{APPROVALS}: {why}"))?;
+        for table in entries.iter_mut() {
+            if is(table, entry)
+                && let Some(item) = table.get_mut("units")
+            {
+                let units: Vec<String> = units.iter().cloned().collect();
+                replace_list(item, lines(&units));
+            }
         }
     }
     Ok(document.to_string())
@@ -250,7 +322,10 @@ pub fn without(text: &str, gone: &[&Kept]) -> Result<String, String> {
         .iter()
         .map(|g| (g.from.as_str(), g.import.as_str()))
         .collect();
-    remove_entries(&mut document, "kept", &keys);
+    if !keys.is_empty() {
+        remove_entries(&mut document, "kept", &keys)
+            .map_err(|why| format!("{APPROVALS}: {why}"))?;
+    }
     Ok(document.to_string())
 }
 
@@ -291,7 +366,7 @@ mod tests {
         let one = with_kept(None, &kept("domain/model.py", "infrastructure.db")).unwrap();
         assert!(one.starts_with(HEADER));
         assert_eq!(
-            parse(&one).unwrap(),
+            parse(&one).unwrap().0,
             [kept("domain/model.py", "infrastructure.db")]
         );
         let two = with_kept(
@@ -300,8 +375,8 @@ mod tests {
         )
         .unwrap();
         assert!(two.starts_with("# our own comment\n"), "{two}");
-        assert_eq!(parse(&two).unwrap().len(), 2);
-        assert!(problems(&parse(&two).unwrap()).is_empty());
+        assert_eq!(parse(&two).unwrap().0.len(), 2);
+        assert!(problems(&parse(&two).unwrap().0).is_empty());
     }
 
     #[test]
@@ -412,10 +487,117 @@ mod tests {
         let text = with_kept(Some(&text), &kept("b.py", "y")).unwrap();
         let gone = kept("a.py", "x");
         let left = without(&text, &[&gone]).unwrap();
-        assert_eq!(parse(&left).unwrap(), [kept("b.py", "y")]);
+        assert_eq!(parse(&left).unwrap().0, [kept("b.py", "y")]);
         assert!(left.starts_with(HEADER));
         let none = without(&left, &[&kept("b.py", "y")]).unwrap();
         assert_eq!(none, HEADER);
-        assert_eq!(parse(&none).unwrap(), []);
+        assert_eq!(parse(&none).unwrap().0, []);
+    }
+
+    fn apart(copy: &str, units: &[&str], reason: &str) -> Apart {
+        Apart {
+            copy: copy.into(),
+            units: units.iter().map(|unit| unit.to_string()).collect(),
+            reason: reason.into(),
+            approved: kept("", "").approved,
+        }
+    }
+
+    /// The key of a copy that is the only one of its form
+    fn alone(form: &str) -> CopyKey {
+        CopyKey::alone(form.to_string(), vec![format!("{form}-own")])
+    }
+
+    fn together(places: &[&str], reason: &str) -> Together {
+        Together {
+            places: places.iter().map(|place| place.to_string()).collect(),
+            reason: reason.into(),
+        }
+    }
+
+    #[test]
+    fn a_kept_copy_is_written_beside_the_imports_and_again_in_the_place_it_has() {
+        let one = apart("copy:ed67102f", &["mail", "orders"], "each its own");
+        let that = alone("copy:ed67102f");
+        let text = with_kept(None, &kept("a.py", "x")).unwrap();
+        let text = with_apart(Some(&text), &one, &that).unwrap();
+        let two = together(&["ui/a.ts::f", "api/b.ts::f"], "one rule");
+        let text = with_together(Some(&text), &two).unwrap();
+        assert!(text.starts_with(HEADER), "{text}");
+        assert!(
+            text.ends_with(
+                "\n[[apart]]\ncopy = \"copy:ed67102f\"\nunits = [\"mail\", \"orders\"]\nreason = \"each its own\"\n\
+                 approved = { by = \"someone\", at = \"2026-10-06T09:00:00+09:00\" }\n\n[[together]]\nplaces = [\n    \
+                 \"ui/a.ts::f\",\n    \"api/b.ts::f\",\n]\nreason = \"one rule\"\n"
+            ),
+            "{text}"
+        );
+        let (imports, copies) = parse(&text).unwrap();
+        assert_eq!(imports, [kept("a.py", "x")]);
+        assert_eq!(copies.apart, [one]);
+        assert_eq!(copies.together, [two]);
+
+        // Kept again, each is written over the entry it has, below the comment above that one
+        let text = text
+            .replace("[[apart]]", "# asked on Monday\n[[apart]]")
+            .replace("[[together]]", "# see the issue\n[[together]]");
+        let text = with_kept(Some(&text), &kept("b.py", "y")).unwrap();
+        let wider = apart(
+            "copy:ed67102f",
+            &["invoice", "mail", "orders"],
+            "asked again",
+        );
+        let text = with_apart(Some(&text), &wider, &that).unwrap();
+        let moved = together(&["api/c.ts::f", "ui/a.ts::f"], "one rule");
+        let text = with_together(Some(&text), &moved).unwrap();
+        let (imports, copies) = parse(&text).unwrap();
+        assert_eq!(imports.len(), 2);
+        assert_eq!(copies.apart, [wider]);
+        assert_eq!(copies.together, [moved]);
+        for comment in [
+            "# asked on Monday\n[[apart]]",
+            "# see the issue\n[[together]]",
+        ] {
+            assert!(text.contains(comment), "{text}");
+        }
+        // The comments inside an entry stay with what they are beside
+        let noted = text
+            .replace("asked again\"", "asked again\" # by mail")
+            .replace("[[apart]]\n", "[[apart]]\n# ticket 12\n");
+        let again = apart("copy:ed67102f", &["invoice", "mail"], "asked once more");
+        let written = with_apart(Some(&noted), &again, &that).unwrap();
+        assert_eq!(parse(&written).unwrap().1.apart, [again]);
+        for comment in ["# ticket 12\ncopy = ", "\"asked once more\" # by mail\n"] {
+            assert!(written.contains(comment), "{written}");
+        }
+        // One that names functions of two entries takes the place of both
+        let text =
+            with_together(Some(&text), &together(&["ui/x.ts::g", "api/x.ts::g"], "r")).unwrap();
+        let all = together(&["api/x.ts::g", "ui/a.ts::f"], "one after all");
+        let text = with_together(Some(&text), &all).unwrap();
+        assert_eq!(parse(&text).unwrap().1.together, [all]);
+    }
+
+    #[test]
+    fn an_entry_that_names_more_units_than_hold_the_copy_keeps_the_ones_that_do() {
+        let one = apart("copy:00000001", &["invoice", "mail", "orders"], "a");
+        let two = apart("copy:00000002", &["mail", "orders"], "b");
+        let text = with_apart(None, &one, &alone(&one.copy)).unwrap();
+        let text = with_apart(Some(&text), &two, &alone(&two.copy)).unwrap();
+        let units = BTreeSet::from(["mail".to_string(), "orders".to_string()]);
+        let left = tightened(&text, &[(&one, &units), (&two, &BTreeSet::new())]).unwrap();
+        assert_eq!(
+            parse(&left).unwrap().1.apart,
+            [apart("copy:00000001", &["mail", "orders"], "a")]
+        );
+        assert!(left.starts_with(HEADER), "{left}");
+    }
+
+    #[test]
+    fn a_reason_and_a_signature_of_a_copy_are_read_as_those_of_an_import_are() {
+        let text = "[[apart]]\ncopy = \"copy:ed67102f\"\nunits = [\"mail\"]\nreason = \"r\"\n";
+        assert!(parse(text).unwrap_err().contains("approved"), "{text}");
+        let text = "[[together]]\nplaces = [\"a.ts::f\"]\nreason = \"r\"\nhash = \"x\"\n";
+        assert!(parse(text).unwrap_err().contains("hash"), "{text}");
     }
 }

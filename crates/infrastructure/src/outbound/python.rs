@@ -25,16 +25,20 @@
 //!   that follows one and for a link that names one, and the shape of a class at the top that is a vocabulary: bases
 //!   from `enum` (with `str` or `int` beside them), and a body of literal or `auto()` members and dunder or sunder
 //!   methods, for the rule that lets `protocol.inbound` read one.
+//! - **The body of each of its functions** ([`bodies()`]), as the tokens Ruff's parser gives, for the check of copies.
 
+mod bodies;
 mod outline;
 mod shape;
 mod uses;
 
+pub use bodies::bodies;
 pub use outline::outline;
 
 use ruff_python_ast::statement_visitor::{StatementVisitor, walk_stmt};
 use ruff_python_ast::token::TokenKind;
-use ruff_python_ast::{PySourceType, Stmt};
+use ruff_python_ast::{ModModule, PySourceType, Stmt};
+use ruff_python_parser::Parsed;
 
 use domain::code::{Form, Source, module_parts};
 use domain::nesting::{Step, deepest};
@@ -76,12 +80,7 @@ pub fn read(source: &str, path: &str) -> Source<Vec<String>> {
             (start, source[start..end].to_string())
         })
         .collect();
-    let error = parsed.errors().first().map(|e| {
-        (
-            line_of(source, e.location.start().to_usize()),
-            e.error.to_string(),
-        )
-    });
+    let error = first_error(source, &parsed);
     // An indented block is a level, as a block in braces is in the other languages
     let steps: Vec<_> = parsed
         .tokens()
@@ -115,6 +114,16 @@ pub fn read(source: &str, path: &str) -> Source<Vec<String>> {
         deepest: deepest(&steps),
         globs: Vec::new(),
     }
+}
+
+/// The first syntax error of a file, with its line.
+fn first_error(source: &str, parsed: &Parsed<ModModule>) -> Option<(usize, String)> {
+    parsed.errors().first().map(|e| {
+        (
+            line_of(source, e.location.start().to_usize()),
+            e.error.to_string(),
+        )
+    })
 }
 
 /// The byte range of every docstring in `body`: a string statement that stands first in the body of the module, of a

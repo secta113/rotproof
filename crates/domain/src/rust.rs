@@ -13,9 +13,11 @@
 
 use std::collections::BTreeMap;
 
+mod bodies;
 mod outline;
 mod resolve;
 
+pub use bodies::bodies;
 pub use outline::{nested_impls, outline};
 pub(crate) use resolve::join;
 pub use resolve::{Names, Resolved, Source, inline_chains, module_at};

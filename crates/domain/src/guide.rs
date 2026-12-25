@@ -286,6 +286,7 @@ fn layers_section(layout: &Layout, which: &str, with_units: bool) -> String {
         crate::raw_html::guide(layout.language).to_string(),
         crate::raw_types::guide(layout.language),
         crate::validated_types::guide(layout.language).to_string(),
+        crate::copies::guide().to_string(),
         crate::dependencies::guide(layout.language).to_string(),
     ]
     .concat();
@@ -963,7 +964,7 @@ mod tests {
     /// when it was set plus about 10%, to stop it growing.
     const PARTS_GUIDE_MAX: usize = 20 * 1024;
     /// The most bytes the page on the layers may hold: it is read only when needed, so this stops it growing.
-    const PAGE_MAX: usize = 38 * 1024;
+    const PAGE_MAX: usize = 40 * 1024;
     /// The most bytes the page on running Rotproof may hold, read only when needed as the page on the layers is.
     const RUNNING_MAX: usize = 13 * 1024;
     /// The most bytes the rules of `docs/knowledge/` may hold, read only when a document is written.

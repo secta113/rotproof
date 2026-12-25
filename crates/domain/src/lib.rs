@@ -6,8 +6,10 @@
 
 pub mod approvals;
 pub mod baseline;
+pub mod bodies;
 pub mod bundle;
 pub mod code;
+pub mod copies;
 pub mod crossing;
 pub mod declaration;
 pub mod declaration_text;
@@ -26,6 +28,7 @@ pub mod guide;
 pub mod hook;
 pub mod import_glob;
 pub mod inner_io;
+pub mod kept_copies;
 pub mod layers;
 pub mod links;
 pub mod locked;
