@@ -252,6 +252,29 @@ fn own(
             "unit name {name:?} is not a name: start with a lowercase letter, then lowercase letters, digits and _"
         )));
     }
+    let (fit, root_fit) = paths_written(&name, declaration, found);
+    if fit && !unit.at_home() {
+        directory_named(layout, table, unit, found);
+    }
+    placed(declaration, unit, fit, root_fit, found);
+    let entries = entry_files(stack, layout, unit, declaration, found);
+    if unit.shared && !declaration.entry.to_vec().is_empty() {
+        found.push(unreadable(&format!(
+            "unit {name:?} is shared and declares entry: an app (a unit with entry) wires the units and no unit \
+             imports it, so a unit is not both"
+        )));
+    }
+    unit.entries = entries;
+    fit
+}
+
+/// Whether the `path` and the `root` of the unit `name` are written well, in this order; why one is not is added to
+/// `found`.
+fn paths_written(
+    name: &str,
+    declaration: &UnitDeclaration,
+    found: &mut Vec<String>,
+) -> (bool, bool) {
     let (mut fit, mut root_fit) = (true, true);
     let mut paths = vec![(
         "path",
@@ -279,29 +302,45 @@ fn own(
             why.advice(example)
         )));
     }
-    if fit && !unit.at_home() {
-        let directory = file_name(&unit.path);
-        let path = &unit.path;
-        if layout.language == Language::Python && directory != name {
-            // Python imports a unit by the name of its directory
-            found.push(unreadable(&format!(
-                "unit {name:?} is at {path}: Python imports a unit as the name of its directory, so name the unit \
-                 {directory:?}, or the directory {name:?}"
-            )));
-        }
-        if layout.language == Language::Python && is_standard_library(directory) {
-            found.push(unreadable(&format!(
-                "unit {name:?} is at {path}/, named like a module of Python's standard library: Python would \
-                 import one or the other depending on how it starts; name the directory otherwise"
-            )));
-        }
-        if layer_names(layout, table).iter().any(|n| n == directory) {
-            found.push(unreadable(&format!(
-                "unit {name:?} is at {path}, named like a layer: name its directory otherwise, as it would be read \
-                 as the layer {directory} of the unit around it"
-            )));
-        }
+    (fit, root_fit)
+}
+
+/// What is wrong with the name of the directory of `unit`, which sits below the root of its project, added to `found`.
+fn directory_named(layout: &Layout, table: &Table, unit: &Unit, found: &mut Vec<String>) {
+    let name = unit.name.as_str();
+    let directory = file_name(&unit.path);
+    let path = &unit.path;
+    if layout.language == Language::Python && directory != name {
+        // Python imports a unit by the name of its directory
+        found.push(unreadable(&format!(
+            "unit {name:?} is at {path}: Python imports a unit as the name of its directory, so name the unit \
+             {directory:?}, or the directory {name:?}"
+        )));
     }
+    if layout.language == Language::Python && is_standard_library(directory) {
+        found.push(unreadable(&format!(
+            "unit {name:?} is at {path}/, named like a module of Python's standard library: Python would \
+             import one or the other depending on how it starts; name the directory otherwise"
+        )));
+    }
+    if layer_names(layout, table).iter().any(|n| n == directory) {
+        found.push(unreadable(&format!(
+            "unit {name:?} is at {path}, named like a layer: name its directory otherwise, as it would be read \
+             as the layer {directory} of the unit around it"
+        )));
+    }
+}
+
+/// What is wrong with where the path and the root of `unit` sit, added to `found`: `fit` and `root_fit` say which of
+/// the two is written well enough to be looked at.
+fn placed(
+    declaration: &UnitDeclaration,
+    unit: &Unit,
+    fit: bool,
+    root_fit: bool,
+    found: &mut Vec<String>,
+) {
+    let name = &unit.name;
     if fit && root_fit && !inside(&unit.path, &unit.root) {
         found.push(unreadable(&format!(
             "unit {name:?} has root {:?}, which does not hold its path {:?}",
@@ -327,6 +366,18 @@ fn own(
             )));
         }
     }
+}
+
+/// The entry files `declaration` gives `unit` that can be compared with the other units'; why one cannot is added to
+/// `found`, and an entry written as a string too.
+fn entry_files(
+    stack: &str,
+    layout: &Layout,
+    unit: &Unit,
+    declaration: &UnitDeclaration,
+    found: &mut Vec<String>,
+) -> Vec<String> {
+    let name = &unit.name;
     let example = layout.entry.as_deref().map_or("main", file_name);
     if let Entries::One(entry) = &declaration.entry {
         found.push(unreadable(&format!(
@@ -354,14 +405,7 @@ fn own(
             entries.push(entry.clone());
         }
     }
-    if unit.shared && !declaration.entry.to_vec().is_empty() {
-        found.push(unreadable(&format!(
-            "unit {name:?} is shared and declares entry: an app (a unit with entry) wires the units and no unit \
-             imports it, so a unit is not both"
-        )));
-    }
-    unit.entries = entries;
-    fit
+    entries
 }
 
 /// What is wrong with the units together, added to `found`: those whose path is written well are compared.
