@@ -87,21 +87,26 @@ fn tables<'a>(lines: impl Iterator<Item = &'a str>) -> (Vec<Table>, Vec<String>)
     (found, prose)
 }
 
-/// The map, from the text of `AGENTS.md` (only its `## Map` section is read) and the text of `MAP.md` (all of it, its
-/// tables alone)
-pub fn read_map(agents_md: &str, map_md: &str) -> Map {
-    let mut map = Map::default();
+/// The lines of the `## Map` section of `AGENTS.md`, its heading left out, each with its index in the file.
+fn map_section(agents_md: &str) -> impl Iterator<Item = (usize, &str)> {
     let mut in_map = false;
-    let section = agents_md
+    agents_md
         .lines()
-        .filter(|line| match line.strip_prefix("## ") {
+        .enumerate()
+        .filter(move |(_, line)| match line.strip_prefix("## ") {
             Some(heading) => {
                 in_map = heading.trim() == "Map";
                 false
             }
             None => in_map,
-        });
-    let (found, prose) = tables(section);
+        })
+}
+
+/// The map, from the text of `AGENTS.md` (only its `## Map` section is read) and the text of `MAP.md` (all of it, its
+/// tables alone)
+pub fn read_map(agents_md: &str, map_md: &str) -> Map {
+    let mut map = Map::default();
+    let (found, prose) = tables(map_section(agents_md).map(|(_, line)| line));
     map.paths.extend(prose);
     for table in found {
         map.path_rows += table.rows;
@@ -201,18 +206,7 @@ pub fn map_problems(map: &Map, tracked: &[String]) -> Vec<String> {
 /// Without a limit the rows grew into a summary of the specification, 2,808 characters at the longest, and the map was
 /// read by no one as a map.
 pub fn wide_rows(agents_md: &str, map_md: &str) -> Vec<String> {
-    let mut in_map = false;
-    let agents = agents_md
-        .lines()
-        .enumerate()
-        .filter(|(_, line)| match line.strip_prefix("## ") {
-            Some(heading) => {
-                in_map = heading.trim() == "Map";
-                false
-            }
-            None => in_map,
-        });
-    let agents = agents.map(|(i, line)| ("AGENTS.md", i, line));
+    let agents = map_section(agents_md).map(|(i, line)| ("AGENTS.md", i, line));
     let map = map_md
         .lines()
         .enumerate()
