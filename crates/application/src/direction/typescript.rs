@@ -15,7 +15,9 @@ use crate::code::{
     unseen_module,
 };
 use crate::tree::{Seen, entry_files, read_code, resolved};
-use domain::code::{Aliases, Reach, is_alias_spelling, is_source, without_extension};
+use domain::code::{
+    Aliases, Import, Reach, Source, is_alias_spelling, is_source, without_extension,
+};
 use domain::declaration::Declared;
 use domain::definitions::Shape;
 use domain::direction::{Landing, Way, judged_landing, landing_of};
@@ -24,7 +26,7 @@ use domain::layers::{Language, Layout, Place};
 use domain::paths::{join, parent, relative};
 use domain::readers::read_of;
 use domain::text::line_of;
-use domain::units::{Unit, package_roots};
+use domain::units::package_roots;
 use domain::vocabulary;
 use protocol::outbound::Parsers;
 use protocol::outbound::Tree;
@@ -57,7 +59,7 @@ pub(super) fn typescript<'a>(
     // The packages are the declared units': the implicit unit of a project that declares none is no package
     let roots = package_roots(units);
     let aliases = parsers.typescript_aliases(tree, &declared.home, &roots)?;
-    let mut direction = Direction {
+    let direction = Direction {
         problems: aliases
             .problems
             .iter()
@@ -72,191 +74,318 @@ pub(super) fn typescript<'a>(
         entry_files(tree, entries),
         str::to_string,
     )?;
-    let mut landings = Landings::new(tree, parsers, layout.language);
-    let seen = Seen::new(tree);
-    let packages_beside = packages_beside(tree, parsers, declared)?;
+    let mut walk = Walk {
+        tree,
+        parsers,
+        declared,
+        layout,
+        places,
+        landings: Landings::new(tree, parsers, layout.language),
+        seen: Seen::new(tree),
+        packages_beside: packages_beside(tree, parsers, declared)?,
+        aliases,
+        moving,
+        direction,
+    };
     for (path, from) in files {
+        walk.file(&path, from)?;
+    }
+    walk.finish()
+}
+
+/// The walk of the files of a TypeScript project: what it has found, and what every import is judged with.
+struct Walk<'a, 'r> {
+    tree: &'r dyn Tree,
+    parsers: &'r dyn Parsers,
+    declared: &'a Declared,
+    layout: &'r Layout,
+    places: &'r [&'a Place],
+    aliases: Aliases,
+    /// The packages of the units of the parts beside this one ([`packages_beside`])
+    packages_beside: Vec<Aliases>,
+    seen: Seen<'r>,
+    landings: Landings<'r>,
+    moving: &'r mut Moving<'a>,
+    direction: Direction,
+}
+
+impl Walk<'_, '_> {
+    /// One file of a layer, or an entry file: what it is judged by itself, then each of its imports.
+    fn file(&mut self, path: &str, from: &Place) -> io::Result<()> {
         // A test is no code of a layer: its imports are no layer's, as the imports of Python's `tests/` are read by no
         // check
-        if !is_source(&path) || layout.is_test_file(&path) {
-            continue;
+        if !is_source(path) || self.layout.is_test_file(path) {
+            return Ok(());
         }
-        let Some(source) = read_code(tree, &path, "imports", &mut direction.problems)? else {
-            continue;
+        let problems = &mut self.direction.problems;
+        let Some(source) = read_code(self.tree, path, "imports", problems)? else {
+            return Ok(());
         };
-        let read = parsers.typescript(&source, &path);
-        if let Some((line, why)) = read.error {
-            direction
-                .problems
-                .push(misread(&path, "TypeScript", line, &why));
+        let read = self.parsers.typescript(&source, path);
+        if let Some((line, why)) = &read.error {
+            problems.push(misread(path, "TypeScript", *line, why));
         }
-        // No layer holds an enum, in a file of a layer or the entry file, wherever it is declared. A file the outline
-        // cannot read is the walk's finding above, and gives no second one
-        if let Ok(outline) = parsers.outline(Language::TypeScript, &source, &path) {
-            for definition in outline.iter().filter(|d| d.shape == Shape::Enum) {
-                let line = line_of(&source, definition.start);
-                direction.forbidden.push(vocabulary::enum_written(
-                    &path,
-                    line,
-                    &definition.names.join("."),
-                ));
-            }
+        self.forbid_enums(path, &source);
+        for (line, import) in self.imports_of(path, read)? {
+            let at = At {
+                path,
+                line,
+                from,
+                name: &import.specifier,
+            };
+            self.import(at, &import.names)?;
         }
-        // Each file a call of `import.meta.glob` matches is an import of it, on the line of the call
-        let globbed = globbed(tree, &aliases, &declared.home, &path, &read.globs)?;
-        direction.problems.extend(globbed.problems);
+        Ok(())
+    }
+
+    /// No layer holds an enum, in a file of a layer or the entry file, wherever it is declared. A file the outline
+    /// cannot read has its finding from the reader of the imports, and gives no second one.
+    fn forbid_enums(&mut self, path: &str, source: &str) {
+        let Ok(outline) = self.parsers.outline(Language::TypeScript, source, path) else {
+            return;
+        };
+        for definition in outline.iter().filter(|d| d.shape == Shape::Enum) {
+            let line = line_of(source, definition.start);
+            self.direction.forbidden.push(vocabulary::enum_written(
+                path,
+                line,
+                &definition.names.join("."),
+            ));
+        }
+    }
+
+    /// The imports of the file in the order of their lines: those it writes, and one of each file a call of
+    /// `import.meta.glob` matches, on the line of the call.
+    fn imports_of(&mut self, path: &str, read: Source<Import>) -> io::Result<Vec<(usize, Import)>> {
+        let home = &self.declared.home;
+        let globbed = globbed(self.tree, &self.aliases, home, path, &read.globs)?;
+        self.direction.problems.extend(globbed.problems);
         let mut imports = read.imports;
         imports.extend(globbed.imports);
         imports.sort_by_key(|(line, _)| *line);
-        for (line, import) in imports {
-            let specifier = import.specifier;
-            let target = match lands(tree, &aliases, &path, &specifier) {
-                Reach::At(Some(target)) => resolved(tree, &target),
-                // A package no unit of this part has: one of a unit of another part is code of that part, by its name
-                // or by the `#name` that stands for it
-                Reach::At(None) => match package_beside(
-                    &packages_beside,
-                    &stands_for(tree, &aliases, &path, &specifier)
-                        .unwrap_or_else(|| specifier.clone()),
-                ) {
-                    Some(target) => resolved(tree, &target),
-                    // An alias no `paths` maps names no package, and no path either: where it lands is not known
-                    None if is_alias_spelling(&specifier) && !aliases.maps(&path, &specifier) => {
-                        direction.problems.push(format!(
-                            "{path}:{line}: imports {specifier}, which no compilerOptions.paths of a tsconfig*.json \
-                             at the project's root or at the root of the file's unit maps, so its layer cannot be \
-                             judged: map it in paths, which tsc reads where it does not read the bundler's alias, or \
-                             import the file by its relative path"
-                        ));
-                        continue;
-                    }
-                    None => continue,
-                },
-                Reach::Unlisted { config } => {
-                    direction.problems.push(format!(
-                        "{path}:{line}: imports {specifier}, which {config} does not export, so Node and tsc fail it \
-                         and its layer cannot be judged: export the subpath in {config}, or import one that is exported"
-                    ));
-                    continue;
-                }
-                // A subpath import names no package and no path unless `imports` maps it
-                Reach::Unmapped { why } => {
-                    direction.problems.push(format!(
-                        "{path}:{line}: imports {specifier}, which {why}, so Node and tsc fail it and its layer \
-                         cannot be judged: map it in the imports of the package.json, or import the file by its \
-                         relative path"
-                    ));
-                    continue;
-                }
-                Reach::Missing {
-                    config,
-                    path: leads,
-                } => {
-                    let leads = resolved(tree, &leads);
-                    // Only where it would be judged: an export that leads to build output not there yet (`./dist/`)
-                    // lands in no unit, and is not judged. Where it is, the import is judged by where it leads all
-                    // the same, so that a rule it breaks is not hidden by the path being wrong
-                    if landing_of(&leads, places, units).is_none() {
-                        continue;
-                    }
-                    direction.problems.push(format!(
-                        "{path}:{line}: imports {specifier}, which {config} exports as {leads}, where no file is: \
-                         the import names no file the package exports. Fix that export in {config}, or import a \
-                         subpath that leads to a file"
-                    ));
-                    leads
-                }
-            };
-            let at = At {
-                path: &path,
-                line,
-                from,
-                name: &specifier,
-            };
-            // Before the place it lands in, whatever that is: no part imports another, and `unchecked` and `moving`,
-            // which leave out what a part checks, leave no import of another part out
-            if let Some(other) = declared.elsewhere(&target) {
-                direction.of_another_part(at, &format!("imports {specifier} ({target})"), other);
-                continue;
+        Ok(imports)
+    }
+
+    /// One import, through the steps [`At`] lists. `names` is what it takes from the module.
+    fn import(&mut self, at: At, names: &[String]) -> io::Result<()> {
+        let (tree, declared, places) = (self.tree, self.declared, self.places);
+        let Some(target) = self.resolve(at) else {
+            return Ok(());
+        };
+        let what = format!("imports {} ({target})", at.name);
+        // Before the place it lands in, whatever that is: no part imports another, and `unchecked` and `moving`,
+        // which leave out what a part checks, leave no import of another part out
+        if let Some(other) = declared.elsewhere(&target) {
+            self.direction.of_another_part(at, &what, other);
+            return Ok(());
+        }
+        self.moving.read_by(at.from, || module_candidates(&target));
+        if is_test_module(tree, self.layout, &target) {
+            let patterns = self.layout.tests.as_ref().map(|tests| tests.patterns());
+            let test = format!("a test ({})", patterns.unwrap_or_default().join(", "));
+            self.direction.of_a_test(at, &what, &test);
+            return Ok(());
+        }
+        // What an inner layer reads of the code that no check reads, which the direction check lets through, and
+        // what a file of any layer does, for the share of its layer that reads it
+        let listed = self
+            .direction
+            .listed(declared, at, places, || module_candidates(&target))
+            .is_some();
+        let Some(to) = landing_of(&target, places, &declared.units) else {
+            // Code outside every unit, which no check reads: it passes only where the declaration lists it. The
+            // path the import names is judged where no file is, so that code a build generates is told the same
+            // before the build and after it
+            if !listed && names_code(tree, &target) {
+                let file = module_file(tree, &target).unwrap_or(target);
+                self.direction.unread(at, file);
             }
-            moving.read_by(from, || module_candidates(&target));
-            if is_test_module(tree, layout, &target) {
-                let patterns = layout.tests.as_ref().map(|tests| tests.patterns());
-                direction.of_a_test(
-                    at,
-                    &format!("imports {specifier} ({target})"),
-                    &format!("a test ({})", patterns.unwrap_or_default().join(", ")),
-                );
-                continue;
+            return Ok(());
+        };
+        self.direction
+            .file_imports
+            .push(FileImport::of(at.path, at.from, places, to));
+        // A file of a layer that the walk leaves out, which no check reads
+        if let Landing::Place(layer) = to
+            && let Some(found) = unseen_module(tree, &self.seen, &layer.path, &target)?
+        {
+            self.direction.unseen(at, layer, found);
+        }
+        self.judge(at, to, &what, &target, names)?;
+        self.direction.linked(at, to);
+        self.names_read(at.from, to, &target, names);
+        Ok(())
+    }
+
+    /// Where the import lands, from the root. `None` ends it there: a package, a specifier that does not tell where it
+    /// lands, which is a problem, or an export that leads outside every unit.
+    fn resolve(&mut self, at: At) -> Option<String> {
+        let tree = self.tree;
+        let At {
+            path,
+            line,
+            name: specifier,
+            ..
+        } = at;
+        match lands(tree, &self.aliases, path, specifier) {
+            Reach::At(Some(target)) => Some(resolved(tree, &target)),
+            Reach::At(None) => self.resolve_package(at),
+            Reach::Unlisted { config } => {
+                self.direction.problems.push(format!(
+                    "{path}:{line}: imports {specifier}, which {config} does not export, so Node and tsc fail it \
+                     and its layer cannot be judged: export the subpath in {config}, or import one that is exported"
+                ));
+                None
             }
-            // What an inner layer reads of the code that no check reads, which the direction check lets through, and
-            // what a file of any layer does, for the share of its layer that reads it
-            let listed = direction
-                .listed(declared, at, places, || module_candidates(&target))
-                .is_some();
-            let Some(to) = landing_of(&target, places, units) else {
-                // Code outside every unit, which no check reads: it passes only where the declaration lists it. The
-                // path the import names is judged where no file is, so that code a build generates is told the same
-                // before the build and after it
-                if !listed && names_code(tree, &target) {
-                    direction.unread(at, module_file(tree, &target).unwrap_or(target));
-                }
-                continue;
-            };
-            direction
-                .file_imports
-                .push(FileImport::of(&path, from, places, to));
-            // A file of a layer that the walk leaves out, which no check reads
-            if let Landing::Place(layer) = to
-                && let Some(found) = unseen_module(tree, &seen, &layer.path, &target)?
-            {
-                direction.unseen(at, layer, found);
+            // A subpath import names no package and no path unless `imports` maps it
+            Reach::Unmapped { why } => {
+                self.direction.problems.push(format!(
+                    "{path}:{line}: imports {specifier}, which {why}, so Node and tsc fail it and its layer \
+                     cannot be judged: map it in the imports of the package.json, or import the file by its \
+                     relative path"
+                ));
+                None
             }
-            let what = format!("imports {specifier} ({target})");
-            // A `protocol.inbound` importing the `domain` of its own unit is judged by what the file it lands in
-            // defines, and by the table when that cannot be told: no file is there, or it cannot be parsed
-            let named = landings.named(from, to, |_| {
-                let file = module_file(tree, &target)?;
-                Some((file, import.names.clone()))
-            })?;
-            let finding = match named {
-                Some((taken, defined)) => {
-                    vocabulary::judged(&path, line, &specifier, &what, &taken, defined)
-                }
-                None => judged_landing(
-                    &path,
-                    line,
-                    &specifier,
-                    &what,
-                    from,
-                    to,
-                    &way_of(to, &aliases, &path),
-                ),
-            };
-            direction.forbidden.extend(finding);
-            direction.linked(at, to);
-            // A name is the module the import lands in and each name it takes from it, or the module alone
-            let module = without_extension(&target);
-            if import.names.is_empty() {
-                direction.reads.extend(read_of(from, to, module));
-            }
-            for name in &import.names {
-                direction
-                    .reads
-                    .extend(read_of(from, to, &format!("{module}: {name}")));
-            }
+            Reach::Missing {
+                config,
+                path: leads,
+            } => self.resolve_missing(at, &config, &resolved(tree, &leads)),
         }
     }
-    read_moving(
-        tree,
-        parsers,
-        &aliases,
-        &declared.home,
-        places,
-        units,
-        moving,
-    )?;
-    Ok(direction)
+
+    /// Where a specifier that is no path of this part lands: in another part, when it is the package of a unit there.
+    /// Any other is a package, and nothing to judge, or an alias no `paths` maps, which is a problem.
+    fn resolve_package(&mut self, at: At) -> Option<String> {
+        let tree = self.tree;
+        let At {
+            path,
+            line,
+            name: specifier,
+            ..
+        } = at;
+        // A package no unit of this part has: one of a unit of another part is code of that part, by its name
+        // or by the `#name` that stands for it
+        let package = stands_for(tree, &self.aliases, path, specifier)
+            .unwrap_or_else(|| specifier.to_string());
+        match package_beside(&self.packages_beside, &package) {
+            Some(target) => Some(resolved(tree, &target)),
+            // An alias no `paths` maps names no package, and no path either: where it lands is not known
+            None if is_alias_spelling(specifier) && !self.aliases.maps(path, specifier) => {
+                self.direction.problems.push(format!(
+                    "{path}:{line}: imports {specifier}, which no compilerOptions.paths of a tsconfig*.json \
+                     at the project's root or at the root of the file's unit maps, so its layer cannot be \
+                     judged: map it in paths, which tsc reads where it does not read the bundler's alias, or \
+                     import the file by its relative path"
+                ));
+                None
+            }
+            None => None,
+        }
+    }
+
+    /// An export of `config` that leads to `leads`, where no file is: a problem, and the import lands there all the
+    /// same, when that is in a unit.
+    fn resolve_missing(&mut self, at: At, config: &str, leads: &str) -> Option<String> {
+        let At {
+            path,
+            line,
+            name: specifier,
+            ..
+        } = at;
+        // Only where it would be judged: an export that leads to build output not there yet (`./dist/`)
+        // lands in no unit, and is not judged. Where it is, the import is judged by where it leads all
+        // the same, so that a rule it breaks is not hidden by the path being wrong
+        landing_of(leads, self.places, &self.declared.units)?;
+        self.direction.problems.push(format!(
+            "{path}:{line}: imports {specifier}, which {config} exports as {leads}, where no file is: \
+             the import names no file the package exports. Fix that export in {config}, or import a \
+             subpath that leads to a file"
+        ));
+        Some(leads.to_string())
+    }
+
+    /// The finding for the import, when it has one. A `protocol.inbound` importing the `domain` of its own unit is
+    /// judged by what the file it lands in defines, and by the table when that cannot be told: no file is there, or
+    /// it cannot be parsed.
+    fn judge(
+        &mut self,
+        at: At,
+        to: Landing,
+        what: &str,
+        target: &str,
+        names: &[String],
+    ) -> io::Result<()> {
+        let tree = self.tree;
+        let named = self.landings.named(at.from, to, |_| {
+            let file = module_file(tree, target)?;
+            Some((file, names.to_vec()))
+        })?;
+        let finding = match named {
+            Some((taken, defined)) => {
+                vocabulary::judged(at.path, at.line, at.name, what, &taken, defined)
+            }
+            None => judged_landing(
+                at.path,
+                at.line,
+                at.name,
+                what,
+                at.from,
+                to,
+                &way_of(to, &self.aliases, at.path),
+            ),
+        };
+        self.direction.forbidden.extend(finding);
+        Ok(())
+    }
+
+    /// The names the import reads of a shared unit: a name is the module the import lands in and each name it takes
+    /// from it, or the module alone.
+    fn names_read(&mut self, from: &Place, to: Landing, target: &str, names: &[String]) {
+        let module = without_extension(target);
+        if names.is_empty() {
+            self.direction.reads.extend(read_of(from, to, module));
+        }
+        for name in names {
+            self.direction
+                .reads
+                .extend(read_of(from, to, &format!("{module}: {name}")));
+        }
+    }
+
+    /// What the walk says once every file is read, with what it has found in them.
+    fn finish(mut self) -> io::Result<Direction> {
+        self.read_moving()?;
+        Ok(self.direction)
+    }
+
+    /// What each of the files that are moving imports, resolved as it is for the files in the layers: a file that is
+    /// moving too, or else where it lands in the layers. An import that cannot be resolved, and a file that cannot be
+    /// read, are no finding: the code that is moving is not checked.
+    fn read_moving(&mut self) -> io::Result<()> {
+        let (tree, declared) = (self.tree, self.declared);
+        for path in self.moving.files() {
+            let Some(source) = read_code(tree, &path, "imports", &mut Vec::new())? else {
+                continue;
+            };
+            let read = self.parsers.typescript(&source, &path);
+            // What cannot be read of a call of `import.meta.glob` is no finding here, as no import here that cannot
+            // be resolved is
+            let globbed = globbed(tree, &self.aliases, &declared.home, &path, &read.globs)?.imports;
+            for (_, import) in read.imports.into_iter().chain(globbed) {
+                if let Reach::At(Some(target)) =
+                    lands(tree, &self.aliases, &path, &import.specifier)
+                {
+                    let at = resolved(tree, &target);
+                    self.moving.imports(
+                        &path,
+                        module_candidates(&at),
+                        landing_of(&at, self.places, &declared.units),
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 /// The packages of the units of the TypeScript parts beside this one, which a specifier that names no package of this
@@ -287,40 +416,6 @@ fn package_beside(packages: &[Aliases], specifier: &str) -> Option<String> {
             Reach::Unlisted { .. } | Reach::Missing { .. } | Reach::Unmapped { .. } => None,
         }
     })
-}
-
-/// What each of the files that are moving imports, resolved as it is for the files in the layers: a file that is
-/// moving too, or else where it lands in the layers. An import that cannot be resolved, and a file that cannot be read,
-/// are no finding: the code that is moving is not checked.
-fn read_moving<'a>(
-    tree: &dyn Tree,
-    parsers: &dyn Parsers,
-    aliases: &Aliases,
-    home: &str,
-    places: &[&'a Place],
-    units: &'a [Unit],
-    moving: &mut Moving<'a>,
-) -> io::Result<()> {
-    for path in moving.files() {
-        let Some(source) = read_code(tree, &path, "imports", &mut Vec::new())? else {
-            continue;
-        };
-        let read = parsers.typescript(&source, &path);
-        // What cannot be read of a call of `import.meta.glob` is no finding here, as no import here that cannot be
-        // resolved is
-        let globbed = globbed(tree, aliases, home, &path, &read.globs)?.imports;
-        for (_, import) in read.imports.into_iter().chain(globbed) {
-            if let Reach::At(Some(target)) = lands(tree, aliases, &path, &import.specifier) {
-                let at = resolved(tree, &target);
-                moving.imports(
-                    &path,
-                    module_candidates(&at),
-                    landing_of(&at, places, units),
-                );
-            }
-        }
-    }
-    Ok(())
 }
 
 /// How an import of a layer of the unit `to` is written from the file `from`, for the finding that says an import
