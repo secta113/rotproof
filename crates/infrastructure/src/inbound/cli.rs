@@ -20,7 +20,7 @@ use protocol::inbound::{
     Names, NewDocument, PartLines, Upgraded,
 };
 
-use super::help::{ALARM_QUESTIONS, CHECK_HELP, QUESTIONS, START};
+use super::help::{ALARM_QUESTIONS, CHECK_HELP, QUESTIONS, RULES_FIRST, START};
 use super::lines::{
     linked_lines, moving_lines, outside_lines, template_lines, test_line, warnings,
 };
@@ -339,11 +339,12 @@ enum Command {
     /// against the code and there is no body yet to review: once the body says what the code does, `rotproof follows`
     /// pins the keys. --alarm writes what an alarm needs: `# When` and `# Do`, empty so that the check fails until each
     /// is written, and --match STRING, repeated for more, the strings of `match` (each as it appears in what is seen;
-    /// with none, the field is left out). Prints the file written and the questions to ask to write the body. It never
-    /// writes over a document, and does not write the index: run `rotproof index` once the description is written.
-    /// Exits 2, writing nothing, when the slug is not one, a document of that name is there already (by Windows'
-    /// reading of names too), the area is not one the declaration lists or is left out when it lists more than one,
-    /// docs/knowledge/ is not there, or --match is given without --alarm or holds a string that cannot be written.
+    /// with none, the field is left out). Prints the file written, the page to read first (docs/knowledge/rules.md) and
+    /// the questions to ask to write the body. It never writes over a document, and does not write the index: run
+    /// `rotproof index` once the description is written. Exits 2, writing nothing, when the slug is not one, a document
+    /// of that name is there already (by Windows' reading of names too), the area is not one the declaration lists or
+    /// is left out when it lists more than one, docs/knowledge/ is not there, or --match is given without --alarm or
+    /// holds a string that cannot be written.
     New {
         /// The file's name in docs/knowledge/ without .md: lower-case words joined by hyphens
         slug: String,
@@ -1113,6 +1114,8 @@ fn new_document(
 ) -> Result<(), String> {
     let started = commands.start(root, document)?;
     say!("wrote {} (area: {})", started.path, started.area);
+    say!();
+    say!("{RULES_FIRST}");
     say!();
     say!(
         "{}",

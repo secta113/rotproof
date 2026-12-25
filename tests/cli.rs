@@ -11660,6 +11660,12 @@ fn new_starts_a_document_that_fails_the_check_until_it_is_written() {
         said.starts_with("wrote docs/knowledge/rates-are-cached.md (area: operations)\n"),
         "{said}"
     );
+    // The page that says how a document is written comes before the questions: it is read before one is written
+    let first = said
+        .find("Before you write, read docs/knowledge/rules.md")
+        .unwrap();
+    assert!(first < said.find("Why is it so").unwrap(), "{said}");
+    assert!(root.path().join("docs/knowledge/rules.md").is_file());
     // The questions to ask are the command's output: where an agent reads what to do next
     for question in [
         "Why is it so, and not another way?",

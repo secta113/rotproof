@@ -2123,7 +2123,8 @@ below: without the spaces around it, on one line and named once; with none, the
 field is left out). Nothing else is written into the body: a heading left empty would be a record gone stale from its
 first day, so the questions to ask are printed instead (why it is so, what was considered and dropped, how it should
 behave, what one must know that lies outside the code), and the answers are the person's or the task's, not what the
-code says. The slug is lower-case words and digits joined by single hyphens, never `index`, `log` or `rules`, and it
+code says. Before them it names the page to read first, `docs/knowledge/rules.md`, which says how a document is
+written. The slug is lower-case words and digits joined by single hyphens, never `index`, `log` or `rules`, and it
 never changes once the file exists, as commit messages and other documents refer to it. A document that is there already
 is never written over, whatever the case of its name or the dots and spaces at its end (as Windows reads names). The
 index is not written, as the document is not read until its description is: run `rotproof index` then. It exits 2,

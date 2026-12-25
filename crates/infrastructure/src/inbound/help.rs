@@ -57,6 +57,9 @@ answer rather than a heading with nothing under it:
   4. What outside the code does one need to know (what a service promises, the data in production, how to run or
      operate it)?";
 
+/// What `rotproof new` says before what it asks: the page that says how a document is written, read before one is.
+pub(super) const RULES_FIRST: &str = "Before you write, read docs/knowledge/rules.md, which says what a document holds and how it is written.";
+
 /// What `rotproof new --alarm` asks: the two headings an alarm has, in the words they are searched by.
 pub(super) const ALARM_QUESTIONS: &str = "\
 Write the two headings from what was seen, as it was seen, not in other words (whoever meets the message searches

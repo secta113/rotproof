@@ -23,7 +23,7 @@ on a longer row.
 |---|---|
 | `mod.rs` | The level's role |
 | `cli.rs` | The command line: each command a call of `protocol::inbound::Commands`; what `rotproof check` prints, in what order, and how it exits are decided here, as are the removed `stop-hook` and `time-hook` |
-| `help.rs` | The help text: what every help says after the commands, what `rotproof new` asks, and the long help of `rotproof check`, whose `{markers}` `cli.rs` fills in |
+| `help.rs` | The help text: what every help says after the commands, what `rotproof new` says to read and asks, and the long help of `rotproof check`, whose `{markers}` `cli.rs` fills in |
 | `lines.rs` | The lines `rotproof check` prints besides its findings: `linked TODO`, the code that is moving, what the inner layers read outside the layers, templates, tests, and the warnings |
 | `out.rs` | Where the command line writes: `say!` and `tell!` keep the first failed write and stop writing rather than panic; `failed` says what was lost, nothing for a closed pipe |
 | `sizes.rs` | What `rotproof check` and `rotproof sizes` print of the size of the code: `summary`, one line a unit, and `detail`, its tables of layers, imports and longest files |
