@@ -942,9 +942,10 @@ is judged by the name", after TypeScript's (`std::env`, the clocks, the methods 
   one line), and shows the source text of the first line. The findings of a file are in the order of the first line of
   each. What is said differently is not one finding: a glob of an entry (`use std::fs::*;`), a scheme, a star import
   or a module used as a value says what it is, and a use of the same entry by name on other lines is a finding apart
-  with the same key. This changes how the findings are printed and never which files fail or what an approval
-  matches: the entries, the keys and the names are those of the check before, and so is every approval. The findings
-  of the other checks (the direction of the layers, the environment, the markers) are one for each line, as they were.
+  with the same key; a line that holds both is said once, as the glob, the scheme or whatever else differs from a use by
+  name. This changes how the findings are printed and never which files fail or what an approval matches: the entries,
+  the keys and the names are those of the check before, and so is every approval. The findings of the other checks (the
+  direction of the layers, the environment, the markers) are one for each line, as they were.
 - **What an inner layer reads of the code outside the layers is listed, and judged by no one.** The direction check
   lets a layer import the code of its own unit that is in no layer (the paths of `unchecked` and `moving` are there),
   and this check judges the file that imports it and not the file it imports, so the I/O of a helper moved to such a
@@ -960,10 +961,11 @@ is judged by the name", after TypeScript's (`std::env`, the clocks, the methods 
 
   The import is named as the direction check names it (a dotted name in Python, a specifier in TypeScript, the
   dependency in Rust, where the line is the line of the `Cargo.toml` that declares it), and the path is the one it lands
-  in as an import is resolved there. The list asks for nothing and approves nothing: it says where to look. Nothing is
-  printed when there is none, or when the declaration lists no path. An import of a path that holds or sits in a layer
-  (which switches nothing off), of a file that is in no listed path, and by `infrastructure`, `composition`, `ui`, the
-  entry file or a test, is not listed.
+  in as an import is resolved there. The list asks for nothing and approves nothing: it says where to look, and whether
+  such a helper moves into a layer, or out of the inner layers' reach, is the person's to do. Nothing is printed when
+  there is none, or when the declaration lists no path. An import of a path that holds or sits in a layer (which
+  switches nothing off), of a file that is in no listed path, and by `infrastructure`, `composition`, `ui`, the entry
+  file or a test, is not listed.
 - **Seen through every spelling the file binds an entry by.** In Python, an import is matched by its dotted name as a
   prefix of the entry: `urllib.request` is matched by `import urllib.request`, `import urllib.request as r`,
   `from urllib import request` and `from urllib.request import urlopen`, and not by `from urllib import parse`;
@@ -980,13 +982,14 @@ is judged by the name", after TypeScript's (`std::env`, the clocks, the methods 
   found where it is imported (`use std::fs;`, `pub use std::os::unix::{fs, net};`). A glob of an entry, or of a module
   above one (`use std::fs::*;`, `use std::*;`), fails, as its names cannot be read.
 - **The table is matched before the manifest.** A bare `fs` is Node's `fs` even when `package.json` lists a package of
-  that name: the table decides, and the dependencies check is a rule of its own. **A scheme other than `node:`**
-  (`bun:`, `npm:`, `jsr:`, `https:`, `data:`, `virtual:`, any URL) **fails in an inner layer**, as what it names cannot
-  be judged; it is approved by the scheme (`bun:`). A specifier starts with a scheme, for this check and for the
-  dependencies check, when what is before its first colon is written as RFC 3986 writes a scheme: a letter, then
-  letters, digits, `+`, `-` and `.` (`web+x:y`, `ms2:y` and `c:y`, as Node reads them; not `./a:b`, `@x:y/z` or
-  `1a:b`). A specifier is placed before it is read as a scheme: one that lands in the project as the direction check
-  places it, through an alias whose key holds a colon (`"app:*"` in `paths`), is a file of the project and no scheme.
+  that name, or an alias of `paths` takes it: the table decides, and the dependencies check is a rule of its own. **A
+  scheme other than `node:`** (`bun:`, `npm:`, `jsr:`, `https:`, `data:`, `virtual:`, any URL) **fails in an inner
+  layer**, as what it names cannot be judged; it is approved by the scheme (`bun:`). A specifier starts with a scheme,
+  for this check and for the dependencies check, when what is before its first colon is written as RFC 3986 writes a
+  scheme: a letter, then letters, digits, `+`, `-` and `.` (`web+x:y`, `ms2:y` and `c:y`, as Node reads them; not
+  `./a:b`, `@x:y/z` or `1a:b`). A specifier is placed before it is read as a scheme: one that lands in the project as
+  the direction check places it, through an alias whose key holds a colon (`"app:*"` in `paths`), is a file of the
+  project and no scheme.
 
 **The table, by stack.** An entry is the module or the item; a module is matched with what is under it.
 

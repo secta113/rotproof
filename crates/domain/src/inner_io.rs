@@ -1,38 +1,10 @@
-//! The inner layers do no I/O: `domain`, `protocol`, `application` and `presentation` import nothing that reads or
-//! writes outside the program.
+//! The inner layers do no I/O: what Python, TypeScript and Rust code of the four layers imports and uses, judged by the
+//! table ([`table`]), by the name (`python`, `typescript`, `rust`) and by the allowed packages (`allowed`). Python and
+//! TypeScript are read by their readers of imports and uses ([`in_python`], [`in_typescript`]); Rust by Rotproof's own
+//! scanner ([`in_rust`]). A finding is a [`Forbidden`] of its own [`Rule`], one for each entry of a file
+//! ([`findings()`]).
 //!
-//! - **What it judges, by import:** an import of an entry of Rotproof's table of what does I/O wholly ([`table`]: the
-//!   modules of the standard library that are sockets, files, processes, the terminal and the system around the
-//!   program, by stack), through every spelling the file binds it by. A project cannot change the table. What is partly
-//!   pure (`os`, `pathlib`, `time`, `logging` itself) is not in it: a later rule judges it by the attribute or call.
-//! - **The key of an entry is what an approval is made for:** a file and an entry of the table, whatever the names
-//!   it uses under it (`shutil`, `urllib.request`, `std::fs`, `std::os::fs` for the `fs` of every platform, `std::io`
-//!   for the terminal items and the print macros together, `fs` for Node's `fs` and `fs/promises`, `bun:` for a
-//!   scheme). The names are said on every run an approval is printed, so that a reason that no longer fits is seen.
-//! - **Where:** the code of the four layers and their levels; not `infrastructure`, which does the I/O, not
-//!   `composition` and `ui`, which wire and draw, not the entry file, and not a test (Python's `tests/`, a TypeScript
-//!   file named as a test, and in Rust the items under `#[cfg(test)]`, the files of a `#[cfg(test)] mod x;` and
-//!   everything outside a crate's `src/`, where Cargo keeps its tests, benches, examples and build script).
-//! - **A finding says what to do, by layer,** before it says what it found: the I/O goes in `infrastructure.outbound`,
-//!   behind a port in `protocol.outbound` the use case is given, and a screen's model gets what it needs from its page
-//!   or through a use case. The finding is a [`Forbidden`] of its own [`Rule`], so that `rotproof approve` and the
-//!   approvals file treat it as any other. It is **one for each entry of a file**, the key of an approval, with every
-//!   line the entry is on ([`findings()`]): the key and the files that fail are what they were, only the print differs.
-//! - **A package is imported only where it is allowed** (Python and TypeScript, `allowed`): the code of the four layers
-//!   imports no package of PyPI or npm unless the declaration, or the layout of the stack, lists it for the layer or
-//!   level, since what a package does is unknown. The finding is a [`Forbidden`] too, approved by the file and the
-//!   package, and what is wrong with the list is in `allowed`.
-//!
-//! - **What is I/O in part is judged by the name,** in Python: the allowlists of `os`, `os.path`, `sys`, `time` and
-//!   `logging`, the clock, randomness, the terminal, the command-line arguments, `pathlib.Path`, the net of method
-//!   names and what cannot be read (`python`); in TypeScript: the allowlist of the globals (a global not on it is
-//!   I/O), `process`, the clock, randomness, `console`, the arguments and what cannot be read (`typescript`). A group
-//!   of one act (the clock, randomness, the terminal, the arguments) is one entry, whichever name it is reached by
-//!   (`groups`); in Rust: the allowlist of `std::env`, the clocks, the net of `Path` method names and the `extern`
-//!   blocks (`rust`).
-//!
-//! Python and TypeScript are read by their readers of imports and uses ([`in_python`], [`in_typescript`]); Rust by
-//! Rotproof's own scanner ([`in_rust`]).
+//! The rules: "The inner layers do no I/O" and "Packages: what is allowed in an inner layer" in SPECIFICATION.md.
 //!
 //! [`Forbidden`]: crate::forbidden::Forbidden
 //! [`Rule`]: crate::forbidden::Rule
@@ -205,16 +177,9 @@ fn python_entry(dotted: &str) -> Option<(&'static str, Option<String>)> {
     })
 }
 
-/// Every use of an entry of the table in a Python file, from what it imports (the modules, as parts, each with its
-/// line: `from m import n` is `m.n`) and from the names it uses: `import asyncio` then `asyncio.open_connection(...)`
-/// is a use of the entry `asyncio.open_connection`, and `import urllib` then `urllib.request.urlopen(...)` one of
-/// `urllib.request`. A use in a type position is never judged, by the table or by the name: an annotation runs
-/// nothing, and the import it names fails at its own line, but for the import of a class of `pathlib` (`Path`) that the
-/// file uses in a type position alone, which is not judged either.
-///
-/// What is I/O in part is judged by the name after the table ([`python`]): the allowlists, the groups, `pathlib.Path`,
-/// a module used as a value and a star import of one, and the calls of an attribute (`methods`) whose name is a path's,
-/// unless `excluded` (the methods the project defines) leaves it out.
+/// Every use of I/O in a Python file: by the table, from `imports` (the modules, as parts, each with its line: `from m
+/// import n` is `m.n`) and from `uses`; then by the name ([`python`]), from `uses` and from the calls of an attribute
+/// (`methods`), of which the net leaves out those of `excluded`, the methods the project defines.
 pub fn in_python(
     imports: &[(usize, Vec<String>)],
     uses: &[Use],
@@ -318,19 +283,12 @@ fn node_entry(name: &str, prefixed: bool) -> Option<String> {
     Some((*module).to_string())
 }
 
-/// Every use of an entry of the table in a TypeScript or JavaScript file, from the specifiers it imports (with the
-/// names it takes) and from the names it uses of a module (`"node:fs".readFile`). The manifest is not asked: `fs` is
-/// Node's `fs` whatever `package.json` lists. A scheme other than `node:` fails, as what it names cannot be judged. An
-/// `import type` is an import as any.
+/// Every use of I/O in a TypeScript or JavaScript file: by the table, from the specifiers it imports (with the names it
+/// takes) and from the names it uses of a module (`"node:fs".readFile`); then by the name of a global ([`typescript`]).
 ///
-/// What is I/O in part is judged by the name after the table ([`typescript`]): a global (a name no scope binds, which
-/// `window.` and `globalThis.` do not change) is I/O unless it is on the allowlist, and the clock, randomness, the
-/// terminal and the arguments are groups. A name in a type position and the operand of `typeof` are never judged, by
-/// the table or by the name.
-///
-/// `own` holds the specifiers of the file that land in the project, through an alias or as a unit's package: one
-/// that starts with a scheme other than `node:` is then no scheme but the project's own name for a file. It changes
-/// nothing else: `fs` is Node's `fs` wherever an alias takes it.
+/// `own` holds the specifiers of the file that land in the project, through an alias or as a unit's package: one that
+/// starts with a scheme other than `node:` is then no scheme but the project's own name for a file. It changes nothing
+/// else.
 pub fn in_typescript(
     imports: &[(usize, Import)],
     uses: &[Use],
@@ -378,15 +336,8 @@ pub fn in_typescript(
     sorted(found)
 }
 
-/// Every use of an entry of the table in a Rust source, found as the scanner finds the items of a module: by the whole
-/// path, through a `use` of the module or of one above it, through a rename of either (`use std::fs as f;`, `use std as
-/// s;`), and as a glob of the module or of one above it, which fails whatever is used since the names it brings in
-/// cannot be read. The items under `#[cfg(test)]` are not read. Not followed: a name bound in one file and used through
-/// another, a path a macro builds from pieces, and a macro renamed with `use std::println as p;` (the `use` is found).
-///
-/// What is I/O in part is judged by the name after the table ([`rust`]): the allowlist of `std::env`, the clocks, the
-/// calls of a method whose name is a path's unless `excluded` (the methods the project defines) leaves it out, and
-/// the `extern` blocks.
+/// Every use of I/O in a Rust source: by the table, and then by the name ([`rust`]), of which the net leaves out the
+/// methods of `excluded`, the methods the project defines. The source is read without its items under `#[cfg(test)]`.
 pub fn in_rust(source: &str, excluded: &Excluded) -> Vec<Found> {
     let code = without_tests(&code(source));
     let mut found = Vec::new();
@@ -414,8 +365,8 @@ pub fn in_rust(source: &str, excluded: &Excluded) -> Vec<Found> {
     for row in RUST {
         module(row.key, row.module, row.names, &mut found);
     }
-    // A module that does I/O whatever is used of it is used by being imported, wherever a name of it is used after
-    // (`use std::fs;`, `pub use std::fs;`, `use std::os::unix::{fs, net};`), as an import of one is in the other stacks
+    // The rows above find the names used of a module; one that does I/O whole is found where it is imported too
+    // (`use std::fs;`, `pub use std::os::unix::{fs, net};`)
     for (at, segments) in paths(&code, &["std"]) {
         let module = segments
             .strip_suffix(&["self".to_string()])
