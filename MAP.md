@@ -126,7 +126,8 @@ its table, or one in a table is not tracked, and on a longer row.
 | `running.rs` | The page on running Rotproof, `.rotproof/running.md`, which `rotproof create` rewrites: how to upgrade and when to run which command, the same text for every project |
 | `pointer.rs` | Whether the project points its agent at the guide (`guide-pointer`): answered when `AGENTS.md` or `CLAUDE.md` names the guide's path, or `declined` does; the line to add |
 | `locked.rs` | The locked Python project: the lock files and their tool (`Locked`), and the findings for a missing manifest or lock file or a virtual environment `.gitignore` leaves out |
-| `project.rs` | The files `rotproof create` writes once outside `docs/` (`project_files`, `parted_files`: README, `.gitignore`, the workflow and its pin of Rotproof), and `stale_map` |
+| `project.rs` | The files `rotproof create` writes once outside `docs/` (`project_files`, `parted_files`: README, `.gitignore`, the workflow and its pin of Rotproof) |
+| `map.rs` | The map of the layers a project may keep in its `AGENTS.md`: what it has gone behind on (`stale_map`), and the heading of the warning (`MAP_HEADING`) |
 | `units_doc.rs` | The draft of `docs/knowledge/units.md`, which `rotproof init` writes once: the units as a Mermaid flowchart, an edge for each import between them (`Link`), a section for each unit |
 | `units_draft.rs` | The units a new declaration starts from in a monorepo: one for each package of the workspace that holds code (`drafted`), kept when `units::declared` reads it and left out with what it says when not |
 | `python_builtins.rs` | The names of Python's builtins, the union of those of Python 3.10 to 3.14, which a name no scope binds is `builtins.<name>` by |

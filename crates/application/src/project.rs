@@ -8,8 +8,8 @@ use crate::tree::{exactly, read_exact, read_text};
 use domain::declaration::{DECLARATION, Declared, unreadable};
 use domain::guide::{guide_named, guide_of, layers_page_named, layers_page_of};
 use domain::layers::known_stacks;
+use domain::map::stale_map;
 use domain::pointer;
-use domain::project::stale_map;
 use protocol::outbound::Tree;
 
 /// The guide `rotproof guide` prints: for `stack` when it is named, with the layers of `ui` when that is named too,
@@ -71,7 +71,7 @@ pub fn guide_for(
 /// Where the project's own map is, from the root
 const AGENTS: &str = "AGENTS.md";
 
-/// What is out of date in the map of the project's `AGENTS.md` against the layers `declared` has (`domain::project`),
+/// What is out of date in the map of the project's `AGENTS.md` against the layers `declared` has (`domain::map`),
 /// each as a line to say. Nothing when the file is not there, cannot be read, or has no map: it is the project's.
 pub fn map_problems(tree: &dyn Tree, declared: &Declared) -> Vec<String> {
     if declared.layout.is_none() {

@@ -33,6 +33,7 @@ pub mod layers;
 pub mod links;
 pub mod locked;
 pub mod log;
+pub mod map;
 pub mod markdown;
 pub mod markers;
 pub mod members;

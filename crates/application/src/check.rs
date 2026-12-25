@@ -39,12 +39,12 @@ use domain::declaration::Declared;
 use domain::dependencies::Listing;
 use domain::forbidden::{Forbidden, Rule};
 use domain::guide::GUIDE;
+use domain::map::MAP_HEADING;
 use domain::markers::{KNOWLEDGE_HEADING, MARKERS, Markers};
 use domain::moving::Candidates;
 use domain::outside::{
     UNREAD_HEADING, UNSEEN_HEADING, said_in_check, unread_findings, unseen_findings,
 };
-use domain::project::MAP_HEADING;
 use domain::running::{PATH as RUNNING_PATH, RUNNING};
 use domain::schema::Time;
 use domain::suppressions::WEAKENS_HEADING;
