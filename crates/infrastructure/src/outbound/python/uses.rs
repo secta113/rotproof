@@ -1,59 +1,14 @@
 //! What a Python file uses of what is not its own code, with Python's own static scoping: the one reader of names that
-//! the checks of Python share (`domain::code::Use`).
+//! the checks of Python share (`domain::code::Use`). A name is written from what it resolves to (`import a.b as c`
+//! makes `c` the name `a.b`, a builtin is `builtins.<name>`), and a use is the longest chain of names it starts
+//! (`os.path.join`).
 //!
-//! - **Scopes** are the module, a function (and a lambda), a class body, which does not enclose the functions and
-//!   comprehensions inside it, and a comprehension. A `def` or `class` with type parameters (`def f[T]()`) and a `type`
-//!   statement open a scope of their own for them, between the one they sit in and their body.
-//! - **A name is bound** by an assignment (augmented, annotated, and the walrus `:=`, which binds in the nearest scope
-//!   that is not a comprehension), a parameter, `def`, `class`, `import` (also inside a function), `for`, `with`,
-//!   `except ... as`, a capture of `match`, `del` and a type parameter. It is the name of the scope it is bound in at
-//!   all, as Python's compiler decides: a name assigned anywhere in a function is local in all of it, and an
-//!   `import` below its use is still the name of the use. `global` binds in, and reads from, the module; `nonlocal`
-//!   reads from the nearest enclosing function that binds the name, and what it binds there is not followed.
-//! - **A name resolves** from the scope of its use outwards, class bodies skipped but the one the use is in, to the
-//!   first scope that binds it. When that scope binds it by `import` (any of its bindings), the name is the module or
-//!   the name the import takes: `import a.b as c` binds `c` to `a.b`, `import a.b` binds `a` to `a`, `from a import b
-//!   as c` binds `c` to `a.b`, a relative import is resolved against the file's package (to the root at most, as the
-//!   reader of imports resolves it). When it binds it by anything
-//!   else the name is the file's own and is no use, and when two bindings of a scope import two different things
-//!   (`try: import a as m` and `except: import b as m`), the use is of each. A name no scope binds is `builtins.<name>`
-//!   when it is a builtin ([`domain::python_builtins`]) and nothing otherwise.
-//! - **A use** is the longest chain of names a use starts: `os.path.join` (attributes of a name, not of a call or a
-//!   subscript). It is called when the chain is the function of a call, with the number of arguments written, and a
-//!   value otherwise. A name, an attribute or a subscript in an annotation is in a type position; a call in it, and
-//!   all it holds, is not (`Annotated[int, Field(default_factory=datetime.now)]`), as it runs.
-//! - **A star import** (`from os import *`) is recorded as one, with the module: its names cannot be read, so a name
-//!   the file then uses and no scope binds is no use (but a builtin is, as ever).
+//! It gives too: the calls that import a module, and what it cannot read, with `eval` and `exec`; every call of an
+//! attribute and every method a class defines, for the rules that judge a method by its name; and what the file says
+//! of types, with the classes at the top of the module (`domain::code::Typing`).
 //!
-//! The reader gives the calls that import a module (`importlib.import_module("m")`, `__import__("m")`) as imports of
-//! the module, and the ones whose module it cannot read as such, with `eval` and `exec`, called or taken as a value.
-//!
-//! It gives every call of an attribute, whatever it is the attribute of (`p.read_text()`, `Path("a").exists()`,
-//! `self.repo.mkdir(name)`), with the name, how many arguments, what the first is (`None`, a string literal) and what
-//! the callee resolves to when its chain starts at an import or a builtin: a rule that judges a method by its name
-//! alone, since the type of its receiver cannot be read, asks for them. And it gives every method a class defines,
-//! with how many parameters it takes without `self`, for what that rule leaves out.
-//!
-//! It gives, for `domain::raw_types`, what the file says of types (`domain::code::Typing`). The names in a type
-//! position are resolved as a use is, and kept with whether a subscript follows them (`list` and `list[int]`) when the
-//! position is part of the contract: outside every function body (an annotation of a parameter, a return or an
-//! attribute, the value of a `type` statement or of `X: TypeAlias = ...`, which is known once the annotation resolves
-//! to `typing.TypeAlias`, the value of an assignment with no annotation to a name when it is written as a type is
-//! (`Json = Any`, an alias to a type checker), and the bound of a type parameter). A local variable's annotation, and
-//! a function defined in a body, say nothing of what the module offers. A parameter or a return with no annotation is
-//! kept for the same functions, but for the first parameter of a method in a class body, which is `self` or `cls`
-//! (not of a `@staticmethod`), and the return of a class's `__init__`, which is `None` by the language.
-//!
-//! It gives, too, every class defined in the module's own scope (`domain::code::Class`), for the rule on what a port
-//! takes: its bases (`Protocol` for `Protocol[T]`) and its decorators (what is called, for `@dataclass(frozen=True)`),
-//! resolved where Python evaluates them, and the parameters of each method defined directly in its body, but the
-//! first of one that is no `@staticmethod`, each with its annotation as a tree of resolved names (a subscript with its
-//! arguments, a union written with `|`, `None`; anything else, a string among them, as it is written).
-//!
-//! What it does not resolve: a name through an assignment (`o = os`, then `o.environ`), through `globals()`,
-//! `getattr` or `exec`, an attribute of an object (`Path("~").expanduser()`, `self.clock.now()`), a string annotation,
-//! a name a star import brings in, and the name a class body takes from the module before it binds it (`os = os` in a
-//! class body: the name is the class's, as it is for the whole of the body).
+//! The rules: "Python: what is judged by the name", "Raw types in the protocol layer" and "The types a port takes" in
+//! SPECIFICATION.md.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::mem::replace;
@@ -357,9 +312,9 @@ impl Reader<'_> {
         (self.in_type, self.keep) = was;
     }
 
-    /// The parameters of `def`, and its return, that have no annotation, when the function is no part of another's
-    /// body. The first parameter of a method in a class body is `self` or `cls`, unless the method is a
-    /// `@staticmethod`. The `__init__` of a class returns `None` by the language, so its return is not asked for.
+    /// Keep the parameters of `def`, and its return, that have no annotation, when the function is no part of another's
+    /// body. `is_static` says whether it has the decorator `staticmethod`: the first parameter of another method is
+    /// `self` or `cls`.
     fn note_unannotated(&mut self, def: &StmtFunctionDef, is_static: bool) {
         if self.in_function() {
             return;
@@ -388,6 +343,7 @@ impl Reader<'_> {
                 missing: Missing::Parameter(parameter.name.to_string()),
             });
         }
+        // `__init__` returns `None` by the language, so its return is not asked for
         let constructor = self.scopes[self.current].kind == Kind::Class && function == "__init__";
         if def.returns.is_none() && !constructor {
             self.unannotated.push(Unannotated {
@@ -1023,10 +979,8 @@ impl<'a> Visitor<'a> for Reader<'_> {
                 self.visit_annotation(&assign.annotation);
                 self.visit_expr(&assign.target);
             }
-            // A type given a name outside every function body is an alias with no annotation, as a type checker reads
-            // it (PEP 613): `Json = Any`, `Payload = dict[str, Any]`. Its names are the contract's, or an alias would
-            // hide a raw type from the protocol layer. Only a value written as a type is one; a call (`object()`,
-            // `dict(a=1)`) and a literal are values
+            // A type given a name is an alias to a type checker (PEP 613), so its names are kept as the contract's, or
+            // an alias would hide a raw type from the protocol layer
             Stmt::Assign(assign)
                 if !self.in_function()
                     && assign

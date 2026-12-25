@@ -1,12 +1,9 @@
 //! The names Python binds without being asked, the builtins: what `builtins.<name>` is, for a name no scope of a file
-//! binds (`open`, `print`, `input`, `getattr`, `__import__`).
+//! binds (`open`, `print`, `input`, `getattr`, `__import__`). The list is a constant, not read from the Python that
+//! runs the check, since the answer must be the same on every machine. It is a union of versions, since a name one
+//! version dropped or a later one brought is one a project may meet.
 //!
-//! The list is the union of the names of `dir(builtins)` of Python 3.10 to 3.14, as `python_stdlib` is for modules: a
-//! name a version dropped or one a later version brought (`aiter`, `ExceptionGroup`, `PythonFinalizationError`) is a
-//! name a project may meet on any version it runs. `exit`, `quit`, `copyright`, `credits`, `license` and `help` are
-//! there: `site` adds them when Python starts, and a program reaches them as the builtins. The module's own names
-//! (`__name__`, `__doc__`, `__file__`) are no builtins and are not in it. It is a constant, not read from the Python
-//! that runs the check, since the answer must be the same on every machine.
+//! The rule: "Python: what is judged by the name" in SPECIFICATION.md.
 
 pub const BUILTINS: [&str; 151] = [
     "ArithmeticError",

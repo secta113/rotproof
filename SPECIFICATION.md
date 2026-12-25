@@ -1041,17 +1041,20 @@ do not see is in their sections that follow.
 #### Python: what is judged by the name
 
 What a Python module does only in part is judged by the name that is used, after the table, on the names the file's
-scopes resolve (`import os as o` then `o.getcwd()` is `os.getcwd`; a parameter called `os` is nothing). **A reference
-counts as a call** (`default_factory=datetime.now`, `f = uuid.uuid4`), and a use in a type position is never judged
-(`x: sys.stdout`, `def f(a: os.PathLike)`), but a call inside an annotation is
-(`Annotated[str, Field(default_factory=uuid.uuid4)]`). The finding is a forbidden import as the table's are, approved by
-the file and the **entry**; a name of an allowlist-judged module is an entry of its own (`os.getcwd`, `sys.platform`,
-`logging.basicConfig`, `pathlib.Path`, and `read_text` for a method of the net), and **an act that more than one name
-does is one entry, a group**: `clock`, `random`, `terminal` and `argv`. The approval prints the names the file uses
-under the entry now (`; now used: datetime.datetime.now, time.time`). The environment check's names (`os.environ`,
-`os.getenv`, `os.putenv`, `os.unsetenv`, `os.environb`, `os.getenvb`, `os.path.expandvars`, `os.path.expanduser`,
-`pathlib.Path.home`, and the star imports of `os`, `os.path` and `pathlib`) are left to it, and are never reported twice;
-the environment check is not approved.
+scopes resolve (`import os as o` then `o.getcwd()` is `os.getcwd`; a parameter called `os` is nothing). A name that a
+scope binds by an `import` is read as the import's, also where the same scope binds it by something else too; where it
+binds the name by imports of two things (`try: import a as m` and `except ImportError: import b as m`), a use of it is a
+use of each. A name that neither the table nor a list below judges, of a module of the standard library that is not
+named here or of a package, is not I/O by its name. **A reference counts as a call** (`default_factory=datetime.now`, `f
+= uuid.uuid4`), and a use in a type position is never judged (`x: sys.stdout`, `def f(a: os.PathLike)`), but a call
+inside an annotation is (`Annotated[str, Field(default_factory=uuid.uuid4)]`). The finding is a forbidden import as the
+table's are, approved by the file and the **entry**; a name of an allowlist-judged module is an entry of its own
+(`os.getcwd`, `sys.platform`, `logging.basicConfig`, `pathlib.Path`, and `read_text` for a method of the net), and **an
+act that more than one name does is one entry, a group**: `clock`, `random`, `terminal` and `argv`. The approval prints
+the names the file uses under the entry now (`; now used: datetime.datetime.now, time.time`). The environment check's
+names (`os.environ`, `os.getenv`, `os.putenv`, `os.unsetenv`, `os.environb`, `os.getenvb`, `os.path.expandvars`,
+`os.path.expanduser`, `pathlib.Path.home`, and the star imports of `os`, `os.path` and `pathlib`) are left to it, and
+are never reported twice; the environment check is not approved.
 
 - **Allowlists: what is pure is listed, everything else of the module is I/O.** They start narrow: a name added later
   is a patch, a name taken away is a major change. The guide of a Python project prints each in full.
@@ -1085,7 +1088,10 @@ the environment check is not approved.
 - **The terminal and the files a builtin opens** (`terminal`): the builtins `print`, `input`, `open`, `breakpoint`,
   `exit`, `quit` and `help` (a bare name no scope of the file binds, read as `builtins.<name>`: a parameter called
   `input` is its own), `io.open`, `io.FileIO`, `io.open_code`, `codecs.open`, and the streams of `sys`. Archives
-  (`zipfile`, `tarfile`, `gzip.open`) are not I/O here.
+  (`zipfile`, `tarfile`, `gzip.open`) are not I/O here. A builtin is read as one also in a file with a star import,
+  which may have shadowed it. The builtins are the names of `dir(builtins)` of Python 3.10 to 3.14 together, whichever
+  version runs the check, with `exit`, `quit`, `copyright`, `credits`, `license` and `help`, which `site` adds when
+  Python starts, and without the names a module has of its own (`__name__`, `__doc__`, `__file__`).
 - **The command-line arguments** (`argv`): `sys.argv` and `sys.orig_argv`; the outer layers and the entry file read them.
 - **`pathlib.Path`, `pathlib.PosixPath` and `pathlib.WindowsPath` are I/O by name:** a use of one fails (one entry for
   each): constructing it, `Path.cwd()`, `Path.home()` (the environment check's, so it is not reported for the call, but
@@ -1120,9 +1126,9 @@ the environment check is not approved.
   `getattr(os, "system")`, `vars(os)`, `check(os)` (the modules of every list above, and `datetime`, `random`, `secrets`,
   `uuid`, `io`, `codecs`, `builtins` and `pathlib`; `from os import path` takes a module and is no value). `eval` and
   `exec`, called or referenced, and `importlib.import_module` and `__import__` with a name that is no string literal
-  (`Source::unread`); their entries are `eval`, `exec`, `importlib.import_module` and `__import__`. A star import of a
-  module with a name that is I/O (`from time import *`, `datetime`, `random`, `sys`, `logging`, `uuid`, `io`, `codecs`,
-  `builtins`, `posix`, `nt`) fails, as the names it brings in cannot be read; the entry is the module.
+  or is a relative one (`".x"`); their entries are `eval`, `exec`, `importlib.import_module` and `__import__`. A star
+  import of a module with a name that is I/O (`from time import *`, `datetime`, `random`, `sys`, `logging`, `uuid`,
+  `io`, `codecs`, `builtins`, `posix`, `nt`) fails, as the names it brings in cannot be read; the entry is the module.
 - **Each finding starts with what to do,** by layer: for the clock, randomness and the arguments, pass the time, the id
   or the value in as an argument, or take it from a port in `protocol.outbound` that the use case is given (a port may be
   a callable alias: `Clock = Callable[[], datetime]`); a screen's model, which imports only `protocol.inbound`, gets it
@@ -1132,9 +1138,12 @@ the environment check is not approved.
 **What Python does not see:** a method on an object whose type the reader cannot know and whose name is not in the net
 (`logger.info`, `connection.execute`), a name an object holds (`self.clock.now()`), a name reached through a module held
 in a variable (`o = os` then `o.system`: the `os` of `o = os` is a module used as a value, and fails there), a string
-annotation, a name a star import of a module without an entry brings in, `compile`, the clocks and ids of packages, and a
-method of the net on a name an import brings in whose module is not one of the lists (`from app import repo`, then
-`repo.mkdir()`: judged by the net, and left out only by a definition in the project).
+annotation, a name a star import of a module without an entry brings in, a name taken through `globals()`, what a
+function binds to a name it declares `nonlocal` (of a `from` import, the import itself is judged, and no later use of
+the name), the name a class body takes from the module before it binds it (`os = os` in a class body: the name is the
+class's, as it is for the whole of the body), `compile`, the clocks and ids of packages, and a method of the net on a
+name an import brings in whose module is not one of the lists (`from app import repo`, then `repo.mkdir()`: judged by
+the net, and left out only by a definition in the project).
 
 #### TypeScript: what is judged by the name
 
@@ -2753,39 +2762,39 @@ entry can be told, is one.
   Python's scopes read them (module, function and lambda, class body, comprehension; a name is the one of the scope it
   is bound in at all, by assignment, parameter, `def`, `class`, `import`, `for`, `with`, `except ... as`, `match`,
   `:=`, `del`, `global` and `nonlocal`): a parameter or a variable that is called `os` is not the module, and
-  `os.getenv` through it passes, as an `import os` in one function does not bind `os` in another; an import under
-  `if TYPE_CHECKING:` is an import as any. TypeScript's names are read as the language's scopes read them (a
-  parameter, a `var` hoisted to its function, a `let` or `const` of its block, a `catch` binding, a function or class
-  name, an import, and a name the file `declare`s): a `process` that a function, a block or the module binds is not the
-  global, and `process.env` through it passes, while the `process.env` outside that scope is read. What the global
-  object holds is the global, so `window.process.env`, `globalThis.process.env`, `self.process.env` and
-  `global.process.env` read as `process.env`, also through parentheses, a cast (`(globalThis as any).process.env`),
-  `!`, optional chaining and a literal in brackets (`process["env"]`, `window["process"].env`). `process` imported from
-  `process` or `node:process`, by default or as a namespace, is the global, and so is `env` imported from them, which
-  is also read at the import. What `require` and `import()` with a literal string bind is read as an import binds it,
-  wherever the declaration is: a `const`, `let` or `var` whose initializer is exactly the call, optionally awaited (in
-  parentheses or not), cast and followed by `.default`, binds the namespace (`const process = require("process")`,
-  `const p = await import("node:process")`, then `p.env`), and a destructuring binds the names it takes, each read at
-  its key as a named import is (`const { env } = require("process")`), only when `require` is the global one; a
-  `require` or `import()` of what is no literal is not seen. `const { env } = process`, `const { env: e } = globalThis.process` and `const { env: { A }
-  } = process` take it apart; `import.meta.env` is read whole (`const all = import.meta.env`), by a member
-  (`import.meta.env.VITE_URL`) and by a destructuring that takes a name Vite does not set itself or a rest element. A
-  type position (`type T = typeof process.env`) is not a read, and neither is `import type`. Not judged: the command
-  line (`sys.argv`, `std::env::args`), `env!`, `option_env!` and a crate's `build.rs` (read when Rust compiles), the
-  values of `import.meta.env` Vite sets itself (`DEV`, `PROD`, `MODE`, `BASE_URL`, `SSR`), what is built at run time
-  (`getattr(os, "environ")`, `process[key]`, `globalThis["pro" + "cess"]`, `eval`), in Python and TypeScript a name
-  bound through an assignment (`o = os`, then `o.environ`; `const p = process`, then `p.env`; `const { process } =
-  globalThis`, then `process.env`) and, in TypeScript, a `require` or `import()` that is no declarator's whole
-  initializer (`wrap(require("process"))`, `require("process").env.A`, `(await import("process")).env.A`) and a name
-  assigned after it is bound (`let p = require("path"); p = process`, which stays the module), a destructuring that is
-  an assignment (`({ env } = process)`) or a parameter's
-  default (`function f({ env } = process)`), and `export { env } from "node:process"`; a method of an object
-  (`Path("~").expanduser()`, which needs the type of what it is called on), a name a star import of another module
-  brings in and a name in a string annotation, in Rust a name bound in one file and used through another (`pub use
-  std::env;` in one module, `reexport::env::var` in the next) and a path a macro builds from pieces, and the code
-  outside the layers (`tests/` in Python) and the tests (in TypeScript, the files named `*.test.*` or `*.spec.*`, or in
-  `__tests__/`; in Rust, the items under `#[cfg(test)]`, the file of a `#[cfg(test)] mod x;` and what is outside a
-  crate's `src/`, as the check of the I/O reads them: see "Tests").
+  `os.getenv` through it passes, unless the same scope binds the name by an `import` too, as an `import os` in one
+  function does not bind `os` in another; an import under `if TYPE_CHECKING:` is an import as any. TypeScript's names
+  are read as the language's scopes read them (a parameter, a `var` hoisted to its function, a `let` or `const` of its
+  block, a `catch` binding, a function or class name, an import, and a name the file `declare`s): a `process` that a
+  function, a block or the module binds is not the global, and `process.env` through it passes, while the `process.env`
+  outside that scope is read. What the global object holds is the global, so `window.process.env`,
+  `globalThis.process.env`, `self.process.env` and `global.process.env` read as `process.env`, also through parentheses,
+  a cast (`(globalThis as any).process.env`), `!`, optional chaining and a literal in brackets (`process["env"]`,
+  `window["process"].env`). `process` imported from `process` or `node:process`, by default or as a namespace, is the
+  global, and so is `env` imported from them, which is also read at the import. What `require` and `import()` with a
+  literal string bind is read as an import binds it, wherever the declaration is: a `const`, `let` or `var` whose
+  initializer is exactly the call, optionally awaited (in parentheses or not), cast and followed by `.default`, binds
+  the namespace (`const process = require("process")`, `const p = await import("node:process")`, then `p.env`), and a
+  destructuring binds the names it takes, each read at its key as a named import is (`const { env } =
+  require("process")`), only when `require` is the global one; a `require` or `import()` of what is no literal is not
+  seen. `const { env } = process`, `const { env: e } = globalThis.process` and `const { env: { A } } = process` take it
+  apart; `import.meta.env` is read whole (`const all = import.meta.env`), by a member (`import.meta.env.VITE_URL`) and
+  by a destructuring that takes a name Vite does not set itself or a rest element. A type position (`type T = typeof
+  process.env`) is not a read, and neither is `import type`. Not judged: the command line (`sys.argv`,
+  `std::env::args`), `env!`, `option_env!` and a crate's `build.rs` (read when Rust compiles), the values of
+  `import.meta.env` Vite sets itself (`DEV`, `PROD`, `MODE`, `BASE_URL`, `SSR`), what is built at run time (`getattr(os,
+  "environ")`, `process[key]`, `globalThis["pro" + "cess"]`, `eval`), in Python and TypeScript a name bound through an
+  assignment (`o = os`, then `o.environ`; `const p = process`, then `p.env`; `const { process } = globalThis`, then
+  `process.env`) and, in TypeScript, a `require` or `import()` that is no declarator's whole initializer
+  (`wrap(require("process"))`, `require("process").env.A`, `(await import("process")).env.A`) and a name assigned after
+  it is bound (`let p = require("path"); p = process`, which stays the module), a destructuring that is an assignment
+  (`({ env } = process)`) or a parameter's default (`function f({ env } = process)`), and `export { env } from
+  "node:process"`; a method of an object (`Path("~").expanduser()`, which needs the type of what it is called on), a
+  name a star import of another module brings in and a name in a string annotation, in Rust a name bound in one file and
+  used through another (`pub use std::env;` in one module, `reexport::env::var` in the next) and a path a macro builds
+  from pieces, and the code outside the layers (`tests/` in Python) and the tests (in TypeScript, the files named
+  `*.test.*` or `*.spec.*`, or in `__tests__/`; in Rust, the items under `#[cfg(test)]`, the file of a `#[cfg(test)] mod
+  x;` and what is outside a crate's `src/`, as the check of the I/O reads them: see "Tests").
 
 #### The I/O of the inner layers
 
@@ -2988,29 +2997,30 @@ entry can be told, is one.
   `dataclass`, a `TypedDict` or a plain value checks nothing, so data written into one honestly passes whatever it
   holds, where a type that checks its fields runs its check whenever the value is made. A port is a class defined in
   the code of `protocol.inbound`, in any unit, with `typing.Protocol` (`typing_extensions.Protocol` too) among its bases
-  and a method in its body; a `Protocol` with no method is a type of data. Each parameter of each method of a port, but
-  the first of one that is no `@staticmethod`, is read to the types at its leaves: a union (`X | None`, `Optional`,
-  `Union`) is each alternative and `None` none; `Annotated[X, ...]` is `X`; a subscript of a container (`list[X]`,
-  `dict[K, V]`, `tuple[X, ...]`) is its arguments, and one of a class of the project (`Page[X]`) is that class and its
-  arguments; a `Callable` (of `typing`, `typing_extensions` or `collections.abc`) is no data, and passes with whatever
-  it
-  holds. A leaf passes when it is a port; a class of `protocol.inbound` of a kind `validated_types` names, by a
-  decorator
-  or a base it lists, or by a base that is such a class of `protocol.inbound` again, followed across its files; a
-  definition of the `domain` of a shared unit, which is not judged; or a name `validated_types` lists itself. A name a
-  file imports is found as the direction check finds the module it is taken from. Every other leaf fails: a builtin
-  (`str`, `int`), a class of the standard library (`Path`, `datetime`) or of a package, an `Enum` (a vocabulary of the
-  unit's own `domain` too), a class of `protocol.inbound` of no such kind, a type variable, and an annotation that is no
-  name, as a string (`"Req"`), which is not resolved. A parameter with no annotation is a raw type's finding, not this
-  one, and what a method gives back is not judged. Not judged either: another layer or level, the entry file, a test,
-  and the code that is `unchecked` or `moving`. A finding is one for each parameter, as `path:line: parameter x of
-  Port.method takes <leaves>, which is of no kind validated_types names` and the text of its line, under the heading `a
-  port of protocol.inbound takes only types that check their fields when they are made`. It is a forbidden import as a
-  raw type is (see "Approving a forbidden import"): its key is the parameter (`parameter limit of Search.run`), with no
-  line, so `rotproof approve` approves it with a reason (data a function checks rather than its type), an approval that
-  matches nothing fails, and `rotproof baseline` freezes it. The guide says that which kind checks is the user's to
-  say, and that a name of `validated_types` is never added, taken out or changed to pass the check. A kind of a package
-  needs the package allowed for `protocol.inbound`, which `rotproof create` writes (see "The layers", `allowed`).
+  and a method in its body; a `Protocol` with no method is a type of data. Only a class at the top of a module is read,
+  as a port or as a class of a kind, not one inside a function or another class; a base written with a subscript counts
+  as what is subscripted (`Protocol[T]` is `Protocol`), and a decorator that is a call as what is called
+  (`@dataclass(frozen=True)` is `dataclass`). Each parameter of each method of a port, but the first of one that is no
+  `@staticmethod`, is read to the types at its leaves: a union (`X | None`, `Optional`, `Union`) is each alternative and
+  `None` none; `Annotated[X, ...]` is `X`; a subscript of a container (`list[X]`, `dict[K, V]`, `tuple[X, ...]`) is its
+  arguments, and one of a class of the project (`Page[X]`) is that class and its arguments; a `Callable` (of `typing`,
+  `typing_extensions` or `collections.abc`) is no data, and passes with whatever it holds. A leaf passes when it is a
+  port; a class of `protocol.inbound` of a kind `validated_types` names, by a decorator or a base it lists, or by a base
+  that is such a class of `protocol.inbound` again, followed across its files; a definition of the `domain` of a shared
+  unit, which is not judged; or a name `validated_types` lists itself. A name a file imports is found as the direction
+  check finds the module it is taken from. Every other leaf fails: a builtin (`str`, `int`), a class of the standard
+  library (`Path`, `datetime`) or of a package, an `Enum` (a vocabulary of the unit's own `domain` too), a class of
+  `protocol.inbound` of no such kind, a type variable, and an annotation that is no name, as a string (`"Req"`), which
+  is not resolved. A parameter with no annotation is a raw type's finding, not this one, and what a method gives back is
+  not judged. Not judged either: another layer or level, the entry file, a test, and the code that is `unchecked` or
+  `moving`. A finding is one for each parameter, as `path:line: parameter x of Port.method takes <leaves>, which is of
+  no kind validated_types names` and the text of its line, under the heading `a port of protocol.inbound takes only
+  types that check their fields when they are made`. It is a forbidden import as a raw type is (see "Approving a
+  forbidden import"): its key is the parameter (`parameter limit of Search.run`), with no line, so `rotproof approve`
+  approves it with a reason (data a function checks rather than its type), an approval that matches nothing fails, and
+  `rotproof baseline` freezes it. The guide says that which kind checks is the user's to say, and that a name of
+  `validated_types` is never added, taken out or changed to pass the check. A kind of a package needs the package
+  allowed for `protocol.inbound`, which `rotproof create` writes (see "The layers", `allowed`).
 
 #### Copies of a function
 

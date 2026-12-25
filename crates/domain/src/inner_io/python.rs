@@ -1,20 +1,8 @@
-//! Python's names that do I/O, for what is I/O in part: the allowlists of the modules that read or write outside the
-//! program through some of their names, the groups of one act (the clock, randomness, the terminal, the command-line
-//! arguments), `pathlib.Path` by name, and the net of method names.
+//! Python's names that do I/O, for what is I/O in part: the allowlists, the groups of one act, `pathlib.Path` by name
+//! and the net of method names ([`excluded`] says what it leaves out). A name is judged by what the file's scopes
+//! resolve it to ([`crate::code::Use`]).
 //!
-//! - **An allowlist names what is pure; everything else of the module is I/O.** It starts narrow, since a name added
-//!   later is a patch and a name taken away is a major change. The names the environment check owns
-//!   (`os.getenv`, `os.path.expanduser`, `pathlib.Path.home`) are left to it, and never reported twice. A name that
-//!   no list below judges (a module of the standard library not named here, a package) is not I/O.
-//! - **A name is judged by what it resolves to** ([`crate::code::Use`]): `import os as o` then `o.getcwd()` is
-//!   `os.getcwd`, and a parameter called `os` is nothing. A reference counts as a call: `default_factory=datetime.now`
-//!   is the clock as `datetime.now()` is. A use in a type position is never judged, and a module of the table of what
-//!   does I/O wholly (`shutil`) is judged by the import, as the commit before this did.
-//! - **A module object used as a value** (`sh = os`, `getattr(os, "system")`, `vars(os)`, `check(os)`) fails: what is
-//!   done through it cannot be read.
-//! - **A method is judged by its name on any receiver** when the name is one of a path's (`read_text`, `mkdir`,
-//!   `unlink`), because the type of what it is called on cannot be read: the net. A name the project itself defines,
-//!   with the same number of parameters, is left out of it ([`excluded`]).
+//! The rule: "Python: what is judged by the name" in SPECIFICATION.md.
 
 use std::collections::BTreeSet;
 
@@ -79,8 +67,7 @@ pub const SYS_TERMINAL: [&str; 6] = [
 /// The command-line arguments of `sys`.
 pub const SYS_ARGV: [&str; 2] = ["argv", "orig_argv"];
 
-/// What `time` holds that is pure. `sleep` is on this side on purpose: waiting reads nothing from outside, and the
-/// program that waits is the program the clock is given to.
+/// What `time` holds that the allowlist passes, `sleep` among them: waiting reads nothing from outside.
 pub const TIME_PURE: [&str; 3] = ["struct_time", "strptime", "sleep"];
 
 /// What `time` reads the clock with.
@@ -106,8 +93,7 @@ pub const TIME_WITH_ARGUMENT: [&str; 4] = ["gmtime", "localtime", "ctime", "asct
 /// `time.strftime(format)` formats the clock; with the moment as its second argument it is pure.
 pub const TIME_FORMAT: &str = "strftime";
 
-/// What `logging` holds that is pure: the classes a logger is made of, the level names and `getLogger`. Everything else
-/// of it writes: `basicConfig`, the functions of the root logger, every handler and `config`.
+/// What `logging` holds that is pure: the classes a logger is made of, the level names and `getLogger`.
 pub const LOGGING_PURE: [&str; 15] = [
     "getLogger",
     "Logger",
@@ -224,8 +210,7 @@ pub const NET_ALWAYS: [&str; 23] = [
 /// The names of a path that are judged when called with no argument: with one, they are the name of another thing.
 pub const NET_NO_ARGUMENT: [&str; 6] = ["exists", "is_file", "is_dir", "stat", "owner", "resolve"];
 
-/// `open` is judged when it is called with no argument at all (a path's `open()` reads a file in practice), with a
-/// string literal for its mode, or with one of these keywords, as a path's `open` is.
+/// The keywords that mark a call of `open` as a path's.
 pub const NET_OPEN_KEYWORDS: [&str; 4] = ["mode", "encoding", "newline", "buffering"];
 
 /// The module family of a name, and the module as written.
@@ -375,11 +360,8 @@ pub fn judge(used: &Use) -> Option<Found> {
 }
 
 /// The classes of `pathlib` (as `pathlib.Path`) that the file imports and then uses in a type position alone, or not at
-/// all: the line that imports one is not judged, as nothing the file does runs it. Any other use of the class decides
-/// the other way: constructing it, `Path.cwd()`, `Path.home()`, `isinstance(x, Path)`, a reference (`f = Path`), a
-/// use of it in a call in an annotation. `uses` give each name as what it resolves to, so a use of `P` in `from pathlib
-/// import Path as P` is a use of `pathlib.Path`; two bindings of one class are told apart by neither, which changes
-/// nothing, since the file fails at the use that runs.
+/// all, whose import line the caller does not judge. `uses` give each name as what it resolves to, so a use of `P` in
+/// `from pathlib import Path as P` is a use of `pathlib.Path`.
 pub fn type_only_imports(uses: &[Use]) -> BTreeSet<&str> {
     let mut free: BTreeSet<&str> = uses
         .iter()

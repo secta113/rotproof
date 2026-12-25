@@ -1,11 +1,8 @@
-//! The names of the modules of Python's standard library: what a Python unit's directory must not be named like.
+//! The names of the modules of Python's standard library: what a Python unit's directory must not be named like, and
+//! what needs no dependency. A constant, not read from the Python that runs the check, since the answer must be the
+//! same on every machine.
 //!
-//! A unit is imported as the name of its directory, and an import of a standard-library name from where the program
-//! starts finds either the module or the directory, whichever comes first on `sys.path`, so the one that is meant
-//! depends on how the program starts. The list is the union of `sys.stdlib_module_names` of Python 3.10 to 3.14, so
-//! a name that a version dropped (`distutils`) or one a later version brought (`tomllib`) is a name a project may meet
-//! on any version it runs. It is a constant, not read from the Python that runs the check, since the answer must be
-//! the same on every machine.
+//! The rules: "Units" and "The dependencies of a Python project" in SPECIFICATION.md.
 
 pub const STANDARD_LIBRARY: [&str; 329] = [
     "__future__",
