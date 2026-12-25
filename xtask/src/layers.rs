@@ -11,7 +11,7 @@ use std::io;
 use std::path::Path;
 
 use application::tree::read_code;
-use domain::declaration::DECLARATION;
+use domain::declaration::{DECLARATION, Declared};
 use domain::markers::{KNOWLEDGE_HEADING, Markers, in_file};
 use infrastructure::outbound::disk::Disk;
 use infrastructure::outbound::readers::Readers;
@@ -99,77 +99,74 @@ pub fn problems(root: &Path) -> Result<Vec<String>, String> {
         disk: Disk::new(root),
     };
     let structure = application::structure::problems(&tree).map_err(|e| e.to_string())?;
-    let mut found: Vec<String> = structure
-        .found
-        .into_iter()
-        .map(|why| format!("structure: {why}"))
-        .collect();
     // A skipped check is a failure here: the declaration names a stack with layers, so nothing may be skipped
-    found.extend(structure.skipped.map(|why| format!("structure: {why}")));
+    let whys = structure.found.into_iter().chain(structure.skipped);
+    let mut found: Vec<String> = named("structure", whys).collect();
     let Some(declared) = structure.declared else {
         return Ok(found);
     };
     let direction =
         application::direction::read(&tree, &Readers, &declared).map_err(|e| e.to_string())?;
     // Rotproof keeps no approvals: every forbidden import fails
-    found.extend(
-        direction
-            .problems
-            .into_iter()
-            .chain(direction.forbidden.into_iter().map(|f| f.detail))
-            .map(|why| format!("direction: {why}")),
-    );
+    let forbidden = direction.forbidden.into_iter().map(|f| f.detail);
+    found.extend(named(
+        "direction",
+        direction.problems.into_iter().chain(forbidden),
+    ));
     // Each crate lists only the crates its code names: Cargo stops the ones it lacks
-    found.extend(
-        application::dependencies::problems(&tree, &Readers, &declared)
-            .map_err(|e| e.to_string())?
-            .into_iter()
-            .map(|why| format!("dependencies: {why}")),
-    );
-    found.extend(
-        application::environment::problems(&tree, &Readers, &declared)
-            .map_err(|e| e.to_string())?
-            .into_iter()
-            .map(|why| format!("environment: {}", why.replace('\n', "\n    "))),
-    );
+    let dependencies = application::dependencies::problems(&tree, &Readers, &declared)
+        .map_err(|e| e.to_string())?;
+    found.extend(named("dependencies", dependencies));
+    let environment = application::environment::problems(&tree, &Readers, &declared)
+        .map_err(|e| e.to_string())?;
+    found.extend(named(
+        "environment",
+        environment.iter().map(|why| indented(why)),
+    ));
     // Rotproof keeps no approvals: the I/O of `domain`, `protocol` and `application` fails, as in `rotproof check`
     let io =
         application::inner_io::problems(&tree, &Readers, &declared).map_err(|e| e.to_string())?;
-    found.extend(
-        io.problems
-            .into_iter()
-            .chain(io.forbidden.into_iter().map(|f| f.detail))
-            .map(|why| format!("inner I/O: {}", why.replace('\n', "\n    "))),
-    );
+    let forbidden = io.forbidden.into_iter().map(|f| f.detail);
+    let whys = io.problems.into_iter().chain(forbidden);
+    found.extend(named("inner I/O", whys.map(|why| indented(&why))));
     // Nor a raw type in `protocol`: no approval and no baseline here either
     let raw =
         application::raw_types::problems(&tree, &Readers, &declared).map_err(|e| e.to_string())?;
-    found.extend(
-        raw.problems
-            .into_iter()
-            .chain(raw.forbidden.into_iter().map(|f| f.detail))
-            .map(|why| format!("raw types: {}", why.replace('\n', "\n    "))),
-    );
+    let forbidden = raw.forbidden.into_iter().map(|f| f.detail);
+    let whys = raw.problems.into_iter().chain(forbidden);
+    found.extend(named("raw types", whys.map(|why| indented(&why))));
     // Nor a copy of a function: one in several files is one finding, as `rotproof check` prints it
     let kept = domain::kept_copies::KeptCopies::default();
     let copies = application::copies::problems(&tree, &Readers, &declared, &kept)
         .map_err(|e| e.to_string())?;
     let all: Vec<_> = copies.forbidden.iter().collect();
-    found.extend(
-        copies
-            .problems
-            .iter()
-            .cloned()
-            .chain(copies.said(&all))
-            .map(|why| format!("copies: {why}")),
-    );
+    let whys = copies.problems.iter().cloned().chain(copies.said(&all));
+    found.extend(named("copies", whys));
+    found.extend(comment_findings(&tree, &declared)?);
+    Ok(found)
+}
+
+/// Each of `whys` named by the check that found it.
+fn named(check: &str, whys: impl IntoIterator<Item = String>) -> impl Iterator<Item = String> {
+    whys.into_iter().map(move |why| format!("{check}: {why}"))
+}
+
+/// A finding with the lines under its first one indented, so that they are seen to belong to it.
+fn indented(why: &str) -> String {
+    why.replace('\n', "\n    ")
+}
+
+/// The findings in the comments, in `crates/` and in `xtask/`: the markers, and the `unsafe` whose reason no comment
+/// gives. Each stands under its heading.
+fn comment_findings(tree: &dyn Tree, declared: &Declared) -> Result<Vec<String>, String> {
     // Rust has no comment that switches the type checker off, so the markers and the reasons of `unsafe` are read here
     let comments =
-        application::markers::problems(&tree, &Readers, &declared).map_err(|e| e.to_string())?;
+        application::markers::problems(tree, &Readers, declared).map_err(|e| e.to_string())?;
     let mut markers = comments.markers;
-    xtask_markers(&tree, &mut markers)?;
+    xtask_markers(tree, &mut markers)?;
     // As `rotproof check` prints them: each heading once, and each finding under it with the line it names. Rotproof
     // declares no todo_link, so its headings offer no form
+    let mut found = Vec::new();
     for (check, heading, under) in [
         ("markers", markers.heading(None), &markers.found),
         ("markers", KNOWLEDGE_HEADING.to_string(), &markers.knowledge),
@@ -180,12 +177,8 @@ pub fn problems(root: &Path) -> Result<Vec<String>, String> {
         ),
     ] {
         if !under.is_empty() {
-            found.push(format!("{check}: {heading}"));
-            found.extend(
-                under
-                    .iter()
-                    .map(|why| format!("  {}", why.replace('\n', "\n    "))),
-            );
+            found.extend(named(check, [heading]));
+            found.extend(under.iter().map(|why| format!("  {}", indented(why))));
         }
     }
     Ok(found)
@@ -253,5 +246,104 @@ mod tests {
         // Read as Rotproof reads it, by its exact name
         let declaration = application::declaration::parsed(&tree).unwrap();
         assert_eq!(declaration.unwrap().unwrap().stack, "rust");
+    }
+
+    /// A tree of the Rust layout on disk with something planted for each check: the level `protocol.outbound` is not
+    /// there, and the manifest of `composition` is no TOML
+    fn planted() -> tempfile::TempDir {
+        let copied = "pub fn total(items: &[u32], limit: u32) -> u32 {\n    let mut sum = 0;\n    \
+                      for item in items {\n        if *item > limit {\n            return 0;\n        }\n        \
+                      sum += item * 2 + item / 3 - item % 5;\n    }\n    sum\n}\n";
+        let domain = format!(
+            "use infrastructure::outbound;\n\
+             pub fn home() {{\n    let _ = std::env::var(\"HOME\");\n    let _ = std::fs::read(\"x\");\n}}\n\
+             // TODO: later\n\
+             // NOTE: elsewhere\n\
+             pub fn raw() {{\n    unsafe {{ home() }}\n}}\n{copied}"
+        );
+        let application = format!("use domain::total as _;\n{copied}");
+        let files = [
+            (
+                "Cargo.toml",
+                "[package]\nname = \"app\"\n\n[dependencies]\ncomposition = { path = \"crates/composition\" }\n",
+            ),
+            (
+                "crates/infrastructure/Cargo.toml",
+                "[package]\nname = \"infrastructure\"\n",
+            ),
+            (
+                "crates/infrastructure/src/lib.rs",
+                "pub mod inbound;\npub mod outbound;\n",
+            ),
+            ("crates/infrastructure/src/inbound/mod.rs", ""),
+            ("crates/infrastructure/src/outbound/mod.rs", ""),
+            ("crates/protocol/src/inbound/mod.rs", ""),
+            ("src/main.rs", "fn main() {\n    composition::run();\n}\n"),
+            (
+                "crates/domain/Cargo.toml",
+                "[package]\nname = \"domain\"\n\n[dependencies]\nserde = \"1\"\n",
+            ),
+            ("crates/domain/src/lib.rs", domain.as_str()),
+            (
+                "crates/application/Cargo.toml",
+                "[package]\nname = \"application\"\n\n[dependencies]\ndomain = { path = \"../domain\" }\n",
+            ),
+            ("crates/application/src/lib.rs", application.as_str()),
+            (
+                "crates/protocol/Cargo.toml",
+                "[package]\nname = \"protocol\"\n",
+            ),
+            (
+                "crates/protocol/src/lib.rs",
+                "pub fn any(value: &dyn std::any::Any) {}\n",
+            ),
+            (
+                "crates/composition/Cargo.toml",
+                "[package]\nname = \"composition\"\n\n[dependencies\n",
+            ),
+            ("crates/composition/src/lib.rs", "pub fn run() {}\n"),
+            ("xtask/src/main.rs", "// FIXME: now\nfn main() {}\n"),
+        ];
+        let root = tempfile::tempdir().unwrap();
+        for (path, text) in files {
+            let path = root.path().join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        root
+    }
+
+    #[test]
+    fn each_finding_stands_under_its_check_in_the_order_of_the_checks() {
+        // The first line of each as far as it names the place, as what follows is worded by the check, and the lines
+        // under it whole, with what they are indented by
+        let found: Vec<String> = problems(planted().path())
+            .unwrap()
+            .iter()
+            .map(|why| {
+                let (first, under) = why.split_at(why.find('\n').unwrap_or(why.len()));
+                format!("{}{under}", first.chars().take(40).collect::<String>())
+            })
+            .collect();
+        assert_eq!(
+            found,
+            [
+                "structure: protocol.outbound is missing:",
+                "direction: crates/composition/Cargo.toml",
+                "direction: crates/protocol/src/lib.rs:1:",
+                "dependencies: crates/domain/Cargo.toml:5",
+                "environment: crates/domain/src/lib.rs:3:\n    let _ = std::env::var(\"HOME\");",
+                "inner I/O: crates/domain/src/lib.rs:4: m\n    let _ = std::fs::read(\"x\");",
+                "raw types: crates/protocol/src/lib.rs:1:\n    pub fn any(value: &dyn std::any::Any) {}",
+                "copies: copy:ea67d3cb: one body in crate",
+                "markers: no comment holds TODO or FIXME ",
+                "  crates/domain/src/lib.rs:6\n    // TODO: later",
+                "  xtask/src/main.rs:1\n    // FIXME: now",
+                "markers: no comment holds NOTE (if it ex",
+                "  crates/domain/src/lib.rs:7\n    // NOTE: elsewhere",
+                "unsafe: every unsafe says why it is soun",
+                "  crates/domain/src/lib.rs:9: no `// SAF\n    unsafe { home() }",
+            ]
+        );
     }
 }
