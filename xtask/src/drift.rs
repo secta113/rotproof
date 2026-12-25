@@ -1,5 +1,5 @@
-//! Checks that what the repository says about itself agrees with the repository. Both drifted silently before: the map
-//! in `AGENTS.md` once named 6 of the tracked top-level paths, and the toolchain version is written in three files.
+//! Checks that what the repository says about itself agrees with it: the map in `AGENTS.md` and `MAP.md`, the toolchain
+//! version, the version the documents install, their links, and the hash the Japanese README pins.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -13,10 +13,8 @@ pub const MIN_ROWS: usize = 10;
 /// is opened only when wanted, so the tables of modules, which grow with the code, are kept out of every session.
 pub const MAP_MD: &str = "MAP.md";
 
-/// The longest a row of a table of the map may be, in characters, with its `|`: a row says what a path or a module is
-/// and where to look, and what more there is to say is kept in its doc or in `SPECIFICATION.md`. What it keeps down is
-/// the tokens a session spends reading the map, not a number: it is raised as the modules grow, when a row that says
-/// no more than that no longer fits
+/// The longest a row of a table of the map may be, in characters, with its `|`: it keeps down the tokens a session
+/// spends reading the map, so it is raised when a row that says what a module is and where to look no longer fits
 pub const MAX_ROW: usize = 313;
 
 /// The file whose base image names the toolchain version, from the root.
@@ -203,8 +201,6 @@ pub fn map_problems(map: &Map, tracked: &[String]) -> Vec<String> {
 }
 
 /// The rows of the map longer than [`MAX_ROW`]: in `AGENTS.md` those of its `## Map` section, in `MAP.md` every row.
-/// Without a limit the rows grew into a summary of the specification, 2,808 characters at the longest, and the map was
-/// read by no one as a map.
 pub fn wide_rows(agents_md: &str, map_md: &str) -> Vec<String> {
     let agents = map_section(agents_md).map(|(i, line)| ("AGENTS.md", i, line));
     let map = map_md
@@ -220,7 +216,7 @@ pub fn wide_rows(agents_md: &str, map_md: &str) -> Vec<String> {
                 let name = line.split('`').nth(1).unwrap_or_default();
                 format!(
                     "{file}:{}: the row of `{name}` is {width} characters, more than {MAX_ROW}: say what it is and \
-                     where to look, and keep the rest in its doc or in SPECIFICATION.md",
+                     where to look, and keep the rest in its doc, and a rule in SPECIFICATION.md",
                     i + 1
                 )
             })
@@ -316,12 +312,11 @@ pub fn install_problems(cargo_toml: &str, files: &[(&str, &str)]) -> Vec<String>
 /// page on PyPI and on npm, which take it as it is
 const BLOB: &str = "https://github.com/secta113/rotproof/blob/main/";
 
-/// Where a link in the README or the specification fails. A link in the README to another file that is not a full URL
-/// breaks on PyPI and on npm, where a relative one points nowhere. A link inside the page (`#heading`) works on both,
-/// which give the headings the anchors GitHub gives them (PyPI's renderer was run, and a page on npm was tried), so it
-/// passes in either file when it names a heading of that file. In either file, a link into this repository names a
-/// tracked file, and its `#anchor` names a heading of a file among `files` (the README first, then the specification,
-/// each with its name and text).
+/// Where a link in one of `files` fails: the README first, then the others, each with its name and text. A link in the
+/// README to another file that is not a full URL breaks on PyPI and on npm, where a relative one points nowhere. A link
+/// inside the page (`#heading`) works on both, which give the headings the anchors GitHub gives them, so it passes when
+/// it names a heading of its file. A link into this repository names a tracked file, and its `#anchor` names a heading
+/// of a file among `files`.
 pub fn link_problems(tracked: &[String], files: &[(&str, &str)]) -> Vec<String> {
     let mut found = Vec::new();
     for (n, (name, text)) in files.iter().enumerate() {

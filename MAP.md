@@ -3,8 +3,9 @@
 The modules of the code, one table for each directory of modules, as the map in `AGENTS.md` holds the top-level paths.
 Open it to find where something is; `AGENTS.md`, which every agent loads, holds no module table, as this one grows
 with the code. A row says what a module is and where to look, in at most `MAX_ROW` characters
-(`xtask/src/drift.rs`); the rest is in the module's `//!` doc. `cargo xtask ci` fails while a module tracked is not in
-its table, or one in a table is not tracked, and on a longer row.
+(`xtask/src/drift.rs`), and states no rule: the rules are in `SPECIFICATION.md`, and how a module does its part is in
+its `//!` doc. `cargo xtask ci` fails while a module tracked is not in its table, or one in a table is not tracked, and
+on a longer row.
 
 | Module of `src/` | Content |
 |---|---|
@@ -21,7 +22,7 @@ its table, or one in a table is not tracked, and on a longer row.
 | Module of `crates/infrastructure/src/inbound/` | Content |
 |---|---|
 | `mod.rs` | The level's role |
-| `cli.rs` | The command line: each command a call of `protocol::inbound::Commands`; what `rotproof check` prints, in what order, and how it exits are decided here, as is the removed `stop-hook` |
+| `cli.rs` | The command line: each command a call of `protocol::inbound::Commands`; what `rotproof check` prints, in what order, and how it exits are decided here, as are the removed `stop-hook` and `time-hook` |
 | `help.rs` | The help text: what every help says after the commands, what `rotproof new` asks, and the long help of `rotproof check`, whose `{markers}` `cli.rs` fills in |
 | `lines.rs` | The lines `rotproof check` prints besides its findings: `linked TODO`, the code that is moving, what the inner layers read outside the layers, templates, tests, and the warnings |
 | `out.rs` | Where the command line writes: `say!` and `tell!` keep the first failed write and stop writing rather than panic; `failed` says what was lost, nothing for a closed pipe |
@@ -30,7 +31,7 @@ its table, or one in a table is not tracked, and on a longer row.
 | Module of `crates/infrastructure/src/outbound/` | Content |
 |---|---|
 | `mod.rs` | The level's role, and `Local`: the `Machine` Rotproof runs on, from the modules below (the readers remembering what they read) and the local clock |
-| `python.rs` | Reading Python with Ruff's parser: imports (`Source::forms`), comments, docstring ranges, uses, calls of an attribute, methods and types; `python/` holds uses, outline, shape |
+| `python.rs` | Reading Python with Ruff's parser: imports (`Source::forms`), comments, docstring ranges, uses, calls of an attribute, methods and types; `python/` holds uses, outline, shape, bodies |
 | `typescript.rs` | Reading TypeScript and JavaScript with oxc: `read` (imports, comments, uses, raw HTML, types, `unread`) and `aliases`; parsing and `literal` are shared with `typescript/` |
 | `pyproject.rs` | Reading a `pyproject.toml` with toml_edit: runtime, optional and development dependencies of uv, PDM, Poetry and PEP 735 with their lines and `Requirement`, and the package's name |
 | `cargo.rs` | Reading a crate's `Cargo.toml` with toml_edit: the dependencies that name a path, its workspace, and `listing`, every dependency by the name the code uses |
@@ -114,8 +115,8 @@ its table, or one in a table is not tracked, and on a longer row.
 | `environment.rs` | The environment check: only `infrastructure` reads or writes environment variables, judged from the uses of a Python or TypeScript file and from the scanner's items in Rust |
 | `sizes.rs` | How many lines of a file are code: those with something on them outside the ranges of comments, docstrings and tests it is given |
 | `suppressions.rs` | The suppression check: no comment switches the type checker off (`# type: ignore`, `@ts-ignore`), and a warning for one that may make a Python checker check less |
-| `safety.rs` | The check of `unsafe` in Rust: each says why it is sound, in a `// SAFETY:` comment above a use or a `# Safety` section on a declaration; no approval or baseline covers a finding |
-| `nesting.rs` | The nesting check: no file of code nests more than 50 levels deep (brackets, and indented blocks in Python), named at the line where it goes past them |
+| `safety.rs` | The check of `unsafe` in Rust: each says why it is sound, in a `// SAFETY:` comment above a use or a `# Safety` section on a declaration |
+| `nesting.rs` | The nesting check: how deep a file of code nests, by its brackets and, in Python, its indented blocks |
 | `raw_html.rs` | The check of HTML written as a string in TypeScript, seen by name alone; the one file `raw_html` names may, approved by the hash of its text, which no baseline freezes |
 | `raw_types.rs` | The raw types that say "anything goes" (`typing.Any`, `any`, `std::any::Any`, a missing annotation) in the `protocol` layer: `in_python`, `in_typescript`, `in_rust`, `findings` |
 | `validated_types.rs` | What a Python port of `protocol.inbound` takes: a type of a kind `validated_types` names, found across files (`Target`, `findings`), and what the declaration may name |
@@ -143,7 +144,7 @@ its table, or one in a table is not tracked, and on a longer row.
 | `frontmatter.rs` | Splitting a document into frontmatter and the sections of its body |
 | `markdown.rs` | What GitHub renders as text, headings and their anchors as GitHub computes them, and links |
 | `sentence.rs` | The first sentence of a paragraph, as the index shows it: the paragraph read as markdown reads it, in any language, with no sentence ending inside parentheses or inline code |
-| `rust.rs` | Reading Rust source with a scanner of Rotproof's own: paths, what `use` and `as` bind, the items of a module and the modules of a file; `rust/` holds the scanner, the tests of a file, macros and attributes, outline and names |
+| `rust.rs` | Reading Rust source with a scanner of Rotproof's own: paths, what `use` and `as` bind, the items of a module and the modules of a file; `rust/` holds the scanner, the tests of a file, macros and attributes, outline, names and bodies |
 | `paths.rs` | Paths from the root with `/`: the parent, the name, a join, the path from one directory to another, whether one sits in another, and paths in messages |
 | `text.rs` | The line at a position in a text, for messages, the finding that names one (`finding`), and `Lines`, the line breaks of a text found once for a reader that asks the line of many offsets |
 | `toml_text.rs` | The edits of the text of a TOML file that keep its comments and spacing: a value replaced, and entries of an array of tables put in or taken out (approvals and baseline) |

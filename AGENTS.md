@@ -43,27 +43,23 @@ table for each directory. Open it to find where something is.
   are kept outside this repository.
 - **In layers, and no `.config/rotproof.toml`.** Every layer of the Rust layout Rotproof keeps (specification) is a crate of
   its own in `crates/`, with the levels of `infrastructure` and `protocol` as modules, the entry file is `src/main.rs`
-  of the root package, and it declares `ui_design = "none"`, the one UI that layout offers. `cargo xtask ci` checks them as
-  `rotproof check` checks a project's (structure, direction, the environment, the I/O of the inner layers, markers), with the declaration written in
-  `xtask/src/layers.rs` in place of the file, and reads the comments of `xtask/` for markers too, which the layout
-  leaves out; the records are kept outside, so they are not checked here.
-  `domain` calls no port and does no I/O: a rule takes the values `application` has read, stricter than what
-  `rotproof check` asks of a project. The ports are in `protocol`, which `domain` cannot depend on; `cargo xtask ci`
-  checks the rest in `xtask/src/pure.rs` by the forms in the code outside the tests and the trait blocks: anywhere, a
-  port taken (every trait of `protocol::outbound`, and every trait `domain` declares) and I/O
-  (`io::Result`, `std::fs` and the like, printing); and, since whether a function passed in reads cannot be told from
-  its type, no function, closure or iterator taken where `application` can pass one (a `pub` signature, field, struct,
-  enum or type alias). Private and `pub(crate)` functions are called by `domain` alone, and may take them.
+  of the root package, and it declares `ui_design = "none"`, the one UI that layout offers. `cargo xtask ci` runs on
+  them what `rotproof check` runs on a project's code, with the declaration written in `xtask/src/layers.rs` in place of
+  the file, and reads the comments of `xtask/` for markers too, which the layout leaves out; the records are kept
+  outside, so they are not checked here. `domain` calls no port and does no I/O, stricter than what `rotproof check`
+  asks of a project: a rule takes the values `application` has read, so `domain` takes a port nowhere, and no function,
+  closure or iterator where `application` can pass one. `xtask/src/pure.rs` says which forms it finds.
 
 ## Rules for every change
 
 - **A module's row goes in its table in `MAP.md`, never in a module table here, and a row of either map is at most
   `MAX_ROW` characters (`xtask/src/drift.rs`).** Every agent loads this file, so the tables of modules, which grow
-  with the code, are kept out of it; a row says what a path or a module is and where to look, and the rest is kept in
-  the module's `//!` doc or in `SPECIFICATION.md`. `cargo xtask ci` fails while a module tracked is not in `MAP.md`,
-  or one in it is not tracked, while a module table is written here, and on a longer row. The limit keeps down the
-  tokens the map costs, not a number: when a row that says no more than that does not fit, raise `MAX_ROW` rather
-  than cut the row or put the code in another module to keep it out of the map.
+  with the code, are kept out of it; a row says what a path or a module is and where to look, and states no rule: what
+  Rotproof fails and passes is in `SPECIFICATION.md` (below), and how a module does its part is in its `//!` doc. `cargo
+  xtask ci` fails while a module tracked is not in `MAP.md`, or one in it is not tracked, while a module table is
+  written here, and on a longer row. The limit keeps down the tokens the map costs, not a number: when a row that says
+  no more than that does not fit, raise `MAX_ROW` rather than cut the row or put the code in another module to keep it
+  out of the map.
 - **A layer changes in `layers/`, not in code; a stack, in `layers/` and in three tables of code.** The table says
   what the layers are once; a layout says only where they live in one stack. A new stack is also named in `STACKS`
   (`crates/domain/src/layers.rs`, which builds its layout into the binary), in `GITIGNORE` with its file in
@@ -78,11 +74,18 @@ table for each directory. Open it to find where something is.
   xtask ci` fails once the README is another text (`xtask/src/drift.rs`): bring the Japanese text to it in the same
   commit, then write the hash the failure names. The hash says only that the README changed, so read the two against
   each other before pinning.
-- **Write what `rotproof check` checks, and what Rotproof keeps and writes, in `SPECIFICATION.md`, and link to it from
-  the README with a full URL** (`https://github.com/secta113/rotproof/blob/main/...`): the README is the page on PyPI
-  and npm, which take it as it is, so a relative link breaks there. A link inside the page (`#heading`) works on both.
-  `cargo xtask ci` fails on a link in the README to another file that is not a full URL, and on a link, inside the page
-  or into this repository, whose file is not tracked or whose heading is not there (`xtask/src/drift.rs`).
+- **Write a rule of Rotproof once, in `SPECIFICATION.md`, under a heading of its own:** what it fails, what it passes,
+  what it cannot see and what a project reads when it fails; and what Rotproof keeps and writes. A module's `//!` says
+  the module's role, and then `The rule: "<Heading>" in SPECIFICATION.md.`; a `///` says what the item takes and gives
+  and what its caller must do; a comment beside code says why the code is so. None of them says the rule again, and a
+  change to a rule changes the specification in the same commit. Who decided a rule, and what was rejected, goes in the
+  records kept outside this repository. The checks of `xtask/` are no rules of the specification: each is written in its
+  module's `//!`.
+- **Link to the specification from the README with a full URL** (`https://github.com/secta113/rotproof/blob/main/...`):
+  the README is the page on PyPI and npm, which take it as it is, so a relative link breaks there. A link inside the
+  page (`#heading`) works on both. `cargo xtask ci` fails on a link in the README to another file that is not a full
+  URL, and on a link, inside the page or into this repository, whose file is not tracked or whose heading is not there
+  (`xtask/src/drift.rs`).
 
 - **Run CI with `cargo xtask ci`, on the host or in the container (`docker compose run --rm dev cargo xtask ci`).** The
   container is the Linux of CI and needs only Docker. On Windows, the host needs Visual Studio's C++ tools and the
