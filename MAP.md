@@ -54,6 +54,7 @@ its table, or one in a table is not tracked, and on a longer row.
 | `raw_html.rs` | Where a TypeScript or JavaScript file writes a string as HTML, for `domain::raw_html`: a JSX attribute, an object key, an assigned property, a call and its first argument |
 | `typing.rs` | What a TypeScript file says of types, for `domain::raw_types`: each `any`, the parameters with no annotation, and the import each type reference takes; none from JavaScript |
 | `aliases.rs` | The aliases of the project: the `tsconfig*.json` files at its root (a part's root) and what they extend, read as JSON with comments; each `paths` entry is an alias |
+| `imports.rs` | What a TypeScript or JavaScript file imports: each form that names a module with a literal string, and each call of `import.meta.glob` |
 | `globs.rs` | A call of Vite's `import.meta.glob` as its arguments are written: the patterns and options, or why it cannot be read (not literals, an option Vite does not know) |
 | `dependencies.rs` | What a `package.json` lists as dependencies and its package's name: runtime, optional and development, each with its line and `Requirement` |
 | `packages.rs` | The packages of the units: each unit's `package.json` (`name`, `exports`, `types`, `main`) and the `imports` a `#name` resolves through, with what cannot be read |

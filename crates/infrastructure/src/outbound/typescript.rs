@@ -1,7 +1,7 @@
 //! Reading TypeScript and JavaScript with oxc. [`read`] gives what a file imports, its comments and its uses of names;
 //! the outline, the aliases and the packages are read apart, by a module each in `typescript/`.
 //!
-//! - **What a file imports** (here): `import` (`import type` too), `export ... from`, `import("...")`,
+//! - **What a file imports** (`imports.rs`): `import` (`import type` too), `export ... from`, `import("...")`,
 //!   `import.meta.resolve("...")` and `require("...")` with a literal string, `import x = require("...")`, and
 //!   `import("...")` in a type. A specifier built at run time is not seen. A call of Vite's `import.meta.glob` is read
 //!   apart (`globs.rs`), as its patterns name files only the tree can list.
@@ -25,15 +25,15 @@
 //!   the `package.json` at each unit's root, which an import of the package resolves through after the aliases
 //!   ([`Aliases::package`](domain::code::Aliases::package)).
 //!
-//! The imports and the comments stay here because they are what [`read`] returns: a module for them would hold the
-//! visitor and leave `read` calling it. Here too is what more than one reader needs: how a file is parsed
-//! ([`source_type`], [`first_error`]) and [`literal`], the text of a literal string, which the imports and the uses
-//! both look for.
+//! The comments are read here, where [`read`] puts together what the readers give. Here too is what more than one
+//! reader needs: how a file is parsed ([`source_type`], [`first_error`]) and [`literal`], the text of a literal string,
+//! which the imports and the uses both look for.
 
 mod aliases;
 mod bodies;
 pub mod dependencies;
 mod globs;
+mod imports;
 mod outline;
 mod packages;
 mod raw_html;
@@ -44,12 +44,7 @@ pub use bodies::bodies;
 pub use outline::outline;
 
 use oxc_allocator::Allocator;
-use oxc_ast::ast::{
-    Argument, CallExpression, ExportAllDeclaration, ExportFromDeclaration, Expression,
-    ImportDeclaration, ImportDeclarationSpecifier, ImportExpression, TSImportEqualsDeclaration,
-    TSImportType, TSModuleReference,
-};
-use oxc_ast_visit::{Visit, walk};
+use oxc_ast::ast::{Argument, Expression};
 use oxc_parser::config::TokensParserConfig;
 use oxc_parser::{Kind, Parser, ParserReturn};
 use oxc_semantic::{Scoping, SemanticBuilder};
@@ -57,7 +52,7 @@ use oxc_span::SourceType;
 
 use std::io;
 
-use domain::code::{Aliases, GlobImport, Import, Source};
+use domain::code::{Aliases, Import, Source};
 use domain::nesting::{Step, deepest};
 use domain::text::line_of;
 use protocol::outbound::Tree;
@@ -84,13 +79,7 @@ pub fn read(source: &str, path: &str) -> Source<Import> {
     // Scopes are read from the tree as the parser left it, whatever its errors: oxc recovers
     let semantic = SemanticBuilder::new().build(&parsed.program);
     let scoping = semantic.semantic.scoping();
-    let mut imports = Imports {
-        source,
-        scoping,
-        found: Vec::new(),
-        globs: Vec::new(),
-    };
-    imports.visit_program(&parsed.program);
+    let imported = imports::read(source, &parsed.program, scoping);
     let comments = parsed
         .program
         .comments
@@ -102,7 +91,7 @@ pub fn read(source: &str, path: &str) -> Source<Import> {
         .collect();
     let found = uses::read(source, &parsed.program, scoping);
     Source {
-        imports: imports.found,
+        imports: imported.imports,
         comments,
         uses: found.uses,
         unread: found.unread,
@@ -115,105 +104,8 @@ pub fn read(source: &str, path: &str) -> Source<Import> {
         ),
         error: first_error(source, &parsed),
         deepest: deepest(&steps(&parsed)),
-        globs: imports.globs,
+        globs: imported.globs,
         ..Source::default()
-    }
-}
-
-struct Imports<'s> {
-    source: &'s str,
-    /// The scopes of the file, which say whether `require` is the global one
-    scoping: &'s Scoping,
-    found: Vec<(usize, Import)>,
-    /// Every call of `import.meta.glob`, or why it cannot be read
-    globs: Vec<(usize, Result<GlobImport, String>)>,
-}
-
-impl Imports<'_> {
-    /// An import of `specifier` at `at` that takes the `names`.
-    fn add_names(&mut self, at: u32, specifier: &str, names: Vec<String>) {
-        let import = Import {
-            specifier: specifier.to_string(),
-            names,
-        };
-        self.found.push((line_of(self.source, at as usize), import));
-    }
-
-    /// An import of `specifier` at `at` that takes no name: the module.
-    fn add(&mut self, at: u32, specifier: &str) {
-        self.add_names(at, specifier, Vec::new());
-    }
-}
-
-impl<'a> Visit<'a> for Imports<'_> {
-    fn visit_import_declaration(&mut self, it: &ImportDeclaration<'a>) {
-        let names = it
-            .specifiers
-            .iter()
-            .flatten()
-            .map(|specifier| match specifier {
-                ImportDeclarationSpecifier::ImportSpecifier(named) => {
-                    named.imported.name().to_string()
-                }
-                ImportDeclarationSpecifier::ImportDefaultSpecifier(_) => "default".to_string(),
-                ImportDeclarationSpecifier::ImportNamespaceSpecifier(_) => "*".to_string(),
-            })
-            .collect();
-        self.add_names(it.source.span.start, &it.source.value, names);
-        walk::walk_import_declaration(self, it);
-    }
-
-    fn visit_export_all_declaration(&mut self, it: &ExportAllDeclaration<'a>) {
-        self.add_names(
-            it.source.span.start,
-            &it.source.value,
-            vec!["*".to_string()],
-        );
-        walk::walk_export_all_declaration(self, it);
-    }
-
-    fn visit_export_from_declaration(&mut self, it: &ExportFromDeclaration<'a>) {
-        let names = it
-            .specifiers
-            .iter()
-            .map(|specifier| specifier.local.name().to_string())
-            .collect();
-        self.add_names(it.source.span.start, &it.source.value, names);
-        walk::walk_export_from_declaration(self, it);
-    }
-
-    fn visit_import_expression(&mut self, it: &ImportExpression<'a>) {
-        if let Some(specifier) = literal(&it.source) {
-            self.add(it.span.start, specifier);
-        }
-        walk::walk_import_expression(self, it);
-    }
-
-    fn visit_call_expression(&mut self, it: &CallExpression<'a>) {
-        // `import.meta.resolve("./x")` names a module as `import("./x")` does, from the file it is written in
-        let names_a_module = is_global_require(self.scoping, &it.callee)
-            || matches!(&it.callee, Expression::StaticMemberExpression(member)
-                if member.property.name == "resolve" && matches!(member.object, Expression::ImportMeta(_)));
-        if names_a_module && let Some(specifier) = module_argument(&it.arguments) {
-            self.add(it.span.start, specifier);
-        }
-        if globs::is_glob(&it.callee) {
-            let line = line_of(self.source, it.span.start as usize);
-            self.globs.push((line, globs::read(&it.arguments)));
-        }
-        walk::walk_call_expression(self, it);
-    }
-
-    fn visit_ts_import_equals_declaration(&mut self, it: &TSImportEqualsDeclaration<'a>) {
-        if let TSModuleReference::ExternalModuleReference(reference) = &it.module_reference {
-            self.add(reference.expression.span.start, &reference.expression.value);
-        }
-        walk::walk_ts_import_equals_declaration(self, it);
-    }
-
-    fn visit_ts_import_type(&mut self, it: &TSImportType<'a>) {
-        self.add(it.source.span.start, &it.source.value);
-        walk::walk_ts_import_type(self, it);
     }
 }
 
