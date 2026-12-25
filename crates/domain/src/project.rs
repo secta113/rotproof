@@ -1,21 +1,10 @@
-//! The project's files Rotproof writes once ([`project_files`]): `README.md`, `.gitignore`, `.gitattributes`, a GitHub
-//! Actions workflow that installs the pinned Rotproof and runs `rotproof check` (with
-//! a `pyproject.toml` that pins it in `dev` of `[dependency-groups]` where the stack installs it from PyPI, and a
-//! workflow for the tool of the lock file the project has (uv's when it has none); for `typescript` the pin goes in
-//! `package.json`, the project's own file, which Rotproof does not write), and the files the stack's layout lists for
-//! its toolchain (the workspace's `Cargo.toml` for `rust`). `rotproof create` writes each once, when it does not exist,
-//! and never again: from then on it is the project's. Rotproof's guide, which it rewrites, is `guide.rs`.
-//!
-//! A project that declares parts has its files written by [`parted_files`]: the repository's own once (the README, the
-//! `.gitignore` of the lines of every stack, the workflow), and each part's at its root, as for a project of its stack.
-//! Where Rotproof is installed from is the channel of the stack when the parts are all of one, and else the one the
-//! project chooses ([`parted_install`]); the pin goes in the manifest of one part, and the workflow runs in it.
-//!
-//! It writes no `AGENTS.md` or `CLAUDE.md`, nor anything else an agent reads by itself: what an agent is told is the
-//! project's to decide, and the project points its agent at the guide with a line of its own.
+//! The project's files `rotproof create` writes once: [`project_files`], and [`parted_files`] for a project that
+//! declares parts. Rotproof's guide, which it rewrites, is `guide.rs`.
 //!
 //! The texts are in `project/`, built into the binary. Each is named after the file it becomes, without a leading dot
 //! and with `.in` added, so no agent working in Rotproof reads a text meant for a project as its own.
+//!
+//! The rules: "Usage" and "Parts" in SPECIFICATION.md.
 
 use crate::declaration::Declared;
 use crate::layers::Language;
@@ -45,11 +34,9 @@ enum Channel {
     /// its tool installs
     Pypi,
     /// The archive of the GitHub Release, pinned by its version in the workflow, which checks it against the
-    /// release's `SHA256SUMS`. The releases are immutable, so the version fixes the binary; the binary cannot know the
-    /// hash of the archive it is in, so no hash is written
+    /// release's `SHA256SUMS`
     Release,
-    /// npm, pinned in `package.json`, which exists before Rotproof runs (Vite writes it) and is the project's, so
-    /// `rotproof create` writes the workflow and says how to add the pin, and never writes the pin itself
+    /// npm, pinned in `package.json`, the project's own file, which `rotproof create` never writes
     Npm,
 }
 /// Stack -> where it installs Rotproof from. A project that does not write Python needs no Python for it
@@ -342,11 +329,8 @@ pub fn install_needed() -> String {
     )
 }
 
-/// Where the project `declared`, which declares parts, installs Rotproof from, as `rotproof create` is told by
-/// `chosen` (`--install`): the channel of the stack when the parts are all of one, the one `chosen` names when they are
-/// of several, and `None` when they are of several and none is chosen. `Err` is a name `--install` does not take, a
-/// choice in a project that has none to make (a project of one stack installs from the channel of its stack), and a
-/// channel that pins in the manifest of a stack no part is of.
+/// The channel of the project `declared`, which declares parts, given `chosen` (the value of `--install`): `None` when
+/// the choice is needed and none was made. `Err` is the message for a choice that does not fit the project.
 pub fn parted_install(
     declared: &Declared,
     chosen: Option<&str>,
@@ -411,13 +395,6 @@ pub struct Parted {
 /// The files `rotproof create` writes once for the project `declared`, which declares parts, named `name` (its
 /// directory's), installing Rotproof from `install` (`None`: the README and the workflow are left out, which say where
 /// it is installed from). `trees` is what the tree holds of each part, in the order of the parts.
-///
-/// What the repository has once: `README.md`, `.gitignore` (the lines of the files of the stacks the parts are of, each
-/// once, in the order of the parts) and `.gitattributes`, and the workflow. What each part has is what a project of its
-/// stack has at its root: the files its layout lists (a Rust part's workspace and its entry file), named for the part,
-/// which is the project's name for the part at the root and its directory's for any other, and a Python part's
-/// manifest.
-/// The pin goes in the manifest of one part of the stack the channel pins in: the part at the root, or else the first.
 pub fn parted_files(
     declared: &Declared,
     name: &str,
@@ -487,8 +464,8 @@ pub fn parted_files(
     }
 }
 
-/// The part whose manifest holds the pin of `install`, by its place among `views`: of the parts of the stack the
-/// channel pins in, the one at the root, or else the first. `None` when no manifest is to hold one.
+/// The place among `views` of the part whose manifest holds the pin of `install`: `None` when no manifest is to hold
+/// one.
 fn pinned_part(views: &[&Declared], install: Option<Install>) -> Option<usize> {
     let stack = install?.stack()?;
     let of_stack = || {
@@ -649,9 +626,7 @@ pub fn manifest_package(view: &Declared, project: &str, dir: &str) -> String {
     }
 }
 
-/// The project's name as the name of a distribution (PEP 508), which takes letters, digits, `-`, `_` and `.`, and
-/// starts and ends with a letter or a digit: every other character becomes `-`, and the ends are trimmed; `app` when
-/// nothing is left.
+/// `name` made one that a distribution takes (PEP 508).
 fn distribution(name: &str) -> String {
     let name: String = name
         .chars()
@@ -685,8 +660,7 @@ fn members(crates: &[String]) -> String {
     }
 }
 
-/// The project's name as a package name, which Cargo takes only of letters, digits, `-` and `_`: every other
-/// character becomes `_`, and a name that starts with no letter starts with `app_`.
+/// `name` made one that Cargo takes for a package.
 fn package(name: &str) -> String {
     let name: String = name
         .chars()

@@ -1,8 +1,8 @@
-//! The places Rotproof writes in a project, read from the tree, and whether a link takes one out of the root: each
-//! writing command checks its own before it writes anything ([`refuse`]), and `rotproof check` fails a link out of the
-//! root on any of them ([`links_out`]), so the two judge the same paths. The places fixed in every project, and the
-//! words, are `domain::written`'s; this adds the knowledge documents there are and the project's files `rotproof
-//! create` writes once, those not there (it writes nothing into one that is) and the one it edits when it is.
+//! The places Rotproof writes in a project, read from the tree: each writing command checks its own before it writes
+//! ([`refuse`]) and `rotproof check` names them ([`links_out`]), so that the two judge one list. The places fixed in
+//! every project, and the words, are `domain::written`'s.
+//!
+//! The rules: "Usage" and "Links out of the root" in SPECIFICATION.md.
 
 use crate::create::{edited_when_there, written_once};
 use domain::bundle::{KNOWLEDGE, in_docs};
@@ -12,10 +12,9 @@ use protocol::outbound::Tree;
 
 /// Every place Rotproof writes in the project `tree` holds, from the root, with the commands that write it: those of
 /// every project, each knowledge document there is (which `rotproof follows` writes) when `documents` asks for them,
-/// and the project's files `rotproof create` writes once, for the project `declared` (none without it: a declaration
-/// that cannot be read, or a command that writes none of them and reads no declaration). A file written once is a
-/// place only while it is not there, a link with no target counting as not there; the one `rotproof create` edits
-/// when it is there (the Rust workspace's manifest) is a place always.
+/// and, of the project's files `rotproof create` writes once for the project `declared`, those it would write or edit
+/// now (none without `declared`: a declaration that cannot be read, or a command that writes none of them and reads no
+/// declaration).
 pub fn places(
     tree: &dyn Tree,
     declared: Option<&Declared>,
@@ -33,9 +32,8 @@ pub fn places(
     if let Some(declared) = declared {
         let edited = edited_when_there(declared);
         for path in written_once(declared) {
-            // Rotproof writes nothing into a file that is there, so a link to one cannot make it overwrite a file
-            // outside the root; and once the link's target goes away, the path is judged again as one not there. A
-            // dangling link is not there. The file it edits when it is there is a place either way.
+            // A file that is there is never written into, unless it is the one edited, so a link at it leads no write
+            // out. `found` takes a dangling link as not there
             if tree.found(&path).is_some() && !edited.contains(&path) {
                 continue;
             }
@@ -87,8 +85,7 @@ pub fn refuse(
 }
 
 /// What `rotproof check` says of the links that take a place Rotproof writes out of the root, for the project
-/// `declared` (`None` when its declaration cannot be read): one line for each link. The code of the layers is no place:
-/// a link that brings code into a layer is read as the layer's.
+/// `declared` (`None` when its declaration cannot be read): one line for each link.
 pub fn links_out(tree: &dyn Tree, declared: Option<&Declared>) -> Vec<String> {
     said(&behind(tree, None, declared))
 }

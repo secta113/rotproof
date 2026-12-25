@@ -161,6 +161,13 @@ The project's files are written once, as a starting point, and are the project's
 | `Cargo.toml` | `rust`: the workspace, whose members are the crates of the layers present, each named on a line of its own (no glob: see "Units"), so `cargo build` builds every layer present, and its root package, which holds the entry file and lists no dependency until the entry file names one (`composition`, which it calls). A project that declares units has the workspace alone |
 | `src/main.rs` | `rust`: the entry file, which calls `composition` and starts the program, written only with the `Cargo.toml` that holds its package: where a `Cargo.toml` is there, the root is the project's, and a workspace with no package (the form of a Tauri app) or a package of a library gets no entry file, which the check does not ask for. A project that declares units has none: an entry file is a unit's own |
 
+A name that goes into a manifest is made one the package manager takes. In the name of a distribution (the
+`pyproject.toml` above, and the manifest of a unit that is named for the project, the part or a directory) every
+character but an ASCII letter, a digit, `-`, `_` and `.` becomes `-`, what is no letter or digit is trimmed from both
+ends, and `app` stands where nothing is left (a directory `My App!` gives `My-App`, and `my-app` in a `package.json`).
+In the name of the root package of the `Cargo.toml` above every character but an ASCII letter, a digit, `-` and `_`
+becomes `_`, and `app_` is put before a name that does not start with a letter (`2048` gives `app_2048`).
+
 A project that declares parts ("Parts") gets these files too: `README.md`, `.gitignore`, `.gitattributes` and the
 workflow once for the repository, and the files of the layout of each part's stack at the part's root, with Rotproof
 installed from the channel of the stack when the parts are all of one, and from the one `rotproof create --install`
@@ -3445,6 +3452,12 @@ check on the same tree print the same lines in the same order, but for what a `.
 words of the hint of a missing dependency, and the environments the lock rule finds: see "The lock file and the
 environment of a Python project"). The list of linked `TODO` comments keeps the order it had (path, then line), which
 this order agrees with.
+
+`rotproof check` prints in this order: for a repository of records only, the line that says the layers are not checked;
+the approvals; the line of the baseline; the list of linked `TODO` comments; what it says of the code on every run (the
+code that is moving, what the inner layers read of the code outside the layers, how the templates were read, the files
+read as tests, the shares of the lines of code, and the names the I/O net leaves out), for a project that declares parts
+once for each part that has it; the warnings; and the findings.
 
 One thing is a warning and fails nothing, besides the comments that may make a type checker check less and the map in
 `AGENTS.md` (below): **a knowledge document whose `stale_after` has come** (the day in the time

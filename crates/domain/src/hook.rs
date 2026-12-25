@@ -1,18 +1,7 @@
-//! The two hooks Rotproof wrote into the settings Claude Code runs a project with, `.claude/settings.json`, before.
+//! The two hooks Rotproof wrote into `.claude/settings.json` before, by their commands, which `rotproof init` takes
+//! out (`upgrade.rs`, `settings.rs`). A command line that names one is answered in `infrastructure::inbound::cli`.
 //!
-//! - **The stop hook, before 1.0.** `rotproof stop-hook` read the agent's last message when it stopped and sent it
-//!   back once when the message held a phrase that leaves something open ("not checked") while nothing in `docs/`
-//!   changed. It caught only what the agent had already said, which the person reads in that message, and fired on
-//!   every phrase quoted as a topic; it went with the records of work it asked the agent to write.
-//! - **The time hook, until 1.0.0-rc.3.** `rotproof time-hook` told the agent the time on `SessionStart` and
-//!   `UserPromptSubmit`. It was written when `rotproof check` failed on a time that had not come and an agent wrote a
-//!   guess a few minutes ahead of the clock. Records hold a day now, and Claude Code gives the agent the day itself, so
-//!   the hook has nothing left to tell.
-//!
-//! Rotproof no longer writes either, and `rotproof init` takes them out of a project's settings (`upgrade.rs`). The
-//! commands are gone: a command line that names one says so and exits 1 (`infrastructure::inbound::cli`), for a
-//! project whose settings still run it. Rotproof writes no settings file now: `rotproof create` wrote one only for
-//! the rule that denied editing the approvals file, which `rotproof init` takes out as well (`settings.rs`).
+//! The rule: "The hooks Rotproof no longer writes" in SPECIFICATION.md.
 
 /// The command of the stop hook Rotproof wrote before 1.0.
 pub const STOP_COMMAND: &str = "rotproof stop-hook";

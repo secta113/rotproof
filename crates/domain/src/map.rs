@@ -1,5 +1,7 @@
 //! The map of its layers that a project may keep in its `AGENTS.md`: [`stale_map`] says what that map has gone behind
 //! on.
+//!
+//! The rule: "The map in `AGENTS.md`" in SPECIFICATION.md.
 
 use crate::declaration::{DECLARATION, Declared};
 
@@ -10,11 +12,8 @@ pub const MAP_HEADING: &str =
 /// How many findings of a stale map are listed before the rest is counted
 const LISTED: usize = 6;
 
-/// What is out of date in the map of the project's `AGENTS.md`, `agents` being its text, against the layers `declared`
-/// has: a layer present with no row (a layer that was declared absent and then made, or a unit added after the map was
-/// written), and a row for a layer the declaration says is absent. The rows are found by the path in the first cell,
-/// under the heading `## Map`; their words are the project's, as it rewrote them, and are never judged. Nothing when
-/// there is no such heading and table: a project may keep its map as it likes, or not at all.
+/// What the map of the project's `AGENTS.md`, `agents` being its text, has gone behind on against the layers of
+/// `declared`, one line each: nothing when it has no map.
 pub fn stale_map(declared: &Declared, agents: &str) -> Vec<String> {
     let mut lines = agents
         .lines()

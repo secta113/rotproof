@@ -3,18 +3,12 @@
 //! `rotproof guide`, `rotproof index`, `rotproof follows`, `rotproof new` (which starts a knowledge document),
 //! `rotproof log` (which adds an entry to the log) and `rotproof sizes` (the lines of code each layer holds), and the
 //! help that leads from one to the next. Each command is a call of an input port of `protocol.inbound`; what it
-//! prints and how it exits are decided here. A command line that names `stop-hook` or `time-hook`, the hooks Rotproof
-//! wrote into a project's Claude Code settings before 1.0, says they are gone and exits 1; no command of that name
-//! is left.
+//! prints and how it exits are decided here. The lines of the lists and the warnings of `rotproof check` are made in
+//! `lines.rs`, those of the shares in `sizes.rs`. The text after the commands and the long help of `check`, whose
+//! `{markers}` are filled in here, are in `help.rs`.
 //!
-//! `rotproof check` prints, in this order: the approvals, one line for the baseline, the comments tied to an issue
-//! (a list of its own), what it says of the code on every run (`said_of_code`: the code that is moving, what the inner
-//! layers read outside the layers, how the templates were read, how many files were read as tests, the shares of the
-//! layers, the method net), the warnings, then the findings. The lines of the lists and the warnings are made in
-//! `lines.rs`, those of the shares in `sizes.rs`. In a project that declares parts, `said_of_code` runs for the
-//! project and once for each part of `Report::parts`, and each line that starts a block of a part is led by
-//! `part <root>: `. `rotproof create` and `rotproof init` ask whether the agent reads the guide, and exit 2 on it. The
-//! text after the commands and the long help of `check`, whose `{markers}` are filled in here, are in `help.rs`.
+//! The rules: "Usage", "The hooks Rotproof no longer writes" and "The order of the findings, and the warnings" in
+//! SPECIFICATION.md.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -517,17 +511,15 @@ fn hook_removed(hook: &str) -> String {
     format!("rotproof {hook} was removed in Rotproof 1.0 and does nothing: {TAKE_IT_OUT}")
 }
 
-/// Say what is wrong with the command line, and exit. Exit 2 for a wrong command line, as clap does, and 0 for the
-/// help and the version, which clap reports as errors too; but 1 when the command line names a removed hook
-/// (`stop-hook` or `time-hook`, whatever else is wrong with it), with one line that says so in place of clap's: a
-/// settings file that runs the binary by path keeps the hook through any upgrade, and Claude Code takes exit code 2
-/// from a `Stop` hook as "send Claude back to work" (up to 8 times in a row) and from a `UserPromptSubmit` hook as
-/// "block the prompt", where 1 is an error that is only shown. Stdin is not read: the hook input is not looked at, and
-/// a hook that exits before its input is written is ordinary to Claude Code.
+/// Say what is wrong with the command line, and exit as clap does (2 for a wrong command line, 0 for the help and the
+/// version, which clap reports as errors too), but for a command line that names a removed hook: that one gets
+/// [`hook_removed`] in place of clap's words, and 1.
 fn wrong_command_line(e: &clap::Error, names: &Names) -> ExitCode {
     if e.use_stderr()
         && let Some(hook) = names_a_hook(names)
     {
+        // Stdin, where a hook's input is, is left unread: a hook that exits before its input is written is ordinary
+        // to Claude Code
         tell!("{}", hook_removed(hook));
         return ExitCode::FAILURE;
     }
@@ -591,9 +583,8 @@ fn init(
         }
         Initialized::Upgraded(upgraded) => upgraded,
     };
-    // With nothing to upgrade it is said first, so that what is written below reads as what the project lacked and
-    // not as an upgrade: a run on files that are up to the version still writes what Rotproof keeps that is not
-    // there or has changed, and drafts the document of the units
+    // Said first when there was nothing to upgrade, so that what is listed below reads as what the project lacked and
+    // not as what an upgrade did
     if !upgraded.files_set && upgraded.by_hand.is_empty() {
         let made = &upgraded.made;
         let writes = !upgraded.renamed.is_empty()
@@ -789,7 +780,6 @@ fn check(commands: &dyn Commands, names: &Names, root: &Path) -> Result<bool, St
     if let Some(why) = &report.skipped {
         say!("{why}");
     }
-    // An approval never hides: every one is printed, on every run, before what fails
     if !report.approved.is_empty() {
         say!(
             "approved in {} ({}):",
@@ -800,11 +790,9 @@ fn check(commands: &dyn Commands, names: &Names, root: &Path) -> Result<bool, St
             say!("  {line}");
         }
     }
-    // The baseline is one line, on every run: how many violations are still frozen, which each fails nothing
     if let Some(line) = &report.baseline {
         say!("{line}");
     }
-    // A comment tied to an issue is listed apart, on every run, before the warnings and what fails, and fails nothing
     for line in linked_lines(&report.linked) {
         say!("{line}");
     }
@@ -825,7 +813,6 @@ fn check(commands: &dyn Commands, names: &Names, root: &Path) -> Result<bool, St
     for part in &report.parts {
         said_of_code(names, &format!("part {}: ", part.part), part);
     }
-    // A warning: printed on every run, under the heading of its kind, and failing nothing
     for (heading, details) in warnings(&report.warnings) {
         say!(
             "{heading} (a warning, which fails nothing) ({}):",
@@ -866,7 +853,6 @@ fn said_of_code(names: &Names, lead: &str, lines: &PartLines) {
             say!("{lead}{line}");
         }
     };
-    // The code that is moving is counted on every run, and nothing fails for it
     if let Some(moving) = &lines.moving {
         moving_lines(moving, names.declaration)
             .into_iter()
@@ -879,13 +865,10 @@ fn said_of_code(names: &Names, lead: &str, lines: &PartLines) {
     if let Some(templates) = &lines.templates {
         template_lines(templates).into_iter().for_each(&say);
     }
-    // How many files were read as tests, on every run: a name that matches nothing is seen as a zero, and not as tests
-    // that were read as code
     if let Some(tests) = &lines.tests {
         say(test_line(tests));
     }
-    // The share of the lines of code each layer holds, on every run: a number is said and no verdict. The units of a
-    // part name it themselves
+    // The units of a part name it themselves
     if let Some(found) = &lines.sizes {
         sizes::summary(&found.units).into_iter().for_each(&say);
     }
@@ -910,7 +893,7 @@ fn measured(commands: &dyn Commands, names: &Names, root: &Path) -> Result<(), S
 }
 
 /// Keep the forbidden import of `import` by `file` for `reason`, signed with git's `user.name`, and say what was
-/// written. Nothing is asked: the reason is what the entry holds, and it is printed on every run of `rotproof check`.
+/// written.
 fn approve(
     commands: &dyn Commands,
     root: &Path,

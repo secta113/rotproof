@@ -18,8 +18,7 @@ use infrastructure::outbound::Local;
 /// and the readers of Rust and of the records go down a nesting a level at a time, and on the stack of the main
 /// thread (1 MiB on Windows) a file nested some hundreds of levels deep (an array in an array, a sum of many terms)
 /// ended the process with no finding and no name of the file. The system reserves the size and gives memory only as
-/// the stack grows into it, so a run over shallow code costs no more. A nesting deeper than this holds (arrays in
-/// arrays in TypeScript some 100,000 levels deep, in a release build) still ends the process so.
+/// the stack grows into it, so a run over shallow code costs no more.
 const STACK: usize = 256 << 20;
 
 /// Build Rotproof on the machine it runs on, and run the command line with it, on a thread of its own with the stack

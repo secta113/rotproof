@@ -1,19 +1,8 @@
-//! The places Rotproof writes in a project, and what is said of one that a link takes out of the root.
+//! The places Rotproof writes in a project, and what is said of one that a link takes out of the root. [`places`] names
+//! the paths fixed in every project, and `application` adds those that depend on the tree, so that the writing commands
+//! and `rotproof check` judge one list.
 //!
-//! - **Rotproof writes nothing outside the root of the project.** A file it would write through a link that leads out
-//!   of the root (a directory on the way, the file itself, or a link whose target is not there yet, judged by where it
-//!   points) is refused, and a command that writes several files refuses before it writes any: a link checked in
-//!   (`.rotproof/AGENTS.md` leading to a file of the person who runs the command) would otherwise have a command
-//!   overwrite what git does not keep. A link that lands inside the root is written through. Reading is not judged
-//!   here: a link is read as what it leads to. A file `rotproof create` writes once is judged only where it is not
-//!   there (a link with no target is not): it writes nothing into one that is, so a link from it to a file outside
-//!   the root that is there leads no write out. The file it edits when it is there is judged always, as the places
-//!   below are.
-//! - **One list for the commands and for `rotproof check`.** [`places`] names every path Rotproof writes at a place
-//!   fixed in every project, each with the commands that write it; `application` adds the knowledge documents and the
-//!   project's files `rotproof create` writes once, which depend on the tree. Each writing command checks its own
-//!   places before it writes, and `rotproof check` fails a link out of the root on any of them, so the two judge the
-//!   same paths.
+//! The rules: "Usage" and "Links out of the root" in SPECIFICATION.md.
 
 use std::collections::BTreeMap;
 
@@ -104,10 +93,7 @@ pub fn refused(path: &str, outside: &Outside) -> String {
 }
 
 /// One line for each link that takes one of `behind` out of the root, in the order of the links: where it leads, and
-/// the paths Rotproof writes through it, in their order. A path inside another of them, or inside the link when the
-/// link is one of them, is not named: the directory says it (the knowledge documents behind `docs` are
-/// `docs/knowledge`), so a line stays short however many documents there are. When the link itself is all there is
-/// to name, Rotproof writes there.
+/// the paths Rotproof writes through it.
 pub fn links_out(behind: &[(String, Outside)]) -> Vec<String> {
     let mut by_link: BTreeMap<&str, (&str, Vec<&str>)> = BTreeMap::new();
     for (path, outside) in behind {

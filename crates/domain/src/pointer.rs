@@ -1,16 +1,7 @@
 //! Whether the project points its agent at Rotproof's guide: the one question Rotproof asks of a project, and how it
 //! tells that the question was answered.
 //!
-//! - **Rotproof never writes where an agent reads by itself.** Its text is in `.rotproof/`, and the line that sends an
-//!   agent there goes in a file the project owns (its `AGENTS.md`, its `CLAUDE.md`, or whatever its agent reads
-//!   first). Whether to add it is the person's decision: what an agent is told belongs to the person, and a line
-//!   Rotproof added would change what the agent obeys whenever Rotproof is upgraded.
-//! - **The question stays until it is answered, either way.** It is answered when the root's `AGENTS.md` or
-//!   `CLAUDE.md` names the guide's path, in any words, or when `declined` names [`NAME`]. Until then `rotproof create`
-//!   and `rotproof init` ask it and exit 2, and `rotproof check` fails; a project that declined is never asked again,
-//!   and its agent then knows only the rules `rotproof check` enforces.
-//! - **Which of the files the agent reads, and how a file brings in another, is not looked at.** That is the agent's
-//!   own, and changes with its version; the agent that adds the line knows which file it reads.
+//! The rule: "Upgrading Rotproof" in SPECIFICATION.md.
 
 use crate::declaration::DECLARATION;
 use crate::guide::GUIDE;
@@ -21,8 +12,7 @@ pub const NAME: &str = "guide-pointer";
 /// The files at the root that are read for the answer, in the order they are named
 pub const FILES: [&str; 2] = ["AGENTS.md", "CLAUDE.md"];
 
-/// The line to add, as a sentence with the path bare: an agent that brings files in by `@path` (Claude Code) brings the
-/// guide in, and one that does not reads the path as where to look.
+/// The line to add: a sentence with the path bare, so that the `@` before it imports the file.
 pub fn line() -> String {
     format!("The rules Rotproof keeps: @{GUIDE}")
 }
