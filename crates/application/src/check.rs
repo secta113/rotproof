@@ -15,10 +15,11 @@
 //! references between templates were read and how many files were read as tests go into the report apart from the
 //! findings.
 //!
-//! In a project that declares parts, every check of the code runs on each part (`tree::per_view`) and names the part
-//! in its findings. What the repository has once is read and judged once: the approvals and the baseline, matched
-//! against what every part found; the list of who reads the shared units; the records; the guide, which is one text
-//! for the stacks of the parts (`domain::guide::guide_of`); and the pin in the workflow.
+//! In a project that declares parts, every check of the code runs on each part (`tree::per_view`) and names the part in
+//! its findings, but for the copies of a function, which are looked for across the parts. What the repository has once
+//! is read and judged once: the approvals and the baseline, matched against what every part found; the list of who
+//! reads the shared units; the records; the guide, which is one text for the stacks of the parts
+//! (`domain::guide::guide_of`); and the pin in the workflow.
 
 use std::collections::BTreeMap;
 use std::io;
@@ -219,6 +220,8 @@ fn code(
         });
         report.io_net = run.io.excluded.line();
     }
+    // Across the parts, as a copy in two of them is one
+    let mut copies = crate::copies::problems(tree, parsers, declared)?;
     let reads: Vec<_> = runs
         .iter()
         .flat_map(|(_, run)| run.direction.reads.iter().cloned())
@@ -228,7 +231,8 @@ fn code(
     // What the layer table forbids and the I/O of the inner layers are kept the same way: one approval for a file and
     // what it imports, or the entry of the table of I/O it uses. So is a raw type of the protocol layer, by its file
     // and what it is (`typing.Any`, `any`), and the one file that writes HTML as a string, by the file and the key of
-    // its text as it is now; and a parameter of a port that takes a type of no kind that checks, by the parameter
+    // its text as it is now; and a parameter of a port that takes a type of no kind that checks, by the parameter. A
+    // copy is among them for the baseline alone, by each file it stands in and its key
     let forbidden: Vec<_> = runs
         .iter()
         .flat_map(|(_, run)| &run.direction.forbidden)
@@ -236,6 +240,7 @@ fn code(
         .chain(runs.iter().flat_map(|(_, run)| &run.raw.forbidden))
         .chain(runs.iter().flat_map(|(_, run)| &run.validated.forbidden))
         .chain(runs.iter().flat_map(|(_, run)| &run.html.forbidden))
+        .chain(&copies.forbidden)
         .cloned()
         .collect();
     let sorted = sort(&forbidden, &approvals.entries);
@@ -247,7 +252,10 @@ fn code(
         .partition(|f| f.rule == Rule::RawHtml);
     // What the approvals leave is judged by the baseline: a violation it froze passes, and any other fails
     let frozen = crate::baseline::read(tree)?;
-    let rest = baseline::sort(&unapproved, frozen.entries());
+    let mut rest = baseline::sort(&unapproved, frozen.entries());
+    if copies.unread {
+        rest = rest.but_copies();
+    }
     // A forbidden import is the part's whose root holds its file
     let named = |f: &Forbidden| {
         let part = declared.part_of(&f.file).map(Declared::said_of);
@@ -297,6 +305,20 @@ fn code(
             .flat_map(|(view, run)| said(view, std::mem::take(&mut run.validated.problems)))
             .chain(of_rule(|rule| *rule == Rule::ValidatedType)),
     ));
+    // A copy is in several files, and maybe in several parts: it is said once, and names each
+    let copied: Vec<&Forbidden> = rest
+        .forbidden
+        .iter()
+        .copied()
+        .filter(|f| matches!(f.rule, Rule::Copy(_)))
+        .collect();
+    let copied = copies.said(&copied);
+    report.findings.extend(under(
+        domain::copies::HEADING,
+        std::mem::take(&mut copies.problems)
+            .into_iter()
+            .chain(copied),
+    ));
     report.findings.extend(under(
         crate::dependencies::HEADING,
         runs.iter_mut()
@@ -333,7 +355,12 @@ fn code(
             .problems
             .iter()
             .cloned()
-            .chain(rest.stale.iter().map(|entry| baseline::stale(entry))),
+            .chain(rest.stale.iter().map(|entry| baseline::stale(entry)))
+            .chain(
+                rest.of_two
+                    .iter()
+                    .map(|(entry, keys)| baseline::of_two(entry, keys)),
+            ),
     ));
     report.findings.extend(under(
         baseline::COUNT_HEADING,

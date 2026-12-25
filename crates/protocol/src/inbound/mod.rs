@@ -483,7 +483,7 @@ pub trait Commands {
     /// Freeze every violation there is that no approval covers, once, in the baseline file. `Err`, writing nothing,
     /// when the file is there, `moving` lists a path, or there is none to freeze.
     fn baseline(&self, root: &Path) -> Result<Baselined, String>;
-    /// Remove every baseline entry that matches no forbidden import, and lower `count` to the entries left.
+    /// Remove every baseline entry that matches no forbidden import and no copy, and lower `count` to the entries left.
     fn prune_baseline(&self, root: &Path) -> Result<BaselinePruned, String>;
     /// Pin each of `keys` in the knowledge document `document` names, at its hash now: all of them, or none.
     fn pin(&self, root: &Path, document: &str, keys: &[String]) -> Result<Pinned, String>;

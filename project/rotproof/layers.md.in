@@ -55,7 +55,8 @@
   Rotproof comes to a project with code, ask the user whether to freeze a baseline before you list anything in
   `moving`): it writes
   `.config/rotproof-baseline.toml` with every forbidden import and every use of I/O of the inner layers that no
-  approval covers, and the count of them. `rotproof check` passes what is in it, fails on any other violation, prints on
+  approval covers, and every copy of a function, and the count of them. `rotproof check` passes what is in it, fails on
+  any other violation, prints on
   every run how many entries remain, fails on an entry that matches nothing (after fixing one, run `rotproof baseline
   --prune`, which removes such entries and lowers the count), and fails on more entries than the count. Never run
   `rotproof baseline` again, never add an entry, and never raise `count` to pass the check: a file written again larger

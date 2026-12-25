@@ -112,9 +112,14 @@ pub struct Sorted<'a> {
 }
 
 /// Sort `found` by the approvals `entries`: an entry approves every forbidden import of its import in its file, on any
-/// line.
+/// line. None approves a copy, which is no import: an entry written by hand for one matches nothing.
 pub fn sort<'a>(found: &'a [Forbidden], entries: &'a [Kept]) -> Sorted<'a> {
-    let entry_for = |f: &Forbidden| entries.iter().find(|entry| entry.key() == key_of(f));
+    let approvable = |f: &&Forbidden| !matches!(f.rule, Rule::Copy(_));
+    let entry_for = |f: &Forbidden| {
+        entries
+            .iter()
+            .find(|entry| approvable(&f) && entry.key() == key_of(f))
+    };
     let mut sorted = Sorted {
         approved: Vec::new(),
         forbidden: Vec::new(),
@@ -127,7 +132,7 @@ pub fn sort<'a>(found: &'a [Forbidden], entries: &'a [Kept]) -> Sorted<'a> {
         }
     }
     let keys: Vec<Key> = entries.iter().map(Kept::key).collect();
-    let found_keys: Vec<Key> = found.iter().map(key_of).collect();
+    let found_keys: Vec<Key> = found.iter().filter(approvable).map(key_of).collect();
     sorted.stale = unmatched(&keys, &found_keys)
         .into_iter()
         .map(|at| &entries[at])

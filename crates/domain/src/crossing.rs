@@ -361,6 +361,18 @@ pub const ROOT_INNERMOST: &str = "a unit whose path is inside the root of anothe
                                   while it declares its own, and every check stops until the declaration is fixed. \
                                   `rotproof check` names the unit: give it that root, or move its path out of it";
 
+/// What crossing [`STRICTER_RC5`] asks of a project with code, of any stack: no function is a copy of another, where
+/// nothing was said of one.
+pub const COPIES_FAIL: &str = "a function that is a copy of another fails now, in the layers, composition included, and \
+                               in the entry files: in two units, or in two parts of one stack, when the two bodies \
+                               differ only in strings and numbers or only in names, or one stands whole in the other; \
+                               in one unit, when they are the same to the last string. Bodies of fewer than 30 tokens, \
+                               tests and the code in unchecked or moving are not compared. `rotproof check` names \
+                               each copy: keep one function and call it, in a shared unit when units share it, with \
+                               what differs as an argument, and never write a copy in other words to pass the check. \
+                               What cannot be joined now is frozen by `rotproof baseline`, when the project has no \
+                               baseline yet";
+
 /// Whether an upgrade from `files` to `running` crosses the version `at`.
 pub fn crosses(at: &str, files: &str, running: &str) -> bool {
     let at = version(at);

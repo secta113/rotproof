@@ -150,6 +150,18 @@ pub fn problems(root: &Path) -> Result<Vec<String>, String> {
             .chain(raw.forbidden.into_iter().map(|f| f.detail))
             .map(|why| format!("raw types: {}", why.replace('\n', "\n    "))),
     );
+    // Nor a copy of a function: one in several files is one finding, as `rotproof check` prints it
+    let copies =
+        application::copies::problems(&tree, &Readers, &declared).map_err(|e| e.to_string())?;
+    let all: Vec<_> = copies.forbidden.iter().collect();
+    found.extend(
+        copies
+            .problems
+            .iter()
+            .cloned()
+            .chain(copies.said(&all))
+            .map(|why| format!("copies: {why}")),
+    );
     // Rust has no comment that switches the type checker off, so the markers and the reasons of `unsafe` are read here
     let comments =
         application::markers::problems(&tree, &Readers, &declared).map_err(|e| e.to_string())?;

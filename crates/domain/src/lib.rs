@@ -9,6 +9,7 @@ pub mod baseline;
 pub mod bodies;
 pub mod bundle;
 pub mod code;
+pub mod copies;
 pub mod crossing;
 pub mod declaration;
 pub mod declaration_text;

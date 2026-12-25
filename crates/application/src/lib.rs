@@ -10,6 +10,7 @@ pub mod bundle;
 pub mod check;
 pub mod code;
 pub mod commands;
+pub mod copies;
 pub mod create;
 pub mod declaration;
 pub mod dependencies;

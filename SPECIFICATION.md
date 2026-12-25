@@ -10,7 +10,10 @@ writes changes this file in the same commit.
 Rotproof makes the layer directories, checks that they are where the project declares them, and checks their
 direction: from the imports in Python and TypeScript, and in Rust from the dependencies each crate declares and, for
 the levels inside a crate, from the paths its code names. From the same reading of the code it checks that only
-`infrastructure` reads the environment variables, that the inner layers do no I/O and import only the packages they are allowed, that the protocol layer writes no raw type, that no comment switches the type checker off, that every `unsafe` of Rust says why it is sound, that no file of code nests deeper than a person writes, that no code of a TypeScript project writes a string into the page as HTML, and that the manifest
+`infrastructure` reads the environment variables, that the inner layers do no I/O and import only the packages they are
+allowed, that the protocol layer writes no raw type, that no function is a copy of another, that no comment switches the
+type checker off, that every `unsafe` of Rust says why it is sound, that no file of code nests deeper than a person
+writes, that no code of a TypeScript project writes a string into the page as HTML, and that the manifest
 of each package lists the dependencies its code imports, no more and no fewer (see "What `rotproof check` checks"). A project made of several pieces that each hold the layers declares them as units, and all
 of this holds in each unit, with the imports between units judged too (see "Units"). A repository with code in more than
 one stack declares a part for each stack, and all of this holds in each part (see "Parts").
@@ -277,8 +280,10 @@ that has a declaration:
   `setAttribute("srcdoc", x)` and `execCommand("insertHTML", false, x)` put a string into the page as HTML and fail,
   whether or not either is written; and, to a Python project, that a port of `protocol.inbound` takes only types of a
   kind `validated_types` names, so every other type of data a port takes fails, with the ways out, whether or not a
-  port is there; and, to a project that declares units, that a unit whose `path` is inside the `root` of another,
-  deeper than its own, cannot be read, whether or not one sits so. To a project whose tree holds a link,
+  port is there; and, to a project with code, that a function that is a copy of another fails, what is compared, and
+  that one is kept and called, whether or not a copy is there; and, to a project that declares units, that a unit whose
+  `path` is inside the `root` of another, deeper than its own, cannot be read, whether or not one sits so. To a project
+  whose tree holds a link,
   where the files are read, it says that a command that would write through a link out of the root stops before it
   writes anything, where it wrote what the link leads to, and that `rotproof check` fails such a link; a project that
   has one on a place the upgrade writes is stopped by it before anything is said. A declaration that names the field
@@ -476,6 +481,9 @@ approved = { by = "someone", at = "2026-10-06T09:00:00+09:00" }
   SHA-256 with every line ending as `\n`, as a key of `follows` is pinned. Any change to the file is another key:
   the file fails again and the entry matches nothing, until it is pruned and the file is approved as it is now.
   No other file is approved for this.
+- **A copy of a function is not approved.** It is no import, and `rotproof approve` refuses its key (`copy:ed67102f`,
+  see "What `rotproof check` checks"), as does an entry written for one by hand, which matches nothing. One of the
+  functions is kept and called.
 - **The number of approvals can have a limit.** `approved_max = 3` in `.config/rotproof.toml` is the most entries the
   approvals file may hold, an entry that matches nothing counted too; `rotproof check` fails above it, naming both
   files. `0` allows none. Without the key there is no limit, and the check prints every approval all the same. With
@@ -501,7 +509,8 @@ It writes `.config/rotproof-baseline.toml` with every violation `rotproof approv
 the layer table, a use of the I/O the inner layers do none of (see "The inner layers do no I/O") and a raw type of the
 protocol layer (see "What `rotproof check` checks"), each keyed as an
 approval is, by the file that imports and what it imports as `rotproof check` names it (the entry of Rotproof's table,
-for the I/O; what the finding names, for a raw type), never by the line, and one entry for each such pair whatever lines it is on. An entry has no reason and
+for the I/O; what the finding names, for a raw type), never by the line, and one entry for each such pair whatever lines
+it is on. It writes every copy of a function too (below). An entry has no reason and
 no name, as nobody decided to keep it: it was there. What an approval covers is left out, so each violation has one
 home. The file records how many entries it was written with:
 
@@ -519,7 +528,17 @@ import = "shutil"
 ```
 
 A raw type of the protocol layer is frozen, as an entry of the I/O table is, with the name the finding prints as its
-import. Environment reads, strings written as HTML, comments that switch the type checker off, markers, an `unsafe`
+import. A copy of a function is frozen with an entry for each file it stands in, whose import is the key of the copy
+(`copy:ed67102f`), the hash of its form. So the same function copied into one more file fails, and a frozen copy whose
+functions are all changed alike has another key: it fails, as the functions were to be made one when they were touched,
+and the entries match nothing. Renaming a function, moving it within its file and changing a string or a number keep the
+key. When a second copy of the same form comes that has nothing to do with the first (see "What `rotproof check`
+checks"), the key names neither: both fail, the entries are said to freeze nothing now, and `--prune` leaves them, as
+they hold again once the one that came is joined. Two copies of one form that were there when the file was written are
+frozen each by a key of its own, which holds when the other is joined. A function pasted once more into a file that is
+frozen for its copy passes, as a second import of one thing in a frozen file does. Environment reads, strings written
+as HTML, comments that switch
+the type checker off, markers, an `unsafe`
 that does not say why it is sound, code nested deeper than a person writes and missing dependencies are not frozen: they stay failures to fix, and `rotproof baseline`
 says so.
 
@@ -532,7 +551,9 @@ says so.
   same thing, and another entry of the table in a file that has one frozen are each a finding, printed as any is. A
   violation in the file passes and is not printed.
 - **The baseline follows the code and only shrinks.** An entry that matches no violation fails: the import was fixed,
-  moved, became allowed, or an approval covers it now. `rotproof baseline --prune` removes those entries and lowers
+  moved, became allowed, or an approval covers it now, or one of the functions of a copy was taken out, moved or
+  changed. While a file of the code cannot be read, which the check names, no entry of a copy is said to match
+  nothing or removed: its other function may be in that file. `rotproof baseline --prune` removes those entries and lowers
   `count` to the number of entries left, so that the room a fixed violation left cannot be taken by another. It never
   lets anything pass that failed before. An approval and a baseline entry for one import are two homes, and the
   entry is the one that matches nothing. `rotproof approve --prune` prunes the approvals only.
@@ -1715,7 +1736,9 @@ says. The `[[part]]` tables come last in the file, as `[[unit]]` tables do: a ke
   - the pin of Rotproof in `.github/workflows/ci.yml`, read whenever the workflow is there, as in every project; the
     pin in a part's manifest is the part's.
 
-  The code is the parts': the direction, the environment, the I/O of the inner layers, the raw types, the markers and the
+  The copies of a function are looked for across the parts at once, as two parts of one stack may hold one: a finding
+  names no part, and the paths in it say which. The rest of the code is the parts': the direction, the environment, the
+  I/O of the inner layers, the raw types, the markers and the
   comments that switch the type checker off, the reasons of `unsafe`, the nesting, the dependencies, the locked Python project, the structure and the
   size of the code are checked in each part, and the comments tied to an issue (`linked TODO`) are listed together in
   the order of their paths.
@@ -2652,7 +2675,8 @@ entry can be told, is one.
   (`Rotproof-Approved.toml`) approves nothing, and fails. With `approved_max` in the declaration, **the approvals stay
   within it**: more entries than it lets fails, as one finding that names both files.
 - **A baseline, where a project froze one, keeps what it froze and nothing more** (see "Freezing the violations there
-  are"): what the approvals leave of the forbidden imports, the uses of I/O of the inner layers and the raw types is judged by
+  are"): what the approvals leave of the forbidden imports, the uses of I/O of the inner layers and the raw types, and
+  the copies of a function, is judged by
   `.config/rotproof-baseline.toml`, and a violation with an entry there for its file and import passes, with one line
   printed on every run (how many entries remain); one without fails. An entry that matches none fails, so does a file
   that cannot be read (a `count` missing, an unknown field, an entry with a field empty, two entries for one import,
@@ -2808,6 +2832,69 @@ entry can be told, is one.
   matches nothing fails, and `rotproof baseline` freezes it. The guide says that which kind checks is the user's to
   say, and that a name of `validated_types` is never added, taken out or changed to pass the check. A kind of a package
   needs the package allowed for `protocol.inbound`, which `rotproof create` writes (see "The layers", `allowed`).
+- **No function is a copy of another**: when the rule a function holds changes in one place, its copy keeps the old one,
+  and nothing says so. Between units a copy is also the way around the rule that no unit imports another: the code goes
+  there with no import. What is compared is the body of each function, wherever it is written (a method, a function
+  inside another or under an `if`, one given as an argument; a `lambda` of Python and a closure of Rust are no function
+  here), in the code of every layer, `composition` with them, and in the entry files, never its name or its signature. A
+  body is its tokens:
+  names, literals (a string, a number), and marks (a keyword, an operator, a bracket), with the depth of the blocks in
+  Python. A name inside a string that takes names (`f"{x}"`, a template literal, `"{x}"` in Rust) is a name.
+  - **What a formatter decides by the width of a line is left out,** as the same function stands deeper in one file than
+    in another: line breaks, a comma before a closing bracket, the parentheses round a whole value (`return (a and b)`),
+    the braces round the one value of a `match` arm or a closure in Rust and the semicolon after a `return`, a `break`
+    or a `continue` that stands alone in its braces, the `|` before the first type of a union in TypeScript and the
+    semicolon after the last member of an object type or a mapped type, and whether a string is written in one piece or
+    in several, as are the kind of quotes round a string of Python that is not in triple quotes and the break in one of
+    Rust that a `\` carries on in the next line. So are comments and docstrings. What a formatter writes one way
+    everywhere is not left out (quotes in TypeScript, the other semicolons, `(x) => y` for `x => y`, an `if` and its
+    block on one line): in a project that runs one, every copy has it alike.
+  - **A body of fewer than 30 tokens is not compared,** nor is a type, a constant, or what a module runs as it is
+    loaded. The 30 leave out the depth of the blocks.
+  - **Two functions of two units are a copy** when their bodies are the same but for literals; when they are the same
+    but for names, each name of one standing for one name of the other throughout; and when the whole body of one stands
+    in the body of the other, names and all, whatever its literals. Two that differ in names and in literals both are
+    not: a save and a delete of another table have the form of each other and no rule in common.
+  - **Two functions of one unit are a copy** only when their bodies are the same, names and literals included.
+  - **Functions that are each a copy of a third are one copy with it,** whatever they are to each other. A longer
+    function in which two copies stand whole is named with each, and does not make them one.
+  - **Two parts of one stack are compared as two units are,** and two languages never. A project that declares no unit
+    is one unit.
+  - **Not read:** a test (in Rust an item under `#[cfg(test)]` and a function under `#[test]` too), the code that is
+    `unchecked` or `moving`, a file with a syntax error, which the direction check names (in Rust one that leaves a
+    bracket, a string or a comment open, which this check names), a function that stands in 50 others or more, and in
+    Rust one written in the arguments of a macro. A file that a link brings to a second place is
+    one file, of the unit it is in and not of the one that has the link.
+
+  A finding is one for each copy, whatever number of functions hold it, under the heading `no function is a copy of
+  another`: its key, `copy:` and the first 8 hex digits of the hash of its form (the language, and the body with each
+  name as its place in the order they appear, and no literal), then how the bodies are alike, each function as
+  `path:line name` (a body that stands in longer ones is named first, and those after `which stands whole in`), and what
+  ends it. Two copies can have one form and be none of each other, as a save and a delete that each stand in two units:
+  each is a finding of its own, and while both are there each goes by a key of its own, so that neither passes under
+  what was kept of the other. The hash of that key holds, beside the form, the names or the literals of its functions,
+  whichever more of them share, or both when all are of one unit. A copy answers to such a key for as long as two of its
+  functions share what the key was made of, when the other copy is gone as well, and when a function comes to it or
+  leaves it.
+
+  ```text
+  copy:ed67102f: one body but for strings or numbers in mail/domain/fee.py:3 total and orders/domain/cost.py:9 total:
+  move it into a shared unit (core), and call it from mail and orders
+  ```
+
+  A copy of a function that holds others is said once, not again for each function inside it. A shared unit is said to
+  have the function only where it is one to call: not where it stands in a longer one, or is defined inside another. The
+  way out within a unit is to call the one that is kept, and between units a shared unit that holds it: a rule in its
+  `domain`, I/O in its `infrastructure`, a use case in its `application`, which the app's `composition` passes in, with
+  what differs as an argument. `rotproof approve` keeps no copy; `rotproof baseline` freezes the ones there are (see
+  "Freezing the violations there are"). The guide says that writing a copy in other words, or cutting it up, to pass the
+  check ends nothing: this check reads how a function is written, and cannot tell a rule written twice in two ways.
+
+  Beside the copies between two units, functions of those units that are nearly alike are named, as `no copy by the
+  rule, but each 88% alike or more to another, or to a copy of it: ...: see whether it was copied too`: bodies of 60
+  tokens or more that share 85 of 100 or more of their runs of 4 tokens, literals aside. A copy that such a function is
+  like is named by one of its places. Such a line comes with a finding and is none by itself: it is for the person who
+  joins the copies, as a function that was copied and then changed is found so and by no rule.
 - **No code writes a string into the page as HTML** (TypeScript): React escapes what an element holds, and the DOM
   does when text is set as text; a string put in as HTML is parsed, and runs whatever it holds. Whether the string was
   cleaned first cannot be read from the code, so each form fails where it is written, in the code of every layer and in
@@ -2983,7 +3070,8 @@ entry can be told, is one.
 What a check finds file by file (the layers' imports, the markers, `NOTE`, the environment variables, the strings written as HTML, the I/O of the inner layers, the raw types and the
 type-checker suppressions; the dependencies by manifest, each in the order of the files that need it) is listed in the byte order of the whole path, written with `/` from the root and compared
 as bytes compare: `Beta.py`, `_under.py`, `alpha.py`, and `mid2.py` before `mid2/x.py`, since `.` comes before `/`. It
-is the same on every operating system, whatever order its file system lists files in, so two machines that run the
+is the same on every operating system, whatever order its file system lists files in (a copy of a function, which stands
+in several files, comes in the order of the first of them), so two machines that run the
 check on the same tree print the same lines in the same order, but for what a `.venv` changes in a Python project (the
 words of the hint of a missing dependency, and the environments the lock rule finds: see "A Python project is locked,
 and keeps one virtual environment"). The list of linked `TODO` comments keeps the order it

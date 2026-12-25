@@ -477,7 +477,8 @@ stack = "typescript"
 ui_design = "atomic"
 ```
 
-Every check of the code then runs on each part, and a finding names its part (`part ui: ui/src/domain/a.ts:1: ...`).
+Every check of the code then runs on each part, and a finding names its part (`part ui: ui/src/domain/a.ts:1: ...`);
+only a copy of a function is looked for across the parts.
 What the repository has once, such as the records and `.rotproof/AGENTS.md`, is checked once. A part reads nothing
 inside a part within it, and an import that lands in another part of the same stack fails: two parts that share code
 are one part, with units. `rotproof create` makes each part's layers; where the parts are of several stacks,

@@ -6,6 +6,7 @@
 
 use std::io;
 
+use crate::copies::Copies;
 use crate::tree::{Named, named_file};
 use domain::approvals::{APPROVALS, Kept, parse, problems, sort, with_kept, without};
 use domain::declaration::Declared;
@@ -63,13 +64,20 @@ pub fn read(tree: &dyn Tree) -> io::Result<Approvals> {
     })
 }
 
-/// Every import the table forbids in the project, every entry of the table of I/O the inner layers use and every raw
-/// type of the protocol layer, approved or not, with the declaration they were found by: `None` for a repository of
-/// records only, which has no layers. `Err` when the declaration cannot be read.
-pub(crate) fn project(
-    tree: &dyn Tree,
-    parsers: &dyn Parsers,
-) -> Result<Option<(Declared, Vec<Forbidden>)>, String> {
+/// What the checks an approval or the baseline answers found in a project.
+pub(crate) struct Project {
+    /// The declaration they were found by
+    pub declared: Declared,
+    /// Every import the table forbids, every entry of the table of I/O the inner layers use and every raw type of the
+    /// protocol layer, approved or not, and every copy of a function
+    pub forbidden: Vec<Forbidden>,
+    /// Every copy of a function
+    pub copies: Copies,
+}
+
+/// What the project holds that an approval or the baseline may keep: `None` for a repository of records only, which has
+/// no layers. `Err` when the declaration cannot be read.
+pub(crate) fn project(tree: &dyn Tree, parsers: &dyn Parsers) -> Result<Option<Project>, String> {
     let structure = crate::structure::problems(tree).map_err(|e| e.to_string())?;
     let Some(declared) = structure.declared else {
         return Err(structure
@@ -98,12 +106,19 @@ pub(crate) fn project(
     {
         found.extend(part);
     }
-    Ok(Some((declared, found)))
+    // A copy is found across the parts, and is the baseline's alone to keep
+    let copies = crate::copies::problems(tree, parsers, &declared).map_err(|e| e.to_string())?;
+    found.extend(copies.forbidden.iter().cloned());
+    Ok(Some(Project {
+        declared,
+        forbidden: found,
+        copies,
+    }))
 }
 
 /// Every import the table forbids in the project, as [`project`] finds them: `None` for a repository of records only.
 fn forbidden(tree: &dyn Tree, parsers: &dyn Parsers) -> Result<Option<Vec<Forbidden>>, String> {
-    Ok(project(tree, parsers)?.map(|(_, found)| found))
+    Ok(project(tree, parsers)?.map(|project| project.forbidden))
 }
 
 /// The forbidden imports of `import` by `file` that no entry approves yet, for the person to see before approving.
@@ -114,6 +129,9 @@ pub fn pending(
     file: &str,
     import: &str,
 ) -> Result<Vec<Forbidden>, String> {
+    if import.starts_with(domain::copies::KEY) {
+        return Err(domain::copies::not_approved(import));
+    }
     let found = forbidden(tree, parsers)?.ok_or_else(|| {
         "a repository of records only has no layers, so no import to approve".to_string()
     })?;

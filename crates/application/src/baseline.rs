@@ -6,7 +6,7 @@
 
 use std::io;
 
-use crate::approvals::{project, read as read_approvals};
+use crate::approvals::{Project, project, read as read_approvals};
 use crate::tree::{Named, named_file};
 use domain::approvals::{APPROVALS, sort as sort_approved};
 use domain::baseline::{BASELINE, Baseline, Entry, parse, problems, sort, without, written};
@@ -93,7 +93,12 @@ pub fn baseline(tree: &dyn Tree, parsers: &dyn Parsers, out: &dyn Writer) -> Res
     if let Some(why) = frozen.fix_first() {
         return Err(why);
     }
-    let Some((declared, found)) = project(tree, parsers)? else {
+    let Some(Project {
+        declared,
+        forbidden: found,
+        ..
+    }) = project(tree, parsers)?
+    else {
         return Err(
             "a repository of records only has no layers, so no violation to baseline".to_string(),
         );
@@ -114,8 +119,8 @@ pub fn baseline(tree: &dyn Tree, parsers: &dyn Parsers, out: &dyn Writer) -> Res
     let sorted = sort_approved(&found, &approvals.entries);
     let Some((text, entries)) = written(&sorted.forbidden) else {
         return Err(format!(
-            "nothing to baseline: no forbidden import, use of I/O of the inner layers or raw type of the protocol layer \
-             is left that {APPROVALS} does not approve"
+            "nothing to baseline: no forbidden import, use of I/O of the inner layers, raw type of the protocol layer or \
+             copy of a function is left that {APPROVALS} does not approve"
         ));
     };
     out.write(BASELINE, &text)
@@ -144,9 +149,9 @@ fn freezable(found: Vec<Forbidden>) -> Vec<Forbidden> {
         .collect()
 }
 
-/// Remove every entry that matches no forbidden import from the baseline of `tree` through `out`, and lower `count` to
-/// the entries left. It only takes entries away, so it lets nothing pass that failed before. The file keeps its line
-/// endings and its byte order mark.
+/// Remove every entry that matches no forbidden import and no copy from the baseline of `tree` through `out`, and lower
+/// `count` to the entries left. It only takes entries away, so it lets nothing pass that failed before. The file keeps
+/// its line endings and its byte order mark. The entry of a copy stays while a file of the code cannot be read.
 pub fn prune(tree: &dyn Tree, parsers: &dyn Parsers, out: &dyn Writer) -> Result<Pruned, String> {
     let frozen = read(tree).map_err(|e| e.to_string())?;
     let (Some(text), Some(baseline)) = (&frozen.text, &frozen.baseline) else {
@@ -163,13 +168,16 @@ pub fn prune(tree: &dyn Tree, parsers: &dyn Parsers, out: &dyn Writer) -> Result
         return Err(why);
     }
     // A repository of records only forbids nothing, so every entry there is stale
-    let found: Vec<Forbidden> = freezable(
-        project(tree, parsers)?
-            .map(|(_, found)| found)
-            .unwrap_or_default(),
-    );
+    let (found, unread) = project(tree, parsers)?
+        .map(|project| (project.forbidden, project.copies.unread))
+        .unwrap_or_default();
+    let found = freezable(found);
     let sorted = sort_approved(&found, &approvals.entries);
-    let stale: Vec<&Entry> = sort(&sorted.forbidden, &baseline.entries).stale;
+    let mut rest = sort(&sorted.forbidden, &baseline.entries);
+    if unread {
+        rest = rest.but_copies();
+    }
+    let stale: Vec<&Entry> = rest.stale;
     let pruned = without(text, &stale)?;
     let left = baseline.entries.len() - stale.len();
     if &pruned != text {

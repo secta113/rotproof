@@ -250,7 +250,8 @@ enum Command {
     /// `rotproof baseline` writes every violation `rotproof approve` could keep, that is, every forbidden import of
     /// the layer table, every use of the I/O the inner layers do none of and every raw type of the protocol layer, that
     /// .config/rotproof-approved.toml does not approve, each by its file and what it imports (or, for a raw type, what
-    /// it is) as `rotproof check` names it, and the count of them. It
+    /// it is) as `rotproof check` names it, and every copy of a function, by each file it stands in and its key
+    /// (copy:ed67102f), and the count of them. It
     /// writes it once: it exits 2, writing nothing, when the file is there already, when `moving` in
     /// .config/rotproof.toml still lists a path (move the code into the layers first, then freeze what is left), when
     /// the approvals file cannot be read, or when there is nothing to freeze. An entry has no reason and no name. After
@@ -264,7 +265,7 @@ enum Command {
     /// Exits 2 too when a file cannot be read or written. `--prune` with no baseline file says there is nothing to
     /// prune, and exits 0.
     Baseline {
-        /// Remove the entries that match no forbidden import, and lower the count
+        /// Remove the entries that match no forbidden import and no copy, and lower the count
         #[arg(long)]
         prune: bool,
     },
@@ -933,8 +934,8 @@ fn baseline(commands: &dyn Commands, root: &Path) -> Result<(), String> {
     let Baselined { path, entries } = commands.baseline(root)?;
     let count = counted(entries, "entry", "entries");
     say!(
-        "wrote {path}: {count}, one for each forbidden import or entry of the table of I/O of the inner layers that \
-         `rotproof check` found in a file and no approval covers"
+        "wrote {path}: {count}, one for each forbidden import, entry of the table of I/O of the inner layers or copy \
+         of a function that `rotproof check` found in a file and no approval covers"
     );
     say!(
         "the baseline only shrinks: a violation not in it fails, so does an entry that matches nothing (`rotproof \
@@ -949,7 +950,7 @@ fn baseline(commands: &dyn Commands, root: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Remove the baseline entries that match no forbidden import, and say which.
+/// Remove the baseline entries that match no forbidden import and no copy, and say which.
 fn baseline_prune(commands: &dyn Commands, names: &Names, root: &Path) -> Result<(), String> {
     let BaselinePruned { removed, count } = commands.prune_baseline(root)?;
     for entry in &removed {

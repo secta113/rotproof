@@ -2,7 +2,7 @@
 
 [English](https://github.com/secta113/rotproof/blob/main/README.md) | 日本語
 
-<!-- Translated from README.md at cddbe2ca. `cargo xtask ci` fails when README.md is another text: bring this file to
+<!-- Translated from README.md at ccf61b78. `cargo xtask ci` fails when README.md is another text: bring this file to
 it, then write the hash the failure names here. -->
 
 Rotproof は、LLM と人がコードを変えていくあいだにプロジェクトの構造がずれて腐っていくのを防ぎます。言語のランタイムを
@@ -484,6 +484,7 @@ ui_design = "atomic"
 ```
 
 すると、コードの検査はどれも各 part で走り、指摘はその part を名指します（`part ui: ui/src/domain/a.ts:1: ...`）。
+関数の写しだけは、part をまたいで探します。
 記録や `.rotproof/AGENTS.md` のように、リポジトリに 1 つしかないものは 1 回だけ検査します。part は、その中にある
 part の中を読みません。同じスタックの別の part に落ちる import は失敗します。コードを共有する 2 つの part は、
 unit を持つ 1 つの part です。`rotproof create` は各 part の層を作ります。part が複数のスタックにまたがるときは、

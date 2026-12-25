@@ -74,9 +74,9 @@ its table, or one in a table is not tracked, and on a longer row.
 |---|---|
 | `lib.rs` | The layer's role, and its modules |
 | `approvals.rs` | The approvals file `.config/rotproof-approved.toml`: forbidden imports approved with a reason, keyed by file and import (`sort`, `shown_all`, `over_limit`, `with_kept`, `without`) |
-| `baseline.rs` | The baseline file `.config/rotproof-baseline.toml`, written once by `rotproof baseline`: violations no approval covers, keyed like approvals, with a `count` (`sort`, `over_count`) |
+| `baseline.rs` | The baseline file `.config/rotproof-baseline.toml`, written once by `rotproof baseline`: violations no approval covers, keyed like approvals, copies of a function too, with a `count` (`sort`, `over_count`) |
 | `entries.rs` | What approval and baseline entries share: the key (file and import), the imports an entry covers, and findings on one file's entries (empty field, key twice, covers nothing) |
-| `forbidden.rs` | `Forbidden`, the finding of an import that a rule forbids and an approval can cover (layer table, I/O, raw type, vocabulary, raw HTML), and the `Rule` that found it |
+| `forbidden.rs` | `Forbidden`, the finding of an import that a rule forbids and an approval can cover (layer table, I/O, raw type, vocabulary, raw HTML), or a copy, which the baseline alone keeps, and the `Rule` that found it |
 | `bodies.rs` | The body of each function as tokens every language gives in one form (`Token`, `Body`), cut from the tokens of a file by the functions a reader `Found`, without what the width of a line decides |
 | `bundle.rs` | The part of `docs/` Rotproof keeps, as one OKF bundle: the knowledge documents once read (`knowledge`), the generated files (index files, rules), and their tags (`record_tags`) |
 | `schema.rs` | The frontmatter of a knowledge document and of a guide |
@@ -116,6 +116,7 @@ its table, or one in a table is not tracked, and on a longer row.
 | `raw_html.rs` | The check of HTML written as a string in TypeScript, seen by name alone; the one file `raw_html` names may, approved by the hash of its text, which no baseline freezes |
 | `raw_types.rs` | The raw types that say "anything goes" (`typing.Any`, `any`, `std::any::Any`, a missing annotation) in the `protocol` layer: `in_python`, `in_typescript`, `in_rust`, `findings` |
 | `validated_types.rs` | What a Python port of `protocol.inbound` takes: a type of a kind `validated_types` names, found across files (`Target`, `findings`), and what the declaration may name |
+| `copies.rs` | When two functions are one written twice, between units or in one: the pairs of one form (`groups`), what ends each (`findings`), and what is nearly alike beside them (`near`) |
 | `templates.rs` | The templates of a Python project with screens: the references one makes to another by a literal name, the template languages and versions read, and which a manifest leaves out |
 | `hook.rs` | The commands of the stop hook and the time hook Rotproof wrote into Claude Code's settings before, which `rotproof init` takes out |
 | `import_glob.rs` | Vite's `import.meta.glob`: where each pattern starts (`./`, `/`, `base`, `**`, an alias through `paths` or `imports`), its dialect, and the import each file it matches makes |
@@ -183,6 +184,7 @@ its table, or one in a table is not tracked, and on a longer row.
 | `raw_html.rs` | The check of HTML written as a string, read from the tree: the code of every layer and entry file of a TypeScript project, no test; the one file `raw_html` names is approved by key |
 | `raw_types.rs` | The check of raw types, read from the tree: the `protocol` layer and its levels in every unit, no test, judged by `domain::raw_types`; findings are `Forbidden` of their own rule |
 | `validated_types.rs` | The check of what a port takes, read from the tree: `protocol.inbound` of a Python project, each import found as `direction::lookup` finds it; `Forbidden` of their own rule |
+| `copies.rs` | The check of copies, read from the tree: the functions of the layers and the entry files of every unit of every part, judged together by `domain::copies`; `Forbidden` of their own rule |
 | `inner_io.rs` | The check that the inner layers do no I/O, read from the tree and judged by `domain::inner_io`: methods of the project, packages against allowlists, `of_files` for moving code |
 | `pin.rs` | The pin of Rotproof, read from the tree: manifests at the root of the project (each part) and of each unit, and the workflow; judged by `domain::pin`; `rotproof init` asks `pins` too |
 | `locked.rs` | The locked-project check of a Python project, read from the tree: each unit's manifest and lock file, and the virtual environments found beside them, judged by `domain::locked` |

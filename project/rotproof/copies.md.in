@@ -1,0 +1,11 @@
+- **No function is a copy of another: keep one, and call it.** When the rule a function holds changes in one place, its
+  copy keeps the old one, and nothing says so. `rotproof check` compares the body, not the name or the signature, of
+  every function of 30 tokens or more (names, strings, numbers, operators, brackets) in every layer, `composition`
+  included, and the entry files; no test, and no code in `unchecked` or `moving`. Two functions of two units, or of two
+  parts of one stack, fail when their bodies differ only in strings and numbers, or only in names, or when one body
+  stands whole in the other; two of one unit, when they are the same to the last string. Between units, keep the one in
+  a shared unit, in the layer whose concept it speaks (a rule in `domain`, I/O in `infrastructure`, a use case in
+  `application`, which the app's `composition` passes in), and make what differs an argument. Writing a copy in other
+  words or cutting it up to pass the check hides it and ends nothing. It is never approved as an import is; the
+  baseline freezes what was there before. `no copy by the rule` names functions nearly alike beside a finding: join
+  them too when they hold one rule.
