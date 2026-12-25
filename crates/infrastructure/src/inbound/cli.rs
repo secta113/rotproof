@@ -363,7 +363,7 @@ enum Command {
     /// Run it when a task is done, in place of writing the entry by hand: it reads today from the clock of the machine
     /// (the day there, in its own zone), puts the entry at the top under the heading `## YYYY-MM-DD` of that day, makes
     /// the heading in its place when the log has none (the days stay newest first), so that the log need not be read
-    /// first to place the entry. The entry has the form the guide gives:
+    /// first to place the entry. The entry has the form `rotproof check` holds the log to:
     /// `* **<task>**`, and under it `**Issue**`, `**Problems**` and `**Lessons**`. --title is the task; --issue, which
     /// may be left out when the task has none, is its issue as `owner/repo#n`. --problem and --lesson are each needed
     /// at least once, so that a field forgotten is told from one with nothing to say: write `--problem None` when

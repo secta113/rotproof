@@ -1,0 +1,3 @@
+  Work that an existing issue already tracks may stay as `{example}`, on one line: `rotproof check`
+  lists it and asks for nothing. Write only the {reference} of an issue you created or looked up, as the check does not
+  look at whether it exists, and never change `todo_link` in `.config/rotproof.toml` to pass the check.

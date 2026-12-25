@@ -1,0 +1,1 @@
+  `rotproof check` fails on `TODO`, `FIXME`, `XXX`, `HACK` and `NOTE` in the comments of the code.

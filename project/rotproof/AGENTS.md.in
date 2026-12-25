@@ -15,61 +15,35 @@ project's own rules go in its own files, such as its `AGENTS.md`, never in this 
 ## The records
 
 Rotproof keeps two records in `docs/`: knowledge, how things are now and why, and the log, what each task left behind.
-Open work is no record here: it is kept in issues. The rest of `docs/` is the project's, and Rotproof does not read it.
+Open work is kept in issues, not here. The rest of `docs/` is the project's, and Rotproof does not read it.
 
 - **Before starting work or deploying, read `docs/knowledge/index.md`, and open only the documents that concern the
-  work.** Its alarms, under `# When something happens`, are watched only by someone reading it. When something that
-  used to work has stopped, search `docs/` for the message as it is first. Read `docs/log.md` when you need to know
-  what went wrong before and what was learned.
-- **Read a day from the clock, never from memory.** An agent has no clock of its own: a day it writes into `docs/`
-  from a guess runs ahead of the clock or stays behind it. The log's date headings and the `at` of `verified` say when
-  something was done: `rotproof check` fails on one that has not come, and one that is behind passes unseen.
-  `stale_after` is the day to look again, a day still to come, counted from the day the clock gives.
-- **Keep a piece of work that can stop in the middle in an issue of its own.** Its body is the state as it is now:
-  the day, how far the work came, what comes next, what has not been checked, the open questions, and links to the
-  branch and the pull request. Overwrite it whenever you stop, so that whoever resumes reads one page; continue from
-  it rather than starting again. Add what was measured, and what was decided and why, as dated comments, and never
-  rewrite one. Before closing the issue, write what still holds in `docs/knowledge/` and what happened in the log,
-  and name both in a last comment.
+  work.** When something that used to work has stopped, first search `docs/` for the message as it is. Read
+  `docs/log.md` when you need to know what went wrong before.
+- **Read a day from the clock, never from memory.** `rotproof check` fails on a day in `docs/` that has not come, and
+  one that is behind passes unseen.
+- **Keep a piece of work that can stop in the middle in an issue of its own.** Its body is the state as it is now,
+  overwritten whenever you stop: the day, how far the work came, what comes next, what has not been checked, the open
+  questions, and the branch and the pull request. What was measured, and what was decided and why, go in dated
+  comments, never rewritten. Before closing it, write what still holds in `docs/knowledge/` and what happened in the
+  log, and name both in a last comment.
+- **When a person gives a reason or corrects you, or a decision of the task binds the changes after it, write it in
+  `docs/knowledge/`.** Write it as it was said or decided, never as the code suggests, and say what you wrote when you
+  hand the work over; ask first only when you are unsure.
 - **A knowledge document holds only what the code cannot tell:** why the code is so and what was rejected, how it
-  should behave, and what lies outside the repository (the promises of a service it calls, the data in production,
-  how to run or operate it). It is no summary of how the code works: the code says that, and a copy goes stale. When
-  a person gives a reason or corrects you, or a decision of the task binds the changes after it, write it down, and
-  say what you wrote when you hand the work over; ask first only when you are unsure whether to keep it or how to put
-  it. Write what the person said or the task decided, never what the code suggests; do not write one for every
-  change. Start one with `rotproof new <slug>`, which writes the frontmatter and prints what to ask, and write the
-  description and the body from the answers; how a document is written is in `docs/knowledge/rules.md`, which
-  Rotproof writes, and the project's own rules go in another guide beside it.
-- **A finding is never left in a comment.** Fix it now, write it as one line in the task's issue (an issue of its
-  own when it outlives the task), or let it go, and take the comment out. `rotproof check` fails on `TODO`, `FIXME`,
-  `XXX`, `HACK` and `NOTE` in comments in the code. A comment says why the code beside it is written so, without the
-  word; what spans several files, how to run or operate something, and what lies outside the repository go in
-  `docs/knowledge/`, tied to the code by `follows`. If the declaration has `todo_link`, work that an existing issue
-  already tracks may also stay as `TODO(#123): what is left` (`number`) or `TODO(ABC-123): what is left` (`key`), on
-  one line, and `rotproof check` lists every such comment on each run and fails nothing for it. That list is an
-  inventory and asks for nothing, so never delete a comment only to shorten it. Write only the number or key of an
-  issue you created or looked up, never one made up to pass the check: `rotproof check` does not look at whether the
-  issue exists. Whether a project declares `todo_link` is a person's decision: never add, remove or change it in
-  `.config/rotproof.toml` to pass the check.
-- **When a task is done, add one entry to `docs/log.md` with `rotproof log`, which reads the day from the clock and
-  writes the entry under that day's `## YYYY-MM-DD` heading, newest first.** Never write the day or the entry by
-  hand. The log is a flat list of entries under the dates (OKF 0.2, section 9): one list item per task, with its
-  fields as nested items, and no other headings. `rotproof check` fails on anything else. An entry keeps only what is
-  found nowhere else, searchable in the repository when something breaks: what changed is in the commits, what was
-  measured and decided along the way in the task's issue, and what still holds in `docs/knowledge/`.
+  should behave, and what lies outside the repository; never a summary of how the code works, and not one for every
+  change. Read `docs/knowledge/rules.md` before you write or change one, and start one with `rotproof new <slug>`.
+- **A finding is never left in a comment.** Fix it now, write it as one line in the task's issue (an issue of its own
+  when it outlives the task), or let it go. A comment says why the code beside it is written so; what spans several
+  files, how to run or operate something, and what lies outside the repository go in `docs/knowledge/`, tied to the
+  code by `follows`.
+{comments}- **When a task is done, add one entry to `docs/log.md` with `rotproof log`, which reads the day from the clock and
+  writes the entry under that day's `## YYYY-MM-DD` heading, newest first.** Never write the day or the entry by hand.
+  An entry keeps only what is found nowhere else: not what changed (the commits), what was measured (the issue) or
+  what still holds (`docs/knowledge/`).
 
   ```sh
   rotproof log --title "<Task name>" --issue <owner/repo#n> \
-    --problem "<What went wrong>" --lesson "<What to do differently>"
-  ```
-
-  `--issue` is left out when the task has none. `--problem` and `--lesson` are each needed, and `--problem None`
-  says that nothing went wrong, so that a field forgotten is told from one with nothing in it; repeat either for a
-  list, and write each value on one line. It writes:
-
-  ```markdown
-  * **<Task name>**
-    * **Issue**: The task's issue (owner/repo#n), when it has one.
-    * **Problems**: What went wrong, the cause, and the workaround. "None" if none.
-    * **Lessons**: What to do differently next time, and where it was recorded if it became a rule.
+    --problem "<What went wrong, the cause, the workaround, or None>" \
+    --lesson "<What to do differently, and where it became a rule>"
   ```

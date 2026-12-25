@@ -358,16 +358,20 @@ loads it into every session, so it holds what every session needs and no more. I
 lives and what it may import (from `layers/table.toml`), says each rule of the layers in its first sentence alone,
 the sentence in bold, and says that `.rotproof/layers.md` has it in full and which lines of it to read, never the whole
 page: those `rotproof check` names when a rule fails, and the one rule that a change of the layers, the units or the
-parts, an approval or a baseline concerns. It says the rules of units only to a project
-that declares `[[unit]]` (in a project of parts, in the section of a stack one of whose parts declares
-`[[part.unit]]`), so declaring the first unit rewrites it. It gives the rules of the records, starting with reading the
-knowledge index before work, and where open work is kept (an issue). For how to run Rotproof it says one thing, to
-read `.rotproof/running.md`. It names
-the Rotproof version that wrote it, so after an upgrade `rotproof check` fails until `rotproof init` (or
-`rotproof create`) has rewritten it. Edited by hand, it fails too: a project's own rules go in its own `AGENTS.md`.
-Its size is bounded by Rotproof's own tests: 12 KiB for a project of one stack, with every UI and with units or none,
-5 KiB for its section on the layers of one stack, and 20 KiB for a project of parts, in every combination of the three
-stacks with every UI and with units or none.
+parts, an approval or a baseline concerns. It says the rules of units only to a project that declares `[[unit]]` (in a
+project of parts, in the section of a stack one of whose parts declares `[[part.unit]]`), so declaring the first unit
+rewrites it. It gives the rules of the records, starting with reading the knowledge index before work, and where open
+work is kept (an issue), each in the few words an agent needs in every session: how a document is written is in
+`docs/knowledge/rules.md`, which it says to read before one is written or changed, and the form of an entry of the log
+in `rotproof log --help`. It says which words `rotproof check` fails on in a comment only to a project that has layers,
+and the form of `todo_link` only to one that declares it, so declaring it, changing it or taking it out rewrites the
+guide, as declaring the first unit does: run `rotproof create` after it. For how to run Rotproof it says one thing, to
+read `.rotproof/running.md`. It names the Rotproof version that wrote it, so after an upgrade `rotproof check` fails
+until `rotproof init` (or `rotproof create`) has rewritten it. Edited by hand, it fails too: a project's own rules go in
+its own `AGENTS.md`. Its size is bounded by Rotproof's own tests: 9.5 KiB for a project of one stack, with every UI,
+with units or none and with `todo_link` or none, 5 KiB for its section on the layers of one stack, 18.5 KiB for a
+project of parts, in every combination of the three stacks with every UI and with units or none, and 3.75 KiB for a
+repository of records only.
 
 `.rotproof/layers.md` is generated beside it for a project that has layers: each rule of the layers in full, of which
 the guide says the first sentence, cut from this text so that the two cannot differ: what each rule allows, how to fix
@@ -712,7 +716,8 @@ whether the list holds names or is empty. `todo_link` is `"number"` for `TODO(#1
 has no code to read. The declaration is read strictly, with a field Rotproof does not know failing it, so a Rotproof
 older than the one that brought `todo_link` cannot read a declaration that holds it: a project pins an exact version of
 Rotproof, and moves it before it adds the key. Whether a project declares any of them is a person's decision, which an
-agent never makes to pass the check, and the guide says so.
+agent never makes to pass the check: the guide says so, and for `todo_link`, which the guide names only to a project
+that declares it, the help of `rotproof check`.
 
 `moving` lists the paths of the project's own code that is not in a layer yet, in a project that adopts Rotproof in the
 middle of a refactoring. It is no `unchecked`: `unchecked` is for code that is never moved (generated or vendored
@@ -1326,8 +1331,8 @@ of Node, and not a module of the project, whether the unit has a manifest or not
   that package in the file; the names it prints on every run (`; now used: requests.get`) are the imports the file
   makes of it. A package named as one of Node's modules (`fs` listed in `package.json`) is two findings under one
   key, the table's and this one, and one approval covers both.
-- **Allowing is a person's decision.** The guide says, as for `todo_link` and `approved_max`, that an agent never adds,
-  changes or takes out a name to pass the check; `rotproof init` and `rotproof create` never write `allowed` but for the
+- **Allowing is a person's decision.** The guide says, as for `approved_max`, that an agent never adds, changes or takes
+  out a name to pass the check; `rotproof init` and `rotproof create` never write `allowed` but for the
   package of a kind `validated_types` names (see "The layers"), and nothing drafts it from the code. A finding is fixed
   by moving the code that needs the package to `infrastructure`, behind a port, or, when the package does no I/O, by
   asking the person whether to allow it for the layer.
@@ -2141,8 +2146,8 @@ today from the clock of the machine (the day there, in its own zone: the check c
 latest day anywhere, so a day written in any zone passes), writes the entry at the top under the `## YYYY-MM-DD`
 heading of that day, and makes the heading when there is none, above the first heading of an older day, or at the end
 when no day is older, so the days stay newest first; a blank line separates the entry from the next. The entry has the
-form of the guide, `* **<task>**` with `**Issue**`, `**Problems**` and `**Lessons**` as nested items, the issue left out
-when there is none:
+form the check holds the log to, `* **<task>**` with `**Issue**`, `**Problems**` and `**Lessons**` as nested items, the
+issue left out when there is none:
 
 ```sh
 rotproof log --title <task> [--issue <owner/repo#n>] --problem <text>... --lesson <text>...
@@ -3682,7 +3687,8 @@ in the same form. The reference between the parentheses is not read for markers 
 description is read as any comment. A line that holds a linked `TODO` and another marker, or a `TODO` not in the form,
 fails as it does without the key, and is not listed. A line that also holds `NOTE` is listed, and its `NOTE` is a
 finding of its own kind, as when it stands alone. Without `todo_link`, none of this applies and the output has nothing
-new. When a `TODO` fails and `todo_link` is declared, the heading names the form, after the three ways out.
+new. When a `TODO` fails and `todo_link` is declared, the heading names the form, after the three ways out. The guide
+says the form too, to a project that declares the key and to no other: run `rotproof create` after declaring it.
 
 ```text
 linked TODO (2)

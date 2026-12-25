@@ -12,7 +12,7 @@
   `composition` or `ui`, which import any package; and on a name that no manifest of the project lists, that no file
   of that layer or level imports, or that is allowed twice for the same code: take it out, so that the list does not
   keep what is gone. **Allowing a package is a decision of the person.** Never add, change or take out a name of
-  `allowed` to pass the check, as with `todo_link` and `approved_max`; nothing drafts it from the code, and `rotproof
+  `allowed` to pass the check, as with `approved_max`; nothing drafts it from the code, and `rotproof
   init` and `rotproof create` write it only where another decision of the person says it (in Python, the package of a
   kind `validated_types` names, for `protocol.inbound`). A finding that cannot be fixed now is approved as any forbidden
   import is, with `rotproof approve <file> <package>... --reason "<why>"` (the user asks for it; each package as the finding

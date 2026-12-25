@@ -7797,7 +7797,9 @@ fn the_help_of_check_names_the_markers_of_the_check() {
         assert!(
             said.contains("todo_link in the declaration")
                 && said.contains("under `linked TODO`")
-                && said.contains("Whether the issue exists or is open is not checked"),
+                && said.contains("Whether the issue exists or is open is not checked")
+                // The guide of a project without the key does not name it: the help says who may declare it
+                && said.contains("Whether the project has todo_link is a person's decision"),
             "{args:?}: {said}"
         );
     }
@@ -7811,6 +7813,8 @@ fn declare_todo_link(root: &Path, link: &str) {
             "stack = \"python\"\nareas = [\"a\"]\nui_design = \"none\"\ntodo_link = \"{link}\"\n"
         ),
     );
+    // The guide says the form in a project that declares it
+    write_the_guide(root);
 }
 
 fn write_file(root: &Path, path: &str, text: &str) {
@@ -8062,6 +8066,28 @@ fn each_check_of_the_layers_names_the_lines_of_its_own_rule() {
             &["Say beside every `unsafe` why"],
         )],
     );
+}
+
+#[test]
+fn the_guide_of_a_project_that_declares_todo_link_says_its_form_and_create_and_guide_agree() {
+    let root = clean_repo();
+    let r = root.path();
+    let said = |args: &[&str]| stdout(&run(&[&["--root", &root_arg(r)][..], args].concat()));
+    assert!(!said(&["guide"]).contains("todo_link"));
+    declare(
+        r,
+        "stack = \"python\"\nareas = [\"a\"]\nui_design = \"none\"\ntodo_link = \"key\"\n",
+    );
+    // The guide the project has does not say the form yet, and `rotproof create` writes it
+    assert!(said(&["check"]).contains("out of date, run `rotproof create`: .rotproof/AGENTS.md"));
+    assert!(said(&["create"]).contains("wrote .rotproof/AGENTS.md"));
+    let written = fs::read_to_string(r.join(".rotproof/AGENTS.md")).unwrap();
+    assert!(
+        written.contains("`TODO(ABC-123): what is left`"),
+        "{written}"
+    );
+    assert_eq!(said(&["guide"]), written);
+    assert!(!said(&["check"]).contains("out of date"));
 }
 
 #[test]
@@ -8358,6 +8384,7 @@ fn a_comment_tied_to_an_issue_is_read_in_typescript_and_rust_too() {
         ts.path(),
         "stack = \"typescript\"\nareas = [\"a\"]\nui_design = \"atomic\"\nabsent = [\"ui\"]\ntodo_link = \"key\"\n",
     );
+    write_the_guide(ts.path());
     write_file(
         ts.path(),
         "src/domain/song.ts",
@@ -8375,6 +8402,7 @@ fn a_comment_tied_to_an_issue_is_read_in_typescript_and_rust_too() {
         rust.path(),
         "stack = \"rust\"\nareas = [\"a\"]\nui_design = \"none\"\nabsent = []\ntodo_link = \"number\"\n",
     );
+    write_the_guide(rust.path());
     write_file(
         rust.path(),
         "crates/domain/src/song.rs",
@@ -13099,7 +13127,7 @@ fn the_guide_says_what_is_allowed_in_an_inner_layer_and_that_the_list_is_the_per
             "**The inner layers import only the packages they are allowed.**",
             "`allowed = { domain = [\"pydantic\"], protocol = [\"pydantic\"], \"presentation.models\" = [\"zustand\"] }`",
             "**Write a dotted key in quotes:**",
-            "**Allowing a package is a decision of the person.** Never add, change or take out a name of `allowed` to pass the check, as with `todo_link` and `approved_max`",
+            "**Allowing a package is a decision of the person.** Never add, change or take out a name of `allowed` to pass the check, as with `approved_max`",
             "nothing drafts it from the code",
         ] {
             assert!(guide.contains(said), "{stack}: {said}");
@@ -14569,6 +14597,7 @@ fn what_is_said_on_every_run_of_the_code_comes_from_every_part_and_the_listed_to
         ),
     )
     .unwrap();
+    write_the_guide(r);
     plant(
         r,
         &[
