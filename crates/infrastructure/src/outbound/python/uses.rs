@@ -1789,10 +1789,10 @@ open(\"f\")
 
     #[test]
     fn a_name_that_nothing_binds_and_is_no_builtin_is_no_use() {
-        assert_eq!(
-            used("x = unknown.attr\nunknown()\nself.os.environ\n"),
-            nothing()
-        );
+        // Asked for with the builtins, which `used` leaves out
+        let found = all("x = unknown.attr\nunknown()\nself.os.environ\n");
+        let found: Vec<String> = found.uses.iter().map(shown).collect();
+        assert_eq!(found, nothing());
     }
 
     #[test]
@@ -2216,19 +2216,34 @@ import typing
 import typing as t
 import typing_extensions as te
 from typing import Any, Optional, Callable
-def a(x: Any, y: list[Any], z: dict[str, Any]) -> typing.Any: ...
-def b(x: t.Any, y: te.Any, z: Optional[Any]) -> object: ...
-def c(x: Callable[[int], Any], y: Any | None, z: tuple[int, ...]) -> list[list[Any]]: ...
-def d(x: Optional[int], y: Callable[[int], str], z: dict[str, int]) -> list[int]: ...
+def a(x: Any) -> int: ...
+def b(x: t.Any) -> int: ...
+def c(x: te.Any) -> int: ...
+def d() -> typing.Any: ...
+def e() -> object: ...
+def f(x: dict[str, Any]) -> int: ...
+def g(x: Optional[object]) -> int: ...
+def h(x: Callable[[int], Any]) -> int: ...
+def i(x: Callable[[Any], int]) -> int: ...
+def j(x: Any | None) -> int: ...
+def k() -> list[list[Any]]: ...
+def l(x: Optional[int], y: Callable[[int], str], z: tuple[int, ...]) -> dict[str, int]: ...
 ";
+        // One name on each line, as a name is said once for a line
         assert_eq!(
             raw(source),
             [
                 "5:typing.Any",
-                "6:object",
                 "6:typing.Any",
-                "6:typing_extensions.Any",
-                "7:typing.Any",
+                "7:typing_extensions.Any",
+                "8:typing.Any",
+                "9:object",
+                "10:typing.Any",
+                "11:object",
+                "12:typing.Any",
+                "13:typing.Any",
+                "14:typing.Any",
+                "15:typing.Any",
             ]
         );
         // A name the file binds is its own: `Any` here is a class of the file

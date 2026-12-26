@@ -182,11 +182,14 @@ mod tests {
             "{}",
             said("presentation")
         );
-        assert!(
-            said("domain").contains("move the I/O into infrastructure.outbound, behind a port"),
-            "{}",
-            said("domain")
-        );
+        for other in ["domain", "protocol", "application"] {
+            let said = said(other);
+            assert!(
+                said.contains("move the I/O into infrastructure.outbound, behind a port")
+                    && !said.contains("hook"),
+                "{other}: {said}"
+            );
+        }
         // Python has no hook
         assert!(
             !remedy("presentation", Language::Python).contains("hook"),

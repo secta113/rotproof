@@ -494,13 +494,15 @@ mod tests {
     #[test]
     fn the_shares_of_the_imports_are_said_after_the_table_in_the_order_of_its_rows_with_whole_percents()
      {
-        let units = with_imports(Some(vec![
-            share("application", "domain", 12, 29),
+        let mut units = with_imports(Some(vec![
             share("application", "protocol", 25, 29),
             share("application", "unchecked", 1, 29),
-            share("protocol", "domain", 0, 20),
+            share("application", "domain", 12, 29),
             share("application", "moving", 1, 1000),
+            share("protocol", "domain", 0, 20),
         ]));
+        // `protocol` is declared last, and has more lines than `application`
+        units[0].parts[2] = size("protocol", Part::Layer, 20, 50);
         let lines = detail(&units, "none");
         let at = lines
             .iter()
@@ -513,19 +515,19 @@ mod tests {
             lines[at..],
             [
                 "imports between layers (share of the files of the first that import the second; a file with no line of code is not counted):",
+                "  protocol -> domain         0% of files (0 of 20)",
                 "  application -> domain     41% of files (12 of 29)",
                 "  application -> protocol   86% of files (25 of 29)",
                 "  application -> unchecked   3% of files (1 of 29)",
                 "  application -> moving     <1% of files (1 of 1000)",
-                "  protocol -> domain         0% of files (0 of 20)",
                 "",
                 "longest files:",
                 "  domain",
                 "    70  domain/a.py",
+                "  protocol",
+                "    50  protocol/a.py",
                 "  application",
                 "    25  application/a.py",
-                "  protocol",
-                "    5  protocol/a.py",
             ]
         );
     }

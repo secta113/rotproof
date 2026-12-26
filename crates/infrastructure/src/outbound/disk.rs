@@ -1110,14 +1110,19 @@ mod tests {
             [("a.py".to_string(), false), ("c.py".to_string(), false)]
         );
         assert_eq!(disk.files("").unwrap(), ["domain/a.py", "domain/c.py"]);
+        // So does a directory made, and a file removed
+        assert_eq!(disk.entries("").unwrap(), [("domain".to_string(), true)]);
         disk.make_dir("ui").unwrap();
         assert!(
             disk.entries("")
                 .unwrap()
                 .contains(&("ui".to_string(), true))
         );
+        assert_eq!(disk.files("").unwrap(), ["domain/a.py", "domain/c.py"]);
+        assert_eq!(disk.entries("domain").unwrap().len(), 2);
         disk.remove("domain/c.py").unwrap();
         assert_eq!(disk.files("").unwrap(), ["domain/a.py"]);
+        assert_eq!(disk.entries("domain").unwrap().len(), 1);
     }
 
     #[test]

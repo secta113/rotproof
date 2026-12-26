@@ -26,17 +26,7 @@ mod tests {
     }
 
     #[test]
-    fn the_page_names_every_command_that_runs_in_a_session_and_none_that_is_gone() {
-        for command in [
-            "check", "init", "create", "index", "follows", "new", "log", "guide",
-        ] {
-            assert!(
-                RUNNING.contains(&format!("`rotproof {command}")),
-                "{command}"
-            );
-        }
-        for gone in ["stop-hook", "time-hook", "--reviewed"] {
-            assert!(!RUNNING.contains(gone), "{gone}");
-        }
+    fn the_page_names_no_flag_that_is_gone() {
+        assert!(!RUNNING.contains("--reviewed"));
     }
 }

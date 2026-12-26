@@ -152,9 +152,18 @@ mod tests {
         };
         assert_eq!(start(&tree, &tree, &billing).unwrap().area, "billing");
         assert!(written(&tree, "a").contains("tags: [billing]\n"));
-        for bad in ["Rates", "rates.md", "index", "a/b", ""] {
-            assert!(start(&tree, &tree, &new(bad)).is_err(), "{bad}");
+        for bad in ["Rates", "a/b"] {
+            let bad = NewDocument {
+                area: Some("billing".into()),
+                ..new(bad)
+            };
+            let why = start(&tree, &tree, &bad).unwrap_err();
+            assert!(why.contains("is not a slug"), "{why}");
         }
+        assert_eq!(
+            tree.files("docs").unwrap(),
+            ["docs/knowledge/a.md", "docs/knowledge/old.md"]
+        );
         let bare = Fake::new(&[(
             ".config/rotproof.toml",
             "stack = \"none\"\nareas = [\"ops\"]\n",
@@ -162,6 +171,7 @@ mod tests {
         let why = start(&bare, &bare, &new("a")).unwrap_err();
         assert!(why.contains("docs/knowledge/ is not there"), "{why}");
         let none = Fake::new(&[("docs/knowledge/old.md", "")]);
-        assert!(start(&none, &none, &new("a")).is_err());
+        let why = start(&none, &none, &new("a")).unwrap_err();
+        assert!(why.contains(".config/rotproof.toml"), "{why}");
     }
 }
