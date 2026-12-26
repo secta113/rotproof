@@ -2,8 +2,9 @@ name: Release
 
 # A pushed tag v<version> releases Rotproof: the wheels to PyPI, a package per platform and the package rotproof to
 # npm, and the wheels with an archive of the binary per platform to a GitHub Release. What is released is what was
-# tested: the archives and the npm packages hold the binary taken out of the tested wheel. Run by hand
-# (workflow_dispatch), it builds, tests and packages everything and publishes nothing
+# tested: the archives and the npm packages hold the binary taken out of the tested wheel, and nothing is packaged
+# until CI passes on the commit. Run by hand (workflow_dispatch), it builds, tests and packages everything and
+# publishes nothing
 on:
   push:
     tags: ["v*"]
@@ -33,6 +34,11 @@ jobs:
   # THIRD-PARTY-LICENSES.txt against what cargo-about writes, with the cargo-about that workflow pins
   licenses:
     uses: ./.github/workflows/licenses.yml
+
+  # The tests and the checks of the source: the jobs below try only what is installed. A tag can name a commit whose
+  # CI failed, or that no pull request brought to main
+  ci:
+    uses: ./.github/workflows/ci.yml
 
   wheels:
     strategy:
@@ -128,7 +134,7 @@ jobs:
 
   # The wheels, an archive of the binary per platform with the licenses next to it, and SHA256SUMS
   package:
-    needs: [version, licenses, test]
+    needs: [version, licenses, ci, test]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
