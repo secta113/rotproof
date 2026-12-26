@@ -321,21 +321,19 @@ mod tests {
                 .unwrap_err()
                 .contains("never changes a stack")
         );
-        // Nor the UI; the one declared may be named
+        // Nor the UI
         assert!(
             init(&tree, &tree, None, Some("none"), "x", "0.2.0")
                 .unwrap_err()
                 .contains("declares ui_design = \"atomic\"")
         );
-        // The declaration holds the version of this Rotproof. An older running version refuses the project as newer
-        // than itself, so this run names the version of this Rotproof
+        // The one declared may be named, as in an upgrade from an older version, which writes the running one
         let running = domain::version::VERSION;
+        let now = declaration_text("python", "atomic");
+        let tree = Fake::new(&[(DECLARATION, &now.replace(running, "2.0.0-rc.1"))]);
         let named = init(&tree, &tree, None, Some("atomic"), "x", running);
         assert!(matches!(named, Ok(Initialized::Upgraded(_))), "{named:?}");
-        assert_eq!(
-            tree.text(DECLARATION),
-            Some(declaration_text("python", "atomic"))
-        );
+        assert_eq!(tree.text(DECLARATION), Some(now));
     }
 
     #[test]
