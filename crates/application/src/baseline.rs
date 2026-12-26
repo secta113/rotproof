@@ -299,13 +299,17 @@ mod tests {
                 (BASELINE, &as_written(BASE, crlf, bom)),
             ]);
             let done = prune(&tree, &Readers, &tree).unwrap();
-            assert_eq!(done.removed.len(), 1);
+            let gone = Entry {
+                from: "domain/gone.py".into(),
+                import: "infrastructure".into(),
+            };
+            assert_eq!(done.removed, [gone]);
             assert_eq!(done.count, (2, 1));
-            let pruned = without(BASE, &[&done.removed[0]]).unwrap();
-            assert!(pruned.starts_with("count = 1\n"), "{pruned}");
+            let pruned =
+                "count = 1\n\n[[entry]]\nfrom = \"domain/model.py\"\nimport = \"infrastructure\"\n";
             assert_eq!(
                 tree.text(BASELINE).unwrap(),
-                as_written(&pruned, crlf, bom),
+                as_written(pruned, crlf, bom),
                 "crlf {crlf}, bom {bom}"
             );
         }

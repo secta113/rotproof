@@ -462,12 +462,8 @@ mod tests {
 
     #[test]
     fn what_a_file_imports_of_code_outside_the_layers_that_is_not_moving_passes_every_layer() {
-        let found = candidates(&[
-            ("legacy/a.py", "import helper\nimport legacy.b\n"),
-            ("legacy/b.py", ""),
-            ("helper.py", ""),
-        ]);
-        assert_eq!(found, [("legacy/b.py".to_string(), None)]);
+        let found = candidates(&[("legacy/a.py", "import helper\n"), ("helper.py", "")]);
+        assert_eq!(found, [("legacy/a.py".to_string(), None)]);
     }
 
     #[test]

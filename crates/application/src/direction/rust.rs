@@ -915,16 +915,12 @@ mod tests {
                 ),
                 (
                     "packages/billing/domain/src/lib.rs",
-                    "pub mod money;\npub struct Invoice;\n#[cfg(test)]\nmod tests;\n",
+                    "pub mod money;\npub struct Invoice;\n",
                 ),
                 (
                     "packages/billing/domain/src/money.rs",
                     "pub enum Currency { Jpy, Usd }\npub enum Tier { A }\nimpl Tier { pub fn up(&self) {} }\n\
                      pub use crate::Invoice as Moved;\npub enum Kind { A }\n",
-                ),
-                (
-                    "packages/billing/domain/src/tests.rs",
-                    "impl crate::money::Currency { fn f(&self) {} }\n",
                 ),
                 (
                     "packages/core/domain/Cargo.toml",

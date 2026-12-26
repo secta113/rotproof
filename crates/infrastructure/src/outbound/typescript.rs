@@ -158,6 +158,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_file_is_parsed_by_its_extension_in_any_case() {
+        for path in ["a.tsx", "A.TSX", "a.jsx"] {
+            assert!(source_type(path).is_jsx(), "{path}");
+        }
+        for path in ["a.ts", "A.TS", "a.mts", "a.cts"] {
+            let kind = source_type(path);
+            assert!(kind.is_typescript() && !kind.is_jsx(), "{path}");
+            assert!(!kind.is_typescript_definition(), "{path}");
+        }
+        for path in ["a.d.ts", "A.D.TS"] {
+            assert!(source_type(path).is_typescript_definition(), "{path}");
+        }
+        for path in ["a.js", "a.jsx"] {
+            assert!(!source_type(path).is_typescript(), "{path}");
+        }
+    }
+
+    #[test]
     fn a_call_of_a_require_the_file_binds_is_no_import() {
         let specifiers = |source: &str| -> Vec<String> {
             let read = read(source, "src/domain/x.ts");
