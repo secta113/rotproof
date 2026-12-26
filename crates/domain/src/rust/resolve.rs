@@ -26,7 +26,7 @@ pub struct Source<'a> {
 }
 
 /// What a path stands for.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Resolved {
     /// An item the crate defines, by its path from the root (its module, and its name)
     Item(Vec<String>),
@@ -38,6 +38,45 @@ pub enum Resolved {
     /// What cannot be told: the name may come from a glob, or the crate does not define what the path says
     Unknown,
 }
+
+/// Where a path stands after some of its segments.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum Step {
+    /// At what it stands for, whatever segments follow
+    Ends(Resolved),
+    /// In a module, where the next segment is looked up
+    In {
+        module: Vec<String>,
+        /// The links of `use` and `type` followed to get here
+        depth: usize,
+        /// Whether the path so far is `super` alone, so a `super` that follows goes up again
+        up: bool,
+    },
+}
+
+/// The places a walk has come to, each once, in the order it first came to them.
+#[derive(Default)]
+struct Places {
+    in_order: Vec<Step>,
+    /// The same places: a name of many bindings can lead to many, too many to look through for each one added
+    held: BTreeSet<Step>,
+}
+
+impl Places {
+    fn add(&mut self, step: Step) {
+        if !self.held.contains(&step) {
+            self.held.insert(step.clone());
+            self.in_order.push(step);
+        }
+    }
+}
+
+/// Where each bound name leads, by the name's path (its module, then the name) and the links followed to reach it.
+///
+/// This keeps a walk small however often names are bound. Where a name leads does not depend on the segments after it,
+/// which are walked from there, so each name is followed once at each number of links, not once for each way of
+/// reaching it, and places that are the same are kept as one.
+type Followed = BTreeMap<(Vec<String>, usize), Vec<Step>>;
 
 /// The names of a crate: its modules, what each defines, and what each binds.
 #[derive(Debug, Clone, Default)]
@@ -123,7 +162,11 @@ impl Names {
     /// both. Never empty.
     pub fn resolve(&self, module: &[String], path: &[String]) -> Vec<Resolved> {
         let mut found: Vec<Resolved> = Vec::new();
-        for one in self.follow(module, path, 0) {
+        for step in self.follow(module, path, 0, &mut Followed::new()) {
+            let one = match step {
+                Step::Ends(one) => one,
+                Step::In { module, .. } => Resolved::Module(module),
+            };
             if !found.contains(&one) {
                 found.push(one);
             }
@@ -131,81 +174,119 @@ impl Names {
         found
     }
 
-    fn follow(&self, module: &[String], path: &[String], depth: usize) -> Vec<Resolved> {
+    /// Where `path`, written in the module `module` and reached through `depth` links, leads: each place once, in the
+    /// order of the bindings that lead there.
+    fn follow(
+        &self,
+        module: &[String],
+        path: &[String],
+        depth: usize,
+        followed: &mut Followed,
+    ) -> Vec<Step> {
+        let from = |module: &[String], up| {
+            vec![Step::In {
+                module: module.to_vec(),
+                depth,
+                up,
+            }]
+        };
         let Some((first, rest)) = path.split_first() else {
-            return vec![Resolved::Module(module.to_vec())];
+            return from(module, false);
         };
         if depth > DEPTH {
-            return vec![Resolved::Unknown];
+            return vec![Step::Ends(Resolved::Unknown)];
         }
-        match first.as_str() {
-            "crate" => self.below(&[], rest, depth),
-            "self" => self.below(module, rest, depth),
-            "super" => {
-                let mut up = module.to_vec();
-                let mut rest = path;
-                while rest.first().map(String::as_str) == Some("super") {
-                    if up.pop().is_none() {
-                        return vec![Resolved::Unknown];
+        let (steps, rest) = match first.as_str() {
+            "crate" => (from(&[], false), rest),
+            "self" => (from(module, false), rest),
+            // Every `super`, this one too, is walked below
+            "super" => (from(module, true), path),
+            _ => (self.named(module, first, depth, true, followed), rest),
+        };
+        self.below(steps, rest, followed)
+    }
+
+    /// Where the segments `rest` lead from the places `steps`.
+    fn below(&self, mut steps: Vec<Step>, rest: &[String], followed: &mut Followed) -> Vec<Step> {
+        for name in rest {
+            let mut next = Places::default();
+            for step in steps {
+                match step {
+                    Step::In {
+                        mut module,
+                        depth,
+                        up: true,
+                    } if name == "super" => {
+                        let above = match module.pop() {
+                            Some(_) => Step::In {
+                                module,
+                                depth,
+                                up: true,
+                            },
+                            None => Step::Ends(Resolved::Unknown),
+                        };
+                        next.add(above);
                     }
-                    rest = &rest[1..];
+                    Step::In { module, depth, .. } => {
+                        for one in self.named(&module, name, depth, false, followed) {
+                            next.add(one);
+                        }
+                    }
+                    ends => next.add(ends),
                 }
-                self.below(&up, rest, depth)
             }
-            _ => self.named(module, first, rest, depth, true),
+            steps = next.in_order;
         }
+        steps
     }
 
-    /// The path `rest`, written from the module `module`: a module or an item of it.
-    fn below(&self, module: &[String], rest: &[String], depth: usize) -> Vec<Resolved> {
-        match rest.split_first() {
-            None => vec![Resolved::Module(module.to_vec())],
-            Some((first, tail)) => self.named(module, first, tail, depth, false),
-        }
-    }
-
-    /// `first` and then `tail`, where `first` is looked up in `module`: a module below it, an item it defines, or a
-    /// name it binds. `bare` says that `first` starts a path, so what the module has no name of may be a crate or the
-    /// prelude.
+    /// Where `first`, looked up in `module`, leads: a module below it, an item it defines, or what it is bound to.
+    /// `bare` says that `first` starts a path, so what the module has no name of may be a crate or the prelude.
     fn named(
         &self,
         module: &[String],
         first: &str,
-        tail: &[String],
         depth: usize,
         bare: bool,
-    ) -> Vec<Resolved> {
+        followed: &mut Followed,
+    ) -> Vec<Step> {
         let child = join(module, &[first.to_string()]);
         if self.modules.contains(&child) {
-            return self.below(&child, tail, depth);
+            return vec![Step::In {
+                module: child,
+                depth,
+                up: false,
+            }];
         }
-        let mut found = Vec::new();
-        if self
+        // The rest of the path, if any, names a variant or an associated item of it
+        let item = self
             .defined
             .get(module)
             .is_some_and(|names| names.contains(first))
-        {
-            // The rest of the path, if any, names a variant or an associated item of it
-            found.push(Resolved::Item(child));
-        }
-        for bound in self
-            .bound
-            .get(module)
-            .and_then(|names| names.get(first))
-            .into_iter()
-            .flatten()
-        {
-            let full: Vec<String> = bound.iter().chain(tail).cloned().collect();
-            found.extend(self.follow(module, &full, depth + 1));
-        }
-        if found.is_empty() {
-            found.push(if self.globbed.contains(module) || !bare {
+            .then(|| Step::Ends(Resolved::Item(child.clone())));
+        let Some(paths) = self.bound.get(module).and_then(|names| names.get(first)) else {
+            let none = if self.globbed.contains(module) || !bare {
                 Resolved::Unknown
             } else {
                 Resolved::External
-            });
+            };
+            return vec![item.unwrap_or(Step::Ends(none))];
+        };
+        let key = (child, depth);
+        if let Some(found) = followed.get(&key) {
+            return found.clone();
         }
-        found
+        let mut found = Places::default();
+        if let Some(item) = item {
+            found.add(item);
+        }
+        for bound in paths {
+            for one in self.follow(module, bound, depth + 1, followed) {
+                found.add(one);
+            }
+        }
+        followed.insert(key, found.in_order.clone());
+        found.in_order
     }
 }
 
@@ -354,7 +435,8 @@ mod tests {
         let names = names_of(&[
             (
                 "",
-                "pub mod a; pub mod b;\nfn f() { use a::Kind as K; }\nfn g() { use b::Kind as K; }\n",
+                "pub mod a; pub mod b;\nfn f() { use a::Kind as K; }\nfn g() { use b::Kind as K; }\n\
+                 pub enum Own {}\nfn h() { use a::Kind as Own; }\n",
             ),
             ("a", "pub enum Kind { A }\n"),
             (
@@ -366,7 +448,84 @@ mod tests {
             resolved(&names, "", "K"),
             [item("a::Kind"), item("b::Kind")]
         );
+        // What the module defines comes before what it binds the name to
+        assert_eq!(resolved(&names, "", "Own"), [item("Own"), item("a::Kind")]);
         assert_eq!(resolved(&names, "b", "X"), [Resolved::Unknown]);
+    }
+
+    #[test]
+    fn a_name_bound_many_times_to_paths_that_start_with_it_is_resolved_at_once() {
+        // Eight bindings, each walked anew at every link, never end
+        let uses: String = [
+            "log", "info", "warn", "error", "debug", "trace", "Level", "Record",
+        ]
+        .iter()
+        .map(|of| format!("use log::{of} as log;\n"))
+        .collect();
+        let names = names_of(&[("", &uses)]);
+        let (send, answer) = std::sync::mpsc::channel();
+        std::thread::spawn(move || send.send(resolved(&names, "", "log::Log")));
+        let found = answer
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the path is resolved within 10 s");
+        assert_eq!(found, [Resolved::Unknown]);
+    }
+
+    #[test]
+    fn a_path_is_followed_through_16_links_and_no_more() {
+        // `n0` is 16 links from the item, `m0` 17
+        let mut uses: String = (1..16)
+            .map(|i| format!("use self::n{i} as n{};\n", i - 1))
+            .collect();
+        uses.push_str("use self::Kind as n15;\nuse self::n0 as m0;\npub enum Kind { A }\n");
+        let names = names_of(&[("", &uses)]);
+        assert_eq!(resolved(&names, "", "n0"), [item("Kind")]);
+        assert_eq!(resolved(&names, "", "m0"), [Resolved::Unknown]);
+    }
+
+    #[test]
+    fn a_name_met_again_through_fewer_links_is_followed_anew() {
+        // `x` leads to `y` first through `c1` to `c15`, where following `y` is one link too many, then directly
+        let mut uses = String::from("use self::c1 as x;\nuse self::y as x;\n");
+        uses.extend((1..15).map(|i| format!("use self::c{} as c{i};\n", i + 1)));
+        uses.push_str("use self::y as c15;\nuse self::Kind as y;\npub enum Kind { A }\n");
+        let names = names_of(&[("", &uses)]);
+        assert_eq!(resolved(&names, "", "x"), [Resolved::Unknown, item("Kind")]);
+    }
+
+    #[test]
+    fn one_name_in_two_modules_is_two_names() {
+        let names = names_of(&[
+            (
+                "",
+                "pub mod a; pub mod b;\nuse self::a::K as x;\nuse self::b::K as x;\npub enum P {}\npub enum Q {}\n",
+            ),
+            ("a", "pub use crate::P as K;\n"),
+            ("b", "pub use crate::Q as K;\n"),
+        ]);
+        assert_eq!(resolved(&names, "", "x"), [item("P"), item("Q")]);
+    }
+
+    #[test]
+    fn a_name_bound_to_two_modules_leads_into_both_each_time_it_is_met() {
+        let names = names_of(&[(
+            "",
+            "mod m { pub enum A {} pub enum B {} }\nmod n { pub enum A {} pub enum B {} }\n\
+             use self::m as both;\nuse self::n as both;\nuse self::both::A as x;\nuse self::both::B as x;\n",
+        )]);
+        assert_eq!(
+            resolved(&names, "", "x"),
+            [item("m::A"), item("n::A"), item("m::B"), item("n::B")]
+        );
+    }
+
+    #[test]
+    fn a_cycle_through_a_module_ends() {
+        let names = names_of(&[(
+            "",
+            "pub mod m { pub use super::x as y; }\nuse self::m::y as x;\n",
+        )]);
+        assert_eq!(resolved(&names, "", "x"), [Resolved::Unknown]);
     }
 
     #[test]
@@ -381,6 +540,10 @@ mod tests {
         assert_eq!(
             resolved(&names, "song::inner", "more::E"),
             [item("song::inner::more::E")]
+        );
+        assert_eq!(
+            resolved(&names, "song::inner::more", "super::super::Top"),
+            [item("song::Top")]
         );
         assert_eq!(names.items_named("Deep"), [path("song::inner::Deep")]);
         // A variant and a method are no item of a module
