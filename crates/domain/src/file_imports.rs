@@ -503,26 +503,23 @@ mod tests {
     #[test]
     fn a_layer_that_holds_a_file_with_no_code_is_the_first_of_no_row_and_is_still_the_second_of_one()
      {
-        // `domain` holds an empty file, `protocol` an empty one beside one with code that imports it
+        // `domain` and `protocol` hold an empty file each. `protocol` may import `domain`, and is no row for it
         let mut layers = layers();
         layers[0].files.clear();
-        layers[2].files = vec!["protocol/inbound/p.py".to_string()];
+        layers[2].files.clear();
         let facts = [import(
-            "protocol/inbound/p.py",
-            site("", "protocol", Some("protocol.inbound")),
+            "application/a.py",
+            site("", "application", None),
             lands("", "domain", None),
         )];
         let rows = shares("", &layers, &[], &facts, &[]);
         assert_eq!(
             said(&rows),
             [
-                "application -> domain: 0 of 3",
-                "application -> protocol: 0 of 3",
-                "protocol -> domain: 1 of 1"
+                "application -> domain: 1 of 3",
+                "application -> protocol: 0 of 3"
             ]
         );
-        // The layer with no file at all, as `ui` is here, is the second of no row
-        assert!(said(&rows).iter().all(|row| !row.contains("ui")));
     }
 
     #[test]

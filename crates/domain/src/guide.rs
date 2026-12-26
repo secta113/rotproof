@@ -940,8 +940,10 @@ mod tests {
             assert!(text.contains(&says), "{says}");
             assert!(!text.contains("skill"));
             // How to upgrade, and when to run which command, are the page's
-            assert!(!text.contains("Upgrade Rotproof in a commit"));
-            assert!(!text.contains("rotproof follows knowledge/<slug>.md"));
+            for theirs in ["commit of its own", "rotproof follows knowledge/<slug>.md"] {
+                assert!(running::RUNNING.contains(theirs), "{theirs}");
+                assert!(!text.contains(theirs), "{theirs}: {text}");
+            }
         }
     }
 
