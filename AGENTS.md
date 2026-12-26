@@ -93,6 +93,10 @@ table for each directory. Open it to find where something is.
   Windows SDK; without the SDK, linking fails (`kernel32.lib` not found), and Git Bash's own `link` gets in the way.
   To run the tests alone, `cargo test --workspace --no-fail-fast`: a bare `cargo test` at the root runs only the root
   package's tests, and stops at the first suite that fails, so a failing test of a crate passes unseen.
+- **Before you commit a new or changed test, break the product as the test's name says, and see that test fail.** One
+  that still passes checks something else: its input never reaches the rule, or its expectation is made from the output.
+- **Check one meaning in one test.** The forms of a rule are tried where the rule is; a test of what calls it tries one
+  or two, to see that the call is made.
 - **Change the toolchain version only in `rust-toolchain.toml`,** and the base image (`Dockerfile`, the `container`
   in `.github/workflows/ci.yml`) to the same version. Change the packaging tools only in `requirements-build.txt`.
 - **Add or bump a dependency in `[workspace.dependencies]` of the root `Cargo.toml`,** and take it in a crate with

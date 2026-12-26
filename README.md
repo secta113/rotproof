@@ -618,10 +618,10 @@ glibc, and its Windows wheel is cross-compiled with cargo-xwin, which downloads 
 under Microsoft's license. Both serve for trying the wheels, not for release.
 
 A release is a pushed tag `v<version>` that matches `Cargo.toml`. `.github/workflows/release.yml` checks the licenses,
-builds the Linux wheel in the manylinux2014 image (glibc 2.17) and the Windows wheel on Windows, installs each into a
-fresh venv on its platform and runs it (`.github/smoke.sh`), and installs the Linux wheel in the manylinux2014 image
-too, so the oldest glibc the tag claims is tested.
-It packs an archive of the binary per platform, taken out of the
+runs CI (`ci.yml`) on the commit of the tag, builds the Linux wheel in the manylinux2014 image (glibc 2.17) and the
+Windows wheel on Windows, installs each into a fresh venv on its platform and runs it (`.github/smoke.sh`), and
+installs the Linux wheel in the manylinux2014 image too, so the oldest glibc the tag claims is tested.
+Once all of that passes, it packs an archive of the binary per platform, taken out of the
 tested wheel, and `SHA256SUMS`, and installs them as the CI `rotproof create` writes for rust and none does
 (`.github/project-ci.sh`), so a project's CI is known to find the archive before it is published: the releases are
 immutable. From the archives it makes the npm packages (`npm/pack.py`): one per platform (`@rotproof/linux-x64`,

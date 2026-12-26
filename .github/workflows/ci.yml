@@ -1,7 +1,10 @@
 name: CI
 
+# Branches alone, not tags: release.yml calls this on the commit of a tag, which would run it twice
 on:
+  workflow_call:
   push:
+    branches: ["**"]
   pull_request:
 
 jobs:
@@ -42,7 +45,8 @@ jobs:
       # makes it, not on the day of a tag
       - run: bash .github/smoke.sh
         shell: bash
+      # release.yml runs this too, and releases every wheel-* of its run, so these are not called that
       - uses: actions/upload-artifact@v7
         with:
-          name: wheel-${{ matrix.os }}
+          name: ci-wheel-${{ matrix.os }}
           path: dist/*.whl

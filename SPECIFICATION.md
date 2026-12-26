@@ -2212,7 +2212,8 @@ entry can be told, is one.
   every unit fails. A layer with levels holds only its levels: code beside them fails, apart from the layer's own file
   (`ui/__init__.py`). What the whole UI shares goes in a level: a part that knows no project concept, visible or not
   (a design value, one behaviour, a provider of a theme), is an atom, and what a screen holds and decides goes in
-  `presentation.models`. A directory of a layer of the table before 0.4.0 (`handler`, `utils`) is named with where
+  `presentation.models`. The finding names these places, without a level the unit declares absent. A directory of a
+  layer of the table before 0.4.0 (`handler`, `utils`) is named with where
   its code goes now. In Python with `ui_design = "atomic"`, a template (`.html`, `.htm`, `.jinja`, `.jinja2`, `.j2`) is code
   too, so one outside the levels of `ui` fails as code outside the layers (see "Views that are templates"). In
   TypeScript, a `.tsx` or `.jsx` file in `presentation` fails, by its extension alone (case
