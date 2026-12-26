@@ -556,8 +556,7 @@ fn beside_levels(code: &[String], layer: &Place, levels: &[&Place]) -> BTreeSet<
 }
 
 /// Where each kind of part shared by the whole UI goes in the unit `unit`, for the message on code beside the levels.
-/// Few readers know that Atomic Design counts parts that render nothing as atoms, so the message says it. A level the
-/// unit declares absent is not offered.
+/// Few readers know that Atomic Design counts parts that render nothing as atoms, so the message says it.
 fn where_ui_parts_go(declared: &Declared, unit: &str) -> String {
     let path = |name: &str| {
         let place = declared
