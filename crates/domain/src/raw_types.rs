@@ -405,12 +405,15 @@ mod tests {
                 "4:parameter x of f has no annotation"
             ]
         );
-        // TypeScript asks for no return, and says `any` once for a line
+        // TypeScript says `any` once for a line. Its reader reports no return that lacks one, as none is asked of it
+        let typing = Typing {
+            unannotated: vec![missing(4, "f", Missing::Parameter("x".to_string()))],
+            ..typing
+        };
         assert_eq!(
             shown(in_typescript(&typing, &[])),
             [
                 "3:any",
-                "4:f has no return type annotation",
                 "4:parameter x of f has no type annotation",
                 "5:any"
             ]

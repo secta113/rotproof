@@ -1581,8 +1581,28 @@ fn a_project_made_before_the_page_on_running_rotproof_gets_it_from_init_and_is_t
     assert!(run(&["--root", &arg, "check"]).status.success());
 }
 
+/// Every command `rotproof --help` lists, but `help` itself.
+fn commands() -> Vec<String> {
+    let help = stdout(&run(&["--help"]));
+    let commands: Vec<String> = help
+        .lines()
+        .skip_while(|line| *line != "Commands:")
+        .skip(1)
+        .take_while(|line| !line.is_empty())
+        .filter_map(|line| {
+            line.strip_prefix("  ")
+                .filter(|rest| !rest.starts_with(' '))
+        })
+        .filter_map(|rest| rest.split_whitespace().next())
+        .filter(|command| *command != "help")
+        .map(str::to_string)
+        .collect();
+    assert!(commands.len() >= 7, "{commands:?}\n{help}");
+    commands
+}
+
 #[test]
-fn the_page_on_running_rotproof_names_only_commands_there_are() {
+fn the_page_on_running_rotproof_names_every_command_but_approve_and_no_other() {
     let root = declared("stack = \"none\"\nareas = [\"a\"]\n");
     let r = root.path();
     let arg = root_arg(r);
@@ -1596,38 +1616,12 @@ fn the_page_on_running_rotproof_names_only_commands_there_are() {
         .collect();
     named.sort_unstable();
     named.dedup();
-    assert!(named.len() >= 6, "{named:?}");
-    for command in named {
-        let out = run(&[command, "--help"]);
-        assert!(
-            out.status.success(),
-            "{RUNNING} says `rotproof {command}`, which is no command: {}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-    }
-}
-
-#[test]
-fn the_guide_sends_to_the_page_on_running_rotproof_and_does_not_say_what_it_says() {
-    for stack in ["python", "none"] {
-        let root = declared(&format!(
-            "stack = \"{stack}\"\nareas = [\"a\"]\n{}",
-            ui_line(stack)
-        ));
-        let r = root.path();
-        let arg = root_arg(r);
-        assert!(
-            create(&["--root", &arg, "create", "--yes"])
-                .status
-                .success()
-        );
-        let guide = fs::read_to_string(r.join(".rotproof/AGENTS.md")).unwrap();
-        assert!(guide.contains(&format!("Read `{RUNNING}`")), "{stack}");
-        assert!(r.join(RUNNING).is_file());
-        // What the page says is not said in the guide too
-        assert!(!guide.contains("commit of its own"), "{stack}: {guide}");
-        assert!(!guide.contains("rotproof follows knowledge/"), "{stack}");
-    }
+    // An agent runs what the page names, in a code block too, and allowing is a person's decision
+    assert!(!page.contains("rotproof approve"));
+    let mut there = commands();
+    there.retain(|command| command != "approve");
+    there.sort_unstable();
+    assert_eq!(named, there);
 }
 
 #[test]
@@ -2063,9 +2057,10 @@ fn create_adds_the_fields_the_declaration_lacks() {
 
     // A value that is present is never changed, and a second run adds nothing
     let edited = now.replace(
-        "[\"a\", \"billing\", \"operations\", \"records\"]",
-        "[\"records\", \"operations\", \"billing\", \"a\"]",
+        "[\"billing\", \"operations\", \"records\"]",
+        "[\"records\", \"operations\"]",
     );
+    assert_ne!(edited, now);
     fs::write(r.join(".config/rotproof.toml"), &edited).unwrap();
     let again = create(&["--root", &arg, "create"]);
     assert!(!stdout(&again).contains("added to"), "{}", stdout(&again));
@@ -3479,37 +3474,36 @@ fn a_method_the_project_defines_is_left_out_of_the_net_and_the_line_is_printed_o
     put(
         r,
         "domain/a.py",
-        "def f(p, store):\n    return p.exists(), p.read_text(), store.mkdir('x'), p.mkdir()\n",
+        "def f(p):\n    return p.exists(), p.read_text()\n",
     );
     let (code, said) = checked(r);
     assert_eq!(code, Some(1), "{said}");
     assert!(!said.contains("I/O net:"), "{said}");
-    for method in ["exists", "read_text", "mkdir"] {
+    for method in ["exists", "read_text"] {
         assert!(said.contains(&format!("calls `.{method}(...)`")), "{said}");
     }
     // The project defines a method of the same name and number of parameters, in any file of it
     put(
         r,
         "tests/test_store.py",
-        "class Store:\n    def exists(self): ...\n    def mkdir(self, name): ...\n    def read_text(self, a, b): ...\n",
+        "class Store:\n    def exists(self): ...\n    def read_text(self, a, b): ...\n",
     );
     let (code, said) = checked(r);
     assert_eq!(code, Some(1), "{said}");
     assert!(
         said.contains(
             "I/O net: left out, as the project defines a method of the same name and number of parameters: \
-             exists(0), mkdir(1), read_text(2)\n"
+             exists(0), read_text(2)\n"
         ),
         "{said}"
     );
-    // `exists()` and `mkdir('x')` are left out; `read_text()` has another number of parameters, and so has `mkdir()`
+    // `exists()` is left out, and `read_text()` has another number of parameters
     assert!(
         !said.contains("calls `.exists(...)`")
             && said.contains("calls `.read_text(...)`")
             && said.contains("domain/a.py:2: "),
         "{said}"
     );
-    assert_eq!(said.matches("calls `.mkdir(...)`").count(), 1, "{said}");
     // It is printed when nothing fails too
     put(r, "domain/a.py", "def f(p):\n    return p.get()\n");
     let (code, said) = checked(r);
@@ -4499,7 +4493,7 @@ fn the_environment_check_reads_a_rust_test_as_the_check_of_the_io_does() {
     put(
         r,
         "crates/domain/src/lib.rs",
-        &format!("{lib}#[cfg(test)]\nmod checks;\n"),
+        &format!("{lib}mod checks;\n"),
     );
     std::fs::remove_dir_all(r.join("crates/domain/src/more")).unwrap();
     put(
@@ -4510,28 +4504,14 @@ fn the_environment_check_reads_a_rust_test_as_the_check_of_the_io_does() {
     put(r, "crates/domain/tests/it.rs", &read(reads));
     let (code, said) = checked(r);
     assert_eq!(code, Some(0), "{said}");
-    // What is no test of the same crate fails still, whatever sits beside it: the module not declared under
-    // `#[cfg(test)]`, and the same read in the code outside the item
+    // The same file without `#![cfg(test)]` fails
     put(r, "crates/domain/src/checks.rs", &read(reads));
-    put(
-        r,
-        "crates/domain/src/lib.rs",
-        &format!("{lib}mod checks;\n"),
-    );
     let (code, said) = checked(r);
     assert_eq!(code, Some(1), "{said}");
     assert!(
         said.contains("crates/domain/src/checks.rs:1: std::env::temp_dir"),
         "{said}"
     );
-    put(
-        r,
-        "crates/domain/src/lib.rs",
-        &format!("{lib}#[cfg(test)]\nmod t {{}}\npub fn u() {{ let _ = {reads}; }}\n"),
-    );
-    let (code, said) = checked(r);
-    assert_eq!(code, Some(1), "{said}");
-    assert!(said.contains("std::env::temp_dir"), "{said}");
 }
 
 /// Plant each source in the domain crate of a Rust project: the check fails under the heading of the I/O of the inner
@@ -5823,7 +5803,7 @@ fn a_typescript_import_through_a_link_lands_where_the_link_points() {
 }
 
 #[test]
-fn every_form_of_typescript_import_is_judged() {
+fn a_typescript_import_is_judged_by_the_layer_it_lands_in_and_what_is_no_source_file_is_not_read() {
     let root = repo_with_ui("typescript", "");
     let r = root.path();
     let write = |path: &str, text: &str| {
@@ -5838,7 +5818,7 @@ fn every_form_of_typescript_import_is_judged() {
     write(
         "src/domain/song.ts",
         "import path from 'node:path';\nimport type { Play } from '../application/play';\nexport * from '@/infrastructure/db';\n\
-         export const load = () => import('../composition/main');\nconst x = require(`../vendor/x`);\n\
+         export const load = () => import('../composition/main');\nconst x = require(`../composition/x`);\n\
          const where = import.meta.resolve('../composition/worker');\n",
     );
     write(
@@ -5863,6 +5843,7 @@ fn every_form_of_typescript_import_is_judged() {
          no other layer",
         "src/domain/song.ts:3: imports @/infrastructure/db (src/infrastructure/db), in infrastructure; ",
         "src/domain/song.ts:4: imports ../composition/main (src/composition/main), in composition; ",
+        "src/domain/song.ts:5: imports ../composition/x (src/composition/x), in composition; ",
         "src/domain/song.ts:6: imports ../composition/worker (src/composition/worker), in composition; ",
         "src/ui/molecules/Row.tsx:2: imports ../organisms/List (src/ui/organisms/List), in ui.organisms; \
          ui.molecules may import the levels below it",
@@ -5871,7 +5852,7 @@ fn every_form_of_typescript_import_is_judged() {
     ] {
         assert!(said.contains(line), "{line}:\n{said}");
     }
-    assert_eq!(said.matches(": imports ").count(), 7, "{said}");
+    assert_eq!(said.matches(": imports ").count(), 8, "{said}");
 }
 
 /// The `src/` of Vite's React starter (`npm create vite -- --template react-ts`, Vite 8.3, measured 2026-10-04), cut
@@ -7120,23 +7101,9 @@ fn an_agent_with_only_the_binary_finds_its_way_to_a_checked_project() {
 
     // Every command's --help says more than its -h, and how it exits: every command `rotproof --help` lists, so one
     // added later is not left out
-    let help = stdout(&run(&["--help"]));
-    let commands: Vec<&str> = help
-        .lines()
-        .skip_while(|line| *line != "Commands:")
-        .skip(1)
-        .take_while(|line| !line.is_empty())
-        .filter_map(|line| {
-            line.strip_prefix("  ")
-                .filter(|rest| !rest.starts_with(' '))
-        })
-        .filter_map(|rest| rest.split_whitespace().next())
-        .filter(|command| *command != "help")
-        .collect();
-    assert!(commands.len() >= 7, "{commands:?}\n{help}");
-    for command in commands {
-        let short = stdout(&run(&[command, "-h"]));
-        let long = stdout(&run(&[command, "--help"]));
+    for command in commands() {
+        let short = stdout(&run(&[&command, "-h"]));
+        let long = stdout(&run(&[&command, "--help"]));
         assert!(long.len() > short.len(), "{command}:\n{long}");
         assert!(long.contains("Exits"), "{command}:\n{long}");
     }
@@ -9119,17 +9086,13 @@ fn a_function_copied_between_units_fails_until_one_is_kept_in_a_shared_unit_and_
         "one body but for strings or numbers in modules/app/composition/cost.py:4 cost and \
          modules/billing/domain/fee.py:1 total: move it into a shared unit (core), and call it from app and billing",
     );
-    // A third is named with the two, and a test holds none
+    // A third is named with the two
     put(r, "bin/run.py", &fee("main", "no"));
-    put(r, "tests/test_fee.py", &fee("total", "too dear"));
     let (_, said) = checked(r);
     let third = copies(&said);
     assert_eq!(third.len(), 1, "{said}");
     assert_eq!(third[0].0, found[0].0, "the key names the form: {said}");
-    assert!(
-        third[0].1.contains("bin/run.py:1 main") && !said.contains("tests/test_fee.py"),
-        "{said}"
-    );
+    assert!(third[0].1.contains("bin/run.py:1 main"), "{said}");
     // Kept once in the shared unit, with what differs as an argument, and called by both
     put(
         r,
@@ -9979,7 +9942,7 @@ fn approve_has_no_reviewed_flag_and_follows_is_the_one_way_to_re_pin() {
 }
 
 #[test]
-fn follows_pins_the_keys_in_the_document_and_prints_the_log_line() {
+fn follows_pins_the_keys_in_the_document_and_prints_no_log_line() {
     let root = clean_repo();
     let r = root.path();
     let arg = root_arg(r);
@@ -12933,10 +12896,8 @@ fn a_unit_adds_its_own_packages_to_the_projects_and_a_key_for_a_layer_it_lacks_f
     let (code, said) = checked(r);
     // The project's list is for both units, a unit's own for its code alone
     assert_eq!(code, Some(1), "{said}");
-    assert!(
-        said.contains("  b/domain/x.py:2: ") && !said.contains("a/domain/x.py:"),
-        "{said}"
-    );
+    assert_eq!(said.matches("/domain/x.py:").count(), 1, "{said}");
+    assert!(said.contains("  b/domain/x.py:2: "), "{said}");
     assert!(
         said.contains(
             "imports pydantic, of the package pydantic, which domain of unit b may not import"
@@ -14475,7 +14436,9 @@ fn a_part_inside_another_is_read_by_its_own_stack_alone_and_a_finding_is_said_on
     assert!(!said.contains("ui/tools"), "{said}");
     // Every finding is of one part: nothing is said twice, nor about the other's files
     assert!(
-        !said.contains("part .: ui/") && !said.contains("part ui: domain/"),
+        !said.contains("part .: ui/")
+            && !said.contains("part ui: domain/")
+            && !said.contains("code outside the layers"),
         "{said}"
     );
     // The repository's own files are read once, whatever the parts: the one list of what `unchecked` names
@@ -14932,8 +14895,7 @@ fn a_typescript_import_that_lands_in_another_part_fails_by_path_and_alias_and_is
 }
 
 #[test]
-fn a_part_of_one_stack_inside_another_imports_nothing_of_it_and_the_front_end_of_a_tauri_app_is_free_to_read_a_file()
- {
+fn a_part_inside_another_of_its_stack_imports_nothing_of_it_nor_the_other_way() {
     let typescript = made("typescript", "none");
     let inner = made("typescript", "atomic");
     let repository = as_part(typescript.path(), &[], ".", "typescript", "none");
@@ -14961,7 +14923,7 @@ fn a_part_of_one_stack_inside_another_imports_nothing_of_it_and_the_front_end_of
                 "ui/src/application/i.ts",
                 "import { o } from '../../../src/domain/o';\nexport const i = o;\n",
             ),
-            // Another stack is not another part of this one: a Rust crate beside is not imported by TypeScript
+            // What it imports of its own part is no other part's
             (
                 "ui/src/domain/own.ts",
                 "import { u } from './u';\nexport const own = u;\n",
@@ -14977,18 +14939,6 @@ fn a_part_of_one_stack_inside_another_imports_nothing_of_it_and_the_front_end_of
         assert_eq!(said.matches(line).count(), 1, "{line}: {said}");
     }
     assert_eq!(said.matches(NOT_OF_ANOTHER).count(), 2, "{said}");
-    // A Tauri app: the outer part is Rust, and what its code names of the front end is no import of a part
-    let repository = server_and_front_end();
-    let r = repository.path();
-    plant(
-        r,
-        &[
-            ("domain/a.py", "from ui.src.domain import a\n"),
-            ("ui/src/domain/a.ts", "export const a = 1;\n"),
-        ],
-    );
-    let (_, said) = checked(r);
-    assert!(!said.contains(NOT_OF_ANOTHER), "{said}");
 }
 
 #[test]

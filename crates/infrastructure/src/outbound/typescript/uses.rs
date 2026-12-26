@@ -1069,13 +1069,15 @@ const c = await import(name);
 const d = require('d')();
 const { ...e } = require('e');
 const [f] = require('f');
-function g(require) { const h = require('h'); return h.i(); }
+function g(require) { const h = require('h'); return h.x(); }
+const i = a || require('i');
 a.x();
 b.x();
 c.x();
 d.x();
 e.x();
 f.x();
+i.x();
 ";
         let names: Vec<String> = used(source)
             .into_iter()

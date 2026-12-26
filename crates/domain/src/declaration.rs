@@ -1269,12 +1269,17 @@ mod tests {
 
     #[test]
     fn the_line_for_a_missing_declaration_lists_every_stack() {
-        let listed = MISSING.split_once('(').unwrap().1;
-        for stack in known_stacks() {
-            assert!(listed.contains(stack), "{stack} is not in: {MISSING}");
-        }
-        // Nothing more: a stack removed from `layers/` leaves the line too
-        assert_eq!(listed.matches(',').count() + 1, known_stacks().len());
+        let (_, listed) = MISSING.split_once('(').unwrap();
+        let (listed, _) = listed.split_once(" for records only)").unwrap();
+        // Nothing more, and none twice: a stack removed from `layers/` leaves the line too
+        let mut listed: Vec<&str> = listed
+            .split(", ")
+            .map(|name| name.trim_start_matches("or "))
+            .collect();
+        let mut stacks = known_stacks();
+        listed.sort_unstable();
+        stacks.sort_unstable();
+        assert_eq!(listed, stacks);
     }
 
     #[test]

@@ -585,21 +585,15 @@ type T = { a: number };
     }
 
     #[test]
-    fn the_extension_says_how_a_file_is_read() {
-        let component =
-            "export const App = () => <p>hi</p>;\nexport function Page() { return <App />; }\n";
-        for path in ["a.tsx", "A.TSX", "a.jsx"] {
-            assert_eq!(
-                found(component, path, "App"),
-                ["export const App = () => <p>hi</p>;"],
-                "{path}"
-            );
-        }
-        let plain = "function a() { return 1; }\nmodule.exports = { a };\n";
-        assert_eq!(found(plain, "a.js", "a"), ["function a() { return 1; }"]);
+    fn a_file_is_outlined_as_what_its_extension_says_it_is() {
+        // Each is an error in a file of the other extension: `<number>` opens an element where there is JSX
         assert_eq!(
-            found("declare function g(): void;\n", "a.d.ts", "g"),
-            ["declare function g(): void;"]
+            found("export const App = () => <p>hi</p>;\n", "a.tsx", "App"),
+            ["export const App = () => <p>hi</p>;"]
+        );
+        assert_eq!(
+            found("const a = <number>b;\n", "a.ts", "a"),
+            ["const a = <number>b;"]
         );
     }
 

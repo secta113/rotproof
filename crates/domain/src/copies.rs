@@ -1063,6 +1063,12 @@ mod tests {
         let body = format!("a b \"x\" {rest}");
         let first = form(&body, &body);
         assert_eq!(first.len(), "copy:".len() + 8, "{first}");
+        let moved = |unit: &str, name: &str| Function {
+            line: 40,
+            ..function(unit, name, &body)
+        };
+        let moved = groups(&[moved("bill", "h"), moved("ship", "k")]);
+        assert_eq!(moved[0].key(), first);
         let changed = format!("c b \"x\" {rest}");
         assert_eq!(form(&changed, &changed), first);
         let changed = format!("a b \"y\" {rest}");
@@ -1593,6 +1599,9 @@ mod tests {
             function("orders", "f", &copied),
             function("orders", "run", &run("b")),
             function("other", "run", &run("c")),
+            // `other` shares a copy too, but with neither of the two
+            function("other", "g", &copied.replace("'m", "'n")),
+            function("last", "g", &copied.replace("'m", "'n")),
         ];
         assert_eq!(
             near(&functions, &groups(&functions), &groups(&functions)),
@@ -1634,15 +1643,13 @@ mod tests {
                 .collect::<Vec<_>>(),
             [2, 2]
         );
-        // With no copy between the units, nothing is said
-        assert_eq!(
-            near(
-                &functions[3..],
-                &groups(&functions[3..]),
-                &groups(&functions[3..])
-            ),
-            Vec::<String>::new()
-        );
+        // With no copy between the units, nothing is said of two that are as like as those above
+        let functions = [
+            function("mail", "run", &run("a")),
+            function("orders", "run", &run("b")),
+        ];
+        assert_eq!(groups(&functions), []);
+        assert_eq!(near(&functions, &[], &[]), Vec::<String>::new());
     }
 
     /// What [`near`] says of two functions with these bodies beside a copy between their units.

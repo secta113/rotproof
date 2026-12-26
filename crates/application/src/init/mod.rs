@@ -347,9 +347,9 @@ mod tests {
         let why = new("python", None).unwrap_err();
         assert!(why.contains("--ui-design (atomic, none)"), "{why}");
         assert!(
-            new("typescript", Some("none"))
+            new("typescript", Some("atomic"))
                 .unwrap()
-                .contains("\nui_design = \"none\"\n")
+                .contains("\nui_design = \"atomic\"\n")
         );
         assert!(
             new("python", Some("fsd"))
@@ -367,7 +367,7 @@ mod tests {
         );
         assert!(new("rust", Some("atomic")).is_err());
         // A repository of records only has no UI
-        assert!(!new("none", None).unwrap().contains("ui ="));
+        assert!(!new("none", None).unwrap().contains("ui_design"));
         assert!(new("none", Some("none")).unwrap_err().contains("no UI"));
     }
 
