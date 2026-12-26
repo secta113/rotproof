@@ -1065,17 +1065,18 @@ mod tests {
         if !symlinks_can_be_made() {
             return;
         }
-        let dir = tempfile::tempdir().unwrap();
-        link_dir(dir.path(), true, "k", "docs/k");
+        // `k/a.md` leads above the root, so the folder above it is one of the test's own, where nothing is
+        let top = tempfile::tempdir().unwrap();
+        let root = top.path().join("root");
+        link_dir(&root, true, "k", "docs/k");
         let link = |target: &str, link: &str| {
-            std::os::windows::fs::symlink_file(joined(target), dir.path().join(joined(link)))
-                .unwrap();
+            std::os::windows::fs::symlink_file(joined(target), root.join(joined(link))).unwrap();
         };
         link("../../b.md", "k/a.md");
         link("docs/k/a.md", "b.md");
         let why = |why: &str| Some(why.to_string());
         assert_eq!(
-            Disk::new(dir.path()).links("").unwrap(),
+            Disk::new(&root).links("").unwrap(),
             [
                 ("b.md".to_string(), why("leads to itself through k/a.md")),
                 ("docs/k".to_string(), None),
