@@ -345,16 +345,17 @@ const empty = <div>{/* NOTE in a JSX comment */}</div>;
 
     #[test]
     fn each_reader_counts_the_levels_of_its_language_and_none_in_text() {
-        // Python: a bracket and an indented block; a bracket in a string or a comment is none, one in the braces of an
-        // f-string is code
+        // Python: a bracket and an indented block; a bracket in a string or a comment is none
         let python = "\
 x = '(((('  # ((((
 def f():
     if x:
         return [(1, {2})]
-y = f\"{ {3: (4)} }\"
 ";
         assert_eq!(depth(Language::Python, python, "a.py"), (5, 4));
+        // The braces of an f-string's expression are code, and the brackets of its text are not
+        let formatted = "y = f\"(((( { {3: (4)} } ((((\"\n";
+        assert_eq!(depth(Language::Python, formatted, "a.py"), (3, 1));
         // TypeScript: the `${` of a template is no bracket, nor is one in a regular expression, a string or JSX text
         let typescript = "\
 const s = `(((( ${ {b: [1]} } ((((`;

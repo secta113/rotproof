@@ -77,11 +77,16 @@ mod tests {
             ["tokio"]
         );
         assert_eq!(named("use log as l;", &starts), ["log"]);
-        assert_eq!(named("extern crate rand;", &starts), ["rand"]);
+        // In a group, neither a path nor the word after `use` names them: the names bound to them alone do
         assert_eq!(
-            named("use ::serde;\nuse serde::{self, de};", &starts),
-            ["serde"]
+            named("use {log as l, rand as r};", &starts),
+            ["log", "rand"]
         );
+        assert_eq!(named("extern crate rand;", &starts), ["rand"]);
+        assert_eq!(named("use ::serde;", &starts), ["serde"]);
+        assert_eq!(named("use serde::{self, de};", &starts), ["serde"]);
+        // A rename names the crate its path starts with, not one further along
+        assert!(named("use crate::log as l;", &starts).is_empty());
         // A word that is no path start, a string and a comment name nothing
         assert!(
             named(

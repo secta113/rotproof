@@ -321,14 +321,19 @@ mod tests {
                 .unwrap_err()
                 .contains("never changes a stack")
         );
-        // Nor the UI; the one declared may be named
+        // Nor the UI
         assert!(
             init(&tree, &tree, None, Some("none"), "x", "0.2.0")
                 .unwrap_err()
                 .contains("declares ui_design = \"atomic\"")
         );
-        let named = init(&tree, &tree, None, Some("atomic"), "x", "0.2.0");
-        assert!(named.err().is_none_or(|why| !why.contains("ui")));
+        // The one declared may be named, as in an upgrade from an older version, which writes the running one
+        let running = domain::version::VERSION;
+        let now = declaration_text("python", "atomic");
+        let tree = Fake::new(&[(DECLARATION, &now.replace(running, "2.0.0-rc.1"))]);
+        let named = init(&tree, &tree, None, Some("atomic"), "x", running);
+        assert!(matches!(named, Ok(Initialized::Upgraded(_))), "{named:?}");
+        assert_eq!(tree.text(DECLARATION), Some(now));
     }
 
     #[test]

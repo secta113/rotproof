@@ -421,11 +421,16 @@ mod tests {
             ]
         );
         // One requirement that holds the version is enough, wherever it is: the project ships it
-        let (read, left) = outcome(
+        for manifest in [
             "[project]\ndependencies = [\"jinja2>=3\"]\n[dependency-groups]\ndev = [\"jinja2>=4\", { include-group = \"x\" }]\n",
-        );
-        assert_eq!(read, ["Jinja2", "Django"]);
-        assert!(left.is_empty());
+            "[project]\ndependencies = [\"jinja2>=4\", \"jinja2>=3\"]\n",
+            "[project]\ndependencies = [\"jinja2>=4\"]\n[project.optional-dependencies]\nweb = [\"jinja2>=3\"]\n",
+            "[project]\ndependencies = [\"jinja2>=4\"]\n[dependency-groups]\ndev = [\"jinja2>=3\"]\n",
+        ] {
+            let (read, left) = outcome(manifest);
+            assert_eq!(read, ["Jinja2", "Django"], "{manifest}");
+            assert!(left.is_empty(), "{manifest}: {left:?}");
+        }
     }
 
     #[test]

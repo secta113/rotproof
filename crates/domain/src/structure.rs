@@ -860,10 +860,9 @@ mod tests {
 
     #[test]
     fn where_a_part_of_the_ui_goes_names_no_level_the_unit_declares_absent() {
-        let said = |absent: &str| {
-            let declared = declared(&format!(
-                "stack = \"python\"\nareas = []\nui_design = \"atomic\"\nabsent = [{absent}]\n"
-            ));
+        // What is said of a file beside the levels of the `ui` in the directory `ui`
+        let beside = |declaration: &str, ui: &str| {
+            let declared = declared(declaration);
             let mut seen = Seen::default();
             for path in named(&declared) {
                 seen.named.insert(path, Ok(()));
@@ -872,10 +871,16 @@ mod tests {
             for dir in listed(&declared, layout, &seen) {
                 seen.code.insert(dir, Vec::new());
             }
-            seen.code.insert("ui".into(), vec!["ui/y.py".into()]);
+            seen.code.insert(ui.into(), vec![format!("{ui}/y.py")]);
             let found = outside_levels(&declared, &seen);
             assert_eq!(found.len(), 1, "{found:#?}");
             found[0].clone()
+        };
+        let said = |absent: &str| {
+            let declaration = format!(
+                "stack = \"python\"\nareas = []\nui_design = \"atomic\"\nabsent = [{absent}]\n"
+            );
+            beside(&declaration, "ui")
         };
         let all = said("");
         assert!(
@@ -907,6 +912,29 @@ mod tests {
             ),
             "{no_models}"
         );
+        for (absent, gone, kept) in [
+            ("\"ui.atoms\"", "ui/atoms/", ["ui/organisms/", "ui/pages/"]),
+            (
+                "\"ui.organisms\"",
+                "ui/organisms/",
+                ["ui/atoms/", "ui/pages/"],
+            ),
+            ("\"ui.pages\"", "ui/pages/", ["ui/atoms/", "ui/organisms/"]),
+        ] {
+            assert!(all.contains(gone), "{all}");
+            let without = said(absent);
+            assert!(!without.contains(gone), "{without}");
+            assert!(
+                kept.iter().all(|level| without.contains(level)),
+                "{without}"
+            );
+        }
+        // What one unit lacks is its own
+        let units = "stack = \"python\"\nareas = []\nui_design = \"atomic\"\n\n[[unit]]\nname = \"a\"\npath = \"a\"\n\n\
+            [[unit]]\nname = \"b\"\npath = \"b\"\nabsent = [\"ui.atoms\"]\n";
+        let of_b = beside(units, "b/ui");
+        assert!(!of_b.contains("ui/atoms/"), "{of_b}");
+        assert!(of_b.contains("b/ui/organisms/"), "{of_b}");
     }
 
     /// What a tree of `files` shows, as the application reads it: a path is there when a file is, or sits in it, and
@@ -1180,11 +1208,19 @@ mod tests {
         files.extend(["a/__init__.py", "a/main.py"].map(String::from));
         assert_eq!(judge(declaration, &files), Vec::<String>::new());
         // Only the name the layout says, and only directly in the unit
-        files.extend(["a/__main__.py", "a/domain/stray.py"].map(String::from));
+        files.extend(
+            [
+                "a/__main__.py",
+                "a/domain/stray.py",
+                "a/helpers/__init__.py",
+            ]
+            .map(String::from),
+        );
         assert_eq!(
             judge(declaration, &files),
             [
-                "code outside the layers of unit a: a/__main__.py (move it into a layer, or list it in moving in .config/rotproof.toml while it goes there, or ask the person whether to list it in unchecked)"
+                "code outside the layers of unit a: a/__main__.py (move it into a layer, or list it in moving in .config/rotproof.toml while it goes there, or ask the person whether to list it in unchecked)",
+                "code outside the layers of unit a: a/helpers (move it into a layer, or list it in moving in .config/rotproof.toml while it goes there, or ask the person whether to list it in unchecked)",
             ]
         );
         // A unit at the root has no such file: its `__init__.py` would make the whole project one package

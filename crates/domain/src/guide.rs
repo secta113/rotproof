@@ -522,34 +522,21 @@ mod tests {
             })
             .collect();
         guides.push(guide(RECORDS_ONLY, None, false));
+        let parts = parted_with_units(&[
+            ("py", "python", "atomic", true),
+            ("ts", "typescript", "atomic", true),
+            ("rs", "rust", "none", true),
+        ]);
+        guides.push(guide_of(&parts));
+        guides.push(layers_page_of(&parts).unwrap());
+        // What stands in a template for a value: a lowercase name in braces, which no filled text holds
+        let placeholder = regex::Regex::new(r"\{[a-z_]+\}").unwrap();
         for text in &guides {
-            for placeholder in [
-                "{version}",
-                "{stack}",
-                "{stacks}",
-                "{which}",
-                "{kept}",
-                "{layers}",
-                "{not_layers}",
-                "{table}",
-                "{ui}",
-                "{direction}",
-                "{rules}",
-                "{reads}",
-                "{units}",
-                "{where}",
-                "{names}",
-                "{own}",
-                "{manifest}",
-                "{comments}",
-                "{example}",
-                "{reference}",
-            ] {
-                assert!(
-                    !text.contains(placeholder),
-                    "{placeholder} left in:\n{text}"
-                );
-            }
+            let left: Vec<&str> = placeholder
+                .find_iter(text)
+                .map(|found| found.as_str())
+                .collect();
+            assert!(left.is_empty(), "{left:?} left in:\n{text}");
             assert!(text.contains(env!("CARGO_PKG_VERSION")));
         }
     }
@@ -597,13 +584,21 @@ mod tests {
     }
 
     #[test]
-    fn each_rule_of_the_code_is_said_in_the_language_of_the_stack() {
+    fn the_direction_the_environment_and_the_comments_for_a_checker_are_said_in_the_language_of_the_stack()
+     {
         let text = |stack: &str| layers_page(stack, &layout(stack, NO_UI).unwrap());
         let (python, typescript, rust) = (text("python"), text("typescript"), text("rust"));
         assert!(python.contains("`os.environ`") && python.contains("# type: ignore"));
         assert!(typescript.contains("`process.env`") && typescript.contains("@ts-ignore"));
         // Rust's compiler has no comment that switches it off
         assert!(rust.contains("`std::env::var`") && !rust.contains("switch the type checker off"));
+        for (page, direction, other) in [
+            (python, DIRECTION_IMPORTS, DIRECTION_CARGO),
+            (typescript, DIRECTION_IMPORTS, DIRECTION_CARGO),
+            (rust, DIRECTION_CARGO, DIRECTION_IMPORTS),
+        ] {
+            assert!(page.contains(direction) && !page.contains(other), "{page}");
+        }
     }
 
     #[test]
@@ -772,7 +767,6 @@ mod tests {
             // The UI is the first part's: none for Python (so no atoms there), and the fullest for TypeScript
             assert!(!text[python..typescript].contains("| `ui.atoms` |"));
             assert!(text[typescript..].contains("| `ui.atoms` |"));
-            assert!(!text.contains("{which}") && !text.contains("{stacks}"));
         }
         assert_eq!(guide_of(&declared).matches("## The records").count(), 1);
     }
@@ -920,14 +914,16 @@ mod tests {
             }
         }
         assert!(!guide(RECORDS_ONLY, None, false).contains("[[unit]]"));
-        // The ui makes no difference to the section
-        let unit_section = |ui: &str| {
-            let text = layers_page("python", &layout("python", ui).unwrap());
-            let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-            let start = text.find(section).unwrap();
-            text[start..start + 400].to_string()
-        };
-        assert_eq!(unit_section("atomic"), unit_section("none"));
+        // The ui makes no difference to the section, from its heading to its end
+        for stack in ["python", "typescript"] {
+            let unit_section = |ui: &str| {
+                let page = layers_page(stack, &layout(stack, ui).unwrap());
+                followed_section(&page, &units_key(None))
+                    .unwrap()
+                    .to_string()
+            };
+            assert_eq!(unit_section("atomic"), unit_section(NO_UI), "{stack}");
+        }
     }
 
     #[test]
@@ -972,11 +968,10 @@ mod tests {
             }
             let (_, import) = said.iter().find(|(s, _)| s == stack).unwrap();
             assert!(text.contains(import), "{stack}: {import}");
-            // Each stack says its own language alone, and no placeholder is left
+            // Each stack says its own language alone
             for (other, import) in said.iter().filter(|(s, _)| s != stack) {
                 assert!(!text.contains(import), "{stack} says {other}");
             }
-            assert!(!text.contains("{vocabulary}"), "{stack}");
         }
         assert!(!guide(RECORDS_ONLY, None, false).contains("vocabulary"));
     }

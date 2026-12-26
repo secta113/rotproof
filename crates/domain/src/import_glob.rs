@@ -571,11 +571,14 @@ mod tests {
     #[test]
     fn a_pattern_that_starts_with_two_stars_leaves_out_or_cannot_be_read() {
         let none = Aliases::default();
-        let Err(Unresolved::Unreadable(why)) = resolved(&call(&["**/*.ts"]), "src/a.ts", "", &none)
-        else {
-            panic!("read");
-        };
-        assert!(why.contains("starts with **"), "{why}");
+        // Alone, and after a pattern that is read
+        for patterns in [&["**/*.ts"][..], &["./x.ts", "**/*.ts"]] {
+            let Err(Unresolved::Unreadable(why)) = resolved(&call(patterns), "src/a.ts", "", &none)
+            else {
+                panic!("{patterns:?}: read");
+            };
+            assert!(why.contains("starts with **"), "{why}");
+        }
         // Leaving out, it starts from what the others share
         assert_eq!(
             shared_base(vec!["src/ui/pages/*.tsx", "src/ui/a.ts", "src/ui/b/**"]),
@@ -583,6 +586,33 @@ mod tests {
         );
         assert_eq!(shared_base(vec!["src/x/*.ts", "lib/*.ts"]), "");
         assert_eq!(shared_base(Vec::new()), "");
+        // The two that take share `src`, not `src/ui`, where the file is; the one in `lib` only leaves out
+        let both = call(&[
+            "./pages/*.tsx",
+            "../domain/*.ts",
+            "!../../lib/*.ts",
+            "!**/src/**",
+            "!**/song.ts",
+        ]);
+        assert_eq!(
+            matched(&both, "src/ui/app.tsx", &none, &TREE),
+            [
+                "src/ui/pages/about.test.tsx",
+                "src/ui/pages/about.tsx",
+                "src/ui/pages/home.tsx"
+            ]
+        );
+        // The shared directory is read as written: `[id]` is no class
+        let tree = ["src/[id]/a.ts", "src/[id]/b.ts"];
+        assert_eq!(
+            matched(
+                &call(&["./*.ts", "!**/b.ts"]),
+                "src/[id]/x.ts",
+                &none,
+                &tree
+            ),
+            ["src/[id]/a.ts"]
+        );
     }
 
     #[test]

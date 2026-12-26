@@ -1033,18 +1033,40 @@ Check the trusted publisher on PyPI, and run the release workflow again.
     }
 
     #[test]
+    fn verified_and_stale_after_are_read_as_the_day_in_the_zone_written() {
+        let day = |day| NaiveDate::from_ymd_opt(2026, 9, day).unwrap();
+        // In UTC the first is a day later, and the second a day earlier
+        for (written, read) in [
+            ("2026-09-28T23:30:00-05:00", day(28)),
+            ("2026-09-29T00:30:00+09:00", day(29)),
+        ] {
+            let text = good(AT, &format!("at: {written}"));
+            let text = text.replacen(
+                "status: stable",
+                &format!("status: stable\nstale_after: {written}"),
+                1,
+            );
+            let Ok(KnowledgeDoc::Knowledge(doc, _)) = knowledge_doc(&text) else {
+                panic!("{text}: {:?}", knowledge_doc(&text).err());
+            };
+            let verified: Vec<NaiveDate> = doc.verified.iter().map(|stamp| stamp.at).collect();
+            assert_eq!(
+                (verified, doc.stale_after),
+                (vec![read], Some(read)),
+                "{written}"
+            );
+        }
+    }
+
+    #[test]
     fn what_okf_allows_passes() {
         let two = "verified:\n  - {by: human:someone, at: 2026-09-28T10:00:00+09:00}\
                    \n  - {by: process:nightly, at: 2026-09-29T02:00:00Z}";
         let one = "verified: {by: human:someone, at: 2026-09-28T10:00:00+09:00}";
         let okf = [
             ("verified as a list", good(one, two)),
-            // A day, as the records are written, or a datetime read as its day in the zone written
+            // A day, as the records are written
             ("verified on a day", good(AT, "at: 2026-09-28")),
-            (
-                "verified at a time in another zone",
-                good(AT, "at: 2026-09-28T23:30:00-05:00"),
-            ),
             (
                 "optional OKF fields",
                 good(

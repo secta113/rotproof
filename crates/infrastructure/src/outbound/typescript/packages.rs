@@ -435,7 +435,8 @@ mod tests {
             &[
                 (
                     "package.json",
-                    r##"{ "imports": { "#infra/*": "./src/infrastructure/*", "#dep": { "import": "lodash" } } }"##,
+                    r##"{ "name": "app", "exports": "./index.js",
+                         "imports": { "#infra/*": "./src/infrastructure/*", "#dep": { "import": "lodash" } } }"##,
                 ),
                 (
                     "packages/billing/package.json",
@@ -456,7 +457,12 @@ mod tests {
             "",
         );
         // The project's root, read for its imports though it is the root of no unit, is no package
-        assert_eq!(found.packages.len(), 2, "{:?}", found.packages);
+        let named: Vec<&str> = found
+            .packages
+            .iter()
+            .map(|package| package.name.as_str())
+            .collect();
+        assert_eq!(named, ["@acme/billing", "@acme/bad"]);
         let roots: Vec<(&str, bool)> = found
             .imports
             .iter()
@@ -499,6 +505,28 @@ mod tests {
             broken.problems[0].ends_with("so where its imports lead is not known"),
             "{:?}",
             broken.problems
+        );
+        // A unit's own is the package it would name
+        let broken = read_in(
+            &[("packages/a/package.json", "{ not json")],
+            &["packages/a"],
+            "",
+        );
+        assert_eq!(broken.problems.len(), 1, "{:?}", broken.problems);
+        assert!(
+            broken.problems[0].starts_with("packages/a/package.json: cannot be read as JSON (")
+                && broken.problems[0].ends_with("so the package it names is not known"),
+            "{:?}",
+            broken.problems
+        );
+        // Bytes that are not UTF-8, which `read_in` cannot write
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("package.json"), [0xff]).unwrap();
+        let disk = crate::outbound::disk::Disk::new(root.path());
+        let not_text = packages(&disk, &[String::new()], "").unwrap();
+        assert_eq!(
+            not_text.problems,
+            ["package.json: cannot be read as UTF-8, so the package it names is not known"]
         );
     }
 }

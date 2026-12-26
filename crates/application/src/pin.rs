@@ -1,6 +1,6 @@
 //! The pin of Rotproof, read from the tree and judged by `domain::pin`. A unit's manifest is the one the dependencies
-//! check read (`known`), so a run reads each once; the root's, of a project that declares units, is read here. `pins`
-//! is also what `rotproof init` asks whether the project pins anything.
+//! check read (`known`), and is not read again here; the root's is read here when it is not among those, as in a Python
+//! project that declares units. `pins` is also what `rotproof init` asks whether the project pins anything.
 //!
 //! The rule: "The pin of Rotproof" in SPECIFICATION.md.
 
@@ -403,11 +403,14 @@ rotproof = { git = \"https://example.com/rotproof.git\" }
     }
 
     #[test]
-    fn a_run_reads_each_manifest_once_the_one_of_a_unit_from_the_dependencies_check() {
-        let declaration = format!("{PYTHON}[[unit]]\nname = \"billing\"\npath = \"billing\"\n");
+    fn the_pin_check_reads_the_manifest_of_a_python_project_once_and_none_of_a_unit_again() {
+        let declaration = format!(
+            "{PYTHON}[[unit]]\nname = \"billing\"\npath = \"billing\"\n[[unit]]\nname = \"broken\"\npath = \"broken\"\n"
+        );
         let files = [
             ("pyproject.toml", pyproject("==0.0.1")),
             ("billing/pyproject.toml", pyproject("==0.0.2")),
+            ("broken/pyproject.toml", "[project".to_string()),
         ];
         let tree = Fake::new(
             &files
@@ -418,7 +421,10 @@ rotproof = { git = \"https://example.com/rotproof.git\" }
         let declared = declared(&declaration);
         let manifests = crate::dependencies::checked(&tree, &Readers, &declared).unwrap();
         let before = tree.reads_of("billing/pyproject.toml");
-        assert!(before >= 1);
+        let broken = tree.reads_of("broken/pyproject.toml");
+        // The dependencies check reads a unit's manifest for what it lists, and again for the name of its package,
+        // which imports are resolved by. A third read would be one too many
+        assert!((1..=2).contains(&before), "{before}");
         assert_eq!(
             tree.reads_of("pyproject.toml"),
             0,
@@ -426,8 +432,9 @@ rotproof = { git = \"https://example.com/rotproof.git\" }
         );
         let found = problems(&tree, &Readers, &declared, &manifests.listings).unwrap();
         assert_eq!(found.len(), 2, "{found:?}");
-        // The unit's manifest is not read again, and the project's is read here, once
+        // No unit's manifest is read again, not even the one that is not TOML; the project's is read here, once
         assert_eq!(tree.reads_of("billing/pyproject.toml"), before);
+        assert_eq!(tree.reads_of("broken/pyproject.toml"), broken);
         assert_eq!(tree.reads_of("pyproject.toml"), 1);
     }
 

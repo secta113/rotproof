@@ -1234,21 +1234,25 @@ mod tests {
      {
         let manifest = package("domain", &[]);
         let nested = package("domain", &[("helper", "helper")]);
-        let lib = "pub mod generated;\npub mod seen;\nmod inline {\n    pub mod deep;\n}\n#[cfg(test)]\nmod tests;\n";
+        let lib = "pub mod generated;\npub mod seen;\nmod inline {\n    pub mod deep;\n}\n#[cfg(test)]\nmod tests;\n\
+                   pub mod parts;\n";
         let files = |extra: &[(&'static str, &'static str)]| {
             let mut all = vec![
                 ("crates/domain/Cargo.toml", manifest.as_str()),
                 ("crates/domain/src/lib.rs", lib),
-                ("crates/domain/src/seen.rs", ""),
+                ("crates/domain/src/seen.rs", "mod under;\n"),
             ];
             all.extend_from_slice(extra);
             Fake::new(&all)
         };
-        // A module of the crate: `x.rs`, `x/mod.rs` and, in a module with a body, its directory
+        // A module of the crate: `x.rs`, `x/mod.rs` and, in a module with a body, its directory. `under` is declared
+        // in `seen.rs`, so it is looked for in `seen/`
         let tree = files(&[
             ("crates/domain/src/generated.rs", ""),
             ("crates/domain/src/inline/deep.rs", ""),
             ("crates/domain/src/tests.rs", ""),
+            ("crates/domain/src/parts/mod.rs", ""),
+            ("crates/domain/src/seen/under.rs", ""),
         ]);
         assert!(unseen(&tree).is_empty());
         for there in [true, false] {
@@ -1257,6 +1261,8 @@ mod tests {
                     ("crates/domain/src/generated.rs", ""),
                     ("crates/domain/src/inline/deep.rs", ""),
                     ("crates/domain/src/tests.rs", ""),
+                    ("crates/domain/src/parts/mod.rs", ""),
+                    ("crates/domain/src/seen/under.rs", ""),
                 ])
             } else {
                 files(&[])
@@ -1266,6 +1272,8 @@ mod tests {
                 "crates/domain/src/generated.rs",
                 "crates/domain/src/inline/deep.rs",
                 "crates/domain/src/tests.rs",
+                "crates/domain/src/parts/mod.rs",
+                "crates/domain/src/seen/under.rs",
             ] {
                 tree.ignore(ignored);
             }
@@ -1274,6 +1282,8 @@ mod tests {
                 [
                     "crates/domain/src/lib.rs:1 mod generated -> crates/domain/src/generated.rs (Ignored)",
                     "crates/domain/src/lib.rs:4 mod deep -> crates/domain/src/inline/deep.rs (Ignored)",
+                    "crates/domain/src/lib.rs:8 mod parts -> crates/domain/src/parts/mod.rs (Ignored)",
+                    "crates/domain/src/seen.rs:1 mod under -> crates/domain/src/seen/under.rs (Ignored)",
                 ],
                 "there: {there}"
             );

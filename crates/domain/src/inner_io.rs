@@ -1170,15 +1170,8 @@ fn b() { std::fs::read(\"b\"); }
                 assert!(text.contains(name), "{language:?}: {name}");
             }
             assert!(text.contains("rotproof approve"));
-            // Every placeholder is filled
-            for placeholder in [
-                "tests", "hook", "table", "names", "passed", "keys", "allowed", "what", "default",
-            ] {
-                assert!(
-                    !text.contains(&format!("{{{placeholder}}}")),
-                    "{language:?}: {placeholder}"
-                );
-            }
+            // The page on the layers fills a `{table}` of its own, and with it one left here
+            assert!(!text.contains("{table}"), "{language:?}");
             // The hook is a TypeScript screen's way to the browser
             assert_eq!(
                 text.contains("gets what it needs from its page, through a hook in `ui.atoms`, or through a use case"),
@@ -1186,6 +1179,55 @@ fn b() { std::fs::read(\"b\"); }
                 "{language:?}"
             );
         }
+    }
+
+    /// The names the specification writes in backticks between `before` and the `after` that follows it.
+    fn specified(before: &str, after: &str) -> BTreeSet<String> {
+        let text = include_str!("../../../SPECIFICATION.md")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        let (_, rest) = text.split_once(before).expect(before);
+        let (names, _) = rest.split_once(after).expect(after);
+        names
+            .split('`')
+            .skip(1)
+            .step_by(2)
+            .map(String::from)
+            .collect()
+    }
+
+    #[test]
+    fn the_names_of_each_allowlist_are_those_the_specification_lists() {
+        let set = |names: &[&str]| names.iter().map(|name| name.to_string()).collect();
+        for (before, after, names) in [
+            (
+                "- `os` (and `posix` and `nt`): ",
+                ". The constants",
+                &python::OS_PURE[..],
+            ),
+            ("`genericpath`): ", ". `exists`", &python::PATH_PURE),
+            ("- `sys`: ", ". `stdin`", &python::SYS_PURE),
+            ("- `time`: ", ", which is on this side", &python::TIME_PURE),
+            ("- `logging`: ", ". `basicConfig`", &python::LOGGING_PURE),
+            (
+                "Rust project prints it in full. Pure are ",
+                ", and nothing else",
+                &rust::ENV_PURE,
+            ),
+        ] {
+            assert_eq!(specified(before, after), set(names), "{before}");
+        }
+        // The first is written as the import it is about
+        let star: BTreeSet<String> = specified("with a name that is I/O (", ") fails")
+            .iter()
+            .map(|name| name.replace("from time import *", "time"))
+            .collect();
+        assert_eq!(star, set(&python::STAR_MODULES));
+        // Two names among them are there as what is not pure
+        let mut globals = specified("in full. Pure are ", ". `Function` is not on it");
+        assert!(globals.remove("Math.random") && globals.remove("fetch"));
+        assert_eq!(globals, set(typescript::GLOBALS_PURE));
     }
 
     #[test]

@@ -213,7 +213,7 @@ mod tests {
         );
         // Read as it was, it says what renames it
         assert!(parse_declaration(older).unwrap_err().ends_with(RENAMED_UI));
-        // Nothing to rename: no ui, both names (the project's to merge), a key that only starts so, a table's key
+        // Nothing to rename: no ui, both names (the project's to merge), a table's key alone
         assert_eq!(
             renamed_ui("stack = \"python\"\nareas = []\nui_design = \"none\"\n"),
             None
@@ -222,10 +222,21 @@ mod tests {
             renamed_ui("stack = \"python\"\nui = \"none\"\nui_design = \"none\"\n"),
             None
         );
-        assert_eq!(renamed_ui("stack = \"python\"\nuix = 1\n"), None);
         assert_eq!(
             renamed_ui("stack = \"python\"\n[[unit]]\nname = \"a\"\nui = \"none\"\n"),
             None
+        );
+        // The field is renamed past a key that only starts so, and the keys of the tables below it stay as they are
+        assert_eq!(
+            renamed_ui(
+                "stack = \"python\"\nuix = 1\nui = \"none\"\n[dependencies.imports]\nui = \"react\"\n\
+                 [[unit]]\nui = \"a\"\n"
+            )
+            .as_deref(),
+            Some(
+                "stack = \"python\"\nuix = 1\nui_design = \"none\"\n[dependencies.imports]\nui = \"react\"\n\
+                 [[unit]]\nui = \"a\"\n"
+            )
         );
     }
 }
