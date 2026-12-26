@@ -8700,7 +8700,8 @@ fn more_approvals_than_approved_max_fail_the_check_and_no_limit_means_none() {
 }
 
 /// `rotproof approve ...` in `root`, with git's configuration as `config` says it (the text of a global config file, or
-/// none): neither the machine's own nor the user's decides who an approval is signed by.
+/// none): neither the machine's own, nor the user's, nor that of a repository git would find above `root` decides who
+/// an approval is signed by.
 fn approve_with_git(root: &Path, config: Option<&str>, args: &[&str]) -> Output {
     let dir = tempfile::tempdir().unwrap();
     let global = dir.path().join("gitconfig");
@@ -8712,6 +8713,7 @@ fn approve_with_git(root: &Path, config: Option<&str>, args: &[&str]) -> Output 
         .args(args)
         .env("GIT_CONFIG_GLOBAL", &global)
         .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CEILING_DIRECTORIES", root.parent().unwrap())
         .output()
         .expect("the binary runs")
 }
