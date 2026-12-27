@@ -10,12 +10,12 @@ use crate::declaration::declared;
 use crate::tree::exactly;
 use domain::crossing::{
     ALIASES_READ, COPIES_FAIL, DAYS_WRITTEN, ENCODED_HASH, ENTRY_COMMENTS_READ, GLOB_IMPORTS,
-    GLOB_PART_ROOT, IGNORE_AFTER_OPTION, INDEX_SPELLED, KNOWLEDGE_RC4, LAYERS_PAGE_LEFT,
-    LINKS_FOLLOWED, LINKS_ON_WINDOWS, LINKS_OUT, LOCKED, LOCKED_MOVES, LOCKED_REQUIREMENTS,
-    MACOS_DROPPED, NESTED_CRATES_READ, NESTING_FAILS, ONION, OWN_NAME_JUDGED, PACKAGE_FILE_JUDGED,
-    PIN_MATCHES, PORTS_MOVED, PRESENTATION, PRESENTATION_ADDED, PYTHON_LOOKUP, PYTHON_OTHER_UNITS,
-    RAW_HTML_CALLS, RAW_TYPES_FAIL, RESOLUTION_FIRST, ROOT_INNERMOST, RUST_RC4, STRICTER,
-    STRICTER_RC4, STRICTER_RC5, SUBPATH_IMPORTS, TEXTS_ON_ONE_LINE, UI_NONE, UI_SPLIT,
+    GLOB_PART_ROOT, IGNORE_AFTER_OPTION, IMPORT_PART_ROOT, INDEX_SPELLED, KNOWLEDGE_RC4,
+    LAYERS_PAGE_LEFT, LINKS_FOLLOWED, LINKS_ON_WINDOWS, LINKS_OUT, LOCKED, LOCKED_MOVES,
+    LOCKED_REQUIREMENTS, MACOS_DROPPED, NESTED_CRATES_READ, NESTING_FAILS, ONION, OWN_NAME_JUDGED,
+    PACKAGE_FILE_JUDGED, PIN_MATCHES, PORTS_MOVED, PRESENTATION, PRESENTATION_ADDED, PYTHON_LOOKUP,
+    PYTHON_OTHER_UNITS, RAW_HTML_CALLS, RAW_TYPES_FAIL, RESOLUTION_FIRST, ROOT_INNERMOST, RUST_RC4,
+    STRICTER, STRICTER_RC4, STRICTER_RC5, SUBPATH_IMPORTS, TEXTS_ON_ONE_LINE, UI_NONE, UI_SPLIT,
     UNREAD_FAILS, UNSAFE_SAID, UNSEEN_FAILS, VALIDATED_TYPES_FAIL, WORK_LEFT, WORK_STOPPED,
     crosses, old_paths, retired,
 };
@@ -223,6 +223,14 @@ pub(super) fn moves(tree: &dyn Tree, declared: &Fields, from: &str, running: &st
             .any(|project| project.stack == Some("typescript"))
     {
         moves.push(format!("raw html: {RAW_HTML_CALLS}"));
+    }
+    // Said to a TypeScript project that declares a part below the root, as the same of a glob is above
+    if crosses(STRICTER_RC5, from, running)
+        && projects
+            .iter()
+            .any(|project| project.stack == Some("typescript") && !project.home.is_empty())
+    {
+        moves.push(format!("imports in a part: {IMPORT_PART_ROOT}"));
     }
     // Said to a Python project, whether or not it has a port: no code is read here, as `rotproof check` names each
     // parameter
@@ -1163,6 +1171,40 @@ mod tests {
         // It names what changes and how to write it
         for word in ["part", "root of the repository", "(./ or ../)"] {
             assert!(GLOB_PART_ROOT.contains(word), "{word}");
+        }
+    }
+
+    #[test]
+    fn crossing_the_version_that_reads_a_slash_of_an_import_from_the_root_of_the_part_says_so_to_a_typescript_part()
+     {
+        let said = |declaration: &str, from: &str, running: &str| -> Vec<String> {
+            let declared = fields(declaration).unwrap();
+            moves(&Fake::default(), &declared, from, running)
+                .into_iter()
+                .filter(|said| said.starts_with("imports in a part: "))
+                .collect()
+        };
+        let part = |root: &str, stack: &str| {
+            format!("areas = []\n\n[[part]]\nroot = \"{root}\"\nstack = \"{stack}\"\n")
+        };
+        let ui = part("ui", "typescript");
+        assert_eq!(
+            said(&ui, STRICTER_RC4, STRICTER_RC5),
+            [format!("imports in a part: {IMPORT_PART_ROOT}")]
+        );
+        // Said once, not by an upgrade that ends before the version or starts at it
+        assert!(said(&ui, STRICTER, STRICTER_RC4).is_empty());
+        assert!(said(&ui, STRICTER_RC5, "2.0.0").is_empty());
+        // Where the root of the project is the root of the repository, nothing changes, and no other stack writes `/`
+        for declaration in [
+            "stack = \"typescript\"\nareas = []\n".to_string(),
+            part(".", "typescript"),
+            part("ui", "python"),
+        ] {
+            assert!(
+                said(&declaration, STRICTER_RC4, STRICTER_RC5).is_empty(),
+                "{declaration}"
+            );
         }
     }
 

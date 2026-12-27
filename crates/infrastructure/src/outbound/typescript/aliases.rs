@@ -35,7 +35,10 @@ pub fn aliases(tree: &dyn Tree) -> io::Result<Aliases> {
 /// The aliases of the project in `tree` that starts at the directory `home`, from the root: a part of a repository.
 /// The paths they name are from the root of the tree. An error is a config that cannot be read at all.
 pub fn aliases_in(tree: &dyn Tree, home: &str) -> io::Result<Aliases> {
-    let mut aliases = Aliases::default();
+    let mut aliases = Aliases {
+        home: home.to_string(),
+        ..Aliases::default()
+    };
     for name in config_names(tree, home)? {
         let mut seen = Vec::new();
         let Some(options) = load(tree, &name, &mut seen, &mut aliases.problems)? else {

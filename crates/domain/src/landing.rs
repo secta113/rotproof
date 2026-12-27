@@ -30,6 +30,8 @@ pub struct Alias {
 /// the root of each unit.
 #[derive(Debug, Default)]
 pub struct Aliases {
+    /// The directory a specifier that starts with `/` is read from: the root of the part, "" where there is none
+    pub home: String,
     pub paths: Vec<Alias>,
     /// The `baseUrl` directories, from the root
     pub base_urls: BTreeSet<String>,
@@ -320,14 +322,15 @@ impl Alias {
 
 impl Aliases {
     /// Where `specifier`, imported by the file at `file` (from the root), lands, as far as it is told without the tree:
-    /// tried as a relative path, a path from the root, through `paths`, then under each `baseUrl`.
+    /// tried as a relative path, a path from the root of the part, through `paths`, then under each `baseUrl`.
     pub fn resolve(&self, file: &str, specifier: &str) -> SpecifierLanding {
         let specifier = without_query(specifier);
         if is_relative(specifier) {
             return SpecifierLanding::At(normalize(&join(parent(file), specifier)));
         }
-        if let Some(from_root) = specifier.strip_prefix('/') {
-            return SpecifierLanding::At(normalize(from_root));
+        if let Some(from_home) = specifier.strip_prefix('/') {
+            // Joined before it is normalized: Vite follows a `..` out of its root, so the import lands there
+            return SpecifierLanding::At(normalize(&join(&self.home, from_home)));
         }
         let unit = self.unit_of(file);
         let target = unit
@@ -695,11 +698,31 @@ mod tests {
         assert_eq!(at("../../domain"), Some("src/domain".into()));
         assert_eq!(at("/src/utils/x"), Some("src/utils/x".into()));
         assert_eq!(at("../../../../../out"), None);
+        assert_eq!(at("/../out"), None);
         // Without a baseUrl, nothing to ask about: a package
         assert_eq!(
             aliases.resolve("src/a.ts", "react"),
             SpecifierLanding::UnderBaseUrl(Vec::new())
         );
+    }
+
+    #[test]
+    fn in_a_part_a_rooted_specifier_resolves_against_the_root_of_the_part() {
+        let aliases = Aliases {
+            home: "apps/ui".into(),
+            ..Aliases::default()
+        };
+        let at = |s: &str| match aliases.resolve("apps/ui/src/domain/a.ts", s) {
+            SpecifierLanding::At(path) => path,
+            other => panic!("{s}: {other:?}"),
+        };
+        assert_eq!(at("/src/domain/b"), Some("apps/ui/src/domain/b".into()));
+        assert_eq!(at("/src/logo.svg?url"), Some("apps/ui/src/logo.svg".into()));
+        // Out of the part it lands beside it, and only above the root of the repository nowhere
+        assert_eq!(at("/../web/src/a"), Some("apps/web/src/a".into()));
+        assert_eq!(at("/../../../out"), None);
+        // A relative one is from the file, as anywhere
+        assert_eq!(at("../b"), Some("apps/ui/src/b".into()));
     }
 
     #[test]
