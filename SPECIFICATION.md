@@ -2493,9 +2493,12 @@ entry can be told, is one.
   2018 on. A name bound with `as` is the path it renames (`use protocol as p;`, `extern crate protocol as p;` or `use
   crate as c;`, then `p::outbound::Port` from `src/inbound/` fails as `protocol::outbound::Port` does; `extern crate
   self as me;` binds `me` to the crate, as `use crate as me;` does, and not to the module it is written in), and so is a
-  name bound to such a name; the file is read as one scope, so a name bound twice stands for both. The finding of a path
-  through such a name says the name. The binding itself is judged as the path it renames: `use protocol::outbound as o;`
-  is an import of `protocol.outbound`, and `use protocol as p;` of nothing (written `use protocol::{self as p};` it is
+  name bound to such a name. The file is read as one scope, so a name bound twice stands for both, and a name bound like
+  a crate of another layer (`extern crate self as domain;`) stands for what it is bound to and for that crate, as it is
+  the first in the module that binds it alone. A name bound to a path from itself (`use p::inbound as p;` in a function)
+  is read from what else it stands for, and no longer chain of names comes back to one it went through. The finding of a
+  path through such a name says the name. The binding itself is judged as the path it renames: `use protocol::outbound as
+  o;` is an import of `protocol.outbound`, and `use protocol as p;` of nothing (written `use protocol::{self as p};` it is
   an import of `protocol`). Not seen: a path a macro builds from pieces, and a name bound in one file and used through
   another.
 

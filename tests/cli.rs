@@ -419,6 +419,60 @@ fn a_name_extern_crate_self_binds_is_the_crate_and_a_path_through_it_is_judged_w
     assert_eq!(code, Some(0), "{said}");
 }
 
+/// Make `crates/protocol` of the Rust project at `root` depend on its `domain`.
+fn protocol_depends_on_domain(root: &Path) {
+    let manifest = "crates/protocol/Cargo.toml";
+    let before = fs::read_to_string(root.join(manifest)).unwrap();
+    assert!(!before.contains("[dependencies]"), "{before}");
+    put(
+        root,
+        manifest,
+        &format!("{before}\n[dependencies]\ndomain = {{ path = \"../domain\" }}\n"),
+    );
+}
+
+#[test]
+fn a_name_bound_like_the_crate_of_another_layer_is_judged_as_what_it_is_bound_to_too() {
+    let project = made("rust", "none");
+    let r = project.path();
+    protocol_depends_on_domain(r);
+    let inbound = "crates/protocol/src/inbound/mod.rs";
+    let outbound = "crates/protocol/src/outbound/mod.rs";
+    let kinds = fs::read_to_string(r.join(inbound)).unwrap();
+    let ports = fs::read_to_string(r.join(outbound)).unwrap();
+    put(r, inbound, &format!("{kinds}pub struct Request;\n"));
+    put(
+        r,
+        "crates/domain/src/lib.rs",
+        "//! The domain.\npub struct Song;\n",
+    );
+    for binding in ["extern crate self as domain;", "use crate as domain;"] {
+        put(
+            r,
+            outbound,
+            &format!(
+                "{ports}{binding}\npub trait Port {{\n    fn f(&self, r: domain::inbound::Request);\n}}\n"
+            ),
+        );
+        let (code, said) = checked(r);
+        assert_eq!(code, Some(1), "{binding}\n{said}");
+        assert!(
+            said.contains(
+                "uses crate::inbound::Request through `domain`, in protocol.inbound; protocol.outbound may import"
+            ),
+            "{binding}\n{said}"
+        );
+    }
+    // The crate of that name, named as it is, passes
+    put(
+        r,
+        outbound,
+        &format!("{ports}pub trait Port {{\n    fn f(&self, s: domain::Song);\n}}\n"),
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+}
+
 #[test]
 fn a_record_nested_deeper_than_a_person_writes_ends_no_command_with_a_crash() {
     let front =
