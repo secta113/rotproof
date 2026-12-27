@@ -8699,9 +8699,9 @@ fn more_approvals_than_approved_max_fail_the_check_and_no_limit_means_none() {
     );
 }
 
-/// `rotproof approve ...` in `root`, with git's configuration as `config` says it (the text of a global config file, or
-/// none): neither the machine's own, nor the user's, nor that of a repository git would find above `root` decides who
-/// an approval is signed by.
+/// `rotproof approve ...` in `root`, with git's global configuration as `config` says it (the text of the file, or
+/// none). Beside it, a repository in `root` itself may say who an approval is signed by: neither the machine's own
+/// configuration, nor the user's, nor that of a repository git would find above `root` does.
 fn approve_with_git(root: &Path, config: Option<&str>, args: &[&str]) -> Output {
     let dir = tempfile::tempdir().unwrap();
     let global = dir.path().join("gitconfig");
@@ -8859,6 +8859,54 @@ fn approve_needs_a_reason_and_asks_nothing_and_prune_removes_only_what_matches_n
     assert!(!fs::read_to_string(&path).unwrap().contains("[[kept]]"));
     let out = run(&["--root", &root_arg(r), "check"]);
     assert_eq!(out.status.code(), Some(0), "{}", stdout(&out));
+}
+
+#[test]
+fn an_approval_is_signed_with_the_user_name_of_the_repository_before_the_global_one() {
+    let root = clean_repo();
+    let r = root.path();
+    fs::write(r.join("domain/model.py"), "import infrastructure.db\n").unwrap();
+    // The repository is written as files: `git init` and `git config` write to the repository `GIT_DIR` names, when
+    // the caller has set it, as git does for a hook in a linked worktree
+    put(r, ".git/HEAD", "ref: refs/heads/main\n");
+    put(r, ".git/config", "[user]\n\tname = Local Name\n");
+    fs::create_dir(r.join(".git/objects")).unwrap();
+    fs::create_dir(r.join(".git/refs")).unwrap();
+    let out = approve_with_git(
+        r,
+        Some("[user]\n\tname = Global Name\n"),
+        &["domain/model.py", "infrastructure.db", "--reason", "why"],
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}{}",
+        stdout(&out),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let written = fs::read_to_string(r.join(".config/rotproof-approved.toml")).unwrap();
+    assert!(written.contains("by = \"Local Name\""), "{written}");
+}
+
+#[test]
+fn an_empty_user_name_or_one_of_blanks_only_is_refused_and_no_approval_is_written() {
+    let root = clean_repo();
+    let r = root.path();
+    fs::write(r.join("domain/model.py"), "import infrastructure.db\n").unwrap();
+    for config in ["[user]\n\tname = \"\"\n", "[user]\n\tname = \"  \"\n"] {
+        let out = approve_with_git(
+            r,
+            Some(config),
+            &["domain/model.py", "infrastructure.db", "--reason", "why"],
+        );
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{config:?}: {said}");
+        assert!(said.contains("user.name is not set"), "{config:?}: {said}");
+        assert!(
+            !r.join(".config/rotproof-approved.toml").exists(),
+            "{config:?}"
+        );
+    }
 }
 
 /// `rotproof baseline ...` in `root`.
