@@ -4514,6 +4514,80 @@ fn the_environment_check_reads_a_rust_test_as_the_check_of_the_io_does() {
     );
 }
 
+#[test]
+fn what_cfg_test_marks_in_a_rust_file_is_a_test_and_what_is_written_beside_it_is_judged() {
+    let root = repo_with_ui("rust", "");
+    let r = root.path();
+    let lib = "crates/domain/src/lib.rs";
+    let before = fs::read_to_string(r.join(lib)).unwrap();
+    let start = before.lines().count();
+    // Each passes: what does the I/O is the test
+    for free in [
+        "mod t {\n    #![cfg(test)]\n    pub fn f() { let _ = std::fs::read(\"x\"); }\n}\n",
+        "pub struct S {\n    pub a: u8,\n    #[cfg(test)]\n    pub seam: std::fs::File,\n}\n",
+        "pub enum E {\n    A,\n    #[cfg(test)]\n    Seam(std::fs::File),\n}\n",
+        "pub fn f(a: u8, #[cfg(test)] seam: &std::fs::File) -> u8 {\n    a\n}\n",
+        "pub fn f(a: u8) {\n    match a {\n        #[cfg(test)]\n        0 => drop(std::fs::read(\"x\")),\n        _ => {}\n    }\n}\n",
+        "pub fn f() {\n    #[cfg(test)]\n    let _ = std::fs::read(\"x\");\n}\n",
+        // The value of a `const` is the test to its end
+        "#[cfg(test)]\npub const X: bool = if cfg!(unix) { true } else { std::fs::exists(\"x\").is_ok() };\n",
+    ] {
+        put(r, lib, &format!("{before}{free}"));
+        let (code, said) = checked(r);
+        assert_eq!(code, Some(0), "{free}\n{said}");
+    }
+    // Each fails, on the line after the test that does the I/O
+    for (judged, line) in [
+        (
+            "mod t {\n    #![cfg(test)]\n}\npub fn f() { let _ = std::fs::read(\"x\"); }\n",
+            4,
+        ),
+        (
+            "pub struct S {\n    #[cfg(test)]\n    pub seam: u8,\n    pub file: std::fs::File,\n}\n",
+            4,
+        ),
+        (
+            "pub enum E {\n    #[cfg(test)]\n    Seam,\n    File(std::fs::File),\n}\n",
+            4,
+        ),
+        (
+            "pub fn f(\n    #[cfg(test)] seam: u8,\n    file: &std::fs::File,\n) {\n}\n",
+            3,
+        ),
+        (
+            "pub fn f(a: u8) {\n    match a {\n        #[cfg(test)]\n        0 => {}\n        _ => drop(std::fs::read(\"x\")),\n    }\n}\n",
+            5,
+        ),
+        (
+            "pub struct S {\n    #[cfg(test)]\n    pub seam: u8\n}\npub fn f() { let _ = std::fs::read(\"x\"); }\n",
+            5,
+        ),
+    ] {
+        put(r, lib, &format!("{before}{judged}"));
+        let (code, said) = checked(r);
+        assert_eq!(code, Some(1), "{judged}\n{said}");
+        assert_eq!(named_lines(&said, lib), [start + line], "{judged}\n{said}");
+    }
+    // A module declared as a test inside a module with a body is not followed to a file, so the file is the program's
+    put(
+        r,
+        lib,
+        &format!("{before}mod checks;\nmod t {{\n    #[cfg(test)]\n    mod checks;\n}}\n"),
+    );
+    put(
+        r,
+        "crates/domain/src/checks.rs",
+        "pub fn f() { let _ = std::fs::read(\"x\"); }\n",
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert_eq!(
+        named_lines(&said, "crates/domain/src/checks.rs"),
+        [1],
+        "{said}"
+    );
+}
+
 /// Plant each source in the domain crate of a Rust project: the check fails under the heading of the I/O of the inner
 /// layers, on `line`, and says `said`. The crate is put back as it was.
 fn plant_rust(r: &Path, planted: &[(&str, usize, &str)], reset: &str) {

@@ -61,6 +61,111 @@ pub(crate) fn is_arrow(tokens: &[(usize, Token)], j: usize) -> bool {
     j > 0 && tokens[j - 1].1 == Token::Punct('-') && tokens[j - 1].0 + 1 == tokens[j].0
 }
 
+/// The word at token `i`, or `None` for any other token and past the last one.
+pub(super) fn word(tokens: &[(usize, Token)], i: usize) -> Option<&str> {
+    match tokens.get(i) {
+        Some((_, Token::Word(word))) => Some(word),
+        _ => None,
+    }
+}
+
+/// Whether token `i` is `c`.
+pub(super) fn punct(tokens: &[(usize, Token)], i: usize, c: char) -> bool {
+    matches!(tokens.get(i), Some((_, Token::Punct(p))) if *p == c)
+}
+
+/// Where `token` ends.
+pub(super) fn end_of((at, token): &(usize, Token)) -> usize {
+    at + match token {
+        Token::Word(word) => word.len(),
+        Token::PathSep => 2,
+        Token::Punct(_) => 1,
+    }
+}
+
+/// The index after the group that opens at token `i` (`(`, `[` or `{`), or the end when it is not closed.
+pub(super) fn past_group(tokens: &[(usize, Token)], i: usize) -> usize {
+    let mut depth = 0;
+    for (j, (_, token)) in tokens.iter().enumerate().skip(i) {
+        match token {
+            Token::Punct('(' | '[' | '{') => depth += 1,
+            Token::Punct(')' | ']' | '}') => {
+                depth -= 1;
+                if depth <= 0 {
+                    return j + 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    tokens.len()
+}
+
+/// The index after the visibility and the qualifiers (`pub(crate) const unsafe`) of the item whose head starts at token
+/// `i`: the one of its keyword.
+pub(super) fn past_qualifiers(tokens: &[(usize, Token)], mut i: usize) -> usize {
+    if word(tokens, i) == Some("pub") {
+        i += 1;
+        if punct(tokens, i, '(') {
+            i = past_group(tokens, i);
+        }
+    }
+    // Qualifiers, which `const` is only when a `fn` or another qualifier follows it
+    loop {
+        match word(tokens, i) {
+            Some("async" | "unsafe" | "safe" | "default" | "auto") => i += 1,
+            Some("const")
+                if matches!(
+                    word(tokens, i + 1),
+                    Some("fn" | "unsafe" | "async" | "extern")
+                ) =>
+            {
+                i += 1
+            }
+            Some("extern") if word(tokens, i + 1) != Some("crate") => i += 1,
+            _ => break,
+        }
+    }
+    i
+}
+
+/// The index after the item whose head ends at token `from`: past the first `;` outside any group, or, when
+/// `brace_ends`, past the first `{ }` group outside any other (a body ends the item; a braced value does not).
+/// The `< >` of generics are a group too: a `{` between them is a const argument or a default, not a body. In a
+/// head every `<` opens generics, as an expression there is only inside braces, and a `>` closes them unless it
+/// ends `->`.
+pub(super) fn item_end(
+    tokens: &[(usize, Token)],
+    from: usize,
+    hi: usize,
+    brace_ends: bool,
+) -> usize {
+    let mut j = from;
+    let mut angles = 0usize;
+    while j < hi {
+        match tokens[j].1 {
+            Token::Punct('(' | '[') => j = past_group(tokens, j),
+            Token::Punct('<') => {
+                angles += 1;
+                j += 1;
+            }
+            Token::Punct('>') if !is_arrow(tokens, j) => {
+                angles = angles.saturating_sub(1);
+                j += 1;
+            }
+            Token::Punct('{') => {
+                j = past_group(tokens, j);
+                if brace_ends && angles == 0 {
+                    return j.min(hi);
+                }
+            }
+            Token::Punct(';') => return j + 1,
+            _ => j += 1,
+        }
+    }
+    hi
+}
+
 /// `code` with each byte range of `ranges` blanked with spaces, its line breaks kept.
 pub(super) fn blanked(code: &str, ranges: &[(usize, usize)]) -> String {
     let mut bytes = code.as_bytes().to_vec();

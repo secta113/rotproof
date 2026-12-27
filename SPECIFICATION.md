@@ -900,10 +900,15 @@ What a test is in each rule that follows, the same in Python and TypeScript:
 
 In Rust no name tells a test: `[dev-dependencies]` are never judged, a crate's `tests/` are read by the dependencies
 check with its `src/`, and the marker check and the check of `unsafe` read them. **The environment check and the check of the I/O of the inner
-layers read a Rust test the same way,** by one judgement the two share: the items under `#[cfg(test)]` (a module with a
-body, a function, a `use`; a file that starts with `#![cfg(test)]` as a whole), the file of a `#[cfg(test)] mod x;`
-(`x.rs` or `x/mod.rs`, with the files under `x/`) and everything outside a crate's `src/` (`tests/`, `benches/`,
-`examples/`, `build.rs`) are free. `cfg(all(test, ...))` and `cfg(any(test, ...))` are not read as tests, and a
+layers read a Rust test the same way,** by one judgement the two share: what `#[cfg(test)]` is written on, what holds a
+`#![cfg(test)]`, the file of a `#[cfg(test)] mod x;` (`x.rs` or `x/mod.rs`, with the files under `x/`) and everything
+outside a crate's `src/` (`tests/`, `benches/`, `examples/`, `build.rs`) are free. `#[cfg(test)]` is written on an item (a
+module with a body, a function, a `use`, a `const` with the whole of its value), a statement, a field, a variant, a
+parameter or an arm of a `match`, and frees that alone, not what comes after it. `#![cfg(test)]` frees what the braces
+around it hold (the body of a module), or the whole file where it is outside any. Where the end cannot be told, the test
+ends early and what is left of it is judged: a `<` that opens generics is told from one that compares by how `rustfmt`
+writes them (`Vec<u8>`, `a < b`), and an arm that is a closure ends at the first `,` between its parameters
+(`0 => |a, b| f(a, b)`). `cfg(all(test, ...))` and `cfg(any(test, ...))` are not read as tests, and a
 `#[cfg(test)] mod x;` inside a module with a body is not followed to its file. A crate of its own inside a layer's
 directory (`crates/domain/helper`, with its `Cargo.toml`), wherever it sits there, `tests/` and `examples/` included, is
 the layer's code, as a subdirectory of a layer is in Python and TypeScript: the files of its `src/` are read as the
@@ -938,8 +943,8 @@ is judged by the name", after TypeScript's (`std::env`, the clocks, the methods 
 
 - **Where:** the code of the four layers and their levels. Not `infrastructure` (it does the I/O), not `composition` and
   `ui` (they wire and draw), not the entry file, and not a test: in Python a file in `tests/`; in TypeScript a file named
-  as a test (see "Tests"); in Rust the items under `#[cfg(test)]` (and a file that starts with `#![cfg(test)]`), the file
-  of a module declared `#[cfg(test)] mod x;` (`x.rs` or `x/mod.rs` beside the file that declares it, in the directory of
+  as a test (see "Tests"); in Rust what `#[cfg(test)]` or `#![cfg(test)]` marks (see "Tests"), the file of a module
+  declared `#[cfg(test)] mod x;` (`x.rs` or `x/mod.rs` beside the file that declares it, in the directory of
   the file for `lib.rs`, `main.rs` and `mod.rs` and in the directory named as the file otherwise, and what is under it),
   and everything outside a crate's `src/` (`tests/`, `benches/`, `examples/`, `build.rs`). A `cfg` other than the plain
   `#[cfg(test)]` (`cfg(any(test, ...))`) is not read as a test, and a `#[cfg(test)] mod x;` inside a module with a body

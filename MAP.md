@@ -173,8 +173,8 @@ on a longer row.
 | `macros.rs` | The macros and the attributes of a Rust file: the `derives` of its enums, `invocations`, the macros whose calls or bodies hold a word (`calls_holding`, `macros_holding`), and `attributes` |
 | `outline.rs` | The outline of a Rust file from the scanner's tokens: every definition with its variants and `impl` items, the shape of each (vocabulary, trait, `impl`), `nested_impls` and `functions` |
 | `resolve.rs` | The names of a Rust crate (`Names`): its modules, what each defines and binds, and `resolve`, what a path stands for: an item, a module, an outside crate, or what cannot be told |
-| `scan.rs` | The scanner of a Rust file: its comments, the code alone with literals blanked (`code`), and its tokens (`tokens`) |
-| `test_code.rs` | What of a Rust file is a test: where an item ends (`item_end`), `without_tests`, `test_spans` and `test_modules` |
+| `scan.rs` | The scanner of a Rust file: its comments, the code alone with literals blanked (`code`), its tokens (`tokens`), and where an item ends among them (`item_end`) |
+| `test_code.rs` | What of a Rust file is a test: where what `#[cfg(test)]` is written on ends (`item_end` for an item), `without_tests`, `test_spans` and `test_modules` |
 
 | Module of `crates/application/src/` | Content |
 |---|---|
