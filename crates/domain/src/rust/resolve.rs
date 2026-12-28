@@ -1,15 +1,16 @@
 //! What a path written in a Rust crate names: the modules of the crate, the names each defines and binds (`use`, a
 //! `type` alias), and the item, module or crate a path stands for where it is written. The names are read from the
-//! code of each file as one scope per module, which only makes a rule fail more. A path that cannot be told is
-//! [`Resolved::Unknown`], and a rule that needs the item then fails on every item of that last name, which is the
-//! side that never lets a rule through.
+//! code of each file as one scope per module: a name bound in a block (the body of a function) is taken for a name of
+//! the module around it, beside everything else that name may stand for there, so an `impl` written through it is
+//! found. A path that cannot be told is [`Resolved::Unknown`], and a rule that needs the item then fails on every item
+//! of the name it was lost at, which is the side that lets no rule through.
 //!
 //! The rule: "The vocabularies a port imports" in SPECIFICATION.md.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{aliases, bindings, in_modules, inline_modules};
-use crate::definitions::{Definition, Shape};
+use super::{Token, aliases, bindings, in_modules, inline_modules, nested_impls, tokens};
+use crate::definitions::{Definition, Kind, Shape};
 
 /// The most links of `use` and `type` a path is followed through, which ends a cycle.
 const DEPTH: usize = 16;
@@ -35,8 +36,9 @@ pub enum Resolved {
     /// A crate of another package, or the prelude, nothing the crate defines: what a name stands for that starts a
     /// path, that the module has no name of and that no glob (`use m::*;`) of the module could bring in
     External,
-    /// What cannot be told: the name may come from a glob, or the crate does not define what the path says
-    Unknown,
+    /// What cannot be told, by the last name of the path it was lost in, which is the item's own: the name may come
+    /// from a glob, or the crate does not define what the path says
+    Unknown(String),
 }
 
 /// Where a path stands after some of its segments.
@@ -71,19 +73,38 @@ impl Places {
     }
 }
 
-/// Where each bound name leads, by the name's path (its module, then the name) and the links followed to reach it.
+/// How a name is looked up in a module.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Lookup {
+    /// The links of `use` and `type` followed to get here
+    depth: usize,
+    /// Whether the name starts a path, so what the module has no name of may be a crate or the prelude
+    bare: bool,
+    /// Whether the path is one that very name is bound to (`use song::song;`), which starts from what else has the name
+    from_itself: bool,
+}
+
+/// Where each bound name leads, by the name's path (its module, then the name) and how it is looked up.
 ///
 /// This keeps a walk small however often names are bound. Where a name leads does not depend on the segments after it,
-/// which are walked from there, so each name is followed once at each number of links, not once for each way of
-/// reaching it, and places that are the same are kept as one.
-type Followed = BTreeMap<(Vec<String>, usize), Vec<Step>>;
+/// which are walked from there, so each name is followed once for each such lookup, not once for each way of reaching
+/// it, and places that are the same are kept as one.
+type Followed = BTreeMap<(Vec<String>, Lookup), Vec<Step>>;
+
+/// What a name is bound to.
+#[derive(Debug, Clone)]
+struct Bound {
+    path: Vec<String>,
+    /// Whether it is bound in a block (the body of a function), where alone it hides what else has the name
+    in_block: bool,
+}
 
 /// The names of a crate: its modules, what each defines, and what each binds.
 #[derive(Debug, Clone, Default)]
 pub struct Names {
     modules: BTreeSet<Vec<String>>,
     defined: BTreeMap<Vec<String>, BTreeSet<String>>,
-    bound: BTreeMap<Vec<String>, BTreeMap<String, Vec<Vec<String>>>>,
+    bound: BTreeMap<Vec<String>, BTreeMap<String, Vec<Bound>>>,
     globbed: BTreeSet<Vec<String>>,
 }
 
@@ -99,7 +120,16 @@ impl Names {
         }
         for file in files {
             let bodies = inline_modules(file.code);
+            let blocks = Blocks::new(file.code);
+            let types = module_types(file);
             for definition in file.outline {
+                // An alias is the name it gives, and not an item of its own that something else could be
+                if types
+                    .iter()
+                    .any(|(at, name, _)| is_type(definition, *at, name))
+                {
+                    continue;
+                }
                 let [parents @ .., name] = definition.names.as_slice() else {
                     continue;
                 };
@@ -116,29 +146,27 @@ impl Names {
                         .insert(name.clone());
                 }
             }
-            let uses = bindings(file.code)
-                .into_iter()
-                .map(|(at, name, path)| (at, name, path, false));
-            let types = aliases(file.code)
-                .into_iter()
-                .map(|(at, name, path)| (at, Some(name), path, true));
-            for (at, name, path, alias) in uses.chain(types) {
+            let uses = bindings(file.code).into_iter().chain(
+                types
+                    .into_iter()
+                    .map(|(at, name, path)| (at, Some(name), path)),
+            );
+            for (at, name, path) in uses {
                 let module = join(file.module, &in_modules(&bodies, at));
                 let Some(name) = name else {
                     names.globbed.insert(module);
                     continue;
                 };
-                // An alias is the name it gives, and not an item of its own that something else could be
-                if alias && let Some(defined) = names.defined.get_mut(&module) {
-                    defined.remove(&name);
-                }
                 names
                     .bound
                     .entry(module)
                     .or_default()
                     .entry(name)
                     .or_default()
-                    .push(path);
+                    .push(Bound {
+                        path,
+                        in_block: blocks.hold(at),
+                    });
             }
         }
         names
@@ -162,7 +190,7 @@ impl Names {
     /// both. Never empty.
     pub fn resolve(&self, module: &[String], path: &[String]) -> Vec<Resolved> {
         let mut found: Vec<Resolved> = Vec::new();
-        for step in self.follow(module, path, 0, &mut Followed::new()) {
+        for step in self.follow(module, path, 0, false, &mut Followed::new()) {
             let one = match step {
                 Step::Ends(one) => one,
                 Step::In { module, .. } => Resolved::Module(module),
@@ -175,12 +203,13 @@ impl Names {
     }
 
     /// Where `path`, written in the module `module` and reached through `depth` links, leads: each place once, in the
-    /// order of the bindings that lead there.
+    /// order of the bindings that lead there. `from_itself` says that the name it starts with is bound to it.
     fn follow(
         &self,
         module: &[String],
         path: &[String],
         depth: usize,
+        from_itself: bool,
         followed: &mut Followed,
     ) -> Vec<Step> {
         let from = |module: &[String], up| {
@@ -194,14 +223,21 @@ impl Names {
             return from(module, false);
         };
         if depth > DEPTH {
-            return vec![Step::Ends(Resolved::Unknown)];
+            return vec![lost(rest.last().unwrap_or(first))];
         }
         let (steps, rest) = match first.as_str() {
             "crate" => (from(&[], false), rest),
             "self" => (from(module, false), rest),
             // Every `super`, this one too, is walked below
             "super" => (from(module, true), path),
-            _ => (self.named(module, first, depth, true, followed), rest),
+            _ => {
+                let lookup = Lookup {
+                    depth,
+                    bare: true,
+                    from_itself,
+                };
+                (self.named(module, first, lookup, followed), rest)
+            }
         };
         self.below(steps, rest, followed)
     }
@@ -223,15 +259,22 @@ impl Names {
                                 depth,
                                 up: true,
                             },
-                            None => Step::Ends(Resolved::Unknown),
+                            None => lost(name),
                         };
                         next.add(above);
                     }
                     Step::In { module, depth, .. } => {
-                        for one in self.named(&module, name, depth, false, followed) {
+                        let lookup = Lookup {
+                            depth,
+                            bare: false,
+                            from_itself: false,
+                        };
+                        for one in self.named(&module, name, lookup, followed) {
                             next.add(one);
                         }
                     }
+                    // Lost before this segment, so the item is the one a later name says
+                    Step::Ends(Resolved::Unknown(_)) => next.add(lost(name)),
                     ends => next.add(ends),
                 }
             }
@@ -240,54 +283,152 @@ impl Names {
         steps
     }
 
-    /// Where `first`, looked up in `module`, leads: a module below it, an item it defines, or what it is bound to.
-    /// `bare` says that `first` starts a path, so what the module has no name of may be a crate or the prelude.
+    /// Where `first`, looked up in `module`, leads: a module below it, an item it defines, or what it is bound to, and
+    /// all of them where a block binds it, as which block a path is written in is not told.
     fn named(
         &self,
         module: &[String],
         first: &str,
-        depth: usize,
-        bare: bool,
+        lookup: Lookup,
         followed: &mut Followed,
     ) -> Vec<Step> {
         let child = join(module, &[first.to_string()]);
-        if self.modules.contains(&child) {
-            return vec![Step::In {
-                module: child,
-                depth,
-                up: false,
-            }];
-        }
-        // The rest of the path, if any, names a variant or an associated item of it
-        let item = self
-            .defined
+        let of_itself = |bound: &Bound| bound.path.first().is_some_and(|start| start == first);
+        let mut bound: Vec<&Bound> = self
+            .bound
             .get(module)
-            .is_some_and(|names| names.contains(first))
+            .and_then(|names| names.get(first))
+            .into_iter()
+            .flatten()
+            .filter(|bound| !(lookup.from_itself && of_itself(bound)))
+            .collect();
+        let below = self.modules.contains(&child).then(|| Step::In {
+            module: child.clone(),
+            depth: lookup.depth,
+            up: false,
+        });
+        // The rest of the path, if any, names a variant or an associated item of it. A module is defined too, and is no
+        // such item
+        let defined = self.defined.get(module);
+        let item = (below.is_none() && defined.is_some_and(|names| names.contains(first)))
             .then(|| Step::Ends(Resolved::Item(child.clone())));
-        let Some(paths) = self.bound.get(module).and_then(|names| names.get(first)) else {
-            let none = if self.globbed.contains(module) || !bare {
-                Resolved::Unknown
+        // Whether the module has the name outside its blocks, which a glob then does not bring
+        let own = below.is_some() || item.is_some() || bound.iter().any(|bound| !bound.in_block);
+        // No path from a module (`crate::song`) sees a name of a block. Where the module has no other of the name, what
+        // looks like a block is the call of a macro, whose names are the module's
+        if own && !lookup.bare {
+            bound.retain(|bound| !bound.in_block);
+        }
+        // What the module binds itself beside a module below it is a function or a macro, which no path goes through
+        if let Some(below) = &below
+            && !bound.iter().any(|bound| bound.in_block)
+        {
+            return vec![below.clone()];
+        }
+        let globbed = self.globbed.contains(module);
+        if bound.is_empty() {
+            let none = if globbed || !lookup.bare {
+                lost(first)
             } else {
-                Resolved::External
+                Step::Ends(Resolved::External)
             };
-            return vec![item.unwrap_or(Step::Ends(none))];
-        };
-        let key = (child, depth);
+            return vec![item.unwrap_or(none)];
+        }
+        let key = (child, lookup);
         if let Some(found) = followed.get(&key) {
             return found.clone();
         }
         let mut found = Places::default();
-        if let Some(item) = item {
-            found.add(item);
+        let glob = (globbed && !own).then(|| lost(first));
+        for step in below.into_iter().chain(item).chain(glob) {
+            found.add(step);
         }
-        for bound in paths {
-            for one in self.follow(module, bound, depth + 1, followed) {
-                found.add(one);
+        for one in bound {
+            let depth = lookup.depth + 1;
+            for step in self.follow(module, &one.path, depth, of_itself(one), followed) {
+                found.add(step);
             }
         }
         followed.insert(key, found.in_order.clone());
         found.in_order
     }
+}
+
+/// The place of a path that cannot be told, lost at `name`.
+fn lost(name: &str) -> Step {
+    Step::Ends(Resolved::Unknown(name.to_string()))
+}
+
+/// The blocks of a file: the braces its modules hold, those of a function or of a constant.
+pub(crate) struct Blocks {
+    /// Every brace of the code, with how many are open after it
+    braces: Vec<(usize, usize)>,
+    /// The modules with a body
+    modules: Vec<(String, usize, usize)>,
+}
+
+impl Blocks {
+    pub(crate) fn new(code: &str) -> Self {
+        let mut open = 0usize;
+        let mut braces = Vec::new();
+        for (at, token) in tokens(code) {
+            match token {
+                Token::Punct('{') => open += 1,
+                Token::Punct('}') => open = open.saturating_sub(1),
+                _ => continue,
+            }
+            braces.push((at, open));
+        }
+        Blocks {
+            braces,
+            modules: inline_modules(code),
+        }
+    }
+
+    /// Whether the offset `at` of the code is in a block, and not at the top of its module.
+    pub(crate) fn hold(&self, at: usize) -> bool {
+        let open = |at: usize| {
+            self.braces[..self.braces.partition_point(|(brace, _)| *brace <= at)]
+                .last()
+                .map_or(0, |(_, open)| *open)
+        };
+        let module = self
+            .modules
+            .iter()
+            .filter(|(_, from, to)| (*from..=*to).contains(&at))
+            .map(|(_, from, _)| *from)
+            .max();
+        open(at) > module.map_or(0, open)
+    }
+}
+
+/// The `type` aliases of `file` that bind a name in a module ([`aliases`]): each but the associated types of its `impl`
+/// blocks and traits, which are reached through a type alone.
+fn module_types(file: &Source) -> Vec<(usize, String, Vec<String>)> {
+    let mut types = aliases(file.code);
+    if types.is_empty() {
+        return types;
+    }
+    let nested = nested_impls(file.code);
+    types.retain(|(at, name, _)| {
+        !file
+            .outline
+            .iter()
+            .chain(&nested)
+            .any(|d| d.kind == Kind::Other && names_at(d, *at, name))
+    });
+    types
+}
+
+/// Whether `definition` is the one of the `type` at the offset `at` that has the name `name`.
+fn is_type(definition: &Definition, at: usize, name: &str) -> bool {
+    definition.kind == Kind::Type && names_at(definition, at, name)
+}
+
+/// Whether `definition` has the name `name` and holds the offset `at`.
+fn names_at(definition: &Definition, at: usize, name: &str) -> bool {
+    definition.names.last().is_some_and(|last| last == name)
+        && (definition.start..definition.end).contains(&at)
 }
 
 /// `module` and then `names`.
@@ -325,6 +466,10 @@ mod tests {
 
     fn item(text: &str) -> Resolved {
         Resolved::Item(path(text))
+    }
+
+    fn lost(name: &str) -> Resolved {
+        Resolved::Unknown(name.to_string())
     }
 
     /// The names of a crate of these files, each given its module and its source.
@@ -377,6 +522,49 @@ mod tests {
     }
 
     #[test]
+    fn an_associated_type_binds_no_name_in_the_module_around_it() {
+        for written in [
+            "impl Port for Db { type Kind = Other; }\n",
+            "impl Port for Db { fn f() {} type Kind = Other; fn g() {} }\n",
+            "trait Port { type Kind = Other; }\n",
+            "fn f() { impl Port for Db { type Kind = Other; } }\n",
+        ] {
+            let source =
+                format!("pub enum Kind {{ A }}\npub struct Other;\npub struct Db;\n{written}");
+            let names = names_of(&[("", source.as_str())]);
+            assert_eq!(resolved(&names, "", "Kind"), [item("Kind")], "{written}");
+        }
+        // With no item of the name, the name is of none this crate defines
+        let names = names_of(&[(
+            "",
+            "pub struct Other;\nimpl Port for Other { type Kind = Other; }\n",
+        )]);
+        assert_ne!(resolved(&names, "", "Kind"), [item("Other")]);
+    }
+
+    #[test]
+    fn a_type_leaves_an_item_of_the_same_name_defined_and_is_followed_beside_it() {
+        // The enum of the module, and the `type` in the body of a function, which binds in the module around it
+        for (written, stands) in [
+            ("fn f() { type Kind = Other; }\n", true),
+            ("fn f() {}\ntype Alias = Other;\n", false),
+        ] {
+            let source = format!("pub enum Kind {{ A }}\npub struct Other;\n{written}");
+            let names = names_of(&[("", source.as_str())]);
+            let found = resolved(&names, "", "Kind");
+            assert!(found.contains(&item("Kind")), "{written}: {found:?}");
+            assert_eq!(
+                found.contains(&item("Other")),
+                stands,
+                "{written}: {found:?}"
+            );
+        }
+        // An alias alone is what it names, and no item of its own
+        let names = names_of(&[("", "pub struct Other;\ntype Kind = Other;\n")]);
+        assert_eq!(resolved(&names, "", "Kind"), [item("Other")]);
+    }
+
+    #[test]
     fn a_name_bound_with_use_or_type_is_what_it_is_bound_to_as_far_as_it_goes() {
         let names = names_of(&[
             (
@@ -424,10 +612,10 @@ mod tests {
         );
         assert_eq!(resolved(&names, "", "Display"), [Resolved::External]);
         // The glob of module `a` may bring any name in
-        assert_eq!(resolved(&names, "a", "Missing"), [Resolved::Unknown]);
+        assert_eq!(resolved(&names, "a", "Missing"), [lost("Missing")]);
         // Below a module, a name it does not have is nothing that can be told
-        assert_eq!(resolved(&names, "b", "crate::a::Nope"), [Resolved::Unknown]);
-        assert_eq!(resolved(&names, "", "super::x"), [Resolved::Unknown]);
+        assert_eq!(resolved(&names, "b", "crate::a::Nope"), [lost("Nope")]);
+        assert_eq!(resolved(&names, "", "super::x"), [lost("x")]);
     }
 
     #[test]
@@ -450,25 +638,114 @@ mod tests {
         );
         // What the module defines comes before what it binds the name to
         assert_eq!(resolved(&names, "", "Own"), [item("Own"), item("a::Kind")]);
-        assert_eq!(resolved(&names, "b", "X"), [Resolved::Unknown]);
+        assert_eq!(resolved(&names, "b", "X"), [lost("Y")]);
+    }
+
+    /// What `written` stands for in a crate of the one file `source`, which has to be told within 10 s.
+    fn resolved_at_once(source: &str, written: &'static str) -> Vec<Resolved> {
+        let names = names_of(&[("", source)]);
+        let (send, answer) = std::sync::mpsc::channel();
+        std::thread::spawn(move || send.send(resolved(&names, "", written)));
+        answer
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the path is resolved within 10 s")
     }
 
     #[test]
     fn a_name_bound_many_times_to_paths_that_start_with_it_is_resolved_at_once() {
         // Eight bindings, each walked anew at every link, never end
-        let uses: String = [
+        let of = [
             "log", "info", "warn", "error", "debug", "trace", "Level", "Record",
-        ]
-        .iter()
-        .map(|of| format!("use log::{of} as log;\n"))
-        .collect();
-        let names = names_of(&[("", &uses)]);
-        let (send, answer) = std::sync::mpsc::channel();
-        std::thread::spawn(move || send.send(resolved(&names, "", "log::Log")));
-        let found = answer
-            .recv_timeout(std::time::Duration::from_secs(10))
-            .expect("the path is resolved within 10 s");
-        assert_eq!(found, [Resolved::Unknown]);
+        ];
+        let uses: String = of
+            .iter()
+            .map(|of| format!("use log::{of} as log;\n"))
+            .collect();
+        // Each starts from what else `log` stands for: the crate
+        assert_eq!(resolved_at_once(&uses, "log::Log"), [Resolved::External]);
+        // Nor do two names, each bound many times to paths that start with the other
+        let uses: String = of
+            .iter()
+            .map(|of| format!("use b::{of} as a;\nuse a::{of} as b;\n"))
+            .collect();
+        assert_eq!(resolved_at_once(&uses, "a::Log"), [lost("Log")]);
+    }
+
+    #[test]
+    fn a_name_bound_in_a_block_is_read_beside_what_else_the_module_has_of_the_name() {
+        let kind = "pub enum Kind { A }\npub struct Other;\n";
+        for (written, name, stands) in [
+            // Beside a module below, whichever way the block binds it
+            (
+                "pub mod k {}\nfn f() { use crate::Kind as k; }\n",
+                "k",
+                vec![Resolved::Module(path("k")), item("Kind")],
+            ),
+            (
+                "pub mod k {}\nconst _: () = { type k = Kind; };\n",
+                "k",
+                vec![Resolved::Module(path("k")), item("Kind")],
+            ),
+            // Beside what a glob may bring, unless the module itself has the name
+            (
+                "use x::*;\nfn f() { type Song = Other; }\n",
+                "Song",
+                vec![lost("Song"), item("Other")],
+            ),
+            (
+                "use x::*;\nuse self::Kind as Song;\nfn f() { type Song = Other; }\n",
+                "Song",
+                vec![item("Kind"), item("Other")],
+            ),
+            // At the top of a module inside a function the name is the module's
+            (
+                "fn f() { mod n { use x::*; use crate::Kind as K; } }\n",
+                "n::K",
+                vec![item("Kind")],
+            ),
+        ] {
+            let names = names_of(&[("", format!("{kind}{written}").as_str())]);
+            assert_eq!(resolved(&names, "", name), stands, "{written}");
+        }
+    }
+
+    #[test]
+    fn a_name_of_a_block_starts_from_what_else_has_it_and_no_path_from_a_module_sees_it() {
+        let names = names_of(&[
+            (
+                "",
+                "pub mod song;\nfn f() { use song::song; }\nfn g() { use crate::Own as song; }\npub struct Own;\n",
+            ),
+            ("song", "pub fn song() {}\npub struct Kind;\n"),
+        ]);
+        // Each once, and nothing lost on the way
+        assert_eq!(
+            resolved(&names, "", "song::Kind"),
+            [item("song::Kind"), item("song::song"), item("Own")]
+        );
+        assert_eq!(
+            resolved(&names, "", "crate::song::Kind"),
+            [item("song::Kind")]
+        );
+        // The call of a macro looks like a block, and binds in the module
+        let names = names_of(&[(
+            "",
+            "pub enum Kind { A }\npub mod m { cfg_if! { use super::Kind as K; } }\n",
+        )]);
+        assert_eq!(resolved(&names, "", "m::K"), [item("Kind")]);
+    }
+
+    #[test]
+    fn a_path_that_cannot_be_told_is_lost_at_the_name_the_item_has() {
+        // A glob brings the enum, and the module gives it another name
+        let names = names_of(&[(
+            "",
+            "use x::*;\ntype K = Kind;\nuse self::m::Song as S;\nmod m {}\n",
+        )]);
+        assert_eq!(resolved(&names, "", "K"), [lost("Kind")]);
+        assert_eq!(resolved(&names, "", "S"), [lost("Song")]);
+        // Lost at a module, the item is the last name of what is written
+        assert_eq!(resolved(&names, "", "y::Song"), [lost("Song")]);
     }
 
     #[test]
@@ -480,7 +757,7 @@ mod tests {
         uses.push_str("use self::Kind as n15;\nuse self::n0 as m0;\npub enum Kind { A }\n");
         let names = names_of(&[("", &uses)]);
         assert_eq!(resolved(&names, "", "n0"), [item("Kind")]);
-        assert_eq!(resolved(&names, "", "m0"), [Resolved::Unknown]);
+        assert_eq!(resolved(&names, "", "m0"), [lost("Kind")]);
     }
 
     #[test]
@@ -490,7 +767,7 @@ mod tests {
         uses.extend((1..15).map(|i| format!("use self::c{} as c{i};\n", i + 1)));
         uses.push_str("use self::y as c15;\nuse self::Kind as y;\npub enum Kind { A }\n");
         let names = names_of(&[("", &uses)]);
-        assert_eq!(resolved(&names, "", "x"), [Resolved::Unknown, item("Kind")]);
+        assert_eq!(resolved(&names, "", "x"), [lost("Kind"), item("Kind")]);
     }
 
     #[test]
@@ -525,7 +802,7 @@ mod tests {
             "",
             "pub mod m { pub use super::x as y; }\nuse self::m::y as x;\n",
         )]);
-        assert_eq!(resolved(&names, "", "x"), [Resolved::Unknown]);
+        assert_eq!(resolved(&names, "", "x"), [lost("y")]);
     }
 
     #[test]

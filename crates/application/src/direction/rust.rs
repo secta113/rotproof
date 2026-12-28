@@ -18,11 +18,14 @@ use domain::direction::{Landing, Way, judged_landing, landing_of};
 use domain::file_imports::{Crate, CrateName, Site, Target};
 use domain::layers::{Layout, Place};
 use domain::members::workspace_dirs;
-use domain::modules::{Dependency, judged_crate};
+use domain::modules::{Dependency, file_module, judged_crate};
 use domain::outside::Why;
 use domain::paths::{file_name, join, normalize as normalized, parent};
 use domain::readers::{Read, read_of};
-use domain::rust::{code, declared_modules, is_source as is_rust, paths, renames, without_tests};
+use domain::rust::{
+    code, declared_modules, is_source as is_rust, paths, renames, without_own_modules,
+    without_tests,
+};
 use domain::text::line_of;
 use domain::vocabulary::applies;
 use protocol::outbound::Parsers;
@@ -415,7 +418,7 @@ fn read_of_crate(
         let Some(source) = read_code(tree, &file, "paths", found)? else {
             continue;
         };
-        let code = code(&source);
+        let code = without_own_modules(&code(&source), &file_module(&file));
         // The names this file binds to a path in one of those crates
         let bound: BTreeMap<String, Vec<String>> = renames(&code)
             .into_iter()
@@ -946,8 +949,8 @@ mod tests {
                 ),
                 format!(
                     "{inbound}:3: uses billing_domain::money::Tier, in domain; {by_name}: `Tier` is an enum that has \
-                     methods, a rule of domain, so it is no vocabulary: move the methods into a function of domain \
-                     that takes the kind"
+                     methods (the `impl` at packages/billing/domain/src/money.rs:3), a rule of domain, so it is no \
+                     vocabulary: move the methods into a function of domain that takes the kind"
                 ),
                 format!(
                     "{inbound}:5: uses billing_domain::money::Moved, in domain; {by_name}: `Moved` is not defined in \
@@ -989,7 +992,8 @@ mod tests {
                 ),
                 (
                     "packages/steps/application/src/lib.rs",
-                    "use core_domain as cd;\nuse core_domain::score as s;\nfn f() { cd::tally::b(); s::count(); }\n",
+                    "use core_domain as cd;\nuse core_domain::score as s;\nfn f() { cd::tally::b(); s::count(); }\n\
+                     fn g() { crate::cd::tally::c(); self::s::sum(); }\n",
                 ),
                 (
                     "packages/steps/application/src/more.rs",
@@ -1041,9 +1045,11 @@ mod tests {
                 said("core_domain::score::count", "billing"),
                 said("core_domain::score::count", "steps"),
                 said("core_domain::score::other", "billing"),
+                said("core_domain::score::sum", "steps"),
                 said("core_domain::tally", "billing"),
                 said("core_domain::tally::a", "billing"),
                 said("core_domain::tally::b", "steps"),
+                said("core_domain::tally::c", "steps"),
             ]
         );
     }

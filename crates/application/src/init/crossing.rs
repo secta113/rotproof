@@ -15,9 +15,9 @@ use domain::crossing::{
     LOCKED_REQUIREMENTS, MACOS_DROPPED, NESTED_CRATES_READ, NESTING_FAILS, ONION, OWN_NAME_JUDGED,
     PACKAGE_FILE_JUDGED, PIN_MATCHES, PORTS_MOVED, PRESENTATION, PRESENTATION_ADDED, PYTHON_LOOKUP,
     PYTHON_OTHER_UNITS, RAW_HTML_CALLS, RAW_TYPES_FAIL, RESOLUTION_FIRST, ROOT_INNERMOST, RUST_RC4,
-    STRICTER, STRICTER_RC4, STRICTER_RC5, SUBPATH_IMPORTS, TEXTS_ON_ONE_LINE, UI_NONE, UI_SPLIT,
-    UNREAD_FAILS, UNSAFE_SAID, UNSEEN_FAILS, VALIDATED_TYPES_FAIL, WORK_LEFT, WORK_STOPPED,
-    crosses, old_paths, retired,
+    RUST_RC5, STRICTER, STRICTER_RC4, STRICTER_RC5, SUBPATH_IMPORTS, TEXTS_ON_ONE_LINE, UI_NONE,
+    UI_SPLIT, UNREAD_FAILS, UNSAFE_SAID, UNSEEN_FAILS, VALIDATED_TYPES_FAIL, WORK_LEFT,
+    WORK_STOPPED, crosses, old_paths, retired,
 };
 use domain::declaration_upgrade::Fields;
 use domain::guide::LAYERS;
@@ -260,6 +260,12 @@ pub(super) fn moves(tree: &dyn Tree, declared: &Fields, from: &str, running: &st
         && projects.iter().any(|project| project.stack == Some("rust"))
     {
         moves.push(format!("rust: {RUST_RC4}"));
+    }
+    // Said to a Rust project, whether or not it writes any of them, as the two readings above are
+    if crosses(STRICTER_RC5, from, running)
+        && projects.iter().any(|project| project.stack == Some("rust"))
+    {
+        moves.push(format!("rust: {RUST_RC5}"));
     }
     // Said to a project that keeps knowledge documents, of any stack: none is read here, as for the days written
     if crosses(STRICTER_RC4, from, running) && tree.found(KNOWLEDGE_DIR) == Some(true) {
@@ -921,6 +927,7 @@ mod tests {
             if stack == "rust" {
                 next.push(format!("unsafe: {UNSAFE_SAID}"));
                 next.push(format!("rust: {RUST_RC4}"));
+                next.push(format!("rust: {RUST_RC5}"));
             }
             if stack == "python" {
                 next.push(format!("python imports: {PYTHON_LOOKUP}"));
@@ -1254,7 +1261,13 @@ mod tests {
             said(rust, STRICTER, STRICTER_RC4),
             [format!("rust: {RUST_RC4}")]
         );
-        assert!(said(rust, STRICTER_RC4, "2.0.0").is_empty());
+        // The next version that reads Rust closer says its own, and an upgrade that starts at it says nothing
+        assert_eq!(
+            said(rust, STRICTER_RC4, STRICTER_RC5),
+            [format!("rust: {RUST_RC5}")]
+        );
+        assert_eq!(said(rust, STRICTER, STRICTER_RC5).len(), 2);
+        assert!(said(rust, STRICTER_RC5, "2.0.0").is_empty());
         // A Rust part beside one of Python is told too, once
         let parted = "areas = []\n\n[[part]]\nroot = \".\"\nstack = \"python\"\n\n[[part]]\nroot = \"cli\"\nstack = \"rust\"\n";
         assert_eq!(said(parted, STRICTER, STRICTER_RC4).len(), 1);
@@ -1271,6 +1284,17 @@ mod tests {
         }
         for word in ["core::any::Any", "extern crate self"] {
             assert!(RUST_RC4.contains(word), "{word}");
+        }
+        for word in [
+            "#![cfg(test)]",
+            "#[cfg(test)]",
+            "extern crate self as domain",
+            "self::p::outbound::Port",
+            "r#env",
+            "associated type",
+            "bound in a function",
+        ] {
+            assert!(RUST_RC5.contains(word), "{word}");
         }
     }
 

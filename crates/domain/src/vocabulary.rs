@@ -14,8 +14,8 @@ use crate::direction::{DOMAIN, PROTOCOL_INBOUND};
 use crate::forbidden::{Forbidden, Rule};
 use crate::layers::{Language, Place};
 use crate::rust::{
-    Names, Resolved, Source, calls_holding, derives, inline_chains, invocations, join,
-    macros_holding, module_at, nested_impls,
+    Blocks, Names, Resolved, Source, Token, calls_holding, derives, inline_chains, invocations,
+    join, macros_holding, module_at, nested_impls, tokens,
 };
 use crate::text::line_of;
 
@@ -45,19 +45,39 @@ pub fn applies(from: &Place, to: &Place) -> bool {
     from.name == PROTOCOL_INBOUND && to.name == DOMAIN && from.unit.name == to.unit.name
 }
 
-/// Why a Rust `enum` that would be a vocabulary is not one.
+/// The `impl` block or the derive that gives a Rust `enum` a rule.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Giver {
+    /// Where it is, as the finding says it: `crates/domain/src/song.rs:12`
+    at: String,
+    /// Whether it may be an `impl` block for another type: the name of its type stands for more than the enum, or the
+    /// block is in the body of a function, which may declare a type of that name
+    unsure: bool,
+}
+
+/// Why an `enum` that would be a vocabulary is not one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Disqualified {
-    /// An inherent `impl` block holds a function
-    Methods,
+    /// An inherent `impl` block holds a function; `None` for a Python enum, which holds its methods itself
+    Methods(Option<Giver>),
     /// An `impl` block implements this trait of the project for it, with a function in the block or a method with a
     /// body in the trait
-    Trait(String),
+    Trait(String, Giver),
     /// It derives this trait of the project
-    Derive(String),
+    Derive(String, Giver),
     /// The crate holds what no reading of its code can follow, so no enum of it can be told a vocabulary: what it is
     /// and where, as the finding says it
     Unseen(String),
+}
+
+impl Disqualified {
+    /// Whether it may be of another type
+    fn unsure(&self) -> bool {
+        match self {
+            Disqualified::Methods(Some(giver)) | Disqualified::Trait(_, giver) => giver.unsure,
+            _ => false,
+        }
+    }
 }
 
 /// What a name defined at the top of a file is, for the rule.
@@ -116,7 +136,7 @@ impl Defined {
             let class = match (&definition.shape, why) {
                 (Shape::Vocabulary, None) => Class::Vocabulary,
                 (Shape::Vocabulary, Some(why)) => Class::Implemented(why),
-                (Shape::Methods, _) => Class::Implemented(Disqualified::Methods),
+                (Shape::Methods, _) => Class::Implemented(Disqualified::Methods(None)),
                 (Shape::Enum, _) => Class::Enum,
                 _ => Class::Other,
             };
@@ -293,10 +313,10 @@ impl<'a> CrateTraits<'a> {
                         found.push((name.clone(), *bodied));
                     }
                 }
-                Resolved::Unknown => found.extend(
+                Resolved::Unknown(name) => found.extend(
                     self.traits
                         .iter()
-                        .filter(|(item, _)| item.last() == path.last())
+                        .filter(|(item, _)| item.last() == Some(&name))
                         .filter_map(|(item, bodied)| Some((item.last()?.clone(), *bodied))),
                 ),
                 Resolved::Module(_) | Resolved::External => {}
@@ -359,6 +379,23 @@ fn place(file: &Source, offset: usize) -> String {
     format!("{}:{}", file.path, line_of(file.code, offset))
 }
 
+/// Where the `impl` of `block` is written, past the attributes the block starts with.
+fn impl_of(file: &Source, block: &Definition) -> usize {
+    tokens(&file.code[block.start..block.end])
+        .iter()
+        .find(|(_, token)| matches!(token, Token::Word(word) if word == "impl"))
+        .map_or(block.start, |(at, _)| block.start + at)
+}
+
+/// Take the enum `item` out for `why`: the first reason met is the one said, but one that is surely the enum's own
+/// comes before one that may be another type's.
+fn take_out(enums: &mut BTreeMap<Vec<String>, Disqualified>, item: Vec<String>, why: Disqualified) {
+    let said = enums.entry(item).or_insert_with(|| why.clone());
+    if said.unsure() && !why.unsure() {
+        *said = why;
+    }
+}
+
 /// The enums that the `impl` blocks of `file` take out, into `enums`, and into `hidden` the block that implements a
 /// trait of the project for a type parameter.
 fn taken_by_blocks(
@@ -367,6 +404,7 @@ fn taken_by_blocks(
     enums: &mut BTreeMap<Vec<String>, Disqualified>,
     hidden: &mut Hidden,
 ) {
+    let blocks = Blocks::new(file.code);
     for block in file.outline {
         let Shape::Implementation(implementation) = &block.shape else {
             continue;
@@ -376,8 +414,9 @@ fn taken_by_blocks(
         };
         let module = join(file.module, scope);
         let holds = holds_function(file.outline, block);
-        let why = match &implementation.of {
-            None if holds => Disqualified::Methods,
+        // The trait of the project it implements, if it is no inherent block
+        let of = match &implementation.of {
+            None if holds => None,
             None => continue,
             Some(of) => {
                 let traits = crate_traits.traits_at(&module, of);
@@ -388,35 +427,39 @@ fn taken_by_blocks(
                 if !(holds || bodied) {
                     continue;
                 }
-                Disqualified::Trait(name.clone())
+                Some(name.clone())
             }
         };
         if implementation.blanket {
             // Every type that meets its bound has it, and which do cannot be told
-            if hidden.blanket.is_none() {
-                let Disqualified::Trait(of) = &why else {
-                    continue;
-                };
+            if let (None, Some(of)) = (&hidden.blanket, &of) {
                 hidden.blanket = Some(format!(
                     "the trait {of} of the project is implemented for a type parameter, which stands for any \
                      type, at {}",
-                    place(file, block.start)
+                    place(file, impl_of(file, block))
                 ));
             }
             continue;
         }
-        for resolved in crate_traits.names.resolve(&module, &implementation.target) {
+        let stands_for = crate_traits.names.resolve(&module, &implementation.target);
+        let giver = Giver {
+            at: place(file, impl_of(file, block)),
+            unsure: blocks.hold(block.start)
+                || stands_for.len() > 1
+                || matches!(stands_for[..], [Resolved::Unknown(_)]),
+        };
+        let why = match of {
+            None => Disqualified::Methods(Some(giver)),
+            Some(of) => Disqualified::Trait(of, giver),
+        };
+        for resolved in stands_for {
             let items = match resolved {
                 Resolved::Item(item) => vec![item],
-                Resolved::Unknown => implementation
-                    .target
-                    .last()
-                    .map(|name| crate_traits.names.items_named(name))
-                    .unwrap_or_default(),
+                Resolved::Unknown(name) => crate_traits.names.items_named(&name),
                 Resolved::Module(_) | Resolved::External => Vec::new(),
             };
             for item in items {
-                enums.entry(item).or_insert_with(|| why.clone());
+                take_out(enums, item, why.clone());
             }
         }
     }
@@ -433,7 +476,11 @@ fn taken_by_derives(
         for path in derived {
             if let Some((of, _)) = crate_traits.traits_at(&module, &path).into_iter().next() {
                 let item = join(&module, std::slice::from_ref(&name));
-                enums.entry(item).or_insert(Disqualified::Derive(of));
+                let giver = Giver {
+                    at: place(file, offset),
+                    unsure: false,
+                };
+                take_out(enums, item, Disqualified::Derive(of, giver));
             }
         }
     }
@@ -451,6 +498,11 @@ fn holds_function(outline: &[Definition], block: &Definition) -> bool {
             && item.end <= block.end
     })
 }
+
+/// What the finding of an enum with a rule adds when the `impl` block may be another type's.
+const ANOTHER_TYPE: &str = "; or, when that `impl` is for another type, give that type a name of its own, as a \
+                            name bound in a function is read as one of its module, and what a glob brings is not \
+                            known";
 
 /// What to write in place of a TypeScript `enum`, which the finding of one ([`enum_written`]) and the one for an import
 /// of it (`vocabulary::judged`) both say.
@@ -537,14 +589,25 @@ pub fn judged(
     }
     for (name, why) in implemented {
         let rule = match why {
-            Disqualified::Methods => "has methods".to_string(),
-            Disqualified::Trait(of) => format!("implements the trait {of} of the project"),
-            Disqualified::Derive(of) => format!("derives the trait {of} of the project"),
+            Disqualified::Methods(None) => "has methods".to_string(),
+            Disqualified::Methods(Some(giver)) => {
+                format!("has methods (the `impl` at {})", giver.at)
+            }
+            Disqualified::Trait(of, giver) => {
+                format!(
+                    "implements the trait {of} of the project (the `impl` at {})",
+                    giver.at
+                )
+            }
+            Disqualified::Derive(of, giver) => {
+                format!("derives the trait {of} of the project (at {})", giver.at)
+            }
             Disqualified::Unseen(_) => continue,
         };
+        let another = if why.unsure() { ANOTHER_TYPE } else { "" };
         ways.push(format!(
             "`{name}` is an enum that {rule}, a rule of domain, so it is no vocabulary: move the methods into a \
-             function of domain that takes the kind"
+             function of domain that takes the kind{another}"
         ));
     }
     for (why, names) in unseen {
@@ -850,15 +913,13 @@ pub(crate) mod tests {
                 "impl crate::Dir { pub const fn flip(self) -> u8 { 0 } }\n",
             )],
         );
-        for defined in [here, there] {
+        for (defined, at) in [(here, "lib.rs:2"), (there, "rank.rs:1")] {
             let found = detail(&["Dir"], &defined).unwrap();
-            assert!(
-                found.ends_with(
-                    "`Dir` is an enum that has methods, a rule of domain, so it is no vocabulary: move the methods \
-                     into a function of domain that takes the kind"
-                ),
-                "{found}"
+            let words = format!(
+                "`Dir` is an enum that has methods (the `impl` at crates/domain/src/{at}), a rule of domain, so it is no \
+                 vocabulary: move the methods into a function of domain that takes the kind"
             );
+            assert!(found.ends_with(&words), "{found}");
         }
     }
 
@@ -926,8 +987,6 @@ pub(crate) mod tests {
 
     #[test]
     fn a_rust_enum_that_implements_a_trait_of_the_project_is_no_vocabulary_wherever_the_trait_is() {
-        let words = "`Dir` is an enum that implements the trait Rank of the project, a rule of domain, so it is no \
-                     vocabulary: move the methods into a function of domain that takes the kind";
         let in_file = in_crate(
             "trait Rank { fn rank(&self) -> u8 { 0 } }\nenum Dir { Up }\nimpl Rank for Dir {}\n",
             &[],
@@ -937,9 +996,14 @@ pub(crate) mod tests {
             "enum Dir { Up }\nimpl crate::rank::Rank for Dir { fn rank(&self) -> u8 { 0 } }\n",
             &[("rank", "pub trait Rank { fn rank(&self) -> u8; }\n")],
         );
-        for defined in [in_file, elsewhere] {
+        for (defined, line) in [(in_file, 3), (elsewhere, 2)] {
             let found = detail(&["Dir"], &defined).unwrap();
-            assert!(found.ends_with(words), "{found}");
+            let words = format!(
+                "`Dir` is an enum that implements the trait Rank of the project (the `impl` at \
+                 crates/domain/src/lib.rs:{line}), a rule of domain, so it is no vocabulary: move the methods into a \
+                 function of domain that takes the kind"
+            );
+            assert!(found.ends_with(&words), "{found}");
         }
     }
 
@@ -1113,6 +1177,7 @@ pub(crate) mod tests {
             "pub mod song;\npub mod rank;\ntype K = &'static song::Kind;\nimpl K { fn f() {} }\n",
             "pub mod song;\npub mod rank;\ntype J = song::Kind;\ntype K = J;\nimpl K { fn f() {} }\n",
             "pub mod song;\npub mod rank;\nimpl &song::Kind { fn f() {} }\n",
+            "pub mod song;\npub mod rank;\ntype r#K = r#song::r#Kind;\nimpl K { fn f() {} }\n",
         ] {
             let found = has_methods(source).unwrap_or_else(|| panic!("passes: {source}"));
             assert!(found.contains("has methods"), "{source}: {found}");
@@ -1347,7 +1412,9 @@ pub(crate) mod tests {
         ] {
             let found = said_of(source).unwrap_or_else(|| panic!("passes: {source}"));
             assert!(
-                found.contains("`Kind` is an enum that derives the trait Rank of the project"),
+                found.contains(
+                    "`Kind` is an enum that derives the trait Rank of the project (at crates/domain/src/lib.rs:"
+                ),
                 "{source}: {found}"
             );
         }
@@ -1532,6 +1599,62 @@ pub(crate) mod tests {
             let found = detail(&["Kind"], krate.module(&strings(&["song"])).unwrap()).unwrap();
             assert!(found.contains(said), "{found}");
         }
+    }
+
+    #[test]
+    fn an_impl_that_may_be_for_another_type_is_said_with_what_to_do_then_and_after_one_that_is_the_enums()
+     {
+        let kind = "pub enum Kind { A }\npub struct Other;\n";
+        let of_kind = "impl Kind { fn f(&self) {} }\n";
+        for (written, line, unsure) in [
+            // Surely for the enum
+            (of_kind.to_string(), 3, false),
+            (format!("fn g() {{ type K = Other; }}\n{of_kind}"), 4, false),
+            (format!("#[allow(\n    dead_code\n)]\n{of_kind}"), 6, false),
+            // In the body of a function, which may declare the type
+            (format!("fn g() {{\n{of_kind}}}\n"), 4, true),
+            (
+                format!("fn g() {{ type Kind = Other;\n{of_kind}}}\n"),
+                4,
+                true,
+            ),
+            // A name with more than one thing behind it, and one a glob may bring
+            (
+                format!("fn g() {{ type Kind = Other; }}\n{of_kind}"),
+                4,
+                true,
+            ),
+            (format!("mod m {{ use x::*;\n{of_kind}}}\n"), 4, true),
+        ] {
+            let found = said(&[("", &format!("{kind}{written}"))], "Kind")
+                .unwrap_or_else(|| panic!("passes: {written}"));
+            let at = format!("has methods (the `impl` at crates/domain/src/lib.rs:{line}), a rule");
+            assert!(found.contains(&at), "{written}: {found}");
+            let ends = if unsure {
+                "that takes the kind; or, when that `impl` is for another type, give that type a name of its own, as a \
+                 name bound in a function is read as one of its module, and what a glob brings is not known"
+            } else {
+                "that takes the kind"
+            };
+            assert!(found.ends_with(ends), "{written}: {found}");
+        }
+        // The block that is surely the enum's is said, in whichever file it stands
+        let root = "pub enum Kind { A }\npub mod a;\npub mod b;\n";
+        let sure = "impl crate::Kind { fn f(&self) {} }\n";
+        let unsure = format!("fn g() {{ {sure}}}\n");
+        for (a, b, at) in [(unsure.as_str(), sure, "b.rs:1"), (sure, &unsure, "a.rs:1")] {
+            let found = said(&[("", root), ("a", a), ("b", b)], "Kind").unwrap();
+            assert!(
+                found.contains(&format!("(the `impl` at crates/domain/src/{at})")),
+                "{found}"
+            );
+            assert!(found.ends_with("that takes the kind"), "{found}");
+        }
+        // A block that implements a trait of the project, too
+        let rank =
+            "trait Rank { fn r(&self) {} }\nfn g() { type Kind = Other; impl Rank for Kind {} }\n";
+        let found = said(&[("", &format!("{kind}{rank}"))], "Kind").unwrap();
+        assert!(found.ends_with("is not known"), "{found}");
     }
 
     #[test]

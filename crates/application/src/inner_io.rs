@@ -315,7 +315,7 @@ fn found_in(
             found.extend(unread(&read.unread));
             found
         }
-        Parsed::Rust => in_rust(source, excluded),
+        Parsed::Rust => in_rust(path, source, excluded),
     }
 }
 
@@ -641,7 +641,8 @@ mod tests {
                 ),
                 (
                     "crates/domain/src/a.rs",
-                    "pub fn a() { println!(\"a\"); }\n#[cfg(test)]\nmod tests;\n",
+                    "pub fn a() { println!(\"a\"); }\n#[cfg(test)]\nmod tests;\n\
+                     use std::time;\npub fn b() { crate::a::time::Instant::now(); }\n",
                 ),
                 ("crates/domain/src/tests.rs", "use std::process::Command;\n"),
                 (
@@ -676,6 +677,7 @@ mod tests {
             found,
             [
                 "crates/domain/src/a.rs:1 (println!) std::io",
+                "crates/domain/src/a.rs:5 (std::time::Instant::now) clock",
                 "crates/domain/src/lib.rs:8 (read) std::fs",
                 "crates/domain/src/other.rs:1 (Command) std::process",
             ]

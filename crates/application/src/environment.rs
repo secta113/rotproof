@@ -42,7 +42,7 @@ pub fn problems(
                 in_python(&parsers.python(&source, declared.in_project(&path)).uses)
             }
             Language::TypeScript => in_typescript(&parsers.typescript(&source, &path).uses),
-            Language::Rust => in_rust(&source),
+            Language::Rust => in_rust(&path, &source),
         };
         found.extend(
             reads
@@ -434,9 +434,14 @@ const all = import.meta.env;
                  use std as s;\npub fn b() { let _ = s::env::vars().count(); }\n\
                  use std::env::*;\npub fn c() { let _ = env!(\"X\"); let _ = std::env::args(); }\n",
             ),
+            // From the root of the crate down to the module the file is
+            (
+                "crates/domain/src/song/kind.rs",
+                "use std::env;\npub fn a() { let _ = crate::song::kind::env::var(\"A\"); }\n",
+            ),
             (
                 "src/main.rs",
-                "use std::env as e;\nfn main() { let _ = e::var_os(\"M\"); }\n",
+                "use std::env as e;\nfn main() { let _ = crate::e::var_os(\"M\"); }\n",
             ),
         ]);
         let declared = Declared::new(
@@ -457,6 +462,7 @@ const all = import.meta.env;
                 "crates/domain/src/lib.rs:2: std::env::var",
                 "crates/domain/src/lib.rs:4: std::env::vars",
                 "crates/domain/src/lib.rs:5: std::env::*",
+                "crates/domain/src/song/kind.rs:2: std::env::var",
                 "src/main.rs:2: std::env::var_os",
             ]
         );

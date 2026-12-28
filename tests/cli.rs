@@ -419,6 +419,154 @@ fn a_name_extern_crate_self_binds_is_the_crate_and_a_path_through_it_is_judged_w
     assert_eq!(code, Some(0), "{said}");
 }
 
+/// Make `crates/protocol` of the Rust project at `root` depend on its `domain`.
+fn protocol_depends_on_domain(root: &Path) {
+    let manifest = "crates/protocol/Cargo.toml";
+    let before = fs::read_to_string(root.join(manifest)).unwrap();
+    assert!(!before.contains("[dependencies]"), "{before}");
+    put(
+        root,
+        manifest,
+        &format!("{before}\n[dependencies]\ndomain = {{ path = \"../domain\" }}\n"),
+    );
+}
+
+#[test]
+fn a_name_bound_like_the_crate_of_another_layer_is_judged_as_what_it_is_bound_to_too() {
+    let project = made("rust", "none");
+    let r = project.path();
+    protocol_depends_on_domain(r);
+    let inbound = "crates/protocol/src/inbound/mod.rs";
+    let outbound = "crates/protocol/src/outbound/mod.rs";
+    let kinds = fs::read_to_string(r.join(inbound)).unwrap();
+    let ports = fs::read_to_string(r.join(outbound)).unwrap();
+    put(r, inbound, &format!("{kinds}pub struct Request;\n"));
+    put(
+        r,
+        "crates/domain/src/lib.rs",
+        "//! The domain.\npub struct Song;\n",
+    );
+    for binding in ["extern crate self as domain;", "use crate as domain;"] {
+        put(
+            r,
+            outbound,
+            &format!(
+                "{ports}{binding}\npub trait Port {{\n    fn f(&self, r: domain::inbound::Request);\n}}\n"
+            ),
+        );
+        let (code, said) = checked(r);
+        assert_eq!(code, Some(1), "{binding}\n{said}");
+        assert!(
+            said.contains(
+                "uses crate::inbound::Request through `domain`, in protocol.inbound; protocol.outbound may import"
+            ),
+            "{binding}\n{said}"
+        );
+    }
+    // The crate of that name, named as it is, passes
+    put(
+        r,
+        outbound,
+        &format!("{ports}pub trait Port {{\n    fn f(&self, s: domain::Song);\n}}\n"),
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+}
+
+#[test]
+fn an_associated_type_hides_no_enum_of_its_name_from_the_judgement_of_a_vocabulary() {
+    let project = made("rust", "none");
+    let r = project.path();
+    protocol_depends_on_domain(r);
+    let inbound = "crates/protocol/src/inbound/mod.rs";
+    let before = fs::read_to_string(r.join(inbound)).unwrap();
+    put(
+        r,
+        inbound,
+        &format!(
+            "{before}use domain::Output;\npub trait Play {{\n    fn play(&self, o: Output);\n}}\n"
+        ),
+    );
+    let domain = |rule: &str| {
+        format!(
+            "//! The domain.\npub enum Output {{ Wav }}\n{rule}pub struct Gain;\nimpl std::ops::Add for Gain {{\n    type \
+             Output = Gain;\n    fn add(self, _: Gain) -> Gain {{ self }}\n}}\n"
+        )
+    };
+    let lib = "crates/domain/src/lib.rs";
+    // An enum with a method is no vocabulary
+    put(
+        r,
+        lib,
+        &domain("impl Output {\n    pub fn rate(&self) -> u32 { 0 }\n}\n"),
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(said.contains("uses domain::Output, in domain; "), "{said}");
+    // The same enum with no method is one
+    put(r, lib, &domain(""));
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+}
+
+#[test]
+fn a_name_a_function_binds_hides_no_enum_from_the_judgement_of_a_vocabulary() {
+    let project = made("rust", "none");
+    let r = project.path();
+    protocol_depends_on_domain(r);
+    let inbound = "crates/protocol/src/inbound/mod.rs";
+    let before = fs::read_to_string(r.join(inbound)).unwrap();
+    put(
+        r,
+        inbound,
+        &format!(
+            "{before}use domain::Kind;\npub trait Play {{\n    fn play(&self, o: Kind);\n}}\n"
+        ),
+    );
+    let method = "{ pub fn m(&self) {} }";
+    for (ends, written) in [
+        (0, "pub fn f() { type Kind = Other; }".to_string()),
+        // The `impl` is for the enum, whatever a function gives the same name to
+        (
+            1,
+            format!("pub fn f() {{ type Kind = Other; }}\nimpl Kind {method}"),
+        ),
+        (
+            1,
+            format!(
+                "pub mod c {{ use super::*; pub fn f() {{ use super::Other as Kind; }} impl Kind {method} }}"
+            ),
+        ),
+        // It is written through a name that a module has too, and through one of what a glob brings
+        (
+            1,
+            format!("pub mod k {{}}\npub fn f() {{ use crate::Kind as k; impl k {method} }}"),
+        ),
+        (
+            1,
+            format!("pub mod c {{ use super::*; type K = Kind; impl K {method} }}"),
+        ),
+        // A function named as its module is, and a type of that module
+        (
+            0,
+            format!(
+                "pub mod song {{ pub struct Kind; pub fn song() {{}} }}\npub fn f() {{ use song::song; song(); }}\n\
+                 impl song::Kind {method}"
+            ),
+        ),
+    ] {
+        put(
+            r,
+            "crates/domain/src/lib.rs",
+            &format!("//! The domain.\npub enum Kind {{ A }}\npub struct Other;\n{written}\n"),
+        );
+        let (code, said) = checked(r);
+        assert_eq!(code, Some(ends), "{written}\n{said}");
+        let found = said.contains("uses domain::Kind, in domain; ");
+        assert_eq!(found, ends == 1, "{said}");
+    }
+}
+
 #[test]
 fn a_record_nested_deeper_than_a_person_writes_ends_no_command_with_a_crash() {
     let front =
@@ -4510,6 +4658,80 @@ fn the_environment_check_reads_a_rust_test_as_the_check_of_the_io_does() {
     assert_eq!(code, Some(1), "{said}");
     assert!(
         said.contains("crates/domain/src/checks.rs:1: std::env::temp_dir"),
+        "{said}"
+    );
+}
+
+#[test]
+fn what_cfg_test_marks_in_a_rust_file_is_a_test_and_what_is_written_beside_it_is_judged() {
+    let root = repo_with_ui("rust", "");
+    let r = root.path();
+    let lib = "crates/domain/src/lib.rs";
+    let before = fs::read_to_string(r.join(lib)).unwrap();
+    let start = before.lines().count();
+    // Each passes: what does the I/O is the test
+    for free in [
+        "mod t {\n    #![cfg(test)]\n    pub fn f() { let _ = std::fs::read(\"x\"); }\n}\n",
+        "pub struct S {\n    pub a: u8,\n    #[cfg(test)]\n    pub seam: std::fs::File,\n}\n",
+        "pub enum E {\n    A,\n    #[cfg(test)]\n    Seam(std::fs::File),\n}\n",
+        "pub fn f(a: u8, #[cfg(test)] seam: &std::fs::File) -> u8 {\n    a\n}\n",
+        "pub fn f(a: u8) {\n    match a {\n        #[cfg(test)]\n        0 => drop(std::fs::read(\"x\")),\n        _ => {}\n    }\n}\n",
+        "pub fn f() {\n    #[cfg(test)]\n    let _ = std::fs::read(\"x\");\n}\n",
+        // The value of a `const` is the test to its end
+        "#[cfg(test)]\npub const X: bool = if cfg!(unix) { true } else { std::fs::exists(\"x\").is_ok() };\n",
+    ] {
+        put(r, lib, &format!("{before}{free}"));
+        let (code, said) = checked(r);
+        assert_eq!(code, Some(0), "{free}\n{said}");
+    }
+    // Each fails, on the line after the test that does the I/O
+    for (judged, line) in [
+        (
+            "mod t {\n    #![cfg(test)]\n}\npub fn f() { let _ = std::fs::read(\"x\"); }\n",
+            4,
+        ),
+        (
+            "pub struct S {\n    #[cfg(test)]\n    pub seam: u8,\n    pub file: std::fs::File,\n}\n",
+            4,
+        ),
+        (
+            "pub enum E {\n    #[cfg(test)]\n    Seam,\n    File(std::fs::File),\n}\n",
+            4,
+        ),
+        (
+            "pub fn f(\n    #[cfg(test)] seam: u8,\n    file: &std::fs::File,\n) {\n}\n",
+            3,
+        ),
+        (
+            "pub fn f(a: u8) {\n    match a {\n        #[cfg(test)]\n        0 => {}\n        _ => drop(std::fs::read(\"x\")),\n    }\n}\n",
+            5,
+        ),
+        (
+            "pub struct S {\n    #[cfg(test)]\n    pub seam: u8\n}\npub fn f() { let _ = std::fs::read(\"x\"); }\n",
+            5,
+        ),
+    ] {
+        put(r, lib, &format!("{before}{judged}"));
+        let (code, said) = checked(r);
+        assert_eq!(code, Some(1), "{judged}\n{said}");
+        assert_eq!(named_lines(&said, lib), [start + line], "{judged}\n{said}");
+    }
+    // A module declared as a test inside a module with a body is not followed to a file, so the file is the program's
+    put(
+        r,
+        lib,
+        &format!("{before}mod checks;\nmod t {{\n    #[cfg(test)]\n    mod checks;\n}}\n"),
+    );
+    put(
+        r,
+        "crates/domain/src/checks.rs",
+        "pub fn f() { let _ = std::fs::read(\"x\"); }\n",
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert_eq!(
+        named_lines(&said, "crates/domain/src/checks.rs"),
+        [1],
         "{said}"
     );
 }

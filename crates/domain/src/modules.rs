@@ -9,10 +9,11 @@ use crate::forbidden::Forbidden;
 use crate::layers::Place;
 use crate::rust::{
     Token, attributes, code, in_modules, inline_modules, join, paths, renames, tokens,
+    without_own_modules,
 };
 use crate::text::line_of;
 use crate::vocabulary::{Crate, applies};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// What the reading of one crate with levels found: what sits beside the levels or cannot be judged, and every path
 /// the table forbids.
@@ -93,11 +94,12 @@ pub fn judged_crate(
             continue;
         };
         let bodies = inline_modules(&code);
-        let aliases = aliases(&code, &module, &bodies, dependencies);
+        let reached = without_own_modules(&code, &module);
+        let aliases = aliases([&code, &reached], &module, &bodies, dependencies);
         let mut starts = roots.clone();
         starts.extend(aliases.keys().map(String::as_str));
-        for (at, written_from) in paths(&code, &starts) {
-            for (segments, through) in followed(&aliases, written_from) {
+        for (at, written_from) in paths_of([&code, &reached], &starts) {
+            for (segments, through) in followed(&aliases, dependencies, written_from) {
                 let mut vocabularies = None;
                 let to = match dependencies.iter().find(|d| d.name == segments[0]) {
                     // Another layer's crate: one of its levels when the path names one, or the layer
@@ -144,52 +146,94 @@ pub fn judged_crate(
     found
 }
 
+/// The paths from the words `starts` in the code of a file as it is written, and as it is read without the modules of
+/// the file ([`without_own_modules`]), in the order they stand in: each once, as most are the same in both.
+fn paths_of([written, reached]: [&str; 2], starts: &[&str]) -> Vec<(usize, Vec<String>)> {
+    let mut found = paths(written, starts);
+    if written != reached {
+        let known: BTreeSet<(usize, Vec<String>)> = found.iter().cloned().collect();
+        let more = paths(reached, starts).into_iter();
+        found.extend(more.filter(|path| !known.contains(path)));
+        found.sort_by_key(|(at, _)| *at);
+    }
+    found
+}
+
 /// The module a path written at offset `at` is in: the file's, then each module with a body around it.
 fn base_at(module: &[String], bodies: &[(String, usize, usize)], at: usize) -> Vec<String> {
     join(module, &in_modules(bodies, at))
 }
 
+/// A path a name stands for.
+struct Stands {
+    path: Vec<String>,
+    /// The names the path was found through, the one bound to where it starts first
+    chain: Vec<String>,
+}
+
+impl Stands {
+    /// Whether the path may go on through a binding of `name`: once for each name, as a chain that comes back to one
+    /// has no end, but that a name bound to a path from itself (`use p::a as p;` in a function) goes on from what the
+    /// name stands for without it.
+    fn goes_on(&self, name: &str) -> bool {
+        match self.chain.as_slice() {
+            [_] => true,
+            chain => !chain.iter().any(|passed| passed == name),
+        }
+    }
+}
+
 /// The names a file binds with `as` to a path that starts in the crate or in a dependency on another layer, each with
 /// the full paths it can stand for, written from `crate` or from the name of the dependency (`use p::outbound as o;`
-/// makes `o` stand for `protocol::outbound`). The file is read as one scope, which is the safe side.
+/// makes `o` stand for `protocol::outbound`). The file is read as one scope, which is the safe side: a name bound
+/// like a dependency (`use crate as domain;`) stands for both ([`followed`]). `codes` is the code as [`paths_of`] takes
+/// it.
 fn aliases(
-    code: &str,
+    codes: [&str; 2],
     module: &[String],
     bodies: &[(String, usize, usize)],
     dependencies: &[Dependency],
-) -> BTreeMap<String, Vec<Vec<String>>> {
-    let bindings = renames(code);
-    let is_root = |name: &str| {
-        matches!(name, "crate" | "super" | "self") || dependencies.iter().any(|d| d.name == name)
-    };
-    let mut aliases: BTreeMap<String, Vec<Vec<String>>> = BTreeMap::new();
+) -> BTreeMap<String, Vec<Stands>> {
+    let bindings: Vec<_> = codes.into_iter().flat_map(renames).collect();
+    let mut aliases: BTreeMap<String, Vec<Stands>> = BTreeMap::new();
     // A chain of renames (`use p::o as q;`) is followed one link a round
     for _ in 0..=bindings.len() {
         let mut changed = false;
         for (at, name, target) in &bindings {
             let first = target[0].as_str();
-            if is_root(name) {
+            let mut rooted: Vec<Stands> = Vec::new();
+            let starts = |path: Vec<String>| Stands {
+                path,
+                chain: vec![name.clone()],
+            };
+            if matches!(first, "crate" | "super" | "self") {
+                rooted.extend(resolved(&base_at(module, bodies, *at), target).map(|rest| {
+                    starts(std::iter::once("crate".to_string()).chain(rest).collect())
+                }));
+            } else {
+                let depended = dependencies.iter().any(|d| d.name == first);
+                if depended {
+                    rooted.push(starts(target.clone()));
+                }
+                // `use domain::song as domain;` starts from the dependency, and not from the name it binds
+                if !(depended && first == name)
+                    && let Some(stands_for) = aliases.get(first)
+                {
+                    rooted.extend(stands_for.iter().filter(|it| it.goes_on(name)).map(|it| {
+                        Stands {
+                            path: it.path.iter().chain(&target[1..]).cloned().collect(),
+                            chain: it.chain.iter().chain([name]).cloned().collect(),
+                        }
+                    }));
+                }
+            }
+            if rooted.is_empty() {
                 continue;
             }
-            let rooted: Vec<Vec<String>> = if matches!(first, "crate" | "super" | "self") {
-                resolved(&base_at(module, bodies, *at), target)
-                    .map(|rest| std::iter::once("crate".to_string()).chain(rest).collect())
-                    .into_iter()
-                    .collect()
-            } else if is_root(first) {
-                vec![target.clone()]
-            } else if let Some(stands_for) = aliases.get(first) {
-                stands_for
-                    .iter()
-                    .map(|path| path.iter().chain(&target[1..]).cloned().collect())
-                    .collect()
-            } else {
-                continue;
-            };
             let entry = aliases.entry(name.clone()).or_default();
-            for path in rooted {
-                if !entry.contains(&path) {
-                    entry.push(path);
+            for it in rooted {
+                if !entry.iter().any(|known| known.path == it.path) {
+                    entry.push(it);
                     changed = true;
                 }
             }
@@ -202,21 +246,27 @@ fn aliases(
 }
 
 /// A path as the paths it stands for, each with the alias it goes through: itself, with none, unless it starts with
-/// a name `aliases` binds.
+/// a name `aliases` binds. One that starts with the name of a dependency too stands for both, as the alias takes the
+/// name in the module that binds it alone, and `::domain` names the dependency anywhere.
 fn followed(
-    aliases: &BTreeMap<String, Vec<Vec<String>>>,
+    aliases: &BTreeMap<String, Vec<Stands>>,
+    dependencies: &[Dependency],
     segments: Vec<String>,
 ) -> Vec<(Vec<String>, Option<String>)> {
-    match aliases.get(&segments[0]) {
-        Some(stands_for) => stands_for
-            .iter()
-            .map(|path| {
-                let full = path.iter().chain(&segments[1..]).cloned().collect();
-                (full, Some(segments[0].clone()))
-            })
-            .collect(),
-        None => vec![(segments, None)],
+    let Some(stands_for) = aliases.get(&segments[0]) else {
+        return vec![(segments, None)];
+    };
+    let mut found: Vec<(Vec<String>, Option<String>)> = stands_for
+        .iter()
+        .map(|it| {
+            let full = it.path.iter().chain(&segments[1..]).cloned().collect();
+            (full, Some(segments[0].clone()))
+        })
+        .collect();
+    if dependencies.iter().any(|d| d.name == segments[0]) {
+        found.push((segments, None));
     }
+    found
 }
 
 /// The name of a level's directory, the module it is: the last part of its path.
@@ -244,6 +294,21 @@ pub fn crate_module(rel: &str) -> Vec<String> {
     match rel {
         "lib.rs" | "main.rs" => Vec::new(),
         _ => module_of(rel),
+    }
+}
+
+/// The module the file at `path` (from the root of the project) is, from the root of the crate whose `src/` holds it:
+/// as [`crate_module`] has it, and from the root of its own for a program of `src/bin/`.
+pub fn file_module(path: &str) -> Vec<String> {
+    let rel = match path.rsplit_once("/src/") {
+        Some((_, rel)) => rel,
+        None => path.strip_prefix("src/").unwrap_or(path),
+    };
+    match rel.strip_prefix("bin/") {
+        Some(program) => program
+            .split_once('/')
+            .map_or_else(Vec::new, |(_, rel)| crate_module(rel)),
+        None => crate_module(rel),
     }
 }
 
@@ -518,6 +583,94 @@ mod tests {
     }
 
     #[test]
+    fn a_name_bound_like_a_dependency_stands_for_what_it_is_bound_to_and_for_the_dependency() {
+        let inbound = |source: &str| details(&found(&[("src/inbound/mod.rs", source)]));
+        let starts = |said: &[String], line: &str| {
+            assert!(
+                said.iter().any(|s| s.starts_with(line)),
+                "{line}: {said:#?}"
+            );
+        };
+        for binding in ["extern crate self as protocol;", "use crate as protocol;"] {
+            // The level's own path through the name passes, and so does the one of the port it may import
+            let said = inbound(&format!(
+                "{binding}\nuse protocol::outbound::Db;\nuse protocol::inbound::Cli;\n"
+            ));
+            starts(
+                &said,
+                "crates/infrastructure/src/inbound/mod.rs:2: uses crate::outbound::Db through `protocol`, in \
+                 infrastructure.outbound; ",
+            );
+            starts(
+                &said,
+                "crates/infrastructure/src/inbound/mod.rs:2: uses protocol::outbound::Db, in protocol.outbound; ",
+            );
+            assert_eq!(said.len(), 2, "{binding}: {said:#?}");
+        }
+        // A name bound to a path of the dependency of that name starts from the dependency, and not from itself
+        let said = inbound("use protocol::outbound as protocol;\nfn f(_: protocol::Port) {}\n");
+        starts(
+            &said,
+            "crates/infrastructure/src/inbound/mod.rs:2: uses protocol::outbound::Port through `protocol`, in \
+             protocol.outbound; ",
+        );
+        assert!(
+            !said
+                .iter()
+                .any(|s| s.contains("outbound::outbound::outbound")),
+            "{said:#?}"
+        );
+        // A name bound to a name bound like a dependency is followed through it
+        let said =
+            inbound("use crate as protocol;\nuse protocol::outbound as o;\nfn f(_: o::Db) {}\n");
+        for line in [
+            "crates/infrastructure/src/inbound/mod.rs:3: uses crate::outbound::Db through `o`, in \
+             infrastructure.outbound; ",
+            "crates/infrastructure/src/inbound/mod.rs:3: uses protocol::outbound::Db through `o`, in \
+             protocol.outbound; ",
+        ] {
+            starts(&said, line);
+        }
+    }
+
+    #[test]
+    fn a_name_bound_again_and_again_to_a_path_from_itself_is_read_from_what_else_it_stands_for() {
+        let many = |line: &dyn Fn(usize) -> String| (0..12).map(line).collect::<String>();
+        let ports = |said: &[String], line: usize| -> Vec<String> {
+            let start = format!("crates/infrastructure/src/inbound/mod.rs:{line}: uses ");
+            said.iter()
+                .filter_map(|s| s.strip_prefix(&start))
+                .map(|s| s.split([' ', ',']).next().unwrap().to_string())
+                .collect()
+        };
+        // What the compiler takes: each function binds the name anew, from the one of the file
+        let shadowed = many(&|i| format!("fn f{i}() {{ use p::outbound::a{i} as p; }}\n"));
+        let said = details(&found(&[(
+            "src/inbound/mod.rs",
+            &format!("use protocol as p;\n{shadowed}fn g(_: p::Port) {{}}\n"),
+        )]));
+        let mut wanted = vec!["protocol::Port".to_string()];
+        wanted.extend((0..12).map(|i| format!("protocol::outbound::a{i}::Port")));
+        let mut named = ports(&said, 14);
+        named.sort();
+        wanted.sort();
+        assert_eq!(named, wanted);
+        // Two names, each bound to a path from the other, end too, and the level of each is judged
+        let there = many(&|i| format!("fn f{i}() {{ use protocol::outbound::a{i} as q; }}\n"));
+        let back = many(&|i| format!("fn g{i}() {{ use q::b{i} as protocol; }}\n"));
+        let said = details(&found(&[(
+            "src/inbound/mod.rs",
+            &format!("{there}{back}fn h(_: q::Port, _: protocol::inbound::Commands) {{}}\n"),
+        )]));
+        for i in 0..12 {
+            assert!(
+                ports(&said, 25).contains(&format!("protocol::outbound::a{i}::Port")),
+                "{i}"
+            );
+        }
+    }
+
+    #[test]
     fn a_path_from_a_leading_colons_is_judged_as_the_path_without_them() {
         let said = details(&found(&[(
             "src/inbound/mod.rs",
@@ -540,6 +693,89 @@ mod tests {
         }
         // Nothing else: `::protocol::inbound` is the level's own, and `::std` is no layer
         assert_eq!(said.len(), 5, "{said:#?}");
+    }
+
+    #[test]
+    fn a_path_through_the_modules_of_its_own_file_is_judged_from_the_name_it_reaches() {
+        let inbound = |source: &str| details(&found(&[("src/inbound/cli.rs", source)]));
+        for (source, name) in [
+            (
+                "use protocol as p;\nfn f(_: self::p::outbound::Port) {}\n",
+                "p",
+            ),
+            ("use protocol as p;\nuse self::p::outbound::Port;\n", "p"),
+            (
+                "use protocol as p;\nuse self::{p::outbound::Port, own::X};\n",
+                "p",
+            ),
+            (
+                "use protocol as p;\nfn f(_: crate::inbound::cli::p::outbound::Port) {}\n",
+                "p",
+            ),
+            (
+                "use protocol as p;\nmod m { fn f(_: super::p::outbound::Port) {} }\n",
+                "p",
+            ),
+            (
+                "mod m { pub use protocol as p; }\nfn f(_: m::p::outbound::Port) {}\n",
+                "p",
+            ),
+            (
+                "use protocol as p; use self::p as q;\nfn f(_: q::outbound::Port) {}\n",
+                "q",
+            ),
+            (
+                "use crate as c;\nfn f(_: self::c::outbound::Port) {}\n",
+                "c",
+            ),
+            (
+                "use protocol;\nfn f(_: self::protocol::outbound::Port) {}\n",
+                "",
+            ),
+            (
+                "extern crate protocol;\nfn f(_: self::protocol::outbound::Port) {}\n",
+                "",
+            ),
+            ("fn a() {}\nfn f(_: r#protocol::r#outbound::Port) {}\n", ""),
+        ] {
+            let said = inbound(source);
+            let through = match name {
+                "" => String::new(),
+                _ => format!(" through `{name}`"),
+            };
+            let whole = if name == "c" { "crate" } else { "protocol" };
+            let start = format!(
+                "crates/infrastructure/src/inbound/cli.rs:2: uses {whole}::outbound::Port{through}, in "
+            );
+            assert!(
+                said.iter().any(|s| s.starts_with(&start)),
+                "{source}: {said:#?}"
+            );
+            assert_eq!(said.len(), 1, "{source}: {said:#?}");
+        }
+        for source in [
+            // What the level may import, and a module of its own named like the crate, in the file or beside it
+            "use protocol as p;\nfn f(_: self::p::inbound::Commands) {}\n",
+            "mod protocol { pub mod outbound { pub struct Own; } }\nfn f(_: self::protocol::outbound::Own) {}\n",
+            "mod protocol;\nfn f(_: self::protocol::outbound::Own) {}\n",
+            "mod protocol;\npub use self::protocol::protocol;\nfn f(_: self::protocol::outbound::Own) {}\n",
+        ] {
+            assert_eq!(inbound(source), Vec::<String>::new(), "{source}");
+        }
+        // An item of a group beside such a name is judged as it is written, by the module it starts from: it is no
+        // path of a crate it is named like
+        let group = "use ::protocol as p;\nmod protocol {}\nuse self::{p::inbound::A, protocol::outbound::Own};\n";
+        assert_eq!(inbound(group), Vec::<String>::new());
+        let said = inbound(
+            "use protocol as p;\nmod m { use super::{p::inbound::A, super::super::outbound::Db}; }\n",
+        );
+        assert!(
+            said.iter().any(|s| s.starts_with(
+                "crates/infrastructure/src/inbound/cli.rs:2: uses super::super::super::outbound::Db, in "
+            )),
+            "{said:#?}"
+        );
+        assert_eq!(said.len(), 1, "{said:#?}");
     }
 
     #[test]
@@ -633,8 +869,9 @@ mod tests {
         let takes_none = "this import takes no name, and what it brings in cannot be told: import each vocabulary by name";
         for line in [
             format!(
-                "{name}:2: uses domain::song::Rank, in domain; {by_name}: `Rank` is an enum that has methods, a rule of \
-                 domain, so it is no vocabulary: move the methods into a function of domain that takes the kind"
+                "{name}:2: uses domain::song::Rank, in domain; {by_name}: `Rank` is an enum that has methods (the `impl` \
+                 at crates/domain/src/song.rs:3), a rule of domain, so it is no vocabulary: move the methods into a \
+                 function of domain that takes the kind"
             ),
             format!(
                 "{name}:2: uses domain::song::Record, in domain; {by_name}: `Record` is a record, class, function or \
@@ -651,8 +888,9 @@ mod tests {
                  only re-exports is not followed): import it from the file that defines it"
             ),
             format!(
-                "{name}:9: uses domain::song::Rank through `d`, in domain; {by_name}: `Rank` is an enum that has methods, \
-                 a rule of domain, so it is no vocabulary: move the methods into a function of domain that takes the kind"
+                "{name}:9: uses domain::song::Rank through `d`, in domain; {by_name}: `Rank` is an enum that has methods \
+                 (the `impl` at crates/domain/src/song.rs:3), a rule of domain, so it is no vocabulary: move the methods \
+                 into a function of domain that takes the kind"
             ),
             format!("{name}:10: uses domain::song::self, in domain; {by_name}: {takes_none}"),
         ] {
@@ -744,6 +982,17 @@ mod tests {
             ("song/kind.rs", "song::kind"),
         ] {
             assert_eq!(crate_module(file).join("::"), module, "{file}");
+        }
+        for (path, module) in [
+            ("crates/domain/src/song/kind.rs", "song::kind"),
+            ("src/main.rs", ""),
+            ("shop/src/a/mod.rs", "a"),
+            // A program of its own is the root of its crate
+            ("src/bin/w.rs", ""),
+            ("src/bin/w/main.rs", ""),
+            ("src/bin/w/a.rs", "a"),
+        ] {
+            assert_eq!(file_module(path).join("::"), module, "{path}");
         }
         // The levels' files keep the names they had: `lib.rs` is none of them
         assert_eq!(module_of("lib.rs"), ["lib"]);

@@ -6,7 +6,7 @@
 //!
 //! The rules: "The records" and "The vocabularies a port imports" in SPECIFICATION.md.
 
-use super::{Token, code, comments, is_arrow, tokens};
+use super::{Token, code, comments, is_arrow, scan, tokens};
 use crate::bodies::{DEEPEST, Found};
 use crate::definitions::{Definition, Impl, Kind, Shape};
 
@@ -150,74 +150,24 @@ const UNNAMED: &str = "impl";
 
 impl Reader {
     fn word(&self, i: usize) -> Option<&str> {
-        match self.tokens.get(i) {
-            Some((_, Token::Word(w))) => Some(w),
-            _ => None,
-        }
+        scan::word(&self.tokens, i)
     }
 
     fn punct(&self, i: usize, c: char) -> bool {
-        matches!(self.tokens.get(i), Some((_, Token::Punct(p))) if *p == c)
+        scan::punct(&self.tokens, i, c)
     }
 
     /// Where the token `i` ends.
     fn end(&self, i: usize) -> usize {
-        let (at, token) = &self.tokens[i];
-        at + match token {
-            Token::Word(w) => w.len(),
-            Token::PathSep => 2,
-            Token::Punct(_) => 1,
-        }
+        scan::end_of(&self.tokens[i])
     }
 
-    /// The index after the group that opens at token `i` (`(`, `[` or `{`), or the end when it is not closed.
     fn skip_group(&self, i: usize) -> usize {
-        let mut depth = 0;
-        for j in i..self.tokens.len() {
-            match self.tokens[j].1 {
-                Token::Punct('(' | '[' | '{') => depth += 1,
-                Token::Punct(')' | ']' | '}') => {
-                    depth -= 1;
-                    if depth <= 0 {
-                        return j + 1;
-                    }
-                }
-                _ => {}
-            }
-        }
-        self.tokens.len()
+        scan::past_group(&self.tokens, i)
     }
 
-    /// The index after the item whose head ends at token `from`: past the first `;` outside any group, or, when
-    /// `brace_ends`, past the first `{ }` group outside any other (a body ends the item; a braced value does not).
-    /// The `< >` of generics are a group too: a `{` between them is a const argument or a default, not a body. In a
-    /// head every `<` opens generics, as an expression there is only inside braces, and a `>` closes them unless it
-    /// ends `->`.
     fn item_end(&self, from: usize, hi: usize, brace_ends: bool) -> usize {
-        let mut j = from;
-        let mut angles = 0usize;
-        while j < hi {
-            match self.tokens[j].1 {
-                Token::Punct('(' | '[') => j = self.skip_group(j),
-                Token::Punct('<') => {
-                    angles += 1;
-                    j += 1;
-                }
-                Token::Punct('>') if !is_arrow(&self.tokens, j) => {
-                    angles = angles.saturating_sub(1);
-                    j += 1;
-                }
-                Token::Punct('{') => {
-                    j = self.skip_group(j);
-                    if brace_ends && angles == 0 {
-                        return j.min(hi);
-                    }
-                }
-                Token::Punct(';') => return j + 1,
-                _ => j += 1,
-            }
-        }
-        hi
+        scan::item_end(&self.tokens, from, hi, brace_ends)
     }
 
     /// The index of the first `{` outside any group (the `< >` of generics included) from token `from`, before any
@@ -317,7 +267,7 @@ impl Reader {
     /// attributes: its definitions found, and the index after it.
     fn item(&mut self, mut i: usize, hi: usize, start: usize, scope: &mut Vec<String>) -> usize {
         let test = std::mem::take(&mut self.test);
-        i = self.past_qualifiers(i);
+        i = scan::past_qualifiers(&self.tokens, i);
         if i >= hi {
             return hi;
         }
@@ -414,30 +364,6 @@ impl Reader {
             }
             _ => i + 1,
         }
-    }
-
-    /// The index after the visibility and the qualifiers that start at token `i`, where the keyword of an item is.
-    fn past_qualifiers(&self, mut i: usize) -> usize {
-        if self.word(i) == Some("pub") {
-            i += 1;
-            if self.punct(i, '(') {
-                i = self.skip_group(i);
-            }
-        }
-        // Qualifiers, which `const` is only when a `fn` or another qualifier follows it
-        loop {
-            match self.word(i) {
-                Some("async" | "unsafe" | "safe" | "default" | "auto") => i += 1,
-                Some("const")
-                    if matches!(self.word(i + 1), Some("fn" | "unsafe" | "async" | "extern")) =>
-                {
-                    i += 1
-                }
-                Some("extern") if self.word(i + 1) != Some("crate") => i += 1,
-                _ => break,
-            }
-        }
-        i
     }
 
     /// The function `name` whose `fn` is at token `i`, which began at `start`: its definition, the block of what it

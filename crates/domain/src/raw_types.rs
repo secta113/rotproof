@@ -11,7 +11,10 @@ use crate::declaration::DECLARATION;
 use crate::forbidden::{Forbidden, Rule};
 use crate::inner_io::on_lines;
 use crate::layers::{Language, Place};
-use crate::rust::{Item, Token, bound_names, code, items, tokens, without_tests};
+use crate::modules::file_module;
+use crate::rust::{
+    Item, Token, bound_names, code, items, tokens, without_own_modules, without_tests,
+};
 use crate::text::{line_of, line_text};
 
 /// The layer judged.
@@ -198,14 +201,14 @@ fn unannotated<'a>(
     })
 }
 
-/// Every raw type in a Rust source: the line, and the name it is written with in full (`std::any::Any`,
-/// `core::any::Any`). `extra` is the names of the project's own raw types as its code writes them, each a path to an
-/// item of a module (`serde_json::Value`). A name is found as the scanner finds the items of a module ([`items`]): by
-/// its whole path, through a `use`, through a rename; and by the name a `use` binds to it (`dyn Any` after `use
-/// std::any::Any;`), outside the `use` itself, and by the name a glob of its module brings in. What is under
+/// Every raw type in the Rust source of the file at `path`: the line, and the name it is written with in full
+/// (`std::any::Any`, `core::any::Any`). `extra` is the names of the project's own raw types as its code writes them,
+/// each a path to an item of a module (`serde_json::Value`). A name is found as the scanner finds the items of a module
+/// ([`items`]): by its whole path, through a `use`, through a rename; and by the name a `use` binds to it (`dyn Any`
+/// after `use std::any::Any;`), outside the `use` itself, and by the name a glob of its module brings in. What is under
 /// `#[cfg(test)]` is a test and no contract ([`without_tests`]). In the order of the lines.
-pub fn in_rust(source: &str, extra: &[String]) -> Vec<(usize, String)> {
-    let code = without_tests(&code(source));
+pub fn in_rust(path: &str, source: &str, extra: &[String]) -> Vec<(usize, String)> {
+    let code = without_own_modules(&without_tests(&code(source)), &file_module(path));
     let tokens = tokens(&code);
     let mut found = Vec::new();
     for raw in RUST_ANY.into_iter().chain(extra.iter().map(String::as_str)) {
@@ -294,8 +297,11 @@ mod tests {
         }
     }
 
+    /// The file the Rust sources are
+    const FILE: &str = "crates/protocol/src/a.rs";
+
     fn rust(source: &str) -> Vec<String> {
-        shown(in_rust(source, &[]))
+        shown(in_rust(FILE, source, &[]))
     }
 
     fn shown(found: Vec<(usize, String)>) -> Vec<String> {
@@ -442,6 +448,18 @@ mod tests {
             rust("use std as s;\nfn f(x: &dyn s::any::Any) {}\n"),
             ["2:std::any::Any"]
         );
+        // Through the modules of the file, each to the name it binds
+        for path in ["self::any", "crate::a::any"] {
+            assert_eq!(
+                rust(&format!("use std::any;\nfn f(x: &dyn {path}::Any) {{}}\n")),
+                ["2:std::any::Any"],
+                "{path}"
+            );
+        }
+        assert_eq!(
+            rust("use std::any::Any;\nfn f(x: &dyn self::Any) {}\n"),
+            ["1:std::any::Any", "2:std::any::Any"]
+        );
         assert_eq!(
             rust("use std::any::{Any, TypeId};\nfn f(x: &dyn Any, y: TypeId) {}\n"),
             ["1:std::any::Any", "2:std::any::Any"]
@@ -538,9 +556,9 @@ fn f(v: Value) -> serde_json::Value { v }
 fn g(m: std::collections::HashMap<String, serde_json::Value>) {}
 ";
         let extra = ["serde_json::Value".to_string()];
-        assert_eq!(shown(in_rust(source, &[])), Vec::<String>::new());
+        assert_eq!(shown(in_rust(FILE, source, &[])), Vec::<String>::new());
         assert_eq!(
-            shown(in_rust(source, &extra)),
+            shown(in_rust(FILE, source, &extra)),
             [
                 "1:serde_json::Value",
                 "2:serde_json::Value",
@@ -549,7 +567,7 @@ fn g(m: std::collections::HashMap<String, serde_json::Value>) {}
         );
         // A name that is no path to an item of a module names nothing
         let nothing = ["Value".to_string(), String::new(), "::".to_string()];
-        assert_eq!(shown(in_rust(source, &nothing)), Vec::<String>::new());
+        assert_eq!(shown(in_rust(FILE, source, &nothing)), Vec::<String>::new());
     }
 
     #[test]

@@ -4,6 +4,8 @@
 //!
 //! The rule: "Markers in comments" in SPECIFICATION.md.
 
+use super::is_keyword;
+
 /// Every comment of a source: its byte offset, and its text with its delimiters.
 pub fn comments(source: &str) -> Vec<(usize, String)> {
     spans(source)
@@ -14,13 +16,31 @@ pub fn comments(source: &str) -> Vec<(usize, String)> {
 }
 
 /// The source with every comment and every string or character literal blanked with spaces, its line breaks kept: the
-/// code alone, at the same byte offsets and on the same lines.
+/// code alone, at the same byte offsets and on the same lines. So is the `r#` of a raw identifier that is no keyword
+/// (`r#env`), which is the same name without it; `r#type` keeps it, as `type` alone starts an item.
 pub fn code(source: &str) -> String {
     let ranges: Vec<(usize, usize)> = spans(source)
         .into_iter()
         .map(|(_, start, end)| (start, end))
         .collect();
-    blanked(source, &ranges)
+    let code = blanked(source, &ranges);
+    let raw = raw_prefixes(&code);
+    if raw.is_empty() {
+        return code;
+    }
+    blanked(&code, &raw)
+}
+
+/// Where the `r#` of each raw identifier that is no keyword stands in `code`, its literals blanked.
+fn raw_prefixes(code: &str) -> Vec<(usize, usize)> {
+    let b = code.as_bytes();
+    code.match_indices("r#")
+        .map(|(at, prefix)| (at, at + prefix.len()))
+        .filter(|&(at, name)| {
+            let end = name + b[name..].iter().take_while(|&&c| is_identifier(c)).count();
+            !(at > 0 && is_identifier(b[at - 1])) && end > name && !is_keyword(&code[name..end])
+        })
+        .collect()
 }
 
 /// One token of the code alone, as [`code`] leaves it: an identifier or a keyword, `::`, or any other byte that is not
@@ -59,6 +79,111 @@ pub fn tokens(code: &str) -> Vec<(usize, Token)> {
 /// Whether the `>` at token `j` of `tokens` ends `->`, which closes no angle group.
 pub(crate) fn is_arrow(tokens: &[(usize, Token)], j: usize) -> bool {
     j > 0 && tokens[j - 1].1 == Token::Punct('-') && tokens[j - 1].0 + 1 == tokens[j].0
+}
+
+/// The word at token `i`, or `None` for any other token and past the last one.
+pub(super) fn word(tokens: &[(usize, Token)], i: usize) -> Option<&str> {
+    match tokens.get(i) {
+        Some((_, Token::Word(word))) => Some(word),
+        _ => None,
+    }
+}
+
+/// Whether token `i` is `c`.
+pub(super) fn punct(tokens: &[(usize, Token)], i: usize, c: char) -> bool {
+    matches!(tokens.get(i), Some((_, Token::Punct(p))) if *p == c)
+}
+
+/// Where `token` ends.
+pub(super) fn end_of((at, token): &(usize, Token)) -> usize {
+    at + match token {
+        Token::Word(word) => word.len(),
+        Token::PathSep => 2,
+        Token::Punct(_) => 1,
+    }
+}
+
+/// The index after the group that opens at token `i` (`(`, `[` or `{`), or the end when it is not closed.
+pub(super) fn past_group(tokens: &[(usize, Token)], i: usize) -> usize {
+    let mut depth = 0;
+    for (j, (_, token)) in tokens.iter().enumerate().skip(i) {
+        match token {
+            Token::Punct('(' | '[' | '{') => depth += 1,
+            Token::Punct(')' | ']' | '}') => {
+                depth -= 1;
+                if depth <= 0 {
+                    return j + 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    tokens.len()
+}
+
+/// The index after the visibility and the qualifiers (`pub(crate) const unsafe`) of the item whose head starts at token
+/// `i`: the one of its keyword.
+pub(super) fn past_qualifiers(tokens: &[(usize, Token)], mut i: usize) -> usize {
+    if word(tokens, i) == Some("pub") {
+        i += 1;
+        if punct(tokens, i, '(') {
+            i = past_group(tokens, i);
+        }
+    }
+    // Qualifiers, which `const` is only when a `fn` or another qualifier follows it
+    loop {
+        match word(tokens, i) {
+            Some("async" | "unsafe" | "safe" | "default" | "auto") => i += 1,
+            Some("const")
+                if matches!(
+                    word(tokens, i + 1),
+                    Some("fn" | "unsafe" | "async" | "extern")
+                ) =>
+            {
+                i += 1
+            }
+            Some("extern") if word(tokens, i + 1) != Some("crate") => i += 1,
+            _ => break,
+        }
+    }
+    i
+}
+
+/// The index after the item whose head ends at token `from`: past the first `;` outside any group, or, when
+/// `brace_ends`, past the first `{ }` group outside any other (a body ends the item; a braced value does not).
+/// The `< >` of generics are a group too: a `{` between them is a const argument or a default, not a body. In a
+/// head every `<` opens generics, as an expression there is only inside braces, and a `>` closes them unless it
+/// ends `->`.
+pub(super) fn item_end(
+    tokens: &[(usize, Token)],
+    from: usize,
+    hi: usize,
+    brace_ends: bool,
+) -> usize {
+    let mut j = from;
+    let mut angles = 0usize;
+    while j < hi {
+        match tokens[j].1 {
+            Token::Punct('(' | '[') => j = past_group(tokens, j),
+            Token::Punct('<') => {
+                angles += 1;
+                j += 1;
+            }
+            Token::Punct('>') if !is_arrow(tokens, j) => {
+                angles = angles.saturating_sub(1);
+                j += 1;
+            }
+            Token::Punct('{') => {
+                j = past_group(tokens, j);
+                if brace_ends && angles == 0 {
+                    return j.min(hi);
+                }
+            }
+            Token::Punct(';') => return j + 1,
+            _ => j += 1,
+        }
+    }
+    hi
 }
 
 /// `code` with each byte range of `ranges` blanked with spaces, its line breaks kept.
@@ -278,6 +403,15 @@ let k = '/'; let l = 'é'; let m = '\u{2F}'; // four
     fn a_lifetime_or_a_label_is_not_a_character() {
         let source = "fn f<'a>(x: &'a str) -> &'static str { 'outer: loop {} } // one\nstruct S<'b>; // two\n";
         assert_eq!(texts(source), ["// one", "// two"]);
+    }
+
+    #[test]
+    fn a_raw_identifier_that_is_no_keyword_is_the_name_without_its_prefix() {
+        let source = "use r#std::r#env; fn r#match(r#a: r#u8) { br#x; r#\"r#b\"#; r#dyn }";
+        assert_eq!(
+            code(source),
+            "use   std::  env; fn r#match(  a:   u8) { br#x;         ; r#dyn }"
+        );
     }
 
     #[test]

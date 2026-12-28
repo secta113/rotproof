@@ -30,7 +30,8 @@ use std::collections::BTreeSet;
 use crate::code::{How, Import, Method, Use, split_typescript_name};
 use crate::landing::scheme;
 use crate::layers::{Language, Place};
-use crate::rust::{Item, Token, code, items, paths, tokens, without_tests};
+use crate::modules::file_module;
+use crate::rust::{Item, Token, code, items, paths, tokens, without_own_modules, without_tests};
 use crate::text::line_of;
 use table::{
     NODE, NODE_PREFIXED, NODE_SUBPATHS, PYTHON, RUST, RUST_IO_KEY, RUST_MACROS, RUST_OS_MODULES,
@@ -336,10 +337,11 @@ pub fn in_typescript(
     sorted(found)
 }
 
-/// Every use of I/O in a Rust source: by the table, and then by the name ([`rust`]), of which the net leaves out the
-/// methods of `excluded`, the methods the project defines. The source is read without its items under `#[cfg(test)]`.
-pub fn in_rust(source: &str, excluded: &Excluded) -> Vec<Found> {
-    let code = without_tests(&code(source));
+/// Every use of I/O in the Rust source of the file at `path`: by the table, and then by the name ([`rust`]), of which
+/// the net leaves out the methods of `excluded`, the methods the project defines. The source is read without its items
+/// under `#[cfg(test)]`.
+pub fn in_rust(path: &str, source: &str, excluded: &Excluded) -> Vec<Found> {
+    let code = without_own_modules(&without_tests(&code(source)), &file_module(path));
     let mut found = Vec::new();
     let module = |key: &str, path: &[&str], names: Option<&[&str]>, found: &mut Vec<Found>| {
         for (at, item) in items(&code, path) {
@@ -909,7 +911,7 @@ mod tests {
     }
 
     fn rust(source: &str) -> Vec<(usize, String, Option<String>)> {
-        in_rust(source, &Excluded::default())
+        in_rust("crates/domain/src/a.rs", source, &Excluded::default())
             .into_iter()
             .map(|f| (f.line, f.entry, f.name))
             .collect()
@@ -1010,8 +1012,34 @@ fn d() { let _ = ::std::env::current_exe(); }
     }
 
     #[test]
+    fn a_rust_item_is_found_through_the_modules_of_its_own_file() {
+        for (source, wanted) in [
+            (
+                "use std as s;\nfn a() { self::s::fs::read(\"a\"); }\n",
+                entry(2, "std::fs", Some("read")),
+            ),
+            (
+                "use std::time;\nmod m { fn a() { super::time::Instant::now(); } }\n",
+                entry(2, "clock", Some("std::time::Instant::now")),
+            ),
+            (
+                "use std::time::UNIX_EPOCH;\nfn a() { self::UNIX_EPOCH.elapsed(); }\n",
+                entry(2, "clock", Some("std::time::UNIX_EPOCH.elapsed")),
+            ),
+            (
+                "use std::println;\nfn a() { crate::a::println!(\"a\"); }\n",
+                entry(2, "std::io", Some("println!")),
+            ),
+        ] {
+            let found = rust(source);
+            assert!(found.contains(&wanted), "{source}: {found:?}");
+        }
+    }
+
+    #[test]
     fn a_glob_of_an_entry_or_of_a_module_above_it_fails_as_one_whose_names_cannot_be_read() {
         let found = in_rust(
+            "crates/domain/src/a.rs",
             "use std::fs::*;\nuse std::io::*;\nuse std::*;\nuse std::os::unix::*;\nuse std::os::unix::fs::*;\nuse std::io::prelude::*;\nuse std::collections::*;\n",
             &Excluded::default(),
         );

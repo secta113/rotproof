@@ -296,12 +296,17 @@ that has a declaration:
   whether or not either is written; and, to a Python project, that a port of `protocol.inbound` takes only types of a
   kind `validated_types` names, so every other type of data a port takes fails, with the ways out, whether or not a
   port is there; and, to a project with code, that a function that is a copy of another fails, what is compared, and
-  that one is kept and called, whether or not a copy is there; and, to a project that declares units, that a unit whose
-  `path` is inside the `root` of another, deeper than its own, cannot be read, whether or not one sits so; and, to a
-  TypeScript project that declares a part below the root, that an import that starts with `/` is read from the root of
-  the part, whether or not one is written; and, to a project whose tree holds a link, where the files are read, that on
-  Windows a link behind a symbolic link to a directory, whose target is not there, is judged where Windows would make
-  it. Crossing 2.0.0-rc.4, to a project whose tree holds a link, where the files are read, it says that a command that would write through a link out of the root
+  that one is kept and called, whether or not a copy is there; and, to a Rust project, that `#[cfg(test)]` and
+  `#![cfg(test)]` free what they mark and nothing after it, that a name bound like a crate of another layer stands for
+  what it is bound to too, that a path through the modules of its own file is judged from the name it reaches, that the
+  `r#` of a raw identifier is no part of the name, and that neither an associated type nor a name bound in a function
+  hides the methods of an enum of the same name, whether or not any is written; and, to a project that declares units,
+  that a unit whose `path` is inside the `root` of another, deeper than its own, cannot be read, whether or not one sits
+  so; and, to a TypeScript project that declares a part below the root, that an import that starts with `/` is read from
+  the root of the part, whether or not one is written; and, to a project whose tree holds a link, where the files are
+  read, that on Windows a link behind a symbolic link to a directory, whose target is not there, is judged where Windows
+  would make it. Crossing 2.0.0-rc.4, to a project whose tree holds a link, where the files are read, it says that a
+  command that would write through a link out of the root
   stops before it writes anything, where it wrote what the link leads to, and that `rotproof check` fails such a link; a
   project that has one on a place the upgrade writes is stopped by it before anything is said. A declaration that names the field
   `ui`, as one written before 2.0.0-rc.2 does, has it renamed `ui_design` first, on its line, with its value and
@@ -900,10 +905,15 @@ What a test is in each rule that follows, the same in Python and TypeScript:
 
 In Rust no name tells a test: `[dev-dependencies]` are never judged, a crate's `tests/` are read by the dependencies
 check with its `src/`, and the marker check and the check of `unsafe` read them. **The environment check and the check of the I/O of the inner
-layers read a Rust test the same way,** by one judgement the two share: the items under `#[cfg(test)]` (a module with a
-body, a function, a `use`; a file that starts with `#![cfg(test)]` as a whole), the file of a `#[cfg(test)] mod x;`
-(`x.rs` or `x/mod.rs`, with the files under `x/`) and everything outside a crate's `src/` (`tests/`, `benches/`,
-`examples/`, `build.rs`) are free. `cfg(all(test, ...))` and `cfg(any(test, ...))` are not read as tests, and a
+layers read a Rust test the same way,** by one judgement the two share: what `#[cfg(test)]` is written on, what holds a
+`#![cfg(test)]`, the file of a `#[cfg(test)] mod x;` (`x.rs` or `x/mod.rs`, with the files under `x/`) and everything
+outside a crate's `src/` (`tests/`, `benches/`, `examples/`, `build.rs`) are free. `#[cfg(test)]` is written on an item (a
+module with a body, a function, a `use`, a `const` with the whole of its value), a statement, a field, a variant, a
+parameter or an arm of a `match`, and frees that alone, not what comes after it. `#![cfg(test)]` frees what the braces
+around it hold (the body of a module), or the whole file where it is outside any. Where the end cannot be told, the test
+ends early and what is left of it is judged: a `<` that opens generics is told from one that compares by how `rustfmt`
+writes them (`Vec<u8>`, `a < b`), and an arm that is a closure ends at the first `,` between its parameters
+(`0 => |a, b| f(a, b)`). `cfg(all(test, ...))` and `cfg(any(test, ...))` are not read as tests, and a
 `#[cfg(test)] mod x;` inside a module with a body is not followed to its file. A crate of its own inside a layer's
 directory (`crates/domain/helper`, with its `Cargo.toml`), wherever it sits there, `tests/` and `examples/` included, is
 the layer's code, as a subdirectory of a layer is in Python and TypeScript: the files of its `src/` are read as the
@@ -938,8 +948,8 @@ is judged by the name", after TypeScript's (`std::env`, the clocks, the methods 
 
 - **Where:** the code of the four layers and their levels. Not `infrastructure` (it does the I/O), not `composition` and
   `ui` (they wire and draw), not the entry file, and not a test: in Python a file in `tests/`; in TypeScript a file named
-  as a test (see "Tests"); in Rust the items under `#[cfg(test)]` (and a file that starts with `#![cfg(test)]`), the file
-  of a module declared `#[cfg(test)] mod x;` (`x.rs` or `x/mod.rs` beside the file that declares it, in the directory of
+  as a test (see "Tests"); in Rust what `#[cfg(test)]` or `#![cfg(test)]` marks (see "Tests"), the file of a module
+  declared `#[cfg(test)] mod x;` (`x.rs` or `x/mod.rs` beside the file that declares it, in the directory of
   the file for `lib.rs`, `main.rs` and `mod.rs` and in the directory named as the file otherwise, and what is under it),
   and everything outside a crate's `src/` (`tests/`, `benches/`, `examples/`, `build.rs`). A `cfg` other than the plain
   `#[cfg(test)]` (`cfg(any(test, ...))`) is not read as a test, and a `#[cfg(test)] mod x;` inside a module with a body
@@ -2488,11 +2498,19 @@ entry can be told, is one.
   2018 on. A name bound with `as` is the path it renames (`use protocol as p;`, `extern crate protocol as p;` or `use
   crate as c;`, then `p::outbound::Port` from `src/inbound/` fails as `protocol::outbound::Port` does; `extern crate
   self as me;` binds `me` to the crate, as `use crate as me;` does, and not to the module it is written in), and so is a
-  name bound to such a name; the file is read as one scope, so a name bound twice stands for both. The finding of a path
-  through such a name says the name. The binding itself is judged as the path it renames: `use protocol::outbound as o;`
-  is an import of `protocol.outbound`, and `use protocol as p;` of nothing (written `use protocol::{self as p};` it is
-  an import of `protocol`). Not seen: a path a macro builds from pieces, and a name bound in one file and used through
-  another.
+  name bound to such a name. A path that goes through the modules of its own file to a name one of them binds is the
+  path from that name: beside `use protocol as p;`, `self::p::outbound::Port`, `super::p::outbound::Port` in a `mod m {
+  }` of the file and `crate::inbound::p::outbound::Port` are `p::outbound::Port`, and so is `m::p::outbound::Port` where
+  `m` binds the `p`. Where a module `p` is declared in the same place, the path goes to that module. The `r#` of a raw
+  identifier is no part of the name (`r#protocol::outbound::Port`). The file is read as one scope, so a name bound twice
+  stands for both, and a name bound like a crate of another layer (`extern crate self as domain;`) stands for what it is
+  bound to and for that crate, as it is the first in the module that binds it alone. A name bound to a path from itself
+  (`use p::inbound as p;` in a function) is read from what else it stands for, and no longer chain of names comes back
+  to one it went through. The finding of a path through such a name says the name. The binding itself is judged as the
+  path it renames: `use protocol::outbound as o;` is an import of `protocol.outbound`, and `use protocol as p;` of
+  nothing (written `use protocol::{self as p};` it is an import of `protocol`). Not seen: a path a macro builds from
+  pieces, a name bound in one file and used through another, and a name a glob brings into a module of the file and a
+  path then takes from that module (`use super::*;`, then `self::p::outbound::Port`).
 
 #### The vocabularies a port imports
 
@@ -2523,15 +2541,21 @@ entry can be told, is one.
 
     A path is read as the compiler follows it, in the module it is written in: `crate`, `self` and `super`, the modules
     below, the names the module defines, and the names it binds with `use` (`as` and groups too) or `type`, through at
-    most 16 such links in a row. The names of a file are one scope for each module, so a `use` or a `type` in the body
-    of a function binds its name in the module around it, and a name bound twice stands for both. The generic arguments
-    of a path are dropped, and so are the references and pointers before the type of an `impl` block: an `impl` for
-    `&Kind` is one for `Kind`, and an `impl` for a type that holds it (`Box<Kind>`) is one for that other type. A name a
-    macro defines, a path a macro builds and a `#[path]` attribute are not followed. A path that cannot be resolved (a
-    name a glob may bring, one past the 16 links, one that a module it goes down into does not have) is matched by the
-    last name it is written with, so a rename that only a glob or more than 16 links bring is not followed; a name that
-    starts a path, that the module neither defines nor binds and that no glob of the module may bring, is a crate's or
-    the prelude's.
+    most 16 such links in a row. The names of a file are one scope for each module, and which block a name is written
+    in is not told: a name bound in one (the body of a function, the initializer of a constant) is a name of the module
+    around it, and stands there for everything it can be, what each block binds it to and what the module has of the
+    name (a module below, an item, a `use`, or, with none of them, what a glob may bring). So an `impl` for a type that
+    a function gives the name of an enum of the module takes the enum out too: give it another name. A path that starts
+    with `crate`, `self` or `super` sees the names of the modules alone, and an associated type of an `impl` block or a
+    trait binds none. The generic arguments of a path are dropped, and so are the references and pointers before the
+    type of an `impl` block: an `impl` for `&Kind` is one for `Kind`, and an `impl` for a type that holds it
+    (`Box<Kind>`) is one for that other type. A path that cannot be resolved (a name a glob may bring, one past the 16
+    links, one that a module it goes down into does not have) is matched by the name it is lost at: its last one, or
+    that of the path a `use` or a `type` binds it to (`Kind` for `K`, where `type K = Kind;` stands beside a glob). A
+    name that starts a path, that the module neither defines nor binds and that no glob of the module may bring, is a
+    crate's or the prelude's. Not followed: a name a macro defines, a path a macro builds, a `#[path]` attribute, a
+    rename that only a glob or more than 16 links bring, and a glob in a block that brings an enum over an item of the
+    module with the same name.
 
     What hides the rules of every enum fails every enum of the crate, with what and where: a `macro_rules!` whose body
     holds `impl`, a call of any macro with `impl` in its arguments, which cannot be read as code, an `include!`, and an
@@ -2555,11 +2579,14 @@ entry can be told, is one.
   each name is and how to write it instead: ``protocol/inbound/dto.py:3: imports domain.song.Song, in domain;
   protocol.inbound may import only vocabularies, by name, from the file of domain that defines them: `Song` is a record,
   class, function or type, no vocabulary: write the shape the port shows in protocol.inbound, and convert in
-  application``; for an enum with methods, `move the methods into a function of domain that takes the kind`; for a
-  TypeScript `enum`, write it as an array `as const`; for a name not defined there, import it from the file that defines
-  it; for no name, import each vocabulary by name. A record is written again in `protocol.inbound` in the shape the port
-  shows, since it changes for other reasons than the port does. Nothing checks a copy: a project that writes a
-  vocabulary twice still passes. A refused import is approved as any other is, by its file and its import.
+  application``; for an enum with methods, `move the methods into a function of domain that takes the kind`, with the
+  file and the line of the `impl` block or the derive in Rust, the first one found (one that is surely the enum's before
+  one that may be for another type of the name, in the body of a function or beside a glob, for which it says to give
+  that type a name of its own too); for a TypeScript `enum`, write it as an array `as const`; for a name not defined
+  there, import it from the file that defines it; for no name, import each vocabulary by name. A record is written again
+  in `protocol.inbound` in the shape the port shows, since it changes for other reasons than the port does. Nothing
+  checks a copy: a project that writes a vocabulary twice still passes. A refused import is approved as any other is, by
+  its file and its import.
 
 #### TypeScript `enum`
 
@@ -2892,18 +2919,18 @@ entry can be told, is one.
   `home_dir` and `temp_dir` in Rust. Each is found through an alias the file binds too (`import os as o`,
   `from os import getenv as g`, `import os.path as p` then `p.expanduser`, `from pathlib import Path` then
   `Path.home()`, `import { env } from "node:process"`, `const { env } = process`, `use std::env;` then `env::var`,
-  `use std::env as e;` then `e::var`, `use std as s;` then `s::env::var`, `::std::env::var`), and in Python and
-  TypeScript at the import (`from os import getenv`, `import { env } from "node:process"`) and at each line that then
-  uses the name. A star import of a module whose names
-  count fails too, as the names it brings in cannot be read, so name them: in Python `from os import *`,
-  `from os.path import *` (also `posixpath`, `ntpath`, `genericpath`) and `from pathlib import *`, in Rust a glob of
-  `std::env` or of `std` (`use std::env::*;`, `use std::*;`, then `use std::env::var;`). In Rust a file is read as one
-  scope, so a name bound twice stands for both. Python's names are read as Python's scopes read them (module, function
-  and lambda, class body, comprehension; a name is the one of the scope it is bound in at all, by assignment, parameter,
-  `def`, `class`, `import`, `for`, `with`, `except ... as`, `match`, `:=`, `del`, `global` and `nonlocal`): a parameter
-  or a variable that is called `os` is not the module, and `os.getenv` through it passes, unless the same scope binds
-  the name by an `import` too, as an `import os` in one function does not bind `os` in another; an import under `if
-  TYPE_CHECKING:` is an import as any. TypeScript's names are read as the language's scopes read them (a parameter, a
+  `use std::env as e;` then `e::var`, `use std as s;` then `s::env::var`, `::std::env::var`, and through the
+  modules of its own file, as "The levels of a Rust crate" says, `self::env::var`), and in Python and TypeScript at the
+  import (`from os import getenv`, `import { env } from "node:process"`) and at each line that then uses the name. A
+  star import of a module whose names count fails too, as the names it brings in cannot be read, so name them: in Python
+  `from os import *`, `from os.path import *` (also `posixpath`, `ntpath`, `genericpath`) and `from pathlib import *`,
+  in Rust a glob of `std::env` or of `std` (`use std::env::*;`, `use std::*;`, then `use std::env::var;`). In Rust a
+  file is read as one scope, so a name bound twice stands for both. Python's names are read as Python's scopes read them
+  (module, function and lambda, class body, comprehension; a name is the one of the scope it is bound in at all, by
+  assignment, parameter, `def`, `class`, `import`, `for`, `with`, `except ... as`, `match`, `:=`, `del`, `global` and
+  `nonlocal`): a parameter or a variable that is called `os` is not the module, and `os.getenv` through it passes,
+  unless the same scope binds the name by an `import` too, as an `import os` in one function does not bind `os` in
+  another; an import under `if TYPE_CHECKING:` is an import as any. TypeScript's names are read as the language's scopes read them (a parameter, a
   `var` hoisted to its function, a `let` or `const` of its block, a `catch` binding, a function or class name, an
   import, and a name the file `declare`s): a `process` that a function, a block or the module binds is not the global,
   and `process.env` through it passes, while the `process.env` outside that scope is read. What the global object holds
@@ -2932,11 +2959,11 @@ entry can be told, is one.
   that is an assignment (`({ env } = process)`) or a parameter's default (`function f({ env } = process)`), and `export
   { env } from "node:process"` or `export * from` it; a method of an object (`Path("~").expanduser()`, which needs the
   type of what it is called on), a name a star import of another module brings in and a name in a string annotation, in
-  Rust a name bound in one file and used through another (`pub use std::env;` in one module, `reexport::env::var` in the
-  next) and a path a macro builds from pieces, and the code outside the layers (`tests/` in Python) and the tests (in
-  TypeScript, the files named `*.test.*` or `*.spec.*`, or in `__tests__/`; in Rust, the items under `#[cfg(test)]`, the
-  file of a `#[cfg(test)] mod x;` and what is outside a crate's `src/`, as the check of the I/O reads them: see
-  "Tests").
+  Rust a name bound in one file and used through another (`pub use std::env;` in one file, `reexport::env::var` in the
+  next), a name a glob brings into a module and a path takes from it (`use super::*;`, then `self::env::var`) and a path
+  a macro builds from pieces, and the code outside the layers (`tests/` in Python) and the tests (in TypeScript, the
+  files named `*.test.*` or `*.spec.*`, or in `__tests__/`; in Rust, the items under `#[cfg(test)]`, the file of a
+  `#[cfg(test)] mod x;` and what is outside a crate's `src/`, as the check of the I/O reads them: see "Tests").
 
 #### The I/O of the inner layers
 
