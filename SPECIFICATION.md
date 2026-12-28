@@ -296,12 +296,17 @@ that has a declaration:
   whether or not either is written; and, to a Python project, that a port of `protocol.inbound` takes only types of a
   kind `validated_types` names, so every other type of data a port takes fails, with the ways out, whether or not a
   port is there; and, to a project with code, that a function that is a copy of another fails, what is compared, and
-  that one is kept and called, whether or not a copy is there; and, to a project that declares units, that a unit whose
-  `path` is inside the `root` of another, deeper than its own, cannot be read, whether or not one sits so; and, to a
-  TypeScript project that declares a part below the root, that an import that starts with `/` is read from the root of
-  the part, whether or not one is written; and, to a project whose tree holds a link, where the files are read, that on
-  Windows a link behind a symbolic link to a directory, whose target is not there, is judged where Windows would make
-  it. Crossing 2.0.0-rc.4, to a project whose tree holds a link, where the files are read, it says that a command that would write through a link out of the root
+  that one is kept and called, whether or not a copy is there; and, to a Rust project, that `#[cfg(test)]` and
+  `#![cfg(test)]` free what they mark and nothing after it, that a name bound like a crate of another layer stands for
+  what it is bound to too, that a path through the modules of its own file is judged from the name it reaches, that the
+  `r#` of a raw identifier is no part of the name, and that neither an associated type nor a name bound in a function
+  hides the methods of an enum of the same name, whether or not any is written; and, to a project that declares units,
+  that a unit whose `path` is inside the `root` of another, deeper than its own, cannot be read, whether or not one sits
+  so; and, to a TypeScript project that declares a part below the root, that an import that starts with `/` is read from
+  the root of the part, whether or not one is written; and, to a project whose tree holds a link, where the files are
+  read, that on Windows a link behind a symbolic link to a directory, whose target is not there, is judged where Windows
+  would make it. Crossing 2.0.0-rc.4, to a project whose tree holds a link, where the files are read, it says that a
+  command that would write through a link out of the root
   stops before it writes anything, where it wrote what the link leads to, and that `rotproof check` fails such a link; a
   project that has one on a place the upgrade writes is stopped by it before anything is said. A declaration that names the field
   `ui`, as one written before 2.0.0-rc.2 does, has it renamed `ui_design` first, on its line, with its value and

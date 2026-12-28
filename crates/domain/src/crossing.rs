@@ -333,6 +333,23 @@ pub const SHORTENED: [&str; 5] = [
      writes the entry under that day's `## YYYY-MM-DD` heading, newest first",
 ];
 
+/// What crossing [`STRICTER_RC5`] asks of a Rust project: what `cfg(test)` marks, a name bound like a crate, a path
+/// through the modules of its own file, a raw identifier, and what hid the methods of an enum.
+pub const RUST_RC5: &str = "Rust is read closer to the compiler now, and code that passed unread is judged: a \
+                            #[cfg(test)] on a field, a variant, a parameter, an arm of a match or a statement makes a \
+                            test of that alone, where what came after it was left out too, and a #![cfg(test)] in a \
+                            module with a body makes one of that module, where it made one of the whole file; a name \
+                            bound like a crate of another layer (extern crate self as domain;) stands for what it is \
+                            bound to and for that crate, where it stood for the crate alone; a path that goes through \
+                            the modules of its own file is judged from the name it reaches (after use protocol as p;, \
+                            self::p::outbound::Port, or m::p::outbound::Port where a mod m of the file binds the p), \
+                            and the r# of a name such as r#env is no part of it; and an enum that has methods is no \
+                            vocabulary protocol.inbound may import, also where a name of the same spelling hid them: \
+                            an associated type (type Output = Gain;), or a name bound in a function, which stands for \
+                            all it can be there, so a type with an impl that a function gives the name of an enum \
+                            takes that enum out too, and needs a name of its own: `rotproof check` names each that \
+                            fails";
+
 /// What crossing [`STRICTER_RC5`] says to a project whose tree holds a link, of where Windows would make the target of
 /// one.
 pub const LINKS_ON_WINDOWS: &str = "on Windows, a link whose target is not there yet, given by a relative path with a \
