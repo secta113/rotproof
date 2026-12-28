@@ -5,6 +5,7 @@
 
 use std::io;
 
+use crate::code::{aliases_of, by_package};
 use crate::direction::outside_the_layers;
 use crate::tree::judged_files;
 use domain::declaration::Declared;
@@ -36,12 +37,20 @@ pub fn problems(
         "reads of the environment",
         &mut found,
     )?;
+    let aliases = aliases_of(tree, parsers, declared, layout)?;
     for (path, source, _) in files {
         let reads = match layout.language {
             Language::Python => {
                 in_python(&parsers.python(&source, declared.in_project(&path)).uses)
             }
-            Language::TypeScript => in_typescript(&parsers.typescript(&source, &path).uses),
+            Language::TypeScript => {
+                let read = parsers.typescript(&source, &path);
+                match &aliases {
+                    // `"#process": "process"` in the `imports` of a `package.json` is `process`
+                    Some(aliases) => in_typescript(&by_package(tree, aliases, &path, &read).uses),
+                    None => in_typescript(&read.uses),
+                }
+            }
             Language::Rust => in_rust(&path, &source),
         };
         found.extend(
@@ -608,6 +617,37 @@ const all = import.meta.env;
                 "crates/composition/src/plain.rs:1: std::env::temp_dir\n{}",
                 read.trim()
             )]
+        );
+    }
+
+    #[test]
+    fn a_typescript_read_through_a_subpath_import_of_the_package_process_is_found() {
+        let read = "import { env } from '#process';\nexport const home = env.HOME;\n";
+        let tree = crate::tree::fake::Fake::new(&[
+            (
+                "package.json",
+                "{\"name\":\"x\",\"imports\":{\"#process\":\"process\",\"#other\":\"./src/other.ts\"}}\n",
+            ),
+            ("src/composition/a.ts", read),
+            (
+                "src/composition/b.ts",
+                "import { env } from '#other';\nexport const home = env.HOME;\n",
+            ),
+            ("src/infrastructure/outbound/c.ts", read),
+        ]);
+        let declared = Declared::new(
+            domain::declaration::parse_declaration(
+                "stack = \"typescript\"\nareas = []\nui_design = \"none\"\n",
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            problems(&tree, &Readers, &declared).unwrap(),
+            [
+                "src/composition/a.ts:1: process.env\nimport { env } from '#process';",
+                "src/composition/a.ts:2: process.env\nexport const home = env.HOME;"
+            ]
         );
     }
 

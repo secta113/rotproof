@@ -5,11 +5,14 @@
 
 use std::io;
 
+use crate::code::{aliases_of, by_package};
 use crate::tree::judged_files;
 use domain::declaration::Declared;
 use domain::forbidden::Forbidden;
 use domain::layers::Language;
-use domain::raw_types::{findings, in_python, in_rust, in_typescript, is_judged};
+use domain::raw_types::{
+    by_the_listed_name, findings, in_python, in_rust, in_typescript, is_judged,
+};
 use protocol::outbound::Parsers;
 use protocol::outbound::Tree;
 
@@ -45,6 +48,7 @@ pub fn problems(
         .raw_types
         .as_deref()
         .unwrap_or_default();
+    let aliases = aliases_of(tree, parsers, declared, layout)?;
     for (path, source, _) in judged_files(tree, layout, layers, &[], WHAT, &mut found.problems)? {
         let raw = match layout.language {
             Language::Python => in_python(
@@ -52,7 +56,18 @@ pub fn problems(
                 extra,
             ),
             Language::TypeScript => {
-                in_typescript(&parsers.typescript(&source, &path).typing, extra)
+                let read = parsers.typescript(&source, &path);
+                match &aliases {
+                    // `"#json": "type-fest"` in the `imports` of a `package.json` is `type-fest`
+                    Some(aliases) => {
+                        let said = by_package(tree, aliases, &path, &read);
+                        in_typescript(
+                            &by_the_listed_name(&read.typing, &said.typing, extra),
+                            extra,
+                        )
+                    }
+                    None => in_typescript(&read.typing, extra),
+                }
             }
             Language::Rust => in_rust(&path, &source, extra),
         };
@@ -254,6 +269,31 @@ mod tests {
             found("export type T = import('type-fest').JsonValue;\n"),
             [key]
         );
+        // Through a `#name` that the `imports` of `package.json` map to the package: by the `#name` when that is
+        // listed, else by the package, and never both
+        let mapped = |listed: &str| {
+            checked(
+                "typescript",
+                &format!("raw_types = [\"{listed}\"]\n"),
+                &[
+                    (
+                        "src/protocol/inbound/a.ts",
+                        "import type { JsonValue as J } from '#json';\nexport type T = J;\n",
+                    ),
+                    (
+                        "package.json",
+                        "{\"name\":\"x\",\"imports\":{\"#json\":\"type-fest\"}}\n",
+                    ),
+                ],
+            )
+        };
+        let written = "src/protocol/inbound/a.ts:#json.JsonValue";
+        assert_eq!(mapped("type-fest.JsonValue"), [key]);
+        assert_eq!(mapped("#json.JsonValue"), [written]);
+        assert_eq!(
+            mapped("type-fest.JsonValue\", \"#json.JsonValue"),
+            [written]
+        );
         // A name no import binds is never resolved: the file's own type of that name, a type parameter, a global
         assert!(found("export type JsonValue = string;\nexport type T = JsonValue;\n").is_empty());
         assert!(found("export type T<JsonValue> = JsonValue;\n").is_empty());
@@ -261,6 +301,29 @@ mod tests {
         assert!(
             found("import type { JsonValue } from 'other';\nexport type T = JsonValue;\n")
                 .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_subpath_import_is_read_by_the_package_json_of_the_unit_that_holds_the_file() {
+        let found = checked(
+            "typescript",
+            "raw_types = [\"type-fest.JsonValue\"]\n\
+             [[unit]]\nname = \"billing\"\npath = \"packages/billing/src\"\nroot = \"packages/billing\"\n",
+            &[
+                (
+                    "packages/billing/package.json",
+                    "{\"name\":\"@acme/billing\",\"imports\":{\"#json\":\"type-fest\"}}\n",
+                ),
+                (
+                    "packages/billing/src/protocol/inbound/a.ts",
+                    "import type { JsonValue } from '#json';\nexport type T = JsonValue;\n",
+                ),
+            ],
+        );
+        assert_eq!(
+            found,
+            ["packages/billing/src/protocol/inbound/a.ts:type-fest.JsonValue"]
         );
     }
 

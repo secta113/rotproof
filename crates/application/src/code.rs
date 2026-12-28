@@ -1,19 +1,24 @@
 //! Where a TypeScript import lands, the tree asked whether a module is under a `baseUrl`, and whether the module is a
-//! test; and the files a call of Vite's `import.meta.glob` imports, found in the tree ([`globbed`]).
+//! test; what a file says by a `#name` that stands for a package, said by that package ([`by_package`]); and the files
+//! a call of Vite's `import.meta.glob` imports, found in the tree ([`globbed`]).
 //!
 //! The rules: "TypeScript imports", "TypeScript imports of a test" and "Vite's `import.meta.glob`" in SPECIFICATION.md.
 
+use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::io;
 
 use crate::glob::expand;
 use crate::tree::Seen;
-use domain::code::{GlobImport, Import, is_source};
+use domain::code::{GlobImport, Import, Source, is_source, split_typescript_name, typescript_name};
+use domain::declaration::Declared;
 use domain::import_glob::{Unresolved, resolved, specifier};
 use domain::landing::{Aliases, Reach, SpecifierLanding, Through, module_files};
-use domain::layers::Layout;
+use domain::layers::{Language, Layout};
 use domain::outside::Why;
 use domain::paths::{file_name, join};
-use protocol::outbound::Tree;
+use domain::units::package_roots;
+use protocol::outbound::{Parsers, Tree};
 
 /// The declaration and the TypeScript source an import of a `.js` file stands for, which a project that writes `.js` in
 /// its imports (as `nodenext` asks) has the source of beside it
@@ -134,6 +139,21 @@ pub fn globbed(
     Ok(globbed)
 }
 
+/// The aliases of a TypeScript project, which say where a specifier lands: `None` in another language.
+pub fn aliases_of(
+    tree: &dyn Tree,
+    parsers: &dyn Parsers,
+    declared: &Declared,
+    layout: &Layout,
+) -> io::Result<Option<Aliases>> {
+    match layout.language {
+        Language::TypeScript => parsers
+            .typescript_aliases(tree, &declared.home, &package_roots(&declared.units))
+            .map(Some),
+        Language::Python | Language::Rust => Ok(None),
+    }
+}
+
 /// Where `specifier`, imported by the file at `file` (from the root), lands: through `paths`, then a `baseUrl` where a
 /// module is, then, for a `#name`, the `imports` of the nearest `package.json`, then the package of a unit, as tsc
 /// tries them. A path from the root, or `At(None)` for a package that is no unit's, or a path above the root;
@@ -167,6 +187,50 @@ pub fn stands_for(
         Through::Specifier(other) => Some(other),
         Through::Path(_) | Through::Unmapped(_) => None,
     }
+}
+
+/// `read`, the file at `file`, with what it says by a `#name` that stands for a package ([`stands_for`]) said by the
+/// package: `"#fs": "fs"` is `fs` where it is imported and in the names of its uses and its types. Every check that
+/// judges a module by its name asks it, so that no name of the project's own hides the package.
+pub fn by_package<'r>(
+    tree: &dyn Tree,
+    aliases: &Aliases,
+    file: &str,
+    read: &'r Source<Import>,
+) -> Cow<'r, Source<Import>> {
+    let packages: BTreeMap<&str, String> = read
+        .imports
+        .iter()
+        .filter_map(|(_, import)| {
+            let package = stands_for(tree, aliases, file, &import.specifier)?;
+            Some((import.specifier.as_str(), package))
+        })
+        .collect();
+    if packages.is_empty() {
+        return Cow::Borrowed(read);
+    }
+    let renamed = |name: &str| -> Option<String> {
+        let (module, parts) = split_typescript_name(name);
+        let package = packages.get(module?.as_str())?;
+        Some(typescript_name(Some(package), &parts))
+    };
+    let mut said = read.clone();
+    for (_, import) in &mut said.imports {
+        if let Some(package) = packages.get(import.specifier.as_str()) {
+            import.specifier.clone_from(package);
+        }
+    }
+    for used in &mut said.uses {
+        if let Some(name) = renamed(&used.name) {
+            used.name = name;
+        }
+    }
+    for typed in &mut said.typing.names {
+        if let Some(name) = renamed(&typed.name) {
+            typed.name = name;
+        }
+    }
+    Cow::Owned(said)
 }
 
 /// Where `specifier` lands through `paths`, or through a `baseUrl` where a module is: `Some` with the path (`None` in
@@ -294,6 +358,7 @@ mod tests {
     use super::*;
     use crate::tree::fake::Fake;
     use domain::landing::{Alias, Package, SubpathImports, Target};
+    use infrastructure::outbound::readers::Readers;
 
     #[test]
     fn under_a_base_url_a_specifier_lands_only_where_a_module_is() {
@@ -365,6 +430,46 @@ mod tests {
         for specifier in ["#infra/db", "#mapped", "#under", "#gone", "lodash", "./a"] {
             assert_eq!(stands(specifier), None, "{specifier}");
         }
+    }
+
+    #[test]
+    fn what_a_file_says_by_a_subpath_import_of_a_package_is_said_by_the_package() {
+        let target = |to: &str| Target::Path(to.to_string());
+        let aliases = Aliases {
+            imports: vec![SubpathImports {
+                root: String::new(),
+                config: "package.json".into(),
+                entries: Some(vec![
+                    ("#fs".into(), target("fs/promises")),
+                    ("#own".into(), target("./src/own.ts")),
+                ]),
+            }],
+            ..Aliases::default()
+        };
+        let tree = Fake::new(&[("src/own.ts", "")]);
+        let said = |source: &str| {
+            let read = Readers.typescript(source, "src/domain/a.ts");
+            let read = by_package(&tree, &aliases, "src/domain/a.ts", &read).into_owned();
+            let imports: Vec<String> = read.imports.into_iter().map(|(_, i)| i.specifier).collect();
+            let uses: Vec<String> = read.uses.into_iter().map(|used| used.name).collect();
+            let types: Vec<String> = read.typing.names.into_iter().map(|n| n.name).collect();
+            (imports, uses, types)
+        };
+        let (imports, uses, types) = said(
+            "import { open } from '#fs';\nimport { own } from '#own';\nimport type { A } from 'a';\n\
+             export function f(x: import('#fs').FileHandle, y: A): void { open(own(x)); }\n",
+        );
+        assert_eq!(imports, ["fs/promises", "#own", "a", "fs/promises"]);
+        assert_eq!(
+            uses,
+            [
+                "\"fs/promises\".open",
+                "\"#own\".own",
+                "\"fs/promises\".open",
+                "\"#own\".own"
+            ]
+        );
+        assert_eq!(types, ["\"fs/promises\".FileHandle", "\"a\".A"]);
     }
 
     #[test]

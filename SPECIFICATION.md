@@ -2329,7 +2329,8 @@ entry can be told, is one.
   `./...` is a path in that package, judged where it lands as a relative path is; any other target that is no URL and
   does not start with `../` or `/` is a package's specifier (`"#dep": "lodash"`; one that starts with `#` again is
   followed no further), and the import is that package's, for the dependencies check, the I/O of the inner layers
-  (`"#fs": "fs"` is `fs`) and the packages an inner layer may import too. One the `imports` do not map (absent, `null`,
+  (`"#fs": "fs"` is `fs`), the packages an inner layer may import, the environment (`"#process": "process"` is
+  `process`) and the project's own raw types too. One the `imports` do not map (absent, `null`,
   no condition of the three, a path with an empty part, `.`, `..` or `node_modules`), or with no `package.json` above
   it, fails as `src/domain/a.ts:1: imports #gone, which the imports of package.json do not map to a path written ./...
   or to a package, so Node and tsc fail it and its layer cannot be judged: map it in the imports of the package.json, or
@@ -2942,7 +2943,8 @@ entry can be told, is one.
   is the global, so `window.process.env`, `globalThis.process.env`, `self.process.env` and `global.process.env` read as
   `process.env`, also through parentheses, a cast (`(globalThis as any).process.env`), `!`, optional chaining and a
   literal in brackets (`process["env"]`, `window["process"].env`). `process` imported from `process` or `node:process`,
-  by default or as a namespace, is the global, and so is `env` imported from them, which is also read at the import.
+  by default or as a namespace, is the global, and so is `env` imported from them, which is also read at the import; a
+  `#name` that the `imports` of `package.json` map to `process` is `process` (see "TypeScript imports").
   What `require` and `import()` with a literal string bind is read as an import binds it, wherever the declaration is: a
   `const`, `let` or `var` whose initializer is exactly the call, optionally awaited (in parentheses or not), cast (`as`,
   `satisfies`, `!` or `<T>`) and followed by `.default`, binds the namespace (`const process = require("process")`, `const p =
@@ -3151,8 +3153,11 @@ entry can be told, is one.
     same places (`JsonValue` after `import type { JsonValue } from 'type-fest'`, `J` after `{ JsonValue as J }`,
     `tf.JsonValue` after `import * as tf from 'type-fest'`, `Prisma.JsonValue` after `import { Prisma } from
     '@prisma/client'` as `@prisma/client.Prisma.JsonValue`, and `import('type-fest').JsonValue`), where a name that no
-    import binds (a type of the file, a type parameter, a global such as `Record`) is never resolved and never raw; in
-    Rust the path of the item, found as `std::any::Any` is.
+    import binds (a type of the file, a type parameter, a global such as `Record`) is never resolved and never raw, and
+    where a `#name` that the `imports` of `package.json` map to a package is found by the package (`JsonValue` of `#json`
+    as `type-fest.JsonValue`), but as it is written when the list names it so (`#json.JsonValue`): one finding for a
+    name, so that a `#name` that was listed, and approved, stays as it was; in Rust the path of the item, found as
+    `std::any::Any` is.
 
   A finding is one for each file and each thing it names, with every line it is on, as `path:line: what, on lines ...`
   and the text of the first line, under the heading `the protocol layer and its levels write no raw type`, which says

@@ -13977,6 +13977,55 @@ fn a_repository_of_records_only_has_nothing_to_measure_and_sizes_fails_without_a
 const RAW_TYPES_HEADING: &str = "the protocol layer and its levels write no raw type";
 
 #[test]
+fn a_raw_type_listed_by_its_subpath_import_and_by_its_package_is_one_finding_that_one_approval_holds()
+ {
+    let root = declared(
+        "stack = \"typescript\"\nareas = [\"a\"]\nui_design = \"none\"\n\
+         raw_types = [\"type-fest.JsonValue\", \"#json.JsonValue\"]\n\
+         dependencies.allowed.\"protocol.inbound\" = [\"type-fest\"]\n",
+    );
+    let r = root.path();
+    let out = create(&["--root", &root_arg(r), "create", "--yes"]);
+    assert!(out.status.success(), "{}", stdout(&out));
+    fs::write(
+        r.join("docs/log.md"),
+        "# Log\n\n## 2026-10-02\n\n* Something\n",
+    )
+    .unwrap();
+    put(
+        r,
+        "package.json",
+        "{ \"name\": \"x\", \"imports\": { \"#json\": \"type-fest\" }, \"dependencies\": { \"type-fest\": \"4\" } }\n",
+    );
+    put(
+        r,
+        "src/protocol/inbound/a.ts",
+        "import type { JsonValue } from '#json';\nexport type T = JsonValue;\n",
+    );
+    let (_, said) = checked(r);
+    assert!(
+        said.contains("src/protocol/inbound/a.ts:2: #json.JsonValue"),
+        "{said}"
+    );
+    assert!(!said.contains("type-fest.JsonValue"), "{said}");
+    let out = approve_with_git(
+        r,
+        Some("[user]\n\tname = Someone\n"),
+        &[
+            "src/protocol/inbound/a.ts",
+            "#json.JsonValue",
+            "--reason",
+            "kept until the type is written out",
+        ],
+    );
+    assert!(out.status.success(), "{}", stdout(&out));
+    let (code, said) = checked(r);
+    assert!(!said.contains(RAW_TYPES_HEADING), "{code:?} {said}");
+    assert!(!said.contains("type-fest.JsonValue"), "{code:?} {said}");
+    assert_eq!(code, Some(0), "{said}");
+}
+
+#[test]
 fn the_protocol_layer_and_its_levels_write_no_raw_type_in_python_and_each_way_out_passes() {
     let root = clean_repo();
     let r = root.path();
