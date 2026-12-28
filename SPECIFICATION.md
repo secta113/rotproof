@@ -298,7 +298,12 @@ that has a declaration:
   types and the environment, and an import of an entry file), whether or not any is written; and, to a project where a
   TypeScript part has another beside it and one of them declares units, that a subpath the package of another part does
   not export fails; and, to a Python project, that an import of an entry file and `import __main__` fail, whether or not
-  either is written; and, to a Python project, that a port of `protocol.inbound` takes only types of a
+  either is written; and, to a Python project, that the processes of `multiprocessing` and `concurrent.futures` are
+  I/O and fail in the inner layers, whether or not one is started, and where an approval of an entry that is gone is
+  now; and, to a Python project with screens, that a reference between templates is judged as Django reads its name
+  too, whether or not a template writes such a name; and, to a project that declares something absent, its units too,
+  that an import of it fails however it is written, whether or not one is; and, to a Python project, that a port of
+  `protocol.inbound` takes only types of a
   kind `validated_types` names, so every other type of data a port takes fails, with the ways out, whether or not a
   port is there; and, to a project with code, that a function that is a copy of another fails, what is compared, and
   that one is kept and called, whether or not a copy is there; and, to a Rust project, that `#[cfg(test)]` and

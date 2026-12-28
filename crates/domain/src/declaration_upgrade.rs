@@ -3,7 +3,7 @@
 //! - **An upgrade reads less.** [`fields`] reads only what an upgrade needs, from a declaration written by an older
 //!   Rotproof that may lack a field the running one requires.
 
-use toml_edit::{Array, DocumentMut};
+use toml_edit::{Array, DocumentMut, Item};
 
 use crate::declaration::DECLARATION;
 use crate::declaration_text::{DECLINED_COMMENT, FILES_COMMENT, add_field};
@@ -53,6 +53,8 @@ pub struct Fields {
     pub declined: Vec<String>,
     /// Whether the declaration has a `[[unit]]` table
     pub units: bool,
+    /// Whether the `absent` of a `[[unit]]` table names anything
+    pub unit_absent: bool,
     /// The `[[part]]` tables of the declaration, which hold their own `stack`, `ui_design`, `absent` and units; none in
     /// a project of one stack
     pub parts: Vec<PartFields>,
@@ -70,6 +72,8 @@ pub struct PartFields {
     pub absent: Vec<String>,
     /// Whether the part has a `[[part.unit]]` table
     pub units: bool,
+    /// Whether the `absent` of a `[[part.unit]]` table names anything
+    pub unit_absent: bool,
 }
 
 /// The fields of the declaration `text` an upgrade needs, or why they cannot be read.
@@ -107,8 +111,23 @@ pub fn fields(text: &str) -> Result<Fields, String> {
         files: string("files")?,
         declined: names("declined")?,
         units: document.get("unit").is_some(),
+        unit_absent: unit_absent(document.get("unit")),
         parts: parts_of(&document),
     })
+}
+
+/// Whether the `absent` of one of the tables of `units` names anything.
+fn unit_absent(units: Option<&Item>) -> bool {
+    units
+        .and_then(Item::as_array_of_tables)
+        .is_some_and(|tables| {
+            tables.iter().any(|table| {
+                table
+                    .get("absent")
+                    .and_then(Item::as_array)
+                    .is_some_and(|names| !names.is_empty())
+            })
+        })
 }
 
 /// The `[[part]]` tables of the declaration.
@@ -144,6 +163,7 @@ fn parts_of(document: &DocumentMut) -> Vec<PartFields> {
                     })
                     .unwrap_or_default(),
                 units: table.get("unit").is_some(),
+                unit_absent: unit_absent(table.get("unit")),
             }
         })
         .collect()

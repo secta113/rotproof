@@ -9,16 +9,16 @@ use crate::create::ui_in_tree;
 use crate::declaration::declared;
 use crate::tree::exactly;
 use domain::crossing::{
-    ALIASES_READ, COPIES_FAIL, DAYS_WRITTEN, ENCODED_HASH, ENTRY_COMMENTS_READ, GLOB_IMPORTS,
-    GLOB_PART_ROOT, IGNORE_AFTER_OPTION, IMPORT_PART_ROOT, INDEX_SPELLED, KNOWLEDGE_RC4,
-    LAYERS_PAGE_LEFT, LINKS_FOLLOWED, LINKS_ON_WINDOWS, LINKS_OUT, LOCKED, LOCKED_MOVES,
-    LOCKED_REQUIREMENTS, MACOS_DROPPED, NESTED_CRATES_READ, NESTING_FAILS, ONION, OWN_NAME_JUDGED,
-    PACKAGE_FILE_JUDGED, PIN_MATCHES, PORTS_MOVED, PRESENTATION, PRESENTATION_ADDED,
-    PYTHON_ENTRY_IMPORTED, PYTHON_LOOKUP, PYTHON_OTHER_UNITS, RAW_HTML_CALLS, RAW_TYPES_FAIL,
-    RESOLUTION_FIRST, ROOT_INNERMOST, RUST_RC4, RUST_RC5, STRICTER, STRICTER_RC4, STRICTER_RC5,
-    SUBPATH_IMPORTS, TEXTS_ON_ONE_LINE, TYPESCRIPT_IMPORTS_RC5, UI_NONE, UI_SPLIT,
-    UNEXPORTED_OF_A_PART, UNREAD_FAILS, UNSAFE_SAID, UNSEEN_FAILS, VALIDATED_TYPES_FAIL, WORK_LEFT,
-    WORK_STOPPED, crosses, old_paths, retired,
+    ABSENT_IMPORTED, ALIASES_READ, COPIES_FAIL, DAYS_WRITTEN, ENCODED_HASH, ENTRY_COMMENTS_READ,
+    GLOB_IMPORTS, GLOB_PART_ROOT, IGNORE_AFTER_OPTION, IMPORT_PART_ROOT, INDEX_SPELLED,
+    KNOWLEDGE_RC4, LAYERS_PAGE_LEFT, LINKS_FOLLOWED, LINKS_ON_WINDOWS, LINKS_OUT, LOCKED,
+    LOCKED_MOVES, LOCKED_REQUIREMENTS, MACOS_DROPPED, NESTED_CRATES_READ, NESTING_FAILS, ONION,
+    OWN_NAME_JUDGED, PACKAGE_FILE_JUDGED, PIN_MATCHES, PORTS_MOVED, PRESENTATION,
+    PRESENTATION_ADDED, PROCESSES_FAIL, PYTHON_ENTRY_IMPORTED, PYTHON_LOOKUP, PYTHON_OTHER_UNITS,
+    RAW_HTML_CALLS, RAW_TYPES_FAIL, RESOLUTION_FIRST, ROOT_INNERMOST, RUST_RC4, RUST_RC5, STRICTER,
+    STRICTER_RC4, STRICTER_RC5, SUBPATH_IMPORTS, TEMPLATE_NAMES, TEXTS_ON_ONE_LINE,
+    TYPESCRIPT_IMPORTS_RC5, UI_NONE, UI_SPLIT, UNEXPORTED_OF_A_PART, UNREAD_FAILS, UNSAFE_SAID,
+    UNSEEN_FAILS, VALIDATED_TYPES_FAIL, WORK_LEFT, WORK_STOPPED, crosses, old_paths, retired,
 };
 use domain::declaration_upgrade::Fields;
 use domain::guide::LAYERS;
@@ -59,6 +59,8 @@ struct Project<'a> {
     absent: &'a [String],
     /// Whether it declares units
     units: bool,
+    /// Whether the `absent` of one of its units names anything
+    unit_absent: bool,
 }
 
 impl Project<'_> {
@@ -78,6 +80,7 @@ fn projects(declared: &Fields) -> Vec<Project<'_>> {
             ui: declared.ui.as_deref(),
             absent: &declared.absent,
             units: declared.units,
+            unit_absent: declared.unit_absent,
         }];
     }
     declared
@@ -93,6 +96,7 @@ fn projects(declared: &Fields) -> Vec<Project<'_>> {
             ui: part.ui.as_deref(),
             absent: &part.absent,
             units: part.units,
+            unit_absent: part.unit_absent,
         })
         .collect()
 }
@@ -268,6 +272,35 @@ pub(super) fn moves(tree: &dyn Tree, declared: &Fields, from: &str, running: &st
             .any(|project| project.stack == Some("python"))
     {
         moves.push(format!("validated types: {VALIDATED_TYPES_FAIL}"));
+    }
+    // Said to a Python project, whether or not it starts a process, as for the entry files
+    if crosses(STRICTER_RC5, from, running)
+        && projects
+            .iter()
+            .any(|project| project.stack == Some("python"))
+    {
+        moves.push(format!("processes: {PROCESSES_FAIL}"));
+    }
+    // Said to a Python project with screens, whether or not a template writes such a name: no template is read here. A
+    // root project that declares no UI is given the one the tree has, as the refresh after this gives it
+    let screens = |project: &Project| {
+        let ui = match (project.ui, project.home.is_empty()) {
+            (Some(ui), _) => ui.to_string(),
+            (None, true) => ui_in_tree(tree, "python"),
+            (None, false) => return false,
+        };
+        project.stack == Some("python") && ui != NO_UI
+    };
+    if crosses(STRICTER_RC5, from, running) && projects.iter().any(screens) {
+        moves.push(format!("template names: {TEMPLATE_NAMES}"));
+    }
+    // Said to a project that declares something absent, whether or not anything imports it
+    if crosses(STRICTER_RC5, from, running)
+        && projects
+            .iter()
+            .any(|project| !project.absent.is_empty() || project.unit_absent)
+    {
+        moves.push(format!("absent: {ABSENT_IMPORTED}"));
     }
     // Said to a project with code, whether or not it holds a copy: no code is read here, as `rotproof check` names each
     if crosses(STRICTER_RC5, from, running) && projects.iter().any(Project::has_code) {
@@ -952,6 +985,7 @@ mod tests {
             if stack == "python" {
                 next.push(format!("entry file: {PYTHON_ENTRY_IMPORTED}"));
                 next.push(format!("validated types: {VALIDATED_TYPES_FAIL}"));
+                next.push(format!("processes: {PROCESSES_FAIL}"));
             }
             next.push(format!("copies: {COPIES_FAIL}"));
             if stack == "rust" {
@@ -1062,6 +1096,50 @@ mod tests {
         for word in ["setAttribute", "execCommand", "raw_html", "the person"] {
             assert!(RAW_HTML_CALLS.contains(word), "{word}");
         }
+    }
+
+    #[test]
+    fn crossing_the_version_that_fails_processes_template_names_and_absent_imports_says_each_where_it_applies()
+     {
+        let said = |declaration: &str, from: &str, running: &str| -> Vec<String> {
+            let declared = fields(declaration).unwrap();
+            moves(&Fake::default(), &declared, from, running)
+                .into_iter()
+                .filter_map(|said| {
+                    let start = said.split(':').next().unwrap().to_string();
+                    ["processes", "template names", "absent"]
+                        .contains(&start.as_str())
+                        .then_some(start)
+                })
+                .collect()
+        };
+        let of = |declaration: &str| said(declaration, STRICTER_RC4, STRICTER_RC5);
+        assert_eq!(of("stack = \"python\"\nareas = []\n"), ["processes"]);
+        assert_eq!(
+            of("stack = \"python\"\nui_design = \"atomic\"\nabsent = [\"presentation\"]\n"),
+            ["processes", "template names", "absent"]
+        );
+        assert_eq!(
+            of("stack = \"typescript\"\nui_design = \"atomic\"\nabsent = []\n"),
+            Vec::<String>::new()
+        );
+        for stack in ["typescript", "rust"] {
+            let declaration = format!("stack = \"{stack}\"\nabsent = [\"domain\"]\n");
+            assert_eq!(of(&declaration), ["absent"], "{stack}");
+        }
+        // What a unit declares absent, and a part's unit, is absent too
+        let unit = "stack = \"rust\"\n\n[[unit]]\nname = \"a\"\nabsent = [\"domain\"]\n";
+        assert_eq!(of(unit), ["absent"]);
+        let part = "[[part]]\nroot = \"ui\"\nstack = \"typescript\"\n\n[[part.unit]]\nname = \"a\"\n\
+                    absent = [\"domain\"]\n";
+        assert_eq!(of(part), ["absent"]);
+        // A unit whose list is empty declares nothing absent
+        let none = "stack = \"rust\"\n\n[[unit]]\nname = \"a\"\nabsent = []\n";
+        assert!(of(none).is_empty());
+        assert!(of("stack = \"none\"\nareas = []\n").is_empty());
+        let all = "stack = \"python\"\nui_design = \"atomic\"\nabsent = [\"presentation\"]\n";
+        assert!(said(all, STRICTER_RC5, "2.0.0").is_empty());
+        assert!(said(all, STRICTER, STRICTER_RC4).is_empty());
     }
 
     #[test]
