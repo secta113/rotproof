@@ -293,7 +293,12 @@ that has a declaration:
   that still has `.rotproof/layers.md`, that `rotproof check` fails the page, which describes layers the project does
   not have, and that the upgrade removes it. Crossing 2.0.0-rc.5 it says, to a TypeScript project, that
   `setAttribute("srcdoc", x)` and `execCommand("insertHTML", false, x)` put a string into the page as HTML and fail,
-  whether or not either is written; and, to a Python project, that a port of `protocol.inbound` takes only types of a
+  whether or not either is written; and, to a TypeScript project, in one line, the imports that passed and are judged
+  now (behind a cast or by `globalThis.require`, the entry of `paths` tsc takes, a `#name` of a package in the raw
+  types and the environment, and an import of an entry file), whether or not any is written; and, to a project where a
+  TypeScript part has another beside it and one of them declares units, that a subpath the package of another part does
+  not export fails; and, to a Python project, that an import of an entry file and `import __main__` fail, whether or not
+  either is written; and, to a Python project, that a port of `protocol.inbound` takes only types of a
   kind `validated_types` names, so every other type of data a port takes fails, with the ways out, whether or not a
   port is there; and, to a project with code, that a function that is a copy of another fails, what is compared, and
   that one is kept and called, whether or not a copy is there; and, to a Rust project, that `#[cfg(test)]` and
