@@ -2270,8 +2270,13 @@ entry can be told, is one.
   from`, `import x = require(...)`, `import(...)` in a type, and `import(...)`, `import.meta.resolve(...)` and
   `require(...)` with a literal string (a template with no `${}` is one; a specifier built at run time is not seen), in
   the `.ts`, `.tsx`, `.js` and `.jsx` files (and `.mts`, `.cts`, `.mjs`, `.cjs`) of the layers, read with
-  [oxc](https://oxc.rs/). `require` is the global one, for every check that reads imports: a call of a `require` the
-  file binds (a parameter, a variable, a function, a name it imports) names no module. The place of an import is the path it lands on, whether or not a file is there: a relative
+  [oxc](https://oxc.rs/). What is called and the string are read through parentheses and TypeScript's casts
+  (`(import.meta as any).resolve(...)`, `require!(...)`, `import("./x" as string)`), and what `import.meta.resolve`
+  and `require` are given after the string is not read, as Node reads nothing of it. `require` is the global one, for
+  every check that reads imports, by its name or on the global object (`globalThis.require(...)`): a call of a
+  `require` the file binds (a parameter, a variable, a function, a name it imports) names no module. A `resolve`
+  taken out of `import.meta` before it is called is not seen (`const { resolve } = import.meta`, then
+  `resolve("./x")`). The place of an import is the path it lands on, whether or not a file is there: a relative
   specifier from the file, one starting with `/` from Vite's root (that of the part the file is in, and of the
   repository where there is no part: see [Vite's `import.meta.glob`](#vites-importmetaglob)), and any other through
   `compilerOptions.paths` of the `tsconfig*.json` files at the root (and the local files they extend, where a field a
@@ -2940,7 +2945,7 @@ entry can be told, is one.
   by default or as a namespace, is the global, and so is `env` imported from them, which is also read at the import.
   What `require` and `import()` with a literal string bind is read as an import binds it, wherever the declaration is: a
   `const`, `let` or `var` whose initializer is exactly the call, optionally awaited (in parentheses or not), cast (`as`,
-  `satisfies` or `!`) and followed by `.default`, binds the namespace (`const process = require("process")`, `const p =
+  `satisfies`, `!` or `<T>`) and followed by `.default`, binds the namespace (`const process = require("process")`, `const p =
   await import("node:process")`, then `p.env`), and a destructuring binds the names it takes, each read at its key as a
   named import is (`const { env } = require("process")`), only when `require` is the global one; a `require` or
   `import()` of what is no literal is not seen. `const { env } = process`, `const { env: e } = globalThis.process` and

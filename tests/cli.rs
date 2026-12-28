@@ -2992,6 +2992,10 @@ fn each_typescript_form_that_reads_the_environment_fails_alone_and_a_shadowed_na
             "src/domain/x.ts:1: process.env",
         ),
         (
+            "const p = <any>(require as any)('process');\nexport const x = p.env.A;\n",
+            "src/domain/x.ts:2: process.env",
+        ),
+        (
             "const p = await import('process');\nexport const x = p.env.A;\n",
             "src/domain/x.ts:2: process.env",
         ),

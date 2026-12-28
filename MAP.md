@@ -50,6 +50,7 @@ on a longer row.
 | Module of `crates/infrastructure/src/outbound/typescript/` | Content |
 |---|---|
 | `bodies.rs` | The body of each function of a TypeScript or JavaScript file, wherever it is written, as `domain::bodies::Token`s, from the tokens oxc collects, and the name each goes by |
+| `chains.rs` | A chain of names (`a.b["c"]`) through parentheses, casts and the global object, and what a callee names: the global `require`, `import.meta.resolve` |
 | `uses.rs` | The one reader of names the TypeScript checks share, on `oxc_semantic`'s scopes: `domain::code::Use` of imports, `require` and globals, and what it leaves in `unread` |
 | `outline.rs` | The outline of a TypeScript or JavaScript file: each definition with its names, range and shape (vocabulary consts and enums), and `Err` when oxc gives up |
 | `raw_html.rs` | Where a TypeScript or JavaScript file writes a string as HTML, for `domain::raw_html`: a JSX attribute, an object key, an assigned property, a call and its first argument |

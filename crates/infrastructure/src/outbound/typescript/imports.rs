@@ -2,7 +2,7 @@
 //! `import.meta.glob`, both collected in one walk of the syntax.
 
 use oxc_ast::ast::{
-    CallExpression, ExportAllDeclaration, ExportFromDeclaration, Expression, ImportDeclaration,
+    CallExpression, ExportAllDeclaration, ExportFromDeclaration, ImportDeclaration,
     ImportDeclarationSpecifier, ImportExpression, Program, TSImportEqualsDeclaration, TSImportType,
     TSModuleReference,
 };
@@ -12,7 +12,8 @@ use oxc_semantic::Scoping;
 use domain::code::{GlobImport, Import};
 use domain::text::line_of;
 
-use super::{globs, is_global_require, literal, module_argument};
+use super::chains::{is_require, is_resolve};
+use super::{globs, literal, module_argument};
 
 /// What [`read`] finds, each with its line.
 pub(super) struct Found {
@@ -106,10 +107,7 @@ impl<'a> Visit<'a> for Imports<'_> {
     }
 
     fn visit_call_expression(&mut self, it: &CallExpression<'a>) {
-        // `import.meta.resolve("./x")` names a module as `import("./x")` does, from the file it is written in
-        let names_a_module = is_global_require(self.scoping, &it.callee)
-            || matches!(&it.callee, Expression::StaticMemberExpression(member)
-                if member.property.name == "resolve" && matches!(member.object, Expression::ImportMeta(_)));
+        let names_a_module = is_require(self.scoping, &it.callee) || is_resolve(&it.callee);
         if names_a_module && let Some(specifier) = module_argument(&it.arguments) {
             self.add(it.span.start, specifier);
         }
