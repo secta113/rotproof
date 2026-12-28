@@ -17,3 +17,6 @@
   unit's `pyproject.toml` asks for another version of the package of one of them, the references are not read as that
   language, and when it asks for another version of every one they are not judged at all: the check says which and why.
   Changing what `pyproject.toml` asks for to stop the check judging is no fix.
+- **Django reads a name that starts `./` or `../` from the directory of the template that writes it**, and resolves
+  `..` in any name, where Jinja reads each name from `ui/`. `rotproof check` judges each file that a language it reads
+  finds, so write a path from `ui/`, which both read alike.

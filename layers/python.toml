@@ -40,7 +40,8 @@ unit_files = ["__init__.py"]
 # `infrastructure.inbound` names one as a string, which is no import). A template is code like a `.py` file where the
 # structure is judged: one outside the levels of `ui` fails as code outside the layers, so a file that is no template
 # (a generated page, a report) is listed in `unchecked`. The references between templates are read as the template
-# languages below, at the major versions named, and a path in one is a path from the directory of `ui`. A reference
+# languages below, at the major versions named, and a path in one is a path from the directory of `ui`, but for what a
+# language says of its own below: a reference is of each file that a language it is read as finds. A reference
 # is judged by the level it lands in, as an import is, when a template is there; one that names no file of the project
 # (a template of a package) is not judged. A language is left out for a unit whose `pyproject.toml` asks for another
 # version of its package
@@ -59,6 +60,10 @@ name = "Django"
 package = "django"
 versions = [5, 6]
 tags = ["extends", "include"]
+# Django's own loader resolves these, and Jinja's does not
+resolves_dots = true
+# `{% include "a.html#part" %}`, from Django 6
+parts_in = ["include"]
 
 [layer]
 path = "{name}"

@@ -9,7 +9,7 @@ use crate::tree::{code_files, is_file, read_code, resolved};
 use domain::direction::{Way, judged_landing, landing_of, place_of};
 use domain::forbidden::Forbidden;
 use domain::layers::{Layout, Place};
-use domain::paths::join;
+use domain::paths::{join, parent};
 use domain::templates::{Premise, path_of, read_as, reading, references};
 use domain::units::Unit;
 use protocol::outbound::Tree;
@@ -61,29 +61,38 @@ pub(super) fn templates(
             let Some(from) = place_of(&path, places) else {
                 continue;
             };
+            // Where the template is in the loader's directory, which a name may be read from
+            let dir = parent(&path)
+                .strip_prefix(ui.path.as_str())
+                .unwrap_or_default();
             let Some(source) = read_code(tree, &path, "references", problems)? else {
                 continue;
             };
             for reference in references(&source, &tags) {
-                let Some(name) = path_of(&reference.target) else {
-                    continue;
-                };
-                let at = resolved(tree, &join(&ui.path, &name));
-                if !is_file(tree, &at) {
-                    continue;
-                }
-                let Some(to) = landing_of(&at, places, units) else {
-                    continue;
-                };
-                forbidden.extend(judged_landing(
-                    &path,
-                    reference.line,
-                    &reference.target,
-                    &format!("{} {}", reference.verb(), reference.target),
-                    from,
-                    to,
-                    &Way::default(),
-                ));
+                // Each file that a language it is read as finds, and one finding for the reference
+                let names = read
+                    .read
+                    .iter()
+                    .filter(|language| language.tags.contains(&reference.tag))
+                    .filter_map(|language| {
+                        path_of(language, &reference.tag, &reference.target, dir)
+                    });
+                let found = names.into_iter().find_map(|name| {
+                    let at = resolved(tree, &join(&ui.path, &name));
+                    if !is_file(tree, &at) {
+                        return None;
+                    }
+                    judged_landing(
+                        &path,
+                        reference.line,
+                        &reference.target,
+                        &format!("{} {}", reference.verb(), reference.target),
+                        from,
+                        landing_of(&at, places, units)?,
+                        &Way::default(),
+                    )
+                });
+                forbidden.extend(found);
             }
         }
     }
@@ -162,7 +171,7 @@ mod tests {
             &[
                 (
                     "ui/atoms/a.html",
-                    "{% extends \"admin/base.html\" %}{% include \"pages/missing.html\" %}\n{% include \"../pages/home.html\" %}{% include \"/pages/home.html\" %}\n{% include name %}{% include \"pages\" %}{% include \"ui/pages/home.html\" %}",
+                    "{% extends \"admin/base.html\" %}{% include \"pages/missing.html\" %}\n{% include \"../../pages/home.html\" %}{% include \"/pages/home.html\" %}\n{% include name %}{% include \"pages\" %}{% include \"ui/pages/home.html\" %}",
                 ),
                 ("ui/pages/home.html", ""),
             ],
@@ -173,6 +182,39 @@ mod tests {
             "{:?}",
             forbidden(&direction)
         );
+    }
+
+    #[test]
+    fn a_reference_is_of_each_file_that_a_language_read_finds_and_is_said_once() {
+        let files = [
+            (
+                "ui/atoms/a.html",
+                "{% include \"../organisms/nav.html\" %}\n\
+                 {% include \"./organisms/nav.html\" %}\n\
+                 {% include \"atoms/../organisms/nav.html\" %}\n\
+                 {% include \"organisms/nav.html#part\" %}\n\
+                 {% import \"../organisms/nav.html\" as nav %}",
+            ),
+            ("ui/atoms/organisms/nav.html", ""),
+            ("ui/organisms/nav.html", ""),
+        ];
+        let lines = |direction: &Direction| -> Vec<String> {
+            forbidden(direction)
+                .iter()
+                .map(|found| found.split(':').nth(1).unwrap().to_string())
+                .collect()
+        };
+        // Jinja reads `./organisms/nav.html` from `ui/`, where Django reads it beside the template
+        assert_eq!(lines(&run(DECLARATION, &files)), ["1", "2", "3", "4"]);
+        // A language that is not read adds nothing
+        let only = |language: &str| {
+            let manifest = format!("[project]\ndependencies = [\"{language}\"]\n");
+            let mut files = files.to_vec();
+            files.push(("pyproject.toml", &manifest));
+            lines(&run(DECLARATION, &files))
+        };
+        assert_eq!(only("jinja2>=4"), ["1", "3", "4"]);
+        assert_eq!(only("django>=7"), ["2"]);
     }
 
     #[test]

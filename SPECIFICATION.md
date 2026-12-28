@@ -1403,14 +1403,17 @@ layout's (`layers/python.toml`). The table above is the same for it.
   `directory` of `Jinja2Templates`, Django's `DIRS`): `{% extends "templates/base.html" %}` names
   `ui/templates/base.html`. The reference lands in the level that holds that file, and a level may refer to what it
   may import: itself and the levels below it, so `atoms` refer to `atoms` alone, and no template refers to a level
-  above its own. The finding names the file and the line as an import's does (`ui/atoms/a.html:2: includes
-  pages/x.html, in ui.pages; ...`), and an approval keys it by the file and the name as written
-  (`rotproof approve ui/atoms/a.html pages/x.html --reason ...`). A reference whose name is not a literal (a variable,
-  a concatenation, a list, a condition), that climbs out of the directory (`..`), starts with `/` or holds a `\` (`.`
-  and empty parts of a name are dropped), or that names no file under `ui/` (a template of an installed package, as
-  `admin/base.html`, or a template of a directory the loader also looks in) is not seen: Rotproof does not know the
-  loader, so a name no file answers to is no finding. What is inside `{# #}`, `{% raw %}`, `{% verbatim %}` and `{%
-  comment %}` is no tag. Not read: a template whose delimiters were changed from `{% %}`, Jinja's line statements, a
+  above its own. **Django reads some names otherwise**: one that starts `./` or `../` is read from the directory of
+  the template that writes it, `..` in any name is resolved, and `{% include "a.html#part" %}` is of `a.html` (from
+  Django 6). Jinja reads every name from `ui/`, drops `.`, and finds nothing for `..`. A reference is of each file that
+  a language it is read as finds, and is one finding however many of them fail it. The finding names the file and the
+  line as an import's does (`ui/atoms/a.html:2: includes pages/x.html, in ui.pages; ...`), and an approval keys it by
+  the file and the name as written (`rotproof approve ui/atoms/a.html pages/x.html --reason ...`). A reference whose
+  name is not a literal (a variable, a concatenation, a list, a condition), that climbs above `ui/`, starts with `/` or
+  holds a `\` (empty parts of a name are dropped), or that names no file under `ui/` (a template of an installed
+  package, as `admin/base.html`, or a template of a directory the loader also looks in) is not seen: Rotproof does not
+  know the loader, so a name no file answers to is no finding. What is inside `{# #}`, `{% raw %}`, `{% verbatim %}` and
+  `{% comment %}` is no tag. Not read: a template whose delimiters were changed from `{% %}`, Jinja's line statements, a
   reference by a template's other name, the `{% load %}` of Django and what a template imports in Python.
 - **The syntax is the languages' own, so `rotproof check` says which it assumed, on every run that reads a
   template.** The layout names the template languages and the major versions the references are read as (now Jinja2
@@ -2519,7 +2522,8 @@ entry can be told, is one.
 
 - **The templates refer only to what the table allows** (Python, `ui_design = "atomic"`): every `{% extends %}`,
   `{% include %}`, `{% import %}` and `{% from %}` of the tags the template languages read have, with a literal name,
-  in the templates of the levels of `ui`, judged by the level of the file it names under `ui/` as an import is. Which
+  in the templates of the levels of `ui`, judged by the level of each file it names under `ui/`, as each language read
+  reads the name, as an import is. Which
   languages and versions the tags are read as is printed on every run, and a unit whose `pyproject.toml` asks for
   another version of a language is not read as it, or not judged at all, which is printed too (see "Views that are
   templates", which also says what is not seen). A forbidden reference is approved as a forbidden import is.
