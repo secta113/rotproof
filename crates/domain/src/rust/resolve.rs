@@ -120,7 +120,7 @@ impl Names {
         }
         for file in files {
             let bodies = inline_modules(file.code);
-            let braces = braces(file.code);
+            let blocks = Blocks::new(file.code);
             let types = module_types(file);
             for definition in file.outline {
                 // An alias is the name it gives, and not an item of its own that something else could be
@@ -165,7 +165,7 @@ impl Names {
                     .or_default()
                     .push(Bound {
                         path,
-                        in_block: in_block(&braces, &bodies, at),
+                        in_block: blocks.hold(at),
                     });
             }
         }
@@ -359,36 +359,47 @@ fn lost(name: &str) -> Step {
     Step::Ends(Resolved::Unknown(name.to_string()))
 }
 
-/// Every brace of the code, with how many are open after it.
-fn braces(code: &str) -> Vec<(usize, usize)> {
-    let mut open = 0usize;
-    tokens(code)
-        .into_iter()
-        .filter_map(|(at, token)| {
+/// The blocks of a file: the braces its modules hold, those of a function or of a constant.
+pub(crate) struct Blocks {
+    /// Every brace of the code, with how many are open after it
+    braces: Vec<(usize, usize)>,
+    /// The modules with a body
+    modules: Vec<(String, usize, usize)>,
+}
+
+impl Blocks {
+    pub(crate) fn new(code: &str) -> Self {
+        let mut open = 0usize;
+        let mut braces = Vec::new();
+        for (at, token) in tokens(code) {
             match token {
                 Token::Punct('{') => open += 1,
                 Token::Punct('}') => open = open.saturating_sub(1),
-                _ => return None,
+                _ => continue,
             }
-            Some((at, open))
-        })
-        .collect()
-}
+            braces.push((at, open));
+        }
+        Blocks {
+            braces,
+            modules: inline_modules(code),
+        }
+    }
 
-/// Whether the offset `at` is inside braces that its module holds (a function's, a constant's), and not at the top of
-/// that module. `braces` are those of the code, and `bodies` its modules with a body.
-fn in_block(braces: &[(usize, usize)], bodies: &[(String, usize, usize)], at: usize) -> bool {
-    let open = |at: usize| {
-        braces[..braces.partition_point(|(brace, _)| *brace <= at)]
-            .last()
-            .map_or(0, |(_, open)| *open)
-    };
-    let module = bodies
-        .iter()
-        .filter(|(_, from, to)| (*from..=*to).contains(&at))
-        .map(|(_, from, _)| *from)
-        .max();
-    open(at) > module.map_or(0, open)
+    /// Whether the offset `at` of the code is in a block, and not at the top of its module.
+    pub(crate) fn hold(&self, at: usize) -> bool {
+        let open = |at: usize| {
+            self.braces[..self.braces.partition_point(|(brace, _)| *brace <= at)]
+                .last()
+                .map_or(0, |(_, open)| *open)
+        };
+        let module = self
+            .modules
+            .iter()
+            .filter(|(_, from, to)| (*from..=*to).contains(&at))
+            .map(|(_, from, _)| *from)
+            .max();
+        open(at) > module.map_or(0, open)
+    }
 }
 
 /// The `type` aliases of `file` that bind a name in a module ([`aliases`]): each but the associated types of its `impl`

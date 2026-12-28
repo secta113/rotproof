@@ -946,8 +946,8 @@ mod tests {
                 ),
                 format!(
                     "{inbound}:3: uses billing_domain::money::Tier, in domain; {by_name}: `Tier` is an enum that has \
-                     methods, a rule of domain, so it is no vocabulary: move the methods into a function of domain \
-                     that takes the kind"
+                     methods (the `impl` at packages/billing/domain/src/money.rs:3), a rule of domain, so it is no \
+                     vocabulary: move the methods into a function of domain that takes the kind"
                 ),
                 format!(
                     "{inbound}:5: uses billing_domain::money::Moved, in domain; {by_name}: `Moved` is not defined in \

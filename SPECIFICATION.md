@@ -2569,11 +2569,14 @@ entry can be told, is one.
   each name is and how to write it instead: ``protocol/inbound/dto.py:3: imports domain.song.Song, in domain;
   protocol.inbound may import only vocabularies, by name, from the file of domain that defines them: `Song` is a record,
   class, function or type, no vocabulary: write the shape the port shows in protocol.inbound, and convert in
-  application``; for an enum with methods, `move the methods into a function of domain that takes the kind`; for a
-  TypeScript `enum`, write it as an array `as const`; for a name not defined there, import it from the file that defines
-  it; for no name, import each vocabulary by name. A record is written again in `protocol.inbound` in the shape the port
-  shows, since it changes for other reasons than the port does. Nothing checks a copy: a project that writes a
-  vocabulary twice still passes. A refused import is approved as any other is, by its file and its import.
+  application``; for an enum with methods, `move the methods into a function of domain that takes the kind`, with the
+  file and the line of the `impl` block or the derive in Rust, the first one found (one that is surely the enum's before
+  one that may be for another type of the name, in the body of a function or beside a glob, for which it says to give
+  that type a name of its own too); for a TypeScript `enum`, write it as an array `as const`; for a name not defined
+  there, import it from the file that defines it; for no name, import each vocabulary by name. A record is written again
+  in `protocol.inbound` in the shape the port shows, since it changes for other reasons than the port does. Nothing
+  checks a copy: a project that writes a vocabulary twice still passes. A refused import is approved as any other is, by
+  its file and its import.
 
 #### TypeScript `enum`
 

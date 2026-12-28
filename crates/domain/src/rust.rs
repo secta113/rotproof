@@ -15,6 +15,7 @@ mod test_code;
 pub use bodies::bodies;
 pub use macros::{attributes, calls_holding, derives, invocations, macros_holding};
 pub use outline::{nested_impls, outline};
+pub(crate) use resolve::Blocks;
 pub(crate) use resolve::join;
 pub use resolve::{Names, Resolved, Source, inline_chains, module_at};
 pub(crate) use scan::is_arrow;

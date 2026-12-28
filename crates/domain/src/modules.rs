@@ -755,8 +755,9 @@ mod tests {
         let takes_none = "this import takes no name, and what it brings in cannot be told: import each vocabulary by name";
         for line in [
             format!(
-                "{name}:2: uses domain::song::Rank, in domain; {by_name}: `Rank` is an enum that has methods, a rule of \
-                 domain, so it is no vocabulary: move the methods into a function of domain that takes the kind"
+                "{name}:2: uses domain::song::Rank, in domain; {by_name}: `Rank` is an enum that has methods (the `impl` \
+                 at crates/domain/src/song.rs:3), a rule of domain, so it is no vocabulary: move the methods into a \
+                 function of domain that takes the kind"
             ),
             format!(
                 "{name}:2: uses domain::song::Record, in domain; {by_name}: `Record` is a record, class, function or \
@@ -773,8 +774,9 @@ mod tests {
                  only re-exports is not followed): import it from the file that defines it"
             ),
             format!(
-                "{name}:9: uses domain::song::Rank through `d`, in domain; {by_name}: `Rank` is an enum that has methods, \
-                 a rule of domain, so it is no vocabulary: move the methods into a function of domain that takes the kind"
+                "{name}:9: uses domain::song::Rank through `d`, in domain; {by_name}: `Rank` is an enum that has methods \
+                 (the `impl` at crates/domain/src/song.rs:3), a rule of domain, so it is no vocabulary: move the methods \
+                 into a function of domain that takes the kind"
             ),
             format!("{name}:10: uses domain::song::self, in domain; {by_name}: {takes_none}"),
         ] {
