@@ -15356,6 +15356,54 @@ fn a_typescript_import_that_lands_in_another_part_fails_by_path_and_alias_and_is
 }
 
 #[test]
+fn a_subpath_the_package_of_another_part_does_not_export_fails_as_an_import_of_that_part_and_is_approved()
+ {
+    let repository = tempfile::tempdir().unwrap();
+    let r = repository.path();
+    let part = |root: &str, unit: &str| {
+        format!(
+            "[[part]]\nroot = \"{root}\"\nstack = \"typescript\"\nui_design = \"none\"\n\n\
+             [[part.unit]]\nname = \"{unit}\"\npath = \"{root}/{unit}\"\nroot = \"{root}/{unit}\"\n\
+             absent = [\"protocol\", \"application\", \"infrastructure\", \"composition\"]\n\n"
+        )
+    };
+    put(
+        r,
+        ".config/rotproof.toml",
+        &parts_declaration(&(part("web", "shop") + &part("admin", "kit"))),
+    );
+    put(r, "web/shop/package.json", "{ \"name\": \"@web/shop\" }\n");
+    put(
+        r,
+        "admin/kit/package.json",
+        "{ \"name\": \"@adm/kit\", \"exports\": { \".\": \"./domain/index.ts\" } }\n",
+    );
+    put(r, "admin/kit/domain/index.ts", "export const x = 1;\n");
+    put(r, "web/shop/domain/index.ts", "import '@adm/kit/never';\n");
+    let finding = "web/shop/domain/index.ts:1: imports @adm/kit/never (which admin/kit/package.json does not export), \
+                   in part admin";
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains(&format!("  part web: {finding}: {NOT_OF_ANOTHER}\n")),
+        "{said}"
+    );
+    let out = approve_with_git(
+        r,
+        Some("[user]\n\tname = Someone\n"),
+        &[
+            "web/shop/domain/index.ts",
+            "@adm/kit/never",
+            "--reason",
+            "kept until the two are one part",
+        ],
+    );
+    assert!(out.status.success(), "{}", stdout(&out));
+    let (_, said) = checked(r);
+    assert!(!said.contains(NOT_OF_ANOTHER), "{said}");
+}
+
+#[test]
 fn a_part_inside_another_of_its_stack_imports_nothing_of_it_nor_the_other_way() {
     let typescript = made("typescript", "none");
     let inner = made("typescript", "atomic");

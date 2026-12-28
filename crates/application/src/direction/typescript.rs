@@ -22,7 +22,7 @@ use domain::direction::{
     takes_no_module,
 };
 use domain::file_imports::FileImport;
-use domain::landing::{Aliases, Reach, is_alias_spelling};
+use domain::landing::{Aliases, Package, Reach, is_alias_spelling};
 use domain::layers::{Language, Layout, Place};
 use domain::moving::Barred;
 use domain::paths::{join, parent, relative};
@@ -222,7 +222,8 @@ impl Walk<'_, '_> {
     }
 
     /// Where the import lands, from the root. `None` ends it there: a package, a specifier that does not tell where it
-    /// lands, which is a problem, or an export that leads outside every unit.
+    /// lands, which is a problem, an export that leads outside every unit, or a subpath that the package of another
+    /// part does not export, which is forbidden on the way.
     fn resolve(&mut self, at: At) -> Option<String> {
         let tree = self.tree;
         let At {
@@ -272,7 +273,18 @@ impl Walk<'_, '_> {
         let package = stands_for(tree, &self.aliases, path, specifier)
             .unwrap_or_else(|| specifier.to_string());
         match package_beside(&self.packages_beside, &package) {
-            Some(target) => Some(resolved(tree, &target)),
+            Some((_, Some(target))) => Some(resolved(tree, &target)),
+            // Of that part all the same, by the name of its package. It has no path to land on, so it ends here
+            Some((package, None)) => {
+                if let Some(other) = self.declared.elsewhere(&package.root) {
+                    let what = format!(
+                        "imports {specifier} (which {} does not export)",
+                        package.config
+                    );
+                    self.direction.of_another_part(at, &what, other);
+                }
+                None
+            }
             // An alias no `paths` maps names no package, and no path either: where it lands is not known
             None if is_alias_spelling(specifier) && !self.aliases.maps(path, specifier) => {
                 self.direction.problems.push(format!(
@@ -439,16 +451,20 @@ pub(crate) fn packages_beside(
         .collect()
 }
 
-/// Where `specifier` lands when it names a package of a unit of another part, from the root: the file the package
-/// exports it as. `None` when no part beside has the package, and for what the package does not export, which the
-/// part's own check says of its own imports.
-fn package_beside(packages: &[Aliases], specifier: &str) -> Option<String> {
+/// The package of a unit of another part that `specifier` names, and where it lands, from the root: the file the
+/// package exports it as, or none for what it does not export, which no other check says, as each part reads the
+/// imports of its own files alone. `None` when no part beside has the package.
+fn package_beside<'a>(
+    packages: &'a [Aliases],
+    specifier: &'a str,
+) -> Option<(&'a Package, Option<String>)> {
     packages.iter().find_map(|aliases| {
         let (package, sub) = aliases.package_of(specifier)?;
-        match package.reach(sub) {
+        let path = match package.reach(sub) {
             Reach::At(path) => path,
             Reach::Unlisted { .. } | Reach::Missing { .. } | Reach::Unmapped { .. } => None,
-        }
+        };
+        Some((package, path))
     })
 }
 

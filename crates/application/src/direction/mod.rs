@@ -76,7 +76,8 @@ pub struct Direction {
 /// The three walks (`python`, `typescript`, `rust`) take each import through these steps in this order, and leave out
 /// the ones their language has nothing to ask of:
 ///
-/// 1. Where it lands. One that cannot be told stops here.
+/// 1. Where it lands. One that cannot be told stops here, but for a subpath that the package of another part does not
+///    export, which is that part's all the same (step 2).
 /// 2. Another part: forbidden, before the place it lands in, and nothing else is asked of it.
 /// 3. A file that is moving (Python, TypeScript): it has a reader, whatever the import is found to be below.
 /// 4. A test (Python, TypeScript): forbidden, and nothing else is asked of it.
@@ -1004,6 +1005,52 @@ import os
                     "apps/admin/src/application/c.ts:1: imports ../../../web/src/domain/y (apps/web/src/domain/y), \
                      in part apps/web"
                 ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_subpath_the_package_of_another_part_does_not_export_is_an_import_of_that_part() {
+        let (forbidden, problems) = in_parts(
+            "",
+            "[[part]]\nroot = \"apps/web\"\nstack = \"typescript\"\nui_design = \"none\"\n\n\
+             [[part]]\nroot = \"apps/admin\"\nstack = \"typescript\"\nui_design = \"none\"\n\n\
+             [[part.unit]]\nname = \"admin\"\npath = \"apps/admin/src\"\nroot = \"apps/admin\"\n",
+            &[
+                (
+                    "apps/web/package.json",
+                    "{ \"imports\": { \"#no\": \"@acme/admin/no\" } }",
+                ),
+                (
+                    "apps/admin/package.json",
+                    "{ \"name\": \"@acme/admin\", \"exports\": { \".\": \"./src/domain/x.ts\", \"./no\": null, \
+                     \"./out\": \"../other/x.ts\" } }",
+                ),
+                ("apps/admin/src/domain/x.ts", ""),
+                (
+                    "apps/web/src/domain/a.ts",
+                    "import \"@acme/admin/no\";\nimport \"@acme/admin/never\";\nimport \"@acme/admin/out\";\n\
+                     import \"#no\";\nimport \"@acme/other/never\";\n",
+                ),
+            ],
+        );
+        assert!(problems.is_empty(), "{problems:?}");
+        let said = |line: usize, import: &str| {
+            (
+                "apps/web".to_string(),
+                format!(
+                    "apps/web/src/domain/a.ts:{line}: imports {import} (which apps/admin/package.json does not \
+                     export), in part apps/admin: {NOT_OF_ANOTHER}"
+                ),
+            )
+        };
+        assert_eq!(
+            forbidden,
+            [
+                said(1, "@acme/admin/no"),
+                said(2, "@acme/admin/never"),
+                said(3, "@acme/admin/out"),
+                said(4, "#no"),
             ]
         );
     }

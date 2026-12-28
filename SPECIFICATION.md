@@ -1852,9 +1852,12 @@ says. The `[[part]]` tables come last in the file, as `[[unit]]` tables do: a ke
   both directions. How the landing is told, by stack:
   - **TypeScript:** the path the specifier resolves to, as for an import of a place: a relative path, an alias of the
     part's own `tsconfig` that leads out of it, or the package of a `[[part.unit]]` of another part by its name
-    (`exports` followed). A package of no unit is a package of npm, as it is in a project of one stack. The package
-    of a unit of another part, named by an import, is no package of npm either: the dependencies check does not ask the
-    manifest to list it, and a dependency the manifest lists by that name is used by the import.
+    (`exports` followed). A subpath that this package does not export (not listed, `null`, or a target that is no
+    path written `./...`) is of its part all the same, by the name of the package, and the finding is this one, saying
+    `imports @acme/admin/no (which apps/admin/package.json does not export)`: exported, it would still be an import of
+    another part. A package of no unit is a package of npm, as it is in a project of one stack. The package of a unit
+    of another part, named by an import, is no package of npm either: the dependencies check does not ask the manifest
+    to list it, and a dependency the manifest lists by that name is used by the import.
   - **Python:** the path the module is looked up at from the part's root (a part inside this one by its path; a unit of
     this part by the name of its directory); else, when the first name is that of a unit of another part, the path in
     the directory that holds that unit. A name this part has is its own, whatever another part has. Whether the module
@@ -2315,7 +2318,8 @@ entry can be told, is one.
   import of a subpath a package with `exports` does not list (or lists as `null`) fails as `imports @acme/db/domain,
   which packages/db/package.json does not export, so Node and tsc fail it and its layer cannot be judged: export the
   subpath in packages/db/package.json, or import one that is exported`, which no approval covers: it is a failure, not
-  an import skipped, and nothing is judged of it until it names a subpath the package exports. An import of a subpath it
+  an import skipped, and nothing is judged of it until it names a subpath the package exports (the package of a unit of
+  another part is said as an import of that part instead: see "Parts"). An import of a subpath it
   lists whose target holds no file fails too, such as `@acme/db/domain/invoice.ts` through `"./*": "./src/*/index.ts"`,
   which leads to `src/domain/invoice.ts/index.ts`: it fails as `imports @acme/db/domain/invoice.ts, which
   packages/db/package.json exports as packages/db/src/domain/invoice.ts/index.ts, where no file is`, and is judged by
