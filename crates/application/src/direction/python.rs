@@ -4,7 +4,7 @@
 //! (`Source::forms`).
 //!
 //! The rules: "Python imports", "Python imports of a test", "The vocabularies a port imports",
-//! "Imports between units" and "Parts" in SPECIFICATION.md.
+//! "Imports of an entry file", "Imports between units" and "Parts" in SPECIFICATION.md.
 
 use std::collections::BTreeMap;
 use std::io;
@@ -17,9 +17,12 @@ use super::{At, Direction, layer_files, misread, test_dirs};
 use crate::tree::{Resolver, Seen, entry_files, is_dir, is_file, read_code};
 use domain::code::{Form, module_parts, python_module_files};
 use domain::declaration::{Beside, Declared};
-use domain::direction::{Landing, Way, judged_landing, landing_of};
+use domain::direction::{
+    Landing, Way, entry_imported, judged_landing, landing_of, names_the_program,
+};
 use domain::file_imports::FileImport;
 use domain::layers::{Language, Layout, Place, Table, table};
+use domain::moving::Barred;
 use domain::outside::{Why, listed_in};
 use domain::paths::{join, parent, within};
 use domain::readers::read_of;
@@ -55,6 +58,7 @@ pub(super) fn python<'a>(
         declared,
         layout,
         places,
+        entries,
         // Where each unit is looked up: the directory that holds it, by the name Python imports it as
         imported: units.iter().filter_map(Unit::python_import).collect(),
         lookup: Lookup::read(tree, parsers, declared, layout)?,
@@ -79,6 +83,8 @@ struct Walk<'a, 'r> {
     declared: &'a Declared,
     layout: &'r Layout,
     places: &'r [&'a Place],
+    /// The entry files of the units, there or not
+    entries: &'a [Place],
     /// The directory that holds each unit, by the name Python imports the unit as
     imported: BTreeMap<&'a str, &'a str>,
     lookup: Lookup<'r>,
@@ -131,9 +137,14 @@ impl Walk<'_, '_> {
             return Ok(());
         }
         self.moving.read_by(at.from, || python_files(&target));
-        if let Some(dir) = self.tests.iter().find(|dir| within(&target, dir)) {
-            let test = format!("in {dir}/, which holds tests");
+        if let Some(test) = self.test_of(&target) {
             self.direction.of_a_test(at, &what, &test);
+            return Ok(());
+        }
+        if let Some(entry) = self.entry_of(at.path, module, form, &target) {
+            if let Some(entry) = entry {
+                self.direction.of_an_entry(at, &what, &entry, self.entries);
+            }
             return Ok(());
         }
         // What an inner layer reads of the code that no check reads, which the direction check lets through, and
@@ -162,6 +173,37 @@ impl Walk<'_, '_> {
         self.direction.linked(at, to);
         self.direction.reads.extend(read_of(at.from, to, at.name));
         Ok(())
+    }
+
+    /// The test that the module at `target` is, as a finding says so: `None` when it is none.
+    fn test_of(&self, target: &str) -> Option<String> {
+        let dir = self.tests.iter().find(|dir| within(target, dir))?;
+        Some(format!("in {dir}/, which holds tests"))
+    }
+
+    /// The entry file that the import by the file at `path`, of the module at `target`, is of, as a finding says
+    /// which: `None` when it is of none, and `Some(None)` for `__main__` in an entry file, which is that file itself,
+    /// so that nothing of the import is judged.
+    fn entry_of(
+        &self,
+        path: &str,
+        module: &[String],
+        form: Option<&Form>,
+        target: &str,
+    ) -> Option<Option<String>> {
+        if names_the_program(module, form.is_some_and(|form| form.relative)) {
+            let itself = self.entries.iter().any(|entry| entry.path == path);
+            let program = "the program that started, which is an entry file";
+            return Some((!itself).then(|| program.to_string()));
+        }
+        // The module Python loads for the name: the longest part of it that a file is, in the case the tree has it
+        let there = python_files(target)
+            .into_iter()
+            .find(|file| self.tree.found(file) == Some(false))
+            .map(|file| self.resolver.of(&file));
+        let files: Vec<String> = there.into_iter().collect();
+        let entry = entry_imported(&files, path, self.entries)?;
+        Some(Some(format!("the entry file {entry}")))
     }
 
     /// Where the module is, from the root, and how it was found. `None` ends the import there: it is by the name of
@@ -280,6 +322,14 @@ impl Walk<'_, '_> {
                     continue;
                 }
                 let at = self.resolver.of(&found.path);
+                let what = format!("imports {}", module.join("."));
+                if let Some(test) = self.test_of(&at) {
+                    self.moving
+                        .bars(&path, Barred::Test(format!("{what}, {test}")));
+                } else if let Some(Some(entry)) = self.entry_of(&path, module, Some(form), &at) {
+                    self.moving
+                        .bars(&path, Barred::Entry(format!("{what}, {entry}")));
+                }
                 self.moving.imports(
                     &path,
                     python_files(&at),
@@ -1723,6 +1773,145 @@ mod tests {
         assert_eq!(
             unseen(&tree),
             ["domain/b.py:1 domain.pkg -> domain/pkg/__init__.py (Ignored)"]
+        );
+    }
+
+    /// An app `app` with its entry file `app/tool.py` and `app/__main__.py`, and a shared unit `core`.
+    fn entry_imports(files: &[(&str, &str)]) -> Vec<String> {
+        let units = [
+            unit(
+                "app",
+                "app",
+                "entry = [\"app/__main__.py\", \"app/tool.py\"]\n",
+            ),
+            unit("core", "core", "shared = true\n"),
+        ];
+        let mut all = vec![("app/__main__.py", ""), ("app/tool.py", "")];
+        all.extend_from_slice(files);
+        let (forbidden, problems) = check(&units, &[("app", ALL), ("core", ALL)], &all);
+        assert!(problems.is_empty(), "{problems:?}");
+        forbidden
+            .iter()
+            .map(|detail| {
+                let (at, rest) = detail.split_once(": ").unwrap();
+                let import = rest.split_once("; no code imports an entry file, ");
+                format!("{at} {}", import.map_or(rest, |(import, _)| import))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn an_import_of_an_entry_file_fails_in_python_however_it_is_written() {
+        let found = entry_imports(&[
+            (
+                "app/domain/a.py",
+                "from app.tool import x\n\
+                 from .. import tool\n\
+                 from ..__main__ import y\n\
+                 import app.tool.more\n\
+                 from typing import TYPE_CHECKING\n\
+                 if TYPE_CHECKING:\n    from app.__main__ import z\n",
+            ),
+            ("app/composition/a.py", "from .. import __main__\n"),
+            // The package file imports no layer, which would be no use if it could import the entry file
+            ("app/__init__.py", "from .tool import x\n"),
+            ("app/tool.py", "from . import __main__\n"),
+        ]);
+        let tool = "the entry file app/tool.py";
+        let main = "the entry file app/__main__.py";
+        assert_eq!(
+            found,
+            [
+                format!("app/__init__.py:1 imports app.tool.x, {tool}"),
+                format!("app/composition/a.py:1 imports app.__main__, {main}"),
+                format!("app/domain/a.py:1 imports app.tool.x, {tool}"),
+                format!("app/domain/a.py:2 imports app.tool, {tool}"),
+                format!("app/domain/a.py:3 imports app.__main__.y, {main}"),
+                format!("app/domain/a.py:4 imports app.tool.more, {tool}"),
+                format!("app/domain/a.py:7 imports app.__main__.z, {main}"),
+                format!("app/tool.py:1 imports app.__main__, {main}"),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_entry_file_listed_in_unchecked_or_moving_is_imported_by_no_python_code_all_the_same() {
+        let listed = "stack = \"python\"\nareas = []\nui_design = \"none\"\nfiles = \"2.0.0\"\n\
+                      unchecked = [\"app/__main__.py\"]\nmoving = [\"app/tool.py\"]\n";
+        let app = unit(
+            "app",
+            "app",
+            "entry = [\"app/__main__.py\", \"app/tool.py\"]\n",
+        );
+        let declared =
+            Declared::new(parse_declaration(&format!("{listed}{app}")).unwrap()).unwrap();
+        let tree = Fake::new(&[
+            ("app/__main__.py", ""),
+            ("app/tool.py", ""),
+            ("app/domain/__init__.py", ""),
+            (
+                "app/domain/a.py",
+                "from .. import __main__\nfrom .. import tool\n",
+            ),
+        ]);
+        let found = read(&tree, &Readers, &declared).unwrap();
+        assert_eq!(found.forbidden.len(), 2, "{:?}", found.forbidden);
+        assert!(
+            found
+                .forbidden
+                .iter()
+                .all(|f| f.detail.contains(", the entry file app/")),
+            "{:?}",
+            found.forbidden
+        );
+    }
+
+    #[test]
+    fn the_program_that_started_is_an_entry_file_whoever_imports_it_but_an_entry_file() {
+        // No file is looked up: a shared unit, which no entry file is of, reaches the app that started the program
+        let found = entry_imports(&[
+            (
+                "core/domain/a.py",
+                "import __main__\n\
+                 from __main__ import x\n\
+                 import importlib\n\
+                 importlib.import_module('__main__')\n",
+            ),
+            ("app/tool.py", "import __main__\nfrom __main__ import x\n"),
+        ]);
+        let program = "the program that started, which is an entry file";
+        assert_eq!(
+            found,
+            [
+                format!("core/domain/a.py:1 imports __main__, {program}"),
+                format!("core/domain/a.py:2 imports __main__.x, {program}"),
+                format!("core/domain/a.py:4 imports __main__, {program}"),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_package_file_of_a_unit_does_not_import_the_program_that_started() {
+        // It imports no layer, and is no entry file, so `__main__` named in it is another's
+        let found = entry_imports(&[("app/__init__.py", "import __main__\n")]);
+        assert_eq!(
+            found,
+            [
+                "app/__init__.py:1 imports __main__, the program that started, which is an entry file"
+            ]
+        );
+    }
+
+    #[test]
+    fn the_package_file_of_a_unit_is_imported_as_before() {
+        // It imports no layer, so it reaches nothing
+        let found = entry_imports(&[
+            ("app/__init__.py", "x = 1\n"),
+            ("app/composition/a.py", "from .. import x\nimport app\n"),
+        ]);
+        assert!(
+            found.iter().all(|said| !said.contains("entry file")),
+            "{found:?}"
         );
     }
 }

@@ -13,6 +13,7 @@ pub enum Said {
     Structure,
     Table,
     Ports,
+    Entry,
     Approvals,
     Baseline,
     InnerIo,
@@ -34,10 +35,11 @@ pub enum Said {
 impl Said {
     /// Every rule a check names.
     #[cfg(test)]
-    const ALL: [Self; 18] = [
+    const ALL: [Self; 19] = [
         Self::Structure,
         Self::Table,
         Self::Ports,
+        Self::Entry,
         Self::Approvals,
         Self::Baseline,
         Self::InnerIo,
@@ -62,6 +64,7 @@ impl Said {
             Self::Structure => &["- **The structure is declared in"],
             Self::Table => &["- **Each layer imports only what this table allows"],
             Self::Ports => &["- **`application` and `infrastructure` meet only in"],
+            Self::Entry => &["- **No code imports an entry file"],
             Self::Approvals => &["- **A new import the table forbids passes only as an approval"],
             Self::Baseline => &["- **A baseline is written once"],
             Self::InnerIo => &["- **The inner layers do no I/O"],
@@ -197,7 +200,7 @@ mod tests {
     #[test]
     fn every_rule_a_check_names_is_on_the_page_once_in_the_stacks_that_check_it() {
         let only = |rule: Said| match rule {
-            Said::Packages | Said::Suppressions => vec!["python", "typescript"],
+            Said::Entry | Said::Packages | Said::Suppressions => vec!["python", "typescript"],
             Said::RawHtml => vec!["typescript"],
             Said::Safety => vec!["rust"],
             Said::Locked | Said::ValidatedTypes => vec!["python"],

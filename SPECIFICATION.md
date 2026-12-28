@@ -826,8 +826,9 @@ own, as a template the server renders), or a level of `ui`, but not both `ui` an
 screens in a project that has them lists both in its own `absent`. In TypeScript, `presentation` also holds no view: a
 `.tsx` or `.jsx` file there fails `rotproof check`, so the state and the hooks of a screen are `.ts` files and a
 component goes in `ui` or `composition` (a provider keeps its context and state hook in `presentation` and its thin
-component in `ui.pages`, or in `composition` for the whole program). The entry file is no layer, and may import
-`composition` alone. No layer holds general-purpose parts: a part goes in the layer whose concept it speaks.
+component in `ui.pages`, or in `composition` for the whole program). The entry file is no layer, may import
+`composition` alone, and is imported by no code (see "Imports of an entry file"). No layer holds general-purpose parts:
+a part goes in the layer whose concept it speaks.
 
 Where they live is written once per stack:
 
@@ -1584,13 +1585,14 @@ directory outside its layers is not one the table refuses. Only direct imports a
 the rules are these, applied to an import from one unit's layer into another unit's, from the top:
 
 1. An import that lands in the directory of another unit outside its layers fails: what is read from it afterwards
-   cannot be seen. A layer is named, never the unit as a whole: the finding says how the stack imports one (a Python
-   module, `billing.protocol.inbound`; a TypeScript subpath of the unit's package, `@acme/billing/protocol/inbound`,
-   which a package with no `exports` has with the directory of its layers in it, as
-   `@acme/billing/src/protocol/inbound`, or its path from the importing file when the unit has no package; a Rust
-   dependency on the crate of the layer, `billing_protocol`), with a layer the unit holds as the example:
-   `billing.domain` for a unit that lacks `protocol`. A unit at the root of its project (`path = "."`) has no such
-   directory: a name or a path that is in none of its layers is taken as any other, and not as code of that unit.
+   cannot be seen (one of its entry file is said as that, see "Imports of an entry file"). A layer is named, never the
+   unit as a whole: the finding says how the stack imports one (a Python module, `billing.protocol.inbound`; a
+   TypeScript subpath of the unit's package, `@acme/billing/protocol/inbound`, which a package with no `exports` has
+   with the directory of its layers in it, as `@acme/billing/src/protocol/inbound`, or its path from the importing file
+   when the unit has no package; a Rust dependency on the crate of the layer, `billing_protocol`), with a layer the unit
+   holds as the example: `billing.domain` for a unit that lacks `protocol`. A unit at the root of its project (`path =
+   "."`) has no such directory: a name or a path that is in none of its layers is taken as any other, and not as code of
+   that unit.
 2. A unit that is not shared is imported by no other, except that the `composition` of an app (a unit with `entry`)
    wires the units: it imports the `composition` and the `protocol` (both levels) of the units it wires, and no other
    layer of them, and never another app's. Each unit builds its own insides in its own `composition`, and the app wires
@@ -1609,7 +1611,8 @@ the rules are these, applied to an import from one unit's layer into another uni
    what the ports take and the app builds), an app's its `composition` too, and no other layer of it: each unit, a
    shared one included, builds its own insides in its own `composition`, and the app wires them (a shared database
    client offers a factory there), as rule 2 says of a unit that is not shared.
-5. An entry file imports the `composition` of its own unit alone.
+5. An entry file imports the `composition` of its own unit alone, and no code imports it (see "Imports of an entry
+   file").
 6. Shared units do not import each other in a cycle. This finding names the cycle and the imports that close it, and
    cannot be approved.
 
@@ -2454,6 +2457,42 @@ entry can be told, is one.
   for it (`./song.test` for `song.test.ts`, `./__tests__` for the `index` in it). It is a forbidden import,
   approved as any other is by its file and its import; a test importing a test, or code, passes. The import is judged
   by this rule alone: a rule of the table that it would also break is not said, since a test is in no layer.
+
+#### Imports of an entry file
+
+- **No code imports an entry file** (Python and TypeScript): an entry file (that of the layout, `src/main.tsx` or
+  `__main__.py`, and each `entry` of a unit, one inside a layer too) starts the program through `composition`, so what
+  imports it reaches every layer. An import of one by a file of a layer or a level, `composition` too, by another entry
+  file or by a Python unit's `__init__.py` fails as a forbidden import: `src/domain/a.ts:2: imports ../main (src/main),
+  the entry file src/main.tsx; no code imports an entry file, which starts the program through composition and so
+  reaches every layer: move a type, a rule or a constant needed of it into the layer that owns it, and import it from
+  there; what composition builds is never imported: composition passes it to the code that needs it`. An entry file that
+  imports another may import `composition` alone, so its finding ends `an entry file imports composition alone, so move
+  what this one needs of it into composition, and import it from there`. It is approved or frozen as any forbidden
+  import is, by its file and its import, and said once: what the table or the rules between units would also say of it
+  is not said. Every way of writing the import is one (`import type`, `export ... from`, `require`, `import.meta.glob`,
+  the package of a unit, a `#name`; in Python under `TYPE_CHECKING`, by `importlib`, or relative). An import is of an
+  entry file when the module it lands on is that file: in TypeScript the file that makes the module there, or the path
+  as written; in Python the longest part of the name that a file is (`from app.tool import x` is of `app/tool.py`). A
+  Python import that names `__main__` by itself (`import __main__`, `from __main__ import x`) is of the program that
+  started, whatever file that is, and no file is looked up: it fails from a shared unit too, saying `the program that
+  started, which is an entry file`, and no manifest lists it as a package. What passes: an import written in a test, or
+  in code that is `moving` or `unchecked`, as the direction check reads neither; an entry file that imports itself (in
+  Python, one that names `__main__`); the import of a unit's `__init__.py`, which imports no layer and so reaches
+  nothing; and one that only starts a worker or takes a URL, below. An entry file that is listed in `unchecked` or
+  `moving` is imported no more than another. In Rust an entry file is the root of a binary, which no crate can depend
+  on, so nothing more is checked.
+- **An import that only starts an entry file as a worker, or takes its URL, passes in `composition`, `infrastructure`
+  and `ui`** (TypeScript): one whose specifier has `worker`, `sharedworker` or `url` as a whole parameter of its query,
+  as Vite reads it (`../worker?worker`, `?worker&inline`, `?url`). Vite gives such an import a class that starts the
+  file, or its URL, and nothing of what is inside, so it reaches no layer. In `domain`, `protocol`, `application` and
+  `presentation` it fails as any import of an entry file does, as `Worker` itself fails there as I/O, and so it does in
+  an entry file outside every layer (`src/main.ts`), which imports `composition` alone. The layer a file sits in
+  decides: such an import by an entry file declared inside `composition`, `infrastructure` or `ui` is judged as one by a
+  file of that layer, and not by what an entry file may import. Any other query (`?raw`, `?workers`, `?worker=1`) fails,
+  and so does `?raw&url`, of which Vite gives the text of the file. The query changes this rule alone: what else the
+  import breaks (the table, another part, a test) is judged as without it. The `query` of `import.meta.glob` is not
+  read, so a glob that matches an entry file fails whatever it asks for.
 
 #### References between templates
 
@@ -3580,12 +3619,16 @@ moving: 5 files are not in a layer yet, and none is checked. Move these next (th
   layer, and every level of a layer that has levels (such a layer holds only its levels), of the unit whose directory
   holds the file, or of every unit when none does. A place passes when each import the file makes of a layer, as an
   import from that place, and each import of the file by a file in a layer or by an entry file, as an import of that
-  place, is allowed by the table and by the rules between units. `any layer` says that every place passes, as for a
-  file that imports nothing of a layer and that no layer imports; none passing is said as it is. A name says its unit
-  when the project declares units (`domain of unit billing`). Only the places that are there are offered, and a file's
-  imports of the other files that are moving are not counted: where those go is not known yet. Which of the layers
-  that pass is the one is decided by what the code is for, and Rotproof never says it: that a file belongs to `domain`
-  or to `application` is for the person who moves it.
+  place, is allowed by the table and by the rules between units. `any layer` says that every place passes, as for a file
+  that imports nothing of a layer and that no layer imports; none passing is said as it is. A file that imports a test
+  or an entry file fails wherever it goes, so none passes, and the import is said (`no layer passes the direction check:
+  it imports __main__.container, the program that started, which is an entry file, and no code imports an entry file`);
+  one that only starts an entry file as a worker, or takes its URL, is offered the places of `composition`,
+  `infrastructure` and `ui` that pass for the rest (see "Imports of an entry file"). A name says its unit when the
+  project declares units (`domain of unit billing`). Only the places that are there are offered, and a file's imports of
+  the other files that are moving are not counted: where those go is not known yet. Which of the layers that pass is the
+  one is decided by what the code is for, and Rotproof never says it: that a file belongs to `domain` or to
+  `application` is for the person who moves it.
 - **In Python and TypeScript, a place the check of the I/O of the inner layers judges is left out for a file that
   would fail it there** (see "The inner layers do no I/O"): `domain`, `protocol`, `application` and `presentation`, and
   their levels. The file is read by the same functions that read a file in those layers, as if it sat in the place:

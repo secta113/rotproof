@@ -97,7 +97,7 @@ on a longer row.
 | `version.rs` | A version as SemVer writes and orders it, the version of Rotproof that runs, and a version as PEP 440 writes it (`pep440`, `pep440_spelling`) |
 | `pin.rs` | The pin of Rotproof in a project: the three places it is written, what is one exact version in each dialect, and the finding for a pin that is not exact or not the running version |
 | `crossing.rs` | What `rotproof init` says when an upgrade crosses a version that changed the layers or how a record is written: the versions, what each moved, whether one is crossed. Nothing moves |
-| `direction.rs` | The direction check: every layer imports only what `layers/table.toml` allows, within a unit and between units, with the cycles of shared units, `imports_test` and `imports_part` |
+| `direction.rs` | The direction check: every layer imports only what `layers/table.toml` allows, within a unit and between units, with the cycles of shared units, and the findings of a test, a part and an entry file |
 | `vocabulary.rs` | The vocabularies of a unit's `domain` that its `protocol.inbound` may import, by name, from the file that defines them (`Defined`, `Crate`, `judged`, `enum_written`) |
 | `members.rs` | The members of an existing Rust workspace that `rotproof create` extends (`extended`), the package of a unit's entry file (`entry_package`), and `workspace_dirs` |
 | `modules.rs` | The levels inside a Rust crate: the module each file is (`crate_module`), each path it names judged by the level it lands in, the root holding only its levels' modules, no `#[path]` |

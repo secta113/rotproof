@@ -16,7 +16,9 @@ use std::io;
 
 use crate::tree::{code_files, exactly, is_dir};
 use domain::declaration::{Beside, Declared};
-use domain::direction::{Edge, Landing, cycles, edge, imports_part, imports_test, place_of};
+use domain::direction::{
+    Edge, Landing, cycles, edge, imports_entry, imports_part, imports_test, place_of,
+};
 use domain::file_imports::{Crate, FileImport};
 use domain::forbidden::Forbidden;
 use domain::layers::{Language, Layout, Place, table};
@@ -60,8 +62,9 @@ pub struct Direction {
     /// it, or a name below the layer starts with a dot), which fails, in the order of the file and the line
     pub unseen: Vec<Unseen>,
     /// Every file with each place it imports, once, in the order of the file: for Python and TypeScript, in the layers
-    /// and the entry files, whatever the rules say of the import. Rust is left out: there a layer is a crate and the
-    /// check reads the manifests, which no file's imports are read from
+    /// and the entry files, whatever the table says of the import; one that the steps of [`At`] end before the place
+    /// it lands in is none. Rust is left out: there a layer is a crate and the check reads the manifests, which no
+    /// file's imports are read from
     pub file_imports: Vec<FileImport>,
     /// For Rust, each crate of a layer with what its manifest lets its code name, and where each lands: the files are
     /// not read for it here, as only `rotproof sizes` counts them, from the code it reads
@@ -77,15 +80,20 @@ pub struct Direction {
 /// 2. Another part: forbidden, before the place it lands in, and nothing else is asked of it.
 /// 3. A file that is moving (Python, TypeScript): it has a reader, whatever the import is found to be below.
 /// 4. A test (Python, TypeScript): forbidden, and nothing else is asked of it.
-/// 5. A path of `unchecked` or `moving`: listed, wherever it lands. Rust keeps here, for its crate, the name of a
+/// 5. An entry file (Python, TypeScript): forbidden, and nothing else is asked of it. An entry file's import of itself
+///    is not: `__main__`, which is that file there (Python), ends here with no finding, and one by its path goes on
+///    through the steps below. Nor is an import by `?worker`, `?sharedworker` or `?url` (TypeScript) by a file that
+///    sits in `composition`, `infrastructure` or `ui`, which goes on too; where that file is an entry file as well,
+///    only its reading as a file of the layer does.
+/// 6. A path of `unchecked` or `moving`: listed, wherever it lands. Rust keeps here, for its crate, the name of a
 ///    dependency that is listed or lands in a unit.
-/// 6. No unit: nothing to judge, and a finding when nothing lists it: code that no check reads (TypeScript, Rust), or
+/// 7. No unit: nothing to judge, and a finding when nothing lists it: code that no check reads (TypeScript, Rust), or
 ///    the name of the file's own package (Python).
-/// 7. The place it lands in: kept as what the file or the crate imports, and then whether a check reads the file it
+/// 8. The place it lands in: kept as what the file or the crate imports, and then whether a check reads the file it
 ///    lands on (Rust asks that of a crate at step 1, by the path the manifest writes, as one that is not there lands
 ///    nowhere).
-/// 8. The finding, by the table or by what a `domain` defines.
-/// 9. The edge and the link, and the names read of a shared unit.
+/// 9. The finding, by the table or by what a `domain` defines.
+/// 10. The edge and the link, and the names read of a shared unit.
 #[derive(Clone, Copy)]
 struct At<'s> {
     path: &'s str,
@@ -107,6 +115,15 @@ impl Direction {
     fn of_a_test(&mut self, at: At, what: &str, test: &str) {
         self.forbidden
             .push(imports_test(at.path, at.line, at.name, what, test));
+    }
+
+    /// Forbid the import of an entry file: `entry` says which, of the `entries` there are.
+    fn of_an_entry(&mut self, at: At, what: &str, entry: &str, entries: &[Place]) {
+        let found = imports_entry(at.path, at.line, at.name, what, entry, entries);
+        // An entry declared inside a layer is walked twice, as the layer's file and as the entry: said once
+        if !self.forbidden.contains(&found) {
+            self.forbidden.push(found);
+        }
     }
 
     /// Keep an import of a path of `unchecked` or `moving`, and say which of the two fields lists it: `files` is every

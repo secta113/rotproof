@@ -6,7 +6,8 @@
 //! first for one between units; what a `protocol.inbound` takes of its own unit's `domain` the readers ask
 //! `domain::vocabulary` before the table. [`cycles`] reads the imports among shared units as one graph.
 //!
-//! The rules: "The layers", "What the layers may import" and "What a unit may import" in SPECIFICATION.md.
+//! The rules: "The layers", "What the layers may import", "Imports of an entry file" and "What a unit may import" in
+//! SPECIFICATION.md.
 
 use std::collections::{BTreeMap, VecDeque};
 
@@ -21,6 +22,8 @@ pub const HEADING: &str =
 
 /// The layer that wires, which only the app of a unit may use to reach another unit's `composition`.
 const COMPOSITION: &str = "composition";
+const INFRASTRUCTURE: &str = "infrastructure";
+const UI: &str = "ui";
 /// The layer of the use cases, which no other unit's use cases import.
 const APPLICATION: &str = "application";
 /// The layer of the contracts, both levels of which an app's `composition` reads in a unit that is not shared.
@@ -182,6 +185,72 @@ pub fn imports_test(file: &str, line: usize, import: &str, what: &str, test: &st
         detail: format!(
             "{file}:{line}: {what}, {test}; code that is not a test imports no test: move what it needs out of the \
              test into a layer"
+        ),
+        rule: Rule::Direction,
+    }
+}
+
+/// The entry file of `entries` that an import by the file `importer` is of, `files` being the files it can be. None
+/// for an import of the importing file itself, which reaches nothing the file does not.
+pub fn entry_imported<'a>(
+    files: &[String],
+    importer: &str,
+    entries: &'a [Place],
+) -> Option<&'a str> {
+    entries
+        .iter()
+        .map(|entry| entry.path.as_str())
+        .find(|entry| *entry != importer && files.iter().any(|file| file == entry))
+}
+
+/// Whether `specifier` takes nothing of what is inside the module it names: its query makes Vite give a class that
+/// starts it as a worker (`worker`, `sharedworker`), or its URL (`url`). A parameter is read as Vite reads it: whole,
+/// and wherever it stands (`?worker&inline`, and not `?worker=1`). Of `raw` and `url` Vite takes `raw`, the text of the
+/// file; a worker it makes before it looks at either.
+pub fn takes_no_module(specifier: &str) -> bool {
+    specifier.split_once('?').is_some_and(|(_, query)| {
+        let has = |wanted: &str| query.split('&').any(|name| name == wanted);
+        has("worker") || has("sharedworker") || (has("url") && !has("raw"))
+    })
+}
+
+/// Whether the code of the place `from` may start an entry file as a worker, or take its URL: the layers outside the
+/// inner ones, as `Worker` itself does I/O there. The place of an entry file is none of them: ask of the layer a file
+/// sits in.
+pub fn starts_entries(from: &Place) -> bool {
+    [COMPOSITION, INFRASTRUCTURE, UI].contains(&from.layer_name())
+}
+
+/// Whether a Python import of `module` names `__main__` by itself, not by a path from the file (`relative`): Python
+/// looks it up nowhere and gives the program that started, whatever file that is.
+pub fn names_the_program(module: &[String], relative: bool) -> bool {
+    !relative && module.first().is_some_and(|first| first == "__main__")
+}
+
+/// The finding for the import of `import` by `file`, on `line`, of an entry file. `what` says what was imported, as
+/// "imports x", and `entry` which entry file that is: "the entry file src/main.tsx". `entries` say whether `file` is
+/// an entry file itself, which the table lets import `composition` alone, so that its way out is another one.
+pub fn imports_entry(
+    file: &str,
+    line: usize,
+    import: &str,
+    what: &str,
+    entry: &str,
+    entries: &[Place],
+) -> Forbidden {
+    let way_out = if entries.iter().any(|entry| entry.path == file) {
+        "an entry file imports composition alone, so move what this one needs of it into composition, and import it \
+         from there"
+    } else {
+        "move a type, a rule or a constant needed of it into the layer that owns it, and import it from there; what \
+         composition builds is never imported: composition passes it to the code that needs it"
+    };
+    Forbidden {
+        file: file.to_string(),
+        import: import.to_string(),
+        detail: format!(
+            "{file}:{line}: {what}, {entry}; no code imports an entry file, which starts the program through \
+             composition and so reaches every layer: {way_out}"
         ),
         rule: Rule::Direction,
     }
@@ -554,6 +623,131 @@ mod tests {
              imports nothing of another part: make the two one part, with units, and what they share a \
              shared unit of it, or approve the import with a reason"
         );
+    }
+
+    #[test]
+    fn an_import_of_an_entry_file_says_what_moves_into_a_layer_and_what_composition_passes() {
+        let layout = layout("typescript", "none").unwrap();
+        let entries = [layout.entry_at(&table(), "src/main.tsx", &Default::default())];
+        let found = |file: &str| {
+            imports_entry(
+                file,
+                2,
+                "../main",
+                "imports ../main (src/main)",
+                "the entry file src/main.tsx",
+                &entries,
+            )
+        };
+        let layer = found("src/domain/a.ts");
+        assert_eq!(
+            (layer.file.as_str(), layer.import.as_str(), layer.rule),
+            ("src/domain/a.ts", "../main", Rule::Direction)
+        );
+        assert_eq!(
+            layer.detail,
+            "src/domain/a.ts:2: imports ../main (src/main), the entry file src/main.tsx; no code imports an entry \
+             file, which starts the program through composition and so reaches every layer: move a type, a rule or \
+             a constant needed of it into the layer that owns it, and import it from there; what composition builds \
+             is never imported: composition passes it to the code that needs it"
+        );
+    }
+
+    #[test]
+    fn an_entry_file_that_imports_one_is_told_the_one_way_out_it_has() {
+        let layout = layout("typescript", "none").unwrap();
+        let entries = [layout.entry_at(&table(), "src/worker.ts", &Default::default())];
+        let found = imports_entry(
+            "src/worker.ts",
+            1,
+            "./main",
+            "imports ./main (src/main)",
+            "the entry file src/main.tsx",
+            &entries,
+        );
+        assert_eq!(
+            found.detail,
+            "src/worker.ts:1: imports ./main (src/main), the entry file src/main.tsx; no code imports an entry file, \
+             which starts the program through composition and so reaches every layer: an entry file imports \
+             composition alone, so move what this one needs of it into composition, and import it from there"
+        );
+    }
+
+    #[test]
+    fn an_entry_file_is_imported_by_any_other_file_and_not_by_itself() {
+        let layout = layout("python", "none").unwrap();
+        let entries: Vec<Place> = ["__main__.py", "tool.py"]
+            .iter()
+            .map(|path| layout.entry_at(&table(), path, &Default::default()))
+            .collect();
+        let files = |file: &str| vec!["gone".to_string(), file.to_string()];
+        assert_eq!(
+            entry_imported(&files("tool.py"), "domain/a.py", &entries),
+            Some("tool.py")
+        );
+        assert_eq!(
+            entry_imported(&files("tool.py"), "__main__.py", &entries),
+            Some("tool.py")
+        );
+        assert_eq!(entry_imported(&files("tool.py"), "tool.py", &entries), None);
+        assert_eq!(
+            entry_imported(&files("other.py"), "domain/a.py", &entries),
+            None
+        );
+    }
+
+    #[test]
+    fn a_query_takes_no_module_by_a_whole_parameter_of_a_worker_or_a_url_that_is_no_raw_text() {
+        for query in [
+            "?worker",
+            "?sharedworker",
+            "?url",
+            "?worker&inline",
+            "?worker&url",
+            "?inline&worker",
+            "?worker&raw",
+        ] {
+            assert!(takes_no_module(&format!("../worker{query}")), "{query}");
+        }
+        for query in [
+            "",
+            "?raw",
+            "?raw&url",
+            "?url&raw",
+            "?workers",
+            "?worker=1",
+            "?inline",
+            "?my-url",
+            "&worker",
+        ] {
+            assert!(!takes_no_module(&format!("../worker{query}")), "{query}");
+        }
+    }
+
+    #[test]
+    fn composition_infrastructure_and_ui_start_entry_files_and_the_inner_layers_and_entry_files_do_not()
+     {
+        let layout = layout("typescript", "atomic").unwrap();
+        let places = layout.places(&table());
+        let starting: std::collections::BTreeSet<&str> = places
+            .iter()
+            .filter(|place| starts_entries(place))
+            .map(Place::layer_name)
+            .collect();
+        assert_eq!(starting, ["composition", "infrastructure", "ui"].into());
+        let entry = layout.entry_at(&table(), "src/main.tsx", &Default::default());
+        assert!(!starts_entries(&entry));
+    }
+
+    #[test]
+    fn a_module_that_starts_with_main_and_is_not_relative_is_the_program_that_started() {
+        let module = |dotted: &str| dotted.split('.').map(String::from).collect::<Vec<_>>();
+        assert!(names_the_program(&module("__main__"), false));
+        assert!(names_the_program(&module("__main__.run"), false));
+        // Written from the file, it is the module beside it
+        assert!(!names_the_program(&module("__main__"), true));
+        assert!(!names_the_program(&module("domain.__main__"), false));
+        assert!(!names_the_program(&module("main"), false));
     }
 
     #[test]

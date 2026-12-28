@@ -5265,6 +5265,100 @@ fn a_typescript_test_is_told_by_its_name_and_every_rule_reads_it_as_one_and_says
 }
 
 #[test]
+fn a_worker_of_an_entry_file_is_started_from_composition_and_not_from_domain() {
+    let root = declared(&format!(
+        "stack = \"typescript\"\nareas = [\"a\"]\nui_design = \"none\"\nfiles = \"{}\"\n\n\
+         [[unit]]\nname = \"app\"\npath = \"src\"\nroot = \".\"\nentry = [\"src/main.ts\", \"src/worker.ts\"]\n",
+        env!("CARGO_PKG_VERSION")
+    ));
+    let r = root.path();
+    put(r, "src/main.ts", "export {};\n");
+    put(r, "src/worker.ts", "export {};\n");
+    put(
+        r,
+        "src/composition/start.ts",
+        "import W from '../worker?worker';\nexport const start = () => new W();\n",
+    );
+    put(
+        r,
+        "src/domain/start.ts",
+        "import W from '../worker?worker';\nexport const worker = W;\n",
+    );
+    let (_, said) = checked(r);
+    assert!(
+        said.contains("  src/domain/start.ts:1: imports ../worker?worker (src/worker), the entry file src/worker.ts; "),
+        "{said}"
+    );
+    assert!(!said.contains("src/composition/start.ts"), "{said}");
+}
+
+#[test]
+fn a_moving_file_that_imports_an_entry_file_is_offered_no_layer_and_told_why() {
+    let root = repo_with_ui("python", "");
+    let r = root.path();
+    let config = r.join(".config/rotproof.toml");
+    let declaration = fs::read_to_string(&config).unwrap();
+    fs::write(&config, format!("{declaration}moving = [\"legacy\"]\n")).unwrap();
+    put(r, "__main__.py", "container = 1\n");
+    put(r, "legacy/a.py", "from __main__ import container\n");
+    let (_, said) = checked(r);
+    assert!(
+        said.contains(
+            "  legacy/a.py: no layer passes the direction check: it imports __main__.container, the program that \
+             started, which is an entry file, and no code imports an entry file\n"
+        ),
+        "{said}"
+    );
+}
+
+#[test]
+fn an_import_of_an_entry_file_fails_in_typescript_and_in_python_until_it_is_approved() {
+    let finding = |at: &str, what: &str| {
+        format!(
+            "{at}: {what}; no code imports an entry file, which starts the program through composition and so reaches \
+             every layer: move a type, a rule or a constant needed of it into the layer that owns it, and import it \
+             from there; what composition builds is never imported: composition passes it to the code that needs it"
+        )
+    };
+    let cases = [
+        (
+            typescript_with_vitest(),
+            ("src/main.tsx", "export const client = 1;\n"),
+            (
+                "src/domain/a.ts",
+                "import { client } from '../main';\nexport const a = client;\n",
+            ),
+            "../main",
+            "imports ../main (src/main), the entry file src/main.tsx",
+        ),
+        (
+            repo_with_ui("python", ""),
+            ("__main__.py", "client = 1\n"),
+            ("domain/a.py", "from __main__ import client\n"),
+            "__main__.client",
+            "imports __main__.client, the program that started, which is an entry file",
+        ),
+    ];
+    for (root, (entry, entry_text), (path, text), import, what) in cases {
+        let r = root.path();
+        put(r, entry, entry_text);
+        put(r, path, text);
+        let (code, said) = checked(r);
+        assert_eq!(code, Some(1), "{said}");
+        let said_of = finding(&format!("{path}:1"), what);
+        assert!(said.contains(&format!("  {said_of}\n")), "{said}");
+        let out = approve_with_git(
+            r,
+            Some("[user]\n\tname = Someone\n"),
+            &[path, import, "--reason", "kept until the client moves"],
+        );
+        assert!(out.status.success(), "{}", stdout(&out));
+        let (_, said) = checked(r);
+        assert!(!said.contains("no code imports an entry file"), "{said}");
+    }
+}
+
+#[test]
 fn code_that_is_not_a_test_imports_no_test_in_typescript_and_in_python() {
     let finding = |file: &str, line: usize, import: &str, target: &str| {
         format!(
@@ -5978,12 +6072,20 @@ fn a_typescript_or_python_import_lands_where_windows_resolves_it() {
     )
     .unwrap();
     fs::write(r.join("src/infrastructure/db.ts"), "export {}\n").unwrap();
+    fs::write(r.join("src/main.tsx"), "export {}\n").unwrap();
     fs::write(
         r.join("src/domain/song.ts"),
-        "import '../Infrastructure/db';\nimport '../infrastructure./db';\nimport 'Infrastructure/db';\n",
+        "import '../Infrastructure/db';\nimport '../infrastructure./db';\nimport 'Infrastructure/db';\n\
+         import '../MAIN';\n",
     )
     .unwrap();
     let said = stdout(&run(&["--root", &root_arg(r), "check"]));
+    assert!(
+        said.contains(
+            "src/domain/song.ts:4: imports ../MAIN (src/MAIN), the entry file src/main.tsx; "
+        ),
+        "{said}"
+    );
     for (line, specifier) in [
         (1, "../Infrastructure/db"),
         (2, "../infrastructure./db"),
@@ -5999,10 +6101,19 @@ fn a_typescript_or_python_import_lands_where_windows_resolves_it() {
 
     let root = repo_with_ui("python", "");
     let r = root.path();
-    fs::write(r.join("domain/model.py"), "import Infrastructure.db\n").unwrap();
+    fs::write(r.join("__main__.py"), "").unwrap();
+    fs::write(
+        r.join("domain/model.py"),
+        "import Infrastructure.db\nfrom .. import __Main__\n",
+    )
+    .unwrap();
     let said = stdout(&run(&["--root", &root_arg(r), "check"]));
     assert!(
         said.contains("domain/model.py:1: imports Infrastructure.db, in infrastructure; "),
+        "{said}"
+    );
+    assert!(
+        said.contains("domain/model.py:2: imports __Main__, the entry file __main__.py; "),
         "{said}"
     );
 }
@@ -8071,11 +8182,11 @@ fn a_finding_of_the_layers_is_followed_by_the_lines_of_the_page_that_say_its_rul
     let named: Vec<usize> = (0..lines.len())
         .filter(|at| lines[*at].starts_with(IN_FULL))
         .collect();
-    // The table and how the layers meet for the import, and the I/O and the packages for the socket; nothing for the
-    // comment, whose rule the guide says in full
-    assert_eq!(named.len(), 4, "{said}");
+    // The table, how the layers meet and the entry files for the import, and the I/O and the packages for the socket;
+    // nothing for the comment, whose rule the guide says in full
+    assert_eq!(named.len(), 5, "{said}");
     assert!(
-        named[..2].iter().all(|at| *at < io) && named[2..].iter().all(|at| *at > io),
+        named[..3].iter().all(|at| *at < io) && named[3..].iter().all(|at| *at > io),
         "{said}"
     );
     let marked = lines
@@ -8086,6 +8197,7 @@ fn a_finding_of_the_layers_is_followed_by_the_lines_of_the_page_that_say_its_rul
     for (at, starts) in named.iter().zip([
         "- **Each layer imports only what this table allows",
         "- **`application` and `infrastructure` meet only in",
+        "- **No code imports an entry file.**",
         "- **The inner layers do no I/O.**",
         "- **The inner layers import only the packages",
     ]) {
@@ -8110,6 +8222,29 @@ fn a_finding_of_the_layers_is_followed_by_the_lines_of_the_page_that_say_its_rul
         "{said}"
     );
     assert!(!said.contains(IN_FULL), "{said}");
+}
+
+#[test]
+fn the_finding_of_an_import_of_an_entry_file_names_the_lines_that_hold_its_rule() {
+    let root = clean_repo();
+    let r = root.path();
+    put(r, "__main__.py", "container = 1\n");
+    write_file(r, "domain/price.py", "from __main__ import container\n");
+    let (_, said) = checked(r);
+    assert!(
+        said.contains("  domain/price.py:1: imports __main__.container, "),
+        "{said}"
+    );
+    let held: Vec<String> = said
+        .lines()
+        .filter(|line| line.starts_with(IN_FULL))
+        .map(|line| lines_named(r, line).0)
+        .collect();
+    assert!(
+        held.iter()
+            .any(|lines| lines.starts_with("- **No code imports an entry file.**")),
+        "{held:?}"
+    );
 }
 
 /// The headings of a check of `root` that name lines of the page on the layers, each by its start up to " (" or its
@@ -8204,6 +8339,7 @@ fn each_check_of_the_layers_names_the_lines_of_its_own_rule() {
                 &[
                     "Each layer imports only what",
                     "`application` and `infrastructure` meet only",
+                    "No code imports an entry",
                 ],
             ),
             (

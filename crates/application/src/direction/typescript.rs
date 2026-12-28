@@ -1,7 +1,8 @@
 //! The direction check of a TypeScript project, read from the tree. Where a specifier lands is `code.rs`'s.
 //!
 //! The rules: "TypeScript imports", "TypeScript imports of a test", "Vite's `import.meta.glob`", "TypeScript `enum`",
-//! "The vocabularies a port imports", "Imports between units" and "Parts" in SPECIFICATION.md.
+//! "Imports of an entry file", "The vocabularies a port imports", "Imports between units" and "Parts" in
+//! SPECIFICATION.md.
 
 use std::io;
 
@@ -16,10 +17,14 @@ use crate::tree::{Seen, entry_files, read_code, resolved};
 use domain::code::{Import, Source, is_source, without_extension};
 use domain::declaration::Declared;
 use domain::definitions::Shape;
-use domain::direction::{Landing, Way, judged_landing, landing_of};
+use domain::direction::{
+    Landing, Way, entry_imported, judged_landing, landing_of, place_of, starts_entries,
+    takes_no_module,
+};
 use domain::file_imports::FileImport;
 use domain::landing::{Aliases, Reach, is_alias_spelling};
 use domain::layers::{Language, Layout, Place};
+use domain::moving::Barred;
 use domain::paths::{join, parent, relative};
 use domain::readers::read_of;
 use domain::text::line_of;
@@ -64,6 +69,7 @@ pub(super) fn typescript<'a>(
         declared,
         layout,
         places,
+        entries,
         landings: Landings::new(tree, parsers, layout.language),
         seen: Seen::new(tree),
         packages_beside: packages_beside(tree, parsers, declared)?,
@@ -84,6 +90,8 @@ struct Walk<'a, 'r> {
     declared: &'a Declared,
     layout: &'r Layout,
     places: &'r [&'a Place],
+    /// The entry files of the units, there or not
+    entries: &'a [Place],
     aliases: Aliases,
     /// The packages of the units of the parts beside this one ([`packages_beside`])
     packages_beside: Vec<Aliases>,
@@ -164,11 +172,24 @@ impl Walk<'_, '_> {
             return Ok(());
         }
         self.moving.read_by(at.from, || module_candidates(&target));
-        if is_test_module(tree, self.layout, &target) {
-            let patterns = self.layout.tests.as_ref().map(|tests| tests.patterns());
-            let test = format!("a test ({})", patterns.unwrap_or_default().join(", "));
+        if let Some(test) = self.test_of(&target) {
             self.direction.of_a_test(at, &what, &test);
             return Ok(());
+        }
+        if let Some(entry) = self.entry_of(at.path, &target) {
+            // By the layer the file sits in, not by how it is read: an entry file declared in a layer is read as
+            // that layer's file too
+            let only_started =
+                takes_no_module(at.name) && place_of(at.path, places).is_some_and(starts_entries);
+            if !only_started {
+                self.direction.of_an_entry(at, &what, &entry, self.entries);
+                return Ok(());
+            }
+            // What only starts it as a worker, or takes its URL, is judged as any import is from here on, by the
+            // layer's reading alone: an entry file may import `composition` alone, and this takes nothing of a layer
+            if at.from.path == at.path {
+                return Ok(());
+            }
         }
         // What an inner layer reads of the code that no check reads, which the direction check lets through, and
         // what a file of any layer does, for the share of its layer that reads it
@@ -334,6 +355,25 @@ impl Walk<'_, '_> {
         }
     }
 
+    /// The test that the module at `target` is, as a finding says so: `None` when it is none.
+    fn test_of(&self, target: &str) -> Option<String> {
+        is_test_module(self.tree, self.layout, target).then(|| {
+            let patterns = self.layout.tests.as_ref().map(|tests| tests.patterns());
+            format!("a test ({})", patterns.unwrap_or_default().join(", "))
+        })
+    }
+
+    /// The entry file that the import by the file at `path`, of the module at `target`, is of, as a finding says
+    /// which: `None` when it is of none, or of the importing file itself.
+    fn entry_of(&self, path: &str, target: &str) -> Option<String> {
+        // The file the module is there, in the case the tree has it, and the path the import writes, which may be an
+        // entry that is not there
+        let there = module_file(self.tree, target).map(|file| resolved(self.tree, &file));
+        let files: Vec<String> = there.into_iter().chain([target.to_string()]).collect();
+        let entry = entry_imported(&files, path, self.entries)?;
+        Some(format!("the entry file {entry}"))
+    }
+
     /// What the walk says once every file is read, with what it has found in them.
     fn finish(mut self) -> io::Result<Direction> {
         self.read_moving()?;
@@ -358,6 +398,18 @@ impl Walk<'_, '_> {
                     lands(tree, &self.aliases, &path, &import.specifier)
                 {
                     let at = resolved(tree, &target);
+                    let what = format!("imports {} ({at})", import.specifier);
+                    if let Some(test) = self.test_of(&at) {
+                        self.moving
+                            .bars(&path, Barred::Test(format!("{what}, {test}")));
+                    } else if let Some(entry) = self.entry_of(&path, &at) {
+                        if takes_no_module(&import.specifier) {
+                            self.moving.starts_an_entry(&path);
+                        } else {
+                            self.moving
+                                .bars(&path, Barred::Entry(format!("{what}, {entry}")));
+                        }
+                    }
                     self.moving.imports(
                         &path,
                         module_candidates(&at),
@@ -1557,5 +1609,229 @@ mod tests {
             unread,
             [format!("{a}:2 ../../../../libs/helper.ts libs/helper.ts")]
         );
+    }
+
+    /// The monorepo above with an app of three entry files, one of them in a layer.
+    const ENTRIES: &str = "stack = \"typescript\"\nareas = []\nui_design = \"none\"\n\
+        [[unit]]\nname = \"billing\"\npath = \"packages/billing/src\"\nroot = \"packages/billing\"\n\
+        [[unit]]\nname = \"web\"\npath = \"apps/web/src\"\nroot = \"apps/web\"\n\
+        entry = [\"apps/web/src/main.ts\", \"apps/web/src/worker.tsx\", \"apps/web/src/composition/server.ts\"]\n";
+
+    /// Each forbidden import of the project of [`ENTRIES`] with `files`: the file and its line, and the entry file.
+    fn entry_imports(files: &[(&str, &str)]) -> Vec<String> {
+        let declared = Declared::new(parse_declaration(ENTRIES).unwrap()).unwrap();
+        let found = crate::direction::read(&tree_of(files), &Readers, &declared).unwrap();
+        details(&found)
+            .iter()
+            .map(|detail| {
+                let at = detail.split(": ").next().unwrap();
+                let entry = detail.split_once(", the entry file ");
+                let entry = entry.and_then(|(_, rest)| rest.split_once("; no code imports"));
+                format!("{at} {}", entry.map_or(*detail, |(entry, _)| entry))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn an_import_of_an_entry_file_fails_whoever_writes_it_and_however_it_is_written() {
+        let found = entry_imports(&[
+            (
+                "apps/web/src/domain/a.ts",
+                "import type { T } from '../main';\n\
+                 export { x } from '../main.js';\n\
+                 import '@acme/web/src/main';\n\
+                 export const g = import.meta.glob('../worker.tsx');\n\
+                 import '../worker?raw';\n",
+            ),
+            ("apps/web/src/composition/index.ts", "import '../main';\n"),
+            // In a layer: judged as an entry file, not by what the table says of the layer
+            (
+                "apps/web/src/composition/server.ts",
+                "export const s = 1;\n",
+            ),
+            (
+                "apps/web/src/domain/b.ts",
+                "import '../composition/server';\n",
+            ),
+            ("apps/web/src/worker.tsx", "import './main';\n"),
+            // Of another unit: said as an entry file, once, and not as code outside its layers
+            (
+                "packages/billing/src/domain/a.ts",
+                "import '../../../../apps/web/src/main';\n",
+            ),
+        ]);
+        let (main, worker) = ("apps/web/src/main.ts", "apps/web/src/worker.tsx");
+        assert_eq!(
+            found,
+            [
+                format!("apps/web/src/composition/index.ts:1 {main}"),
+                format!("apps/web/src/domain/a.ts:1 {main}"),
+                format!("apps/web/src/domain/a.ts:2 {main}"),
+                format!("apps/web/src/domain/a.ts:3 {main}"),
+                format!("apps/web/src/domain/a.ts:4 {worker}"),
+                format!("apps/web/src/domain/a.ts:5 {worker}"),
+                "apps/web/src/domain/b.ts:1 apps/web/src/composition/server.ts".to_string(),
+                format!("apps/web/src/worker.tsx:1 {main}"),
+                format!("packages/billing/src/domain/a.ts:1 {main}"),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_import_of_the_path_of_an_entry_file_fails_where_no_file_is_there() {
+        // No file is at apps/web/src/worker.tsx here: the path the import writes is the entry file all the same
+        let found = entry_imports(&[("apps/web/src/domain/a.ts", "import '../worker.tsx';\n")]);
+        assert_eq!(
+            found,
+            ["apps/web/src/domain/a.ts:1 apps/web/src/worker.tsx"]
+        );
+    }
+
+    #[test]
+    fn composition_and_infrastructure_start_an_entry_file_as_a_worker_or_take_its_url() {
+        let started = "import W from '../worker?worker';\n\
+                       import S from '../worker?sharedworker';\n\
+                       import url from '../worker?url';\n\
+                       import I from '../worker?inline&worker';\n";
+        let found = entry_imports(&[
+            ("apps/web/src/worker.tsx", ""),
+            ("apps/web/src/composition/index.ts", started),
+            (
+                "apps/web/src/infrastructure/outbound/a.ts",
+                "import W from '../../worker?worker&url';\n",
+            ),
+            // An inner layer and an entry file fail as for any import of one
+            (
+                "apps/web/src/domain/a.ts",
+                "import W from '../worker?worker';\n",
+            ),
+            ("apps/web/src/main.ts", "import W from './worker?worker';\n"),
+            // What gives what is inside fails in composition too
+            (
+                "apps/web/src/composition/raw.ts",
+                "import a from '../worker?raw';\nimport b from '../worker?workers';\n\
+                 import c from '../worker?worker=1';\n",
+            ),
+            // By a query or not, an import of an entry file in a layer is judged by the table
+            (
+                "apps/web/src/composition/server.ts",
+                "export const s = 1;\n",
+            ),
+            (
+                "apps/web/src/infrastructure/outbound/b.ts",
+                "import W from '../../composition/server?worker';\n",
+            ),
+        ]);
+        let worker = "apps/web/src/worker.tsx";
+        assert_eq!(
+            found[..5],
+            [
+                format!("apps/web/src/composition/raw.ts:1 {worker}"),
+                format!("apps/web/src/composition/raw.ts:2 {worker}"),
+                format!("apps/web/src/composition/raw.ts:3 {worker}"),
+                format!("apps/web/src/domain/a.ts:1 {worker}"),
+                found[4].clone(),
+            ]
+        );
+        assert_eq!(found.len(), 6, "{found:?}");
+        assert!(
+            found[4].starts_with("apps/web/src/infrastructure/outbound/b.ts:1 ")
+                && found[4].contains("in composition; infrastructure.outbound may import"),
+            "{found:?}"
+        );
+        assert_eq!(found[5], format!("apps/web/src/main.ts:1 {worker}"));
+    }
+
+    #[test]
+    fn an_entry_file_declared_in_a_layer_starts_a_worker_where_that_layer_may() {
+        let declaration = "stack = \"typescript\"\nareas = []\nui_design = \"none\"\n\
+                           [[unit]]\nname = \"web\"\npath = \"apps/web/src\"\nroot = \"apps/web\"\n\
+                           entry = [\"apps/web/src/main.ts\", \"apps/web/src/worker.ts\", \
+                           \"apps/web/src/composition/server.ts\", \"apps/web/src/domain/server.ts\", \
+                           \"apps/web/src/infrastructure/inbound/task.ts\"]\n\
+                           [[unit]]\nname = \"billing\"\npath = \"packages/billing/src\"\n\
+                           root = \"packages/billing\"\nentry = [\"packages/billing/src/worker.ts\"]\n";
+        let declared = Declared::new(parse_declaration(declaration).unwrap()).unwrap();
+        let files = [
+            ("apps/web/src/worker.ts", ""),
+            ("apps/web/src/infrastructure/inbound/task.ts", ""),
+            ("packages/billing/src/worker.ts", ""),
+            // Started from `composition`, wherever the worker is
+            (
+                "apps/web/src/composition/server.ts",
+                "import w from '../worker?worker';\nimport u from '../worker?url';\n\
+                 import t from '../infrastructure/inbound/task?sharedworker';\n\
+                 import b from '../../../../packages/billing/src/worker?worker';\n",
+            ),
+            // An inner layer and no layer at all: the entry finding, and said once
+            (
+                "apps/web/src/domain/server.ts",
+                "import w from '../worker?worker';\n",
+            ),
+            ("apps/web/src/main.ts", "import w from './worker?worker';\n"),
+        ];
+        let found = crate::direction::read(&tree_of(&files), &Readers, &declared).unwrap();
+        let said: Vec<&str> = details(&found)
+            .iter()
+            .map(|detail| detail.split(": ").next().unwrap())
+            .collect();
+        // Another unit's worker is judged by the rules between units, once
+        assert_eq!(
+            said,
+            [
+                "apps/web/src/composition/server.ts:4",
+                "apps/web/src/domain/server.ts:1",
+                "apps/web/src/main.ts:1"
+            ],
+            "{:?}",
+            found.forbidden
+        );
+    }
+
+    #[test]
+    fn an_entry_file_listed_in_unchecked_or_moving_is_imported_by_no_code_all_the_same() {
+        let declaration = "stack = \"typescript\"\nareas = []\nui_design = \"none\"\n\
+                           unchecked = [\"src/main.tsx\"]\nmoving = [\"src/worker.ts\"]\n\
+                           [[unit]]\nname = \"web\"\npath = \"src\"\nroot = \".\"\n\
+                           entry = [\"src/main.tsx\", \"src/worker.ts\"]\n";
+        let declared = Declared::new(parse_declaration(declaration).unwrap()).unwrap();
+        let files = [
+            ("src/main.tsx", ""),
+            ("src/worker.ts", ""),
+            (
+                "src/domain/a.ts",
+                "import '../main';\nimport '../worker';\n",
+            ),
+        ];
+        let found = crate::direction::read(&tree_of(&files), &Readers, &declared).unwrap();
+        assert_eq!(found.forbidden.len(), 2, "{:?}", found.forbidden);
+        assert!(
+            details(&found)
+                .iter()
+                .all(|detail| detail.contains(", the entry file src/")),
+            "{:?}",
+            found.forbidden
+        );
+    }
+
+    #[test]
+    fn an_entry_file_in_a_layer_that_imports_another_entry_file_is_told_once() {
+        // It is read twice, as a file of its layer and as an entry file
+        let found = entry_imports(&[("apps/web/src/composition/server.ts", "import '../main';\n")]);
+        assert_eq!(
+            found,
+            ["apps/web/src/composition/server.ts:1 apps/web/src/main.ts"]
+        );
+    }
+
+    #[test]
+    fn a_test_and_the_entry_file_itself_import_an_entry_file() {
+        let found = entry_imports(&[
+            ("apps/web/src/domain/a.test.ts", "import '../main';\n"),
+            ("apps/web/src/main.ts", "import './main';\n"),
+            // A file beside the entry file by its name, which the import is of
+            ("apps/web/src/main.test.ts", ""),
+        ]);
+        assert!(found.is_empty(), "{found:?}");
     }
 }

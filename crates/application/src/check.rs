@@ -122,10 +122,10 @@ fn broken(
     }
 }
 
-/// The rules an import the layers may not make breaks: the table, how the layers meet, and, where the project has
-/// them, what the units and the parts may import of each other.
+/// The rules an import the layers may not make breaks: the table, how the layers meet, that no code imports an entry
+/// file, and, where the project has them, what the units and the parts may import of each other.
 fn rules_of_imports(declared: &Declared) -> Vec<Said> {
-    let mut said = vec![Said::Table, Said::Ports];
+    let mut said = vec![Said::Table, Said::Ports, Said::Entry];
     if declared.is_parted() {
         said.push(Said::Parts);
     }
@@ -188,12 +188,17 @@ fn moving(order: domain::moving::Order) -> Moving {
             .map(|group| {
                 group
                     .into_iter()
-                    .map(|file| MovingFile {
-                        path: file.path,
-                        candidates: match file.candidates {
-                            Candidates::Any => None,
-                            Candidates::Only(places) => Some(places),
-                        },
+                    .map(|file| {
+                        let (candidates, barred) = match file.candidates {
+                            Candidates::Any => (None, None),
+                            Candidates::Only(places) => (Some(places), None),
+                            Candidates::Barred(why) => (Some(Vec::new()), Some(why)),
+                        };
+                        MovingFile {
+                            path: file.path,
+                            candidates,
+                            barred,
+                        }
                     })
                     .collect()
             })
