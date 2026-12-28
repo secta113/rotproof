@@ -2531,15 +2531,21 @@ entry can be told, is one.
 
     A path is read as the compiler follows it, in the module it is written in: `crate`, `self` and `super`, the modules
     below, the names the module defines, and the names it binds with `use` (`as` and groups too) or `type`, through at
-    most 16 such links in a row. The names of a file are one scope for each module, so a `use` or a `type` in the body
-    of a function binds its name in the module around it, and a name bound twice stands for both. The generic arguments
-    of a path are dropped, and so are the references and pointers before the type of an `impl` block: an `impl` for
-    `&Kind` is one for `Kind`, and an `impl` for a type that holds it (`Box<Kind>`) is one for that other type. A name a
-    macro defines, a path a macro builds and a `#[path]` attribute are not followed. A path that cannot be resolved (a
-    name a glob may bring, one past the 16 links, one that a module it goes down into does not have) is matched by the
-    last name it is written with, so a rename that only a glob or more than 16 links bring is not followed; a name that
-    starts a path, that the module neither defines nor binds and that no glob of the module may bring, is a crate's or
-    the prelude's.
+    most 16 such links in a row. The names of a file are one scope for each module, and which block a name is written
+    in is not told: a name bound in one (the body of a function, the initializer of a constant) is a name of the module
+    around it, and stands there for everything it can be, what each block binds it to and what the module has of the
+    name (a module below, an item, a `use`, or, with none of them, what a glob may bring). So an `impl` for a type that
+    a function gives the name of an enum of the module takes the enum out too: give it another name. A path that starts
+    with `crate`, `self` or `super` sees the names of the modules alone, and an associated type of an `impl` block or a
+    trait binds none. The generic arguments of a path are dropped, and so are the references and pointers before the
+    type of an `impl` block: an `impl` for `&Kind` is one for `Kind`, and an `impl` for a type that holds it
+    (`Box<Kind>`) is one for that other type. A path that cannot be resolved (a name a glob may bring, one past the 16
+    links, one that a module it goes down into does not have) is matched by the name it is lost at: its last one, or
+    that of the path a `use` or a `type` binds it to (`Kind` for `K`, where `type K = Kind;` stands beside a glob). A
+    name that starts a path, that the module neither defines nor binds and that no glob of the module may bring, is a
+    crate's or the prelude's. Not followed: a name a macro defines, a path a macro builds, a `#[path]` attribute, a
+    rename that only a glob or more than 16 links bring, and a glob in a block that brings an enum over an item of the
+    module with the same name.
 
     What hides the rules of every enum fails every enum of the crate, with what and where: a `macro_rules!` whose body
     holds `impl`, a call of any macro with `impl` in its arguments, which cannot be read as code, an `include!`, and an

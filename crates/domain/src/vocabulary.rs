@@ -293,10 +293,10 @@ impl<'a> CrateTraits<'a> {
                         found.push((name.clone(), *bodied));
                     }
                 }
-                Resolved::Unknown => found.extend(
+                Resolved::Unknown(name) => found.extend(
                     self.traits
                         .iter()
-                        .filter(|(item, _)| item.last() == path.last())
+                        .filter(|(item, _)| item.last() == Some(&name))
                         .filter_map(|(item, bodied)| Some((item.last()?.clone(), *bodied))),
                 ),
                 Resolved::Module(_) | Resolved::External => {}
@@ -408,11 +408,7 @@ fn taken_by_blocks(
         for resolved in crate_traits.names.resolve(&module, &implementation.target) {
             let items = match resolved {
                 Resolved::Item(item) => vec![item],
-                Resolved::Unknown => implementation
-                    .target
-                    .last()
-                    .map(|name| crate_traits.names.items_named(name))
-                    .unwrap_or_default(),
+                Resolved::Unknown(name) => crate_traits.names.items_named(&name),
                 Resolved::Module(_) | Resolved::External => Vec::new(),
             };
             for item in items {

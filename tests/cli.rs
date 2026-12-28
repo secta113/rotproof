@@ -474,6 +474,100 @@ fn a_name_bound_like_the_crate_of_another_layer_is_judged_as_what_it_is_bound_to
 }
 
 #[test]
+fn an_associated_type_hides_no_enum_of_its_name_from_the_judgement_of_a_vocabulary() {
+    let project = made("rust", "none");
+    let r = project.path();
+    protocol_depends_on_domain(r);
+    let inbound = "crates/protocol/src/inbound/mod.rs";
+    let before = fs::read_to_string(r.join(inbound)).unwrap();
+    put(
+        r,
+        inbound,
+        &format!(
+            "{before}use domain::Output;\npub trait Play {{\n    fn play(&self, o: Output);\n}}\n"
+        ),
+    );
+    let domain = |rule: &str| {
+        format!(
+            "//! The domain.\npub enum Output {{ Wav }}\n{rule}pub struct Gain;\nimpl std::ops::Add for Gain {{\n    type \
+             Output = Gain;\n    fn add(self, _: Gain) -> Gain {{ self }}\n}}\n"
+        )
+    };
+    let lib = "crates/domain/src/lib.rs";
+    // An enum with a method is no vocabulary
+    put(
+        r,
+        lib,
+        &domain("impl Output {\n    pub fn rate(&self) -> u32 { 0 }\n}\n"),
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(said.contains("uses domain::Output, in domain; "), "{said}");
+    // The same enum with no method is one
+    put(r, lib, &domain(""));
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+}
+
+#[test]
+fn a_name_a_function_binds_hides_no_enum_from_the_judgement_of_a_vocabulary() {
+    let project = made("rust", "none");
+    let r = project.path();
+    protocol_depends_on_domain(r);
+    let inbound = "crates/protocol/src/inbound/mod.rs";
+    let before = fs::read_to_string(r.join(inbound)).unwrap();
+    put(
+        r,
+        inbound,
+        &format!(
+            "{before}use domain::Kind;\npub trait Play {{\n    fn play(&self, o: Kind);\n}}\n"
+        ),
+    );
+    let method = "{ pub fn m(&self) {} }";
+    for (ends, written) in [
+        (0, "pub fn f() { type Kind = Other; }".to_string()),
+        // The `impl` is for the enum, whatever a function gives the same name to
+        (
+            1,
+            format!("pub fn f() {{ type Kind = Other; }}\nimpl Kind {method}"),
+        ),
+        (
+            1,
+            format!(
+                "pub mod c {{ use super::*; pub fn f() {{ use super::Other as Kind; }} impl Kind {method} }}"
+            ),
+        ),
+        // It is written through a name that a module has too, and through one of what a glob brings
+        (
+            1,
+            format!("pub mod k {{}}\npub fn f() {{ use crate::Kind as k; impl k {method} }}"),
+        ),
+        (
+            1,
+            format!("pub mod c {{ use super::*; type K = Kind; impl K {method} }}"),
+        ),
+        // A function named as its module is, and a type of that module
+        (
+            0,
+            format!(
+                "pub mod song {{ pub struct Kind; pub fn song() {{}} }}\npub fn f() {{ use song::song; song(); }}\n\
+                 impl song::Kind {method}"
+            ),
+        ),
+    ] {
+        put(
+            r,
+            "crates/domain/src/lib.rs",
+            &format!("//! The domain.\npub enum Kind {{ A }}\npub struct Other;\n{written}\n"),
+        );
+        let (code, said) = checked(r);
+        assert_eq!(code, Some(ends), "{written}\n{said}");
+        let found = said.contains("uses domain::Kind, in domain; ");
+        assert_eq!(found, ends == 1, "{said}");
+    }
+}
+
+#[test]
 fn a_record_nested_deeper_than_a_person_writes_ends_no_command_with_a_crash() {
     let front =
         "---\ntype: Knowledge\ntitle: Sample\ndescription: A sample.\ntags: [a]\nstatus: stable\n";
