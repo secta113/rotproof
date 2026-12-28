@@ -2105,6 +2105,24 @@ def g():
     }
 
     #[test]
+    fn a_name_that_a_star_import_brings_is_not_resolved_in_an_annotation() {
+        let source = "\
+from typing import Protocol
+from collections.abc import *
+class Port(Protocol):
+    def run(self, a: Sequence[str]): ...
+";
+        // A limit: the file does not say which names a star import binds
+        assert_eq!(
+            classes(source),
+            [
+                "3:Port(typing.Protocol)@",
+                "  4:run(4:a: ?Sequence[builtins.str])"
+            ]
+        );
+    }
+
+    #[test]
     fn a_class_at_the_top_is_kept_with_its_bases_decorators_and_the_parameters_of_its_methods() {
         let source = "\
 from typing import Protocol, Callable, Annotated

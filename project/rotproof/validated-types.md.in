@@ -4,7 +4,8 @@
   decorator of the project that checks them) runs its check whenever the value is made. `rotproof check` reads each
   parameter of each method of a port (a class with `Protocol` among its bases and a method) in the code of
   `protocol.inbound`, in every unit, to the types at its leaves (`Req | None` is `Req`, `list[Req]` is `Req`,
-  `dict[str, Req]` is `str` and `Req`), and fails on each leaf that is neither a port, nor a class of a kind
+  `dict[str, Req]` is `str` and `Req`, and `queue.Queue[Req]`, of no container, is `queue.Queue` and `Req`), and
+  fails on each leaf that is neither a port, nor a class of a kind
   `validated_types` in `.config/rotproof.toml` names (by a decorator, or by a base, followed through the classes of
   `protocol.inbound`), nor a class of a shared unit's `domain`; a `Callable` passes. It does not judge what a method
   gives back, a parameter with no annotation (a raw type), or another layer. A finding is one for each parameter, and

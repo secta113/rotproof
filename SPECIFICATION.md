@@ -3242,24 +3242,34 @@ entry can be told, is one.
   (`@dataclass(frozen=True)` is `dataclass`). Each parameter of each method of a port, but the first of one that is no
   `@staticmethod`, is read to the types at its leaves: a union (`X | None`, `Optional`, `Union`) is each alternative and
   `None` none; `Annotated[X, ...]` is `X`; a subscript of a container (`list[X]`, `dict[K, V]`, `tuple[X, ...]`) is its
-  arguments, and one of a class of the project (`Page[X]`) is that class and its arguments; a `Callable` (of `typing`,
-  `typing_extensions` or `collections.abc`) is no data, and passes with whatever it holds. A leaf passes when it is a
-  port; a class of `protocol.inbound` of a kind `validated_types` names, by a decorator or a base it lists, or by a base
-  that is such a class of `protocol.inbound` again, followed across its files; a definition of the `domain` of a shared
-  unit, which is not judged; or a name `validated_types` lists itself. A name a file imports is found as the direction
-  check finds the module it is taken from. Every other leaf fails: a builtin (`str`, `int`), a class of the standard
-  library (`Path`, `datetime`) or of a package, an `Enum` (a vocabulary of the unit's own `domain` too), a class of
-  `protocol.inbound` of no such kind, a type variable, and an annotation that is no name, as a string (`"Req"`), which
-  is not resolved. A parameter with no annotation is a raw type's finding, not this one, and what a method gives back is
-  not judged. Not judged either: another layer or level, the entry file, a test, and the code that is `unchecked` or
-  `moving`. A finding is one for each parameter, as `path:line: parameter x of Port.method takes <leaves>, which is of
-  no kind validated_types names` and the text of its line, under the heading `a port of protocol.inbound takes only
-  types that check their fields when they are made`. It is a forbidden import as a raw type is (see "Approving a
-  forbidden import"): its key is the parameter (`parameter limit of Search.run`), with no line, so `rotproof approve`
-  approves it with a reason (data a function checks rather than its type), an approval that matches nothing fails, and
-  `rotproof baseline` freezes it. The guide says that which kind checks is the user's to say, and that a name of
-  `validated_types` is never added, taken out or changed to pass the check. A kind of a package needs the package
-  allowed for `protocol.inbound`, which `rotproof create` writes (see "The layers", `allowed`).
+  arguments, and so is one of `Literal` or `Unpack`, which is no type of its own; any other subscript (`Page[X]`,
+  `queue.Queue[X]`) is what is subscripted, a leaf as it would be without one, and its arguments too; a `Callable` (of
+  `typing`, `typing_extensions` or `collections.abc`) is no data, and passes with whatever it holds. A leaf passes when
+  it is a port; a class of `protocol.inbound` of a kind `validated_types` names, by a decorator or a base it lists, or
+  by a base that is such a class of `protocol.inbound` again, followed across its files; a definition of the `domain` of
+  a shared unit, which is not judged; or a name `validated_types` lists itself. A name a file imports is found as the
+  direction check finds the module it is taken from. Every other leaf fails: a builtin (`str`, `int`), a class of the
+  standard library (`Path`, `datetime`) or of a package, an `Enum` (a vocabulary of the unit's own `domain` too), a
+  class of `protocol.inbound` of no such kind, a type variable, and an annotation that is no name, as a string
+  (`"Req"`), which is not resolved. A parameter with no annotation is a raw type's finding, not this one, and what a
+  method gives back is not judged. Not judged either: another layer or level, the entry file, a test, and the code that
+  is `unchecked` or `moving`. A finding is one for each parameter, as `path:line: parameter x of Port.method takes
+  <leaves>, which is of no kind validated_types names` and the text of its line, under the heading `a port of
+  protocol.inbound takes only types that check their fields when they are made`. It is a forbidden import as a raw type
+  is (see "Approving a forbidden import"): its key is the parameter (`parameter limit of Search.run`), with no line, so
+  `rotproof approve` approves it with a reason (data a function checks rather than its type), an approval that matches
+  nothing fails, and `rotproof baseline` freezes it. The guide says that which kind checks is the user's to say, and
+  that a name of `validated_types` is never added, taken out or changed to pass the check. A kind of a package needs the
+  package allowed for `protocol.inbound`, which `rotproof create` writes (see "The layers", `allowed`).
+- **A container is a name of this list, never one by its shape**: `dict`, `list`, `tuple`, `set`, `frozenset` and
+  `type`; of `typing` `Dict`, `List`, `Tuple`, `Set`, `FrozenSet`, `Type`, `Deque`, `DefaultDict`, `OrderedDict`,
+  `Counter` and `ChainMap`; of `collections` `deque`, `defaultdict`, `OrderedDict`, `Counter` and `ChainMap`; of
+  `typing` and `collections.abc` `Mapping`, `MutableMapping`, `Sequence`, `MutableSequence`, `Iterable`, `Iterator`,
+  `Collection`, `Container`, `MappingView`, `MutableSet`, `Reversible`, `KeysView`, `ItemsView`, `ValuesView`,
+  `Generator`, `AsyncIterable`, `AsyncIterator`, `AsyncGenerator`, `Awaitable` and `Coroutine`, with
+  `typing.AbstractSet`, `collections.abc.Set` and `types.MappingProxyType`. A name of `typing_extensions` is the one of
+  `typing`. A name that a star import brings is not resolved, so a container taken so is judged as any name that is not
+  known is: import it by its name.
 
 #### Copies of a function
 

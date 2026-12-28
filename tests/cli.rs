@@ -18921,3 +18921,46 @@ fn a_process_started_in_an_inner_layer_fails_as_io_is_approved_by_its_entry_and_
     assert_eq!(approve("multiprocessing").status.code(), Some(0));
     assert_eq!(checked(r).0, Some(0));
 }
+
+#[test]
+fn a_port_that_takes_a_generic_that_is_no_container_fails_by_its_name_and_approve_takes_it() {
+    let root = clean_repo();
+    let r = root.path();
+    declare(
+        r,
+        "stack = \"python\"\nareas = [\"a\"]\nui_design = \"none\"\nvalidated_types = [\"pydantic.BaseModel\"]\n\
+         approved_max = 1\n",
+    );
+    put(
+        r,
+        "protocol/inbound/ports.py",
+        "import queue\nfrom collections.abc import AsyncIterator\nfrom typing import Protocol\n\n\
+         from pydantic import BaseModel\n\n\n\
+         class Req(BaseModel):\n    text: str\n\n\n\
+         class Port(Protocol):\n    def run(\n        self,\n        q: queue.Queue[Req],\n        \
+         many: AsyncIterator[Req],\n    ) -> None: ...\n",
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains(
+            "  protocol/inbound/ports.py:15: parameter q of Port.run takes queue.Queue, which is of no kind \
+             validated_types names\n    q: queue.Queue[Req],\n"
+        ),
+        "{said}"
+    );
+    assert!(!said.contains("parameter many"), "{said}");
+    let approved = approve_with_git(
+        r,
+        Some("[user]\n\tname = Someone Else\n"),
+        &[
+            "protocol/inbound/ports.py",
+            "parameter q of Port.run",
+            "--reason",
+            "the queue is made by the caller",
+        ],
+    );
+    assert_eq!(approved.status.code(), Some(0), "{}", stdout(&approved));
+    let (_, said) = checked(r);
+    assert!(!said.contains("takes queue.Queue"), "{said}");
+}
