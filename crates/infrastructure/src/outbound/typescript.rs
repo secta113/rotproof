@@ -10,6 +10,7 @@
 
 mod aliases;
 mod bodies;
+mod chains;
 pub mod dependencies;
 mod globs;
 mod imports;
@@ -26,7 +27,7 @@ use oxc_allocator::Allocator;
 use oxc_ast::ast::{Argument, Expression};
 use oxc_parser::config::TokensParserConfig;
 use oxc_parser::{Kind, Parser, ParserReturn};
-use oxc_semantic::{Scoping, SemanticBuilder};
+use oxc_semantic::SemanticBuilder;
 use oxc_span::SourceType;
 
 use std::io;
@@ -89,9 +90,10 @@ pub fn read(source: &str, path: &str) -> Source<Import> {
     }
 }
 
-/// The text of a literal string: `'x'`, or a template without expressions. `None` for anything built at run time.
+/// The text of a literal string: `'x'`, or a template without expressions, in parentheses and TypeScript's casts or not
+/// (`"x" as string`), which are gone when the code runs. `None` for anything built at run time.
 fn literal<'b>(expression: &'b Expression) -> Option<&'b str> {
-    match expression {
+    match expression.get_inner_expression() {
         Expression::StringLiteral(string) => Some(string.value.as_str()),
         Expression::TemplateLiteral(template) if template.expressions.is_empty() => template
             .quasis
@@ -102,25 +104,10 @@ fn literal<'b>(expression: &'b Expression) -> Option<&'b str> {
     }
 }
 
-/// Whether `callee` is the global `require`: the name, bound by nothing in the file.
-fn is_global_require(scoping: &Scoping, callee: &Expression) -> bool {
-    let Expression::Identifier(callee) = callee else {
-        return false;
-    };
-    callee.name == "require"
-        && callee
-            .reference_id
-            .get()
-            .is_some_and(|id| scoping.get_reference(id).symbol_id().is_none())
-}
-
-/// The module a call names with its one argument, when that is a literal string (`require("m")`): `None` for any other
-/// arguments.
+/// The module a call names with its first argument, when that is a literal string (`require("m")`): `None` for any
+/// other. Node takes nothing from the arguments after it: `import.meta.resolve("./x", parent)` is `./x` from the file.
 fn module_argument<'b>(arguments: &'b [Argument]) -> Option<&'b str> {
-    let [argument] = arguments else {
-        return None;
-    };
-    argument.as_expression().and_then(literal)
+    arguments.first()?.as_expression().and_then(literal)
 }
 
 /// Every bracket of a parse that collected its tokens, as a level it opens or closes, with its byte offset. The `${`
@@ -263,6 +250,56 @@ const q = other.resolve('../domain/q');
                 (13, "../domain/m"),
             ]
         );
+    }
+
+    /// A call names a module by what it calls and by the text it is given, however the types are written around them:
+    /// the parentheses and the casts are gone when the code runs.
+    #[test]
+    fn a_call_names_a_module_through_parentheses_and_casts_and_the_global_object() {
+        let named = |call: &str| -> Vec<String> {
+            let read = read(&format!("export const x = {call};\n"), "src/domain/x.ts");
+            assert_eq!(read.error, None, "{call}");
+            let specifiers = read.imports.into_iter().map(|(_, i)| i.specifier);
+            specifiers.collect()
+        };
+        for call in [
+            "import.meta.resolve('./m')",
+            "(import.meta as any).resolve('./m')",
+            "(import.meta).resolve('./m')",
+            "(<any>import.meta).resolve('./m')",
+            "import.meta.resolve!('./m')",
+            "(import.meta.resolve satisfies unknown)('./m')",
+            "import.meta['resolve']('./m')",
+            "import.meta?.resolve?.('./m')",
+            "(import.meta?.resolve)!('./m')",
+            "(import.meta?.resolve!)('./m')",
+            // Node resolves it from the file, whatever parent is given
+            "import.meta.resolve('./m', parent)",
+            "require('./m')",
+            "(require)('./m')",
+            "(require as any)('./m')",
+            "require!('./m')",
+            "(require<string>)('./m')",
+            "globalThis.require('./m')",
+            "(window as any).require('./m')",
+            "import(('./m'))",
+            "import('./m' as string)",
+            "require(<string>`./m`)",
+        ] {
+            assert_eq!(named(call), ["./m"], "{call}");
+        }
+        for call in [
+            "import.meta.env.resolve('./m')",
+            "import.meta['re' + 'solve']('./m')",
+            "(other.meta as any).resolve('./m')",
+            "require.resolve('./m')",
+            "loader.require('./m')",
+            "import.meta.resolve(name, './m')",
+            "import.meta.resolve(...['./m'])",
+            "((require: any) => (require as any)('./m'))(f)",
+        ] {
+            assert_eq!(named(call), [""; 0], "{call}");
+        }
     }
 
     #[test]

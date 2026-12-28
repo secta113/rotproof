@@ -14,7 +14,7 @@ use domain::declaration::Declared;
 use domain::direction::Landing;
 use domain::inner_io::Allowlist;
 use domain::layers::{Language, Layout, Place};
-use domain::moving::{Does, File, Order, order};
+use domain::moving::{Barred, Does, File, Order, order};
 use domain::paths::{file_name, parent};
 use domain::rust::is_source as is_rust;
 use domain::units::Unit;
@@ -31,6 +31,10 @@ struct FileRead<'a> {
     readers: BTreeSet<(String, String)>,
     /// What it does that the check of the I/O of the inner layers fails
     does: Does,
+    /// The first of its imports that no code may make
+    barred: Option<Barred>,
+    /// Whether it starts an entry file as a worker, or takes its URL
+    starts_entry: bool,
 }
 
 /// The files of the paths `moving` lists, the imports among them, and what each imports of the layers and the layers
@@ -117,6 +121,20 @@ impl<'a> Moving<'a> {
         }
     }
 
+    /// Note that the file `from`, which is moving, has an import that fails wherever it goes.
+    pub(super) fn bars(&mut self, from: &str, barred: Barred) {
+        if let Some(read) = self.files.get_mut(from) {
+            read.barred.get_or_insert(barred);
+        }
+    }
+
+    /// Note that the file `from`, which is moving, starts an entry file as a worker, or takes its URL.
+    pub(super) fn starts_an_entry(&mut self, from: &str) {
+        if let Some(read) = self.files.get_mut(from) {
+            read.starts_entry = true;
+        }
+    }
+
     /// Note an import by a file of the place `reader`, a layer's or an entry file's, of what `candidates` name, when it
     /// is a file that is moving. `candidates` is asked for only when there is such a file to find.
     pub(super) fn read_by(&mut self, reader: &Place, candidates: impl FnOnce() -> Vec<String>) {
@@ -177,6 +195,8 @@ impl<'a> Moving<'a> {
                     })
                     .collect(),
                 does: read.does.clone(),
+                barred: read.barred.clone(),
+                starts_entry: read.starts_entry,
             })
             .collect();
         Some(order(&files, places, units, allowed))
@@ -397,6 +417,7 @@ mod tests {
                 let places = match file.candidates {
                     domain::moving::Candidates::Any => None,
                     domain::moving::Candidates::Only(places) => Some(places),
+                    domain::moving::Candidates::Barred(why) => Some(vec![why]),
                 };
                 (file.path, places)
             })
@@ -408,6 +429,104 @@ mod tests {
             path.to_string(),
             Some(places.iter().map(|place| place.to_string()).collect()),
         )
+    }
+
+    #[test]
+    fn a_python_file_that_imports_an_entry_file_or_a_test_is_offered_no_layer() {
+        let found = candidates(&[
+            ("__main__.py", ""),
+            ("tests/helpers.py", ""),
+            ("legacy/program.py", "from __main__ import container\n"),
+            ("legacy/relative.py", "from .. import __main__\n"),
+            ("legacy/test.py", "import tests.helpers\n"),
+            ("legacy/free.py", "import json\n"),
+        ]);
+        let entry = ", and no code imports an entry file";
+        assert_eq!(
+            found,
+            [
+                ("legacy/free.py".to_string(), None),
+                only(
+                    "legacy/program.py",
+                    &[&format!(
+                        "it imports __main__.container, the program that started, which is an entry file{entry}"
+                    )]
+                ),
+                only(
+                    "legacy/relative.py",
+                    &[&format!(
+                        "it imports __main__, the entry file __main__.py{entry}"
+                    )]
+                ),
+                only(
+                    "legacy/test.py",
+                    &[
+                        "it imports tests.helpers, in tests/, which holds tests, and no code that is not a test \
+                         imports one"
+                    ]
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_typescript_file_that_imports_an_entry_file_or_a_test_is_offered_no_layer() {
+        let (order, _) = moving(
+            "stack = \"typescript\"\nareas = []\nui_design = \"none\"\nmoving = [\"src/legacy\"]\n",
+            &[
+                ("src/main.tsx", ""),
+                ("src/domain/a.test.ts", ""),
+                ("src/legacy/entry.ts", "import '../main';\n"),
+                ("src/legacy/test.ts", "import '../domain/a.test';\n"),
+            ],
+        );
+        let found: Vec<domain::moving::Candidates> = order
+            .unwrap()
+            .next
+            .into_iter()
+            .flatten()
+            .map(|file| file.candidates)
+            .collect();
+        let barred = |why: &str| domain::moving::Candidates::Barred(why.to_string());
+        assert_eq!(
+            found,
+            [
+                barred(
+                    "it imports ../main (src/main), the entry file src/main.tsx, and no code imports an entry file"
+                ),
+                barred(
+                    "it imports ../domain/a.test (src/domain/a.test), a test (*.test.*, *.spec.*, __tests__/), and no \
+                     code that is not a test imports one"
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_typescript_file_that_starts_a_worker_of_an_entry_file_is_offered_the_layers_that_may() {
+        let (order, _) = moving(
+            "stack = \"typescript\"\nareas = []\nui_design = \"none\"\nmoving = [\"src/legacy\"]\n",
+            &[
+                ("src/main.tsx", ""),
+                ("src/composition/index.ts", ""),
+                ("src/infrastructure/inbound/index.ts", ""),
+                ("src/infrastructure/outbound/index.ts", ""),
+                ("src/application/index.ts", ""),
+                ("src/protocol/inbound/index.ts", ""),
+                ("src/protocol/outbound/index.ts", ""),
+                ("src/domain/index.ts", ""),
+                ("src/legacy/start.ts", "import W from '../main?worker';\n"),
+            ],
+        );
+        let order = order.unwrap();
+        assert_eq!(
+            order.next[0][0].candidates,
+            domain::moving::Candidates::Only(vec![
+                "infrastructure.outbound".to_string(),
+                "infrastructure.inbound".to_string(),
+                "composition".to_string(),
+            ])
+        );
     }
 
     #[test]
@@ -662,6 +781,7 @@ mod tests {
         {
             domain::moving::Candidates::Only(places) => places.contains(&place.to_string()),
             domain::moving::Candidates::Any => true,
+            domain::moving::Candidates::Barred(_) => false,
         };
         assert!(has("billing/legacy/model.py", "domain of unit billing"));
         assert!(!has("shipping/legacy/model.py", "domain of unit shipping"));

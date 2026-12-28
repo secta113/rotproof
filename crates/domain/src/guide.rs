@@ -317,6 +317,7 @@ fn layers_section(layout: &Layout, which: &str, with_units: bool) -> String {
     };
     LAYERS_TEXT
         .replace("{which}", which)
+        .replace("{entry}\n", entry_rule(layout.language))
         .replace("{direction}\n", direction)
         .replace("{units}", &units)
         .replace("{rules}", &rules)
@@ -376,6 +377,23 @@ fn units(layout: &Layout, which: &str) -> String {
         .replace("{own}", &own)
         .replace("{manifest}", &layout.manifest);
     format!("\n{text}")
+}
+
+/// The rule that no code imports an entry file, a bullet of its own, so that `init` tells of it as a rule added and a
+/// finding names its lines. None for Rust (SPECIFICATION.md, "Imports of an entry file").
+fn entry_rule(language: Language) -> &'static str {
+    match language {
+        Language::Python => {
+            "- **No code imports an entry file.** It starts the program through `composition`, so what imports it \
+             reaches every\n  layer.\n"
+        }
+        Language::TypeScript => {
+            "- **No code imports an entry file.** It starts the program through `composition`, so what imports it \
+             reaches every\n  layer. `composition`, `infrastructure` and `ui` may still start one as a worker \
+             (`?worker`, `?sharedworker`) or take\n  its URL (`?url`), which takes nothing of what is in it.\n"
+        }
+        Language::Rust => "",
+    }
 }
 
 /// The table of the layers: each place of the layout, where it lives and what it may import, and the entry file.
@@ -506,6 +524,29 @@ mod tests {
     use super::*;
     use crate::layers::{NO_UI, STACKS, uis};
     use crate::running;
+
+    #[test]
+    fn that_no_code_imports_an_entry_file_is_a_rule_of_its_own_in_python_and_typescript_alone() {
+        const RULE: &str = "- **No code imports an entry file.**";
+        for (stack, _) in crate::layers::STACKS {
+            for ui in crate::layers::uis(stack).unwrap() {
+                let layout = crate::layers::layout(stack, &ui).unwrap();
+                for text in [
+                    guide(stack, Some(&layout), true),
+                    layers_page(stack, &layout),
+                ] {
+                    let said = text.lines().filter(|line| line.starts_with(RULE)).count();
+                    assert_eq!(said, usize::from(*stack != *"rust"), "{stack}");
+                    // Nor anywhere else, so that the page of Rust, which has its own, says nothing of it
+                    assert_eq!(
+                        text.matches("imports an entry file").count(),
+                        said,
+                        "{stack}"
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn every_stack_has_a_guide_with_every_placeholder_filled() {

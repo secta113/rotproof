@@ -77,7 +77,10 @@ impl Target {
 
 /// One file importing one place: the file that imports, the place it sits in, and where its import lands. A file that
 /// imports the same place twice is one fact. An import of the standard library or of a package, which lands nowhere the
-/// check places, and an import of a test, are none.
+/// check places, is none, and neither is one of a test or of an entry file. The exception is a worker or URL query that
+/// passes ([`takes_no_module`](crate::direction::takes_no_module),
+/// [`starts_entries`](crate::direction::starts_entries)): such an import is a fact where it lands in a layer or in a
+/// unit.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct FileImport {
     /// The file that imports, from the root

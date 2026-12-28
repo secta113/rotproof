@@ -20,22 +20,21 @@
 use std::collections::HashMap;
 
 use oxc_ast::ast::{
-    Argument, BindingPattern, CallExpression, ChainElement, ComputedMemberExpression, Expression,
+    Argument, BindingPattern, CallExpression, ComputedMemberExpression, Expression,
     IdentifierReference, ImportDeclarationSpecifier, ImportExpression, JSXMemberExpression,
-    JSXMemberExpressionObject, NewExpression, ObjectPattern, Program, Statement,
-    StaticMemberExpression, TSModuleReference, TaggedTemplateExpression, UnaryExpression,
-    UnaryOperator, VariableDeclarator,
+    NewExpression, ObjectPattern, Program, Statement, StaticMemberExpression, TSModuleReference,
+    TaggedTemplateExpression, UnaryExpression, UnaryOperator, VariableDeclarator,
 };
 use oxc_ast_visit::{Visit, walk};
-use oxc_semantic::{ReferenceId, Scoping, SymbolId};
+use oxc_semantic::{Scoping, SymbolId};
 
 use domain::code::{First, How, Use, typescript_name};
 use domain::text::line_of;
 
-use super::{is_global_require, literal, module_argument};
-
-/// The names of the global object: what it holds is a global, so `window.fetch` is `fetch`.
-const GLOBAL_OBJECTS: [&str; 4] = ["globalThis", "window", "self", "global"];
+use super::chains::{
+    Chain, Root, chain_of, computed_chain, is_require, jsx_chain, name_of, static_chain,
+};
+use super::{literal, module_argument};
 
 /// The globals that are no use: a value, not something the environment gives.
 const NOT_USES: [&str; 2] = ["undefined", "arguments"];
@@ -82,22 +81,15 @@ struct Bound {
 /// The module and the names after it that `expression` is, when it is `require("m")` or `import("m")` with a literal
 /// string, optionally awaited, in parentheses, cast and followed by `.default`.
 fn required(scoping: &Scoping, expression: &Expression) -> Option<(String, Vec<String>)> {
-    match expression {
+    match expression.get_inner_expression() {
         Expression::AwaitExpression(inner) => required(scoping, &inner.argument),
-        Expression::ParenthesizedExpression(inner) => required(scoping, &inner.expression),
-        Expression::TSAsExpression(inner) => required(scoping, &inner.expression),
-        Expression::TSSatisfiesExpression(inner) => required(scoping, &inner.expression),
-        Expression::TSNonNullExpression(inner) => required(scoping, &inner.expression),
         Expression::StaticMemberExpression(member) if member.property.name == "default" => {
             let (module, mut path) = required(scoping, &member.object)?;
             path.push("default".to_string());
             Some((module, path))
         }
-        Expression::CallExpression(call) => {
-            // The global `require`, not a name the file binds
-            let global = is_global_require(scoping, &call.callee);
-            let module = module_argument(&call.arguments)?;
-            global.then(|| (module.to_string(), Vec::new()))
+        Expression::CallExpression(call) if is_require(scoping, &call.callee) => {
+            module_argument(&call.arguments).map(|module| (module.to_string(), Vec::new()))
         }
         Expression::ImportExpression(import) => {
             literal(&import.source).map(|module| (module.to_string(), Vec::new()))
@@ -115,34 +107,6 @@ impl<'a> Visit<'a> for Requires<'_, '_> {
     fn visit_variable_declarator(&mut self, it: &VariableDeclarator<'a>) {
         self.reader.bind_required(it);
         walk::walk_variable_declarator(self, it);
-    }
-}
-
-/// Where a chain starts.
-#[derive(Clone)]
-enum Root {
-    /// A name, and the reference semantic analysis resolved it with
-    Name {
-        name: String,
-        reference: Option<ReferenceId>,
-    },
-    /// `import.meta`
-    ImportMeta,
-}
-
-/// A chain of static names: where it starts, the properties after it, and the offset it starts at.
-#[derive(Clone)]
-struct Chain {
-    root: Root,
-    keys: Vec<String>,
-    at: u32,
-}
-
-impl Chain {
-    fn with(&self, key: String) -> Chain {
-        let mut chain = self.clone();
-        chain.keys.push(key);
-        chain
     }
 }
 
@@ -319,12 +283,7 @@ impl Reader<'_> {
                 if NOT_USES.contains(&name.as_str()) {
                     return None;
                 }
-                let mut parts = vec![name.clone()];
-                parts.extend(chain.keys.iter().cloned());
-                // What the global object holds is a global, whichever name the object has
-                while parts.len() >= 2 && GLOBAL_OBJECTS.contains(&parts[0].as_str()) {
-                    parts.remove(0);
-                }
+                let parts = chain.global(self.scoping)?;
                 Some(Resolved {
                     module: None,
                     parts,
@@ -393,63 +352,6 @@ impl Reader<'_> {
                 .push((line_of(self.source, at as usize), name.to_string()));
         }
     }
-}
-
-/// The chain `expression` is, if it is one.
-fn chain_of(expression: &Expression) -> Option<Chain> {
-    match expression {
-        Expression::Identifier(id) => Some(name_of(id)),
-        Expression::ImportMeta(meta) => Some(Chain {
-            root: Root::ImportMeta,
-            keys: Vec::new(),
-            at: meta.span.start,
-        }),
-        Expression::ParenthesizedExpression(inner) => chain_of(&inner.expression),
-        Expression::TSAsExpression(inner) => chain_of(&inner.expression),
-        Expression::TSSatisfiesExpression(inner) => chain_of(&inner.expression),
-        Expression::TSTypeAssertion(inner) => chain_of(&inner.expression),
-        Expression::TSNonNullExpression(inner) => chain_of(&inner.expression),
-        Expression::TSInstantiationExpression(inner) => chain_of(&inner.expression),
-        Expression::ChainExpression(chain) => match &chain.expression {
-            ChainElement::TSNonNullExpression(inner) => chain_of(&inner.expression),
-            ChainElement::StaticMemberExpression(member) => static_chain(member),
-            ChainElement::ComputedMemberExpression(member) => computed_chain(member),
-            _ => None,
-        },
-        Expression::StaticMemberExpression(member) => static_chain(member),
-        Expression::ComputedMemberExpression(member) => computed_chain(member),
-        _ => None,
-    }
-}
-
-fn name_of(id: &IdentifierReference) -> Chain {
-    Chain {
-        root: Root::Name {
-            name: id.name.to_string(),
-            reference: id.reference_id.get(),
-        },
-        keys: Vec::new(),
-        at: id.span.start,
-    }
-}
-
-fn static_chain(member: &StaticMemberExpression) -> Option<Chain> {
-    Some(chain_of(&member.object)?.with(member.property.name.to_string()))
-}
-
-fn computed_chain(member: &ComputedMemberExpression) -> Option<Chain> {
-    let key = literal(&member.expression)?;
-    Some(chain_of(&member.object)?.with(key.to_string()))
-}
-
-/// The chain `<A.B.C />` names: `None` when it starts at `this`.
-fn jsx_chain(member: &JSXMemberExpression) -> Option<Chain> {
-    let object = match &member.object {
-        JSXMemberExpressionObject::IdentifierReference(id) => name_of(id),
-        JSXMemberExpressionObject::MemberExpression(inner) => jsx_chain(inner)?,
-        JSXMemberExpressionObject::ThisExpression(_) => return None,
-    };
-    Some(object.with(member.property.name.to_string()))
 }
 
 /// How many arguments a call writes, a spread not counted, and whether one is a spread.

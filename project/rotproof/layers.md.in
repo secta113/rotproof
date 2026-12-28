@@ -29,6 +29,7 @@
   `infrastructure.inbound` calls only the input ports, and a connection in `infrastructure.outbound` implements an
   output port. `composition` alone builds the implementations and wires them, and the entry file only calls it. Define
   a port only when it is called, with only the methods called.
+{entry}
 - **A vocabulary (the kinds a value may have, with no rule of the domain in it) is written once, in the unit's own
   `domain`, and `protocol.inbound` re-exports it.** It is the one thing `protocol.inbound` imports of its own unit's
   `domain`, by name, from the file that defines it, which the table does not show, and `rotproof check` fails any

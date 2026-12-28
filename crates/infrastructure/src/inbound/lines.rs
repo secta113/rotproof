@@ -118,6 +118,10 @@ pub(super) fn moving_lines(moving: &Moving, declaration: &str) -> Vec<String> {
 /// A file to move with the layers it could go in: every one, or those named, or none.
 fn moving_file(file: &MovingFile) -> String {
     let layers = match &file.candidates {
+        _ if file.barred.is_some() => {
+            let why = file.barred.as_deref().unwrap_or_default();
+            format!("no layer passes the direction check: {why}")
+        }
         None => "any layer".to_string(),
         Some(places) if places.is_empty() => {
             "no layer passes the direction check and the check of the I/O of the inner layers, for what it imports, \

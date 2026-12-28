@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::code::{Missing, Typing};
+use crate::code::{Missing, Typing, split_typescript_name};
 use crate::declaration::DECLARATION;
 use crate::forbidden::{Forbidden, Rule};
 use crate::inner_io::on_lines;
@@ -176,13 +176,34 @@ pub fn in_typescript(typing: &Typing, extra: &[String]) -> Vec<(usize, String)> 
         typing
             .names
             .iter()
-            .filter(|name| extra.contains(&name.name))
-            .map(|name| (name.line, name.name.clone())),
+            .map(|name| (name.line, declared_in_typescript(&name.name)))
+            .filter(|(_, name)| extra.contains(name)),
     );
     found.extend(unannotated(typing, "type annotation"));
     found.sort();
     found.dedup();
     found
+}
+
+/// The types of a file as `raw_types` is asked of them: `by_package`, what a `#name` stands for said by the package,
+/// with the name the code writes (`written`, the same types before that) wherever `listed` has it. So a name is one
+/// finding, and a project that lists a `#name` keeps the finding, and the approval of it, that it had.
+pub fn by_the_listed_name(written: &Typing, by_package: &Typing, listed: &[String]) -> Typing {
+    let mut typing = by_package.clone();
+    for (said, name) in typing.names.iter_mut().zip(&written.names) {
+        if listed.contains(&declared_in_typescript(&name.name)) {
+            said.name.clone_from(&name.name);
+        }
+    }
+    typing
+}
+
+/// The name of a TypeScript type reference as the declaration lists it: the specifier and the path of the export, with
+/// dots between them and no quotes (`type-fest.JsonValue`).
+fn declared_in_typescript(name: &str) -> String {
+    let (module, parts) = split_typescript_name(name);
+    let names: Vec<String> = module.into_iter().chain(parts).collect();
+    names.join(".")
 }
 
 /// The parameters and returns of `typing` that have no annotation, as `kind` calls the annotation.
@@ -574,9 +595,9 @@ fn g(m: std::collections::HashMap<String, serde_json::Value>) {}
     fn a_typescript_name_the_project_lists_is_raw_as_the_import_resolves_it() {
         let typing = Typing {
             names: vec![
-                name(1, "type-fest.JsonValue", false),
-                name(2, "@prisma/client.Prisma.JsonValue", true),
-                name(3, "type-fest.JsonObject", false),
+                name(1, "\"type-fest\".JsonValue", false),
+                name(2, "\"@prisma/client\".Prisma.JsonValue", true),
+                name(3, "\"type-fest\".JsonObject", false),
             ],
             any: vec![4],
             ..Typing::default()

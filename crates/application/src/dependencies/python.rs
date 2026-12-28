@@ -20,7 +20,7 @@ use domain::code::module_parts;
 use domain::declaration::{DECLARATION, Declared};
 use domain::dependencies::python::{distribution_of, normalize};
 use domain::dependencies::{Problem, Use};
-use domain::direction::{Landing, landing_of};
+use domain::direction::{Landing, landing_of, names_the_program};
 use domain::layers::{Language, Layout, Place, table};
 use domain::owners::manifest_dir_of;
 use domain::paths::{join, parent};
@@ -51,6 +51,11 @@ impl Imports<'_> {
         let Some(first) = module.first() else {
             return Needs::Nothing;
         };
+        // `__main__` is the program that started, and no distribution gives it: the direction check says that no code
+        // imports it
+        if names_the_program(module, relative) {
+            return Needs::Nothing;
+        }
         let found = self.lookup.find(file, module, relative);
         // The package units share, by its name from a file of none of them, is the project's own code, of no unit: it
         // needs nothing, and leaves every layer open to a file that is moving
@@ -958,5 +963,18 @@ dependencies = [\"requests\"]
             ],
         );
         assert!(found.is_empty(), "{found:#?}");
+    }
+
+    #[test]
+    fn the_program_that_started_is_no_package_a_manifest_lists() {
+        // No `__main__.py` is there to be found, and no distribution gives the name
+        let found = check(
+            "",
+            &[
+                ("domain/a.py", "import __main__\nfrom __main__ import x\n"),
+                ("pyproject.toml", "[project]\nname = \"app\"\n"),
+            ],
+        );
+        assert!(found.is_empty(), "{found:?}");
     }
 }

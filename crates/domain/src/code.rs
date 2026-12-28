@@ -90,9 +90,9 @@ pub struct Typing {
     /// SPECIFICATION.md says which positions those are), in the order of the lines, resolved as a [`Use`] is
     /// (`typing.Any`, `builtins.dict`, `pydantic.JsonValue`), with whether a subscript follows it.
     ///
-    /// **TypeScript.** Every type reference that an import binds, in those positions, in the order of the lines, as the
-    /// specifier of the import and the path of the export (`type-fest.JsonValue`, and `@prisma/client.Prisma.JsonValue`
-    /// for a name below an export)
+    /// **TypeScript.** Every type reference that an import binds, in those positions, in the order of the lines, named
+    /// as a [`Use`] is: the specifier of the import and the path of the export (`"type-fest".JsonValue`, and
+    /// `"@prisma/client".Prisma.JsonValue` for a name below an export)
     pub names: Vec<TypeName>,
     /// **TypeScript.** The line of every keyword type `any`, wherever it is written in a type of those positions
     /// (`Array<any>`, `Record<string, any>`, `any[]`)

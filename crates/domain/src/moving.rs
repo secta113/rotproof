@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::direction::{Landing, Verdict, Way, verdict};
+use crate::direction::{Landing, Verdict, Way, starts_entries, verdict};
 use crate::inner_io::{Allowlist, is_judged};
 use crate::layers::{Place, of_unit};
 use crate::owners::holding;
@@ -43,6 +43,30 @@ pub struct File<'a> {
     pub readers: Vec<&'a Place>,
     /// What it does that the check of the I/O of the inner layers fails
     pub does: Does,
+    /// What it imports that no code may, so that it fails in whatever layer it goes
+    pub barred: Option<Barred>,
+    /// Whether it starts an entry file as a worker, or takes its URL, which [`starts_entries`] says where it may
+    pub starts_entry: bool,
+}
+
+/// An import of a file that is moving that fails wherever the file goes. Each holds what the finding of the direction
+/// check says of it, after the file and the line: "imports x, the entry file y".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Barred {
+    Entry(String),
+    Test(String),
+}
+
+impl Barred {
+    /// Why no layer passes, as the line of the file says it.
+    fn why(&self) -> String {
+        match self {
+            Barred::Entry(said) => format!("it {said}, and no code imports an entry file"),
+            Barred::Test(said) => {
+                format!("it {said}, and no code that is not a test imports one")
+            }
+        }
+    }
 }
 
 /// The layers a file could be moved into.
@@ -54,6 +78,8 @@ pub enum Candidates {
     /// unit core` where the project declares units). None at all when empty: what it imports, what it does and what
     /// imports it cannot all be satisfied by one place
     Only(Vec<String>),
+    /// None, for one of its imports, which is said
+    Barred(String),
 }
 
 /// A file to move, with where it could go.
@@ -138,6 +164,9 @@ pub fn order(files: &[File], places: &[&Place], units: &[Unit], allowed: &Allowl
 /// it) where the check of the direction, and that of the I/O of the inner layers, asked as if the file were there
 /// already, would pass it.
 fn candidates(file: &File, places: &[&Place], units: &[Unit], allowed: &Allowlist) -> Candidates {
+    if let Some(barred) = &file.barred {
+        return Candidates::Barred(barred.why());
+    }
     let home = holding(units, &file.path);
     let possible: Vec<&&Place> = places
         .iter()
@@ -159,6 +188,7 @@ fn candidates(file: &File, places: &[&Place], units: &[Unit], allowed: &Allowlis
             .iter()
             .all(|landing| passes(verdict(place, *landing, &Way::default())));
         imports
+            && (!file.starts_entry || starts_entries(place))
             && file
                 .readers
                 .iter()
@@ -271,6 +301,32 @@ mod tests {
             needs: needs.iter().map(|need| need.to_string()).collect(),
             ..File::default()
         }
+    }
+
+    #[test]
+    fn a_file_with_an_import_no_code_may_make_is_offered_no_layer_and_told_why() {
+        let candidates = |barred: Barred| {
+            let file = File {
+                path: "legacy/a.py".to_string(),
+                barred: Some(barred),
+                ..File::default()
+            };
+            order(&[file], &[], &[], &Allowlist::default()).next[0][0]
+                .candidates
+                .clone()
+        };
+        let said = "imports __main__, the program that started, which is an entry file";
+        assert_eq!(
+            candidates(Barred::Entry(said.to_string())),
+            Candidates::Barred(format!("it {said}, and no code imports an entry file"))
+        );
+        let said = "imports tests.helpers, in tests/, which holds tests";
+        assert_eq!(
+            candidates(Barred::Test(said.to_string())),
+            Candidates::Barred(format!(
+                "it {said}, and no code that is not a test imports one"
+            ))
+        );
     }
 
     /// The order of files that import nothing of a layer, in a project with no layer to put them in.
@@ -472,6 +528,7 @@ mod tests {
         {
             Candidates::Only(names) => names.clone(),
             Candidates::Any => vec!["any".to_string()],
+            Candidates::Barred(why) => vec![why.clone()],
         };
         let in_billing = only("billing/legacy/x.py");
         assert!(!in_billing.is_empty());

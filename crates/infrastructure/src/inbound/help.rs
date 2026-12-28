@@ -76,7 +76,7 @@ Check the layers and the records, and exit non-zero when one breaks the rules
 Checks that the tree matches .config/rotproof.toml (every layer present or declared absent, no code outside the \
 layers, in Python with screens no template (.html, .htm, .jinja, .jinja2, .j2) outside the levels of ui, and in TypeScript no .tsx or .jsx file in presentation, which holds no view; in each unit, when the \
 declaration has [[unit]], with no manifest outside the root of every unit), that each layer imports only \
-what the layer table allows, without what is declared absent, or was approved in .config/rotproof-approved.toml (each approval printed on every run, one that matches nothing failing, and so more approvals than approved_max in the declaration allows, when it has one; and, where a baseline froze what failed, .config/rotproof-baseline.toml: a violation in it passes, any other fails, an entry that matches nothing fails, and so do more entries than its count, and one line says on every run how many remain), that the manifest of each package \
+what the layer table allows, without what is declared absent, and that no code imports an entry file (in TypeScript, composition, infrastructure and ui may start one by ?worker or ?sharedworker, or take its ?url), or the import was approved in .config/rotproof-approved.toml (each approval printed on every run, one that matches nothing failing, and so more approvals than approved_max in the declaration allows, when it has one; and, where a baseline froze what failed, .config/rotproof-baseline.toml: a violation in it passes, any other fails, an entry that matches nothing fails, and so do more entries than its count, and one line says on every run how many remain), that the manifest of each package \
 (the pyproject.toml of a Python unit, the package.json of a TypeScript one, the Cargo.toml of a crate, whose [dependencies] no path of its code names) lists the dependencies its code imports (a package imported and not \
 listed fails, and so does a runtime dependency no code imports (the code in moving counts) or only tests import; development dependencies are never judged unused, and \
 the code of a layer uses runtime dependencies only, a test both (in Python a file in tests/, in TypeScript a file named \
@@ -145,7 +145,8 @@ paths in moving in the declaration (the project's code that is not in a layer ye
 every run how many files are left and which to move next, those that import no other file still moving first, each \
 with the layers it could go in (where the direction check would pass it, and, in Python and TypeScript, where the \
 check of the I/O of the inner layers would too: a file that does I/O it fails, or imports a package no list allows \
-there, is not offered domain, protocol, application or presentation), and fails nothing for it. With paths in \
+there, is not offered domain, protocol, application or presentation; a file that imports a test or an entry file is \
+offered none, and told why, but for a worker or a URL of an entry file, which leaves composition, infrastructure and ui), and fails nothing for it. With paths in \
 unchecked or moving, prints on every run, too, each import from the code of an inner layer into them, which no check \
 reads, so that the I/O hidden in a helper there is seen (inner layers read code outside the layers (not judged)), and \
 fails nothing for it. An import by a layer or an entry file of code that no check reads and neither field lists (outside \

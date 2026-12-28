@@ -13,10 +13,11 @@ use domain::crossing::{
     GLOB_PART_ROOT, IGNORE_AFTER_OPTION, IMPORT_PART_ROOT, INDEX_SPELLED, KNOWLEDGE_RC4,
     LAYERS_PAGE_LEFT, LINKS_FOLLOWED, LINKS_ON_WINDOWS, LINKS_OUT, LOCKED, LOCKED_MOVES,
     LOCKED_REQUIREMENTS, MACOS_DROPPED, NESTED_CRATES_READ, NESTING_FAILS, ONION, OWN_NAME_JUDGED,
-    PACKAGE_FILE_JUDGED, PIN_MATCHES, PORTS_MOVED, PRESENTATION, PRESENTATION_ADDED, PYTHON_LOOKUP,
-    PYTHON_OTHER_UNITS, RAW_HTML_CALLS, RAW_TYPES_FAIL, RESOLUTION_FIRST, ROOT_INNERMOST, RUST_RC4,
-    RUST_RC5, STRICTER, STRICTER_RC4, STRICTER_RC5, SUBPATH_IMPORTS, TEXTS_ON_ONE_LINE, UI_NONE,
-    UI_SPLIT, UNREAD_FAILS, UNSAFE_SAID, UNSEEN_FAILS, VALIDATED_TYPES_FAIL, WORK_LEFT,
+    PACKAGE_FILE_JUDGED, PIN_MATCHES, PORTS_MOVED, PRESENTATION, PRESENTATION_ADDED,
+    PYTHON_ENTRY_IMPORTED, PYTHON_LOOKUP, PYTHON_OTHER_UNITS, RAW_HTML_CALLS, RAW_TYPES_FAIL,
+    RESOLUTION_FIRST, ROOT_INNERMOST, RUST_RC4, RUST_RC5, STRICTER, STRICTER_RC4, STRICTER_RC5,
+    SUBPATH_IMPORTS, TEXTS_ON_ONE_LINE, TYPESCRIPT_IMPORTS_RC5, UI_NONE, UI_SPLIT,
+    UNEXPORTED_OF_A_PART, UNREAD_FAILS, UNSAFE_SAID, UNSEEN_FAILS, VALIDATED_TYPES_FAIL, WORK_LEFT,
     WORK_STOPPED, crosses, old_paths, retired,
 };
 use domain::declaration_upgrade::Fields;
@@ -224,6 +225,14 @@ pub(super) fn moves(tree: &dyn Tree, declared: &Fields, from: &str, running: &st
     {
         moves.push(format!("raw html: {RAW_HTML_CALLS}"));
     }
+    // Said to a TypeScript project, whether or not it writes any of these imports, as the calls above are
+    if crosses(STRICTER_RC5, from, running)
+        && projects
+            .iter()
+            .any(|project| project.stack == Some("typescript"))
+    {
+        moves.push(format!("typescript imports: {TYPESCRIPT_IMPORTS_RC5}"));
+    }
     // Said to a TypeScript project that declares a part below the root, as the same of a glob is above
     if crosses(STRICTER_RC5, from, running)
         && projects
@@ -231,6 +240,25 @@ pub(super) fn moves(tree: &dyn Tree, declared: &Fields, from: &str, running: &st
             .any(|project| project.stack == Some("typescript") && !project.home.is_empty())
     {
         moves.push(format!("imports in a part: {IMPORT_PART_ROOT}"));
+    }
+    // Said where a TypeScript part has another beside it whose unit has a package it may import
+    let typescript = |project: &&Project| project.stack == Some("typescript");
+    if crosses(STRICTER_RC5, from, running)
+        && projects.iter().filter(typescript).count() > 1
+        && projects
+            .iter()
+            .filter(typescript)
+            .any(|project| project.units)
+    {
+        moves.push(format!("packages of a part: {UNEXPORTED_OF_A_PART}"));
+    }
+    // Said to a Python project, whether or not it imports one: no code is read here, as `rotproof check` names each
+    if crosses(STRICTER_RC5, from, running)
+        && projects
+            .iter()
+            .any(|project| project.stack == Some("python"))
+    {
+        moves.push(format!("entry file: {PYTHON_ENTRY_IMPORTED}"));
     }
     // Said to a Python project, whether or not it has a port: no code is read here, as `rotproof check` names each
     // parameter
@@ -919,8 +947,10 @@ mod tests {
                 next.push(format!("subpath imports: {SUBPATH_IMPORTS}"));
                 next.push(format!("import.meta.glob: {GLOB_IMPORTS}"));
                 next.push(format!("raw html: {RAW_HTML_CALLS}"));
+                next.push(format!("typescript imports: {TYPESCRIPT_IMPORTS_RC5}"));
             }
             if stack == "python" {
+                next.push(format!("entry file: {PYTHON_ENTRY_IMPORTED}"));
                 next.push(format!("validated types: {VALIDATED_TYPES_FAIL}"));
             }
             next.push(format!("copies: {COPIES_FAIL}"));
@@ -1178,6 +1208,125 @@ mod tests {
         // It names what changes and how to write it
         for word in ["part", "root of the repository", "(./ or ../)"] {
             assert!(GLOB_PART_ROOT.contains(word), "{word}");
+        }
+    }
+
+    #[test]
+    fn crossing_the_version_that_judges_more_typescript_imports_says_which_in_one_line_to_typescript_alone()
+     {
+        let said = |declaration: &str, from: &str, running: &str| -> Vec<String> {
+            let declared = fields(declaration).unwrap();
+            moves(&Fake::default(), &declared, from, running)
+                .into_iter()
+                .filter(|said| said.starts_with("typescript imports: "))
+                .collect()
+        };
+        let typescript = "stack = \"typescript\"\nareas = []\n";
+        assert_eq!(
+            said(typescript, STRICTER_RC4, STRICTER_RC5),
+            [format!("typescript imports: {TYPESCRIPT_IMPORTS_RC5}")]
+        );
+        assert!(said(typescript, STRICTER_RC5, "2.0.0").is_empty());
+        assert!(said(typescript, STRICTER, STRICTER_RC4).is_empty());
+        for other in ["python", "rust", "none"] {
+            let declaration = format!("stack = \"{other}\"\nareas = []\n");
+            assert!(
+                said(&declaration, STRICTER_RC4, STRICTER_RC5).is_empty(),
+                "{other}"
+            );
+        }
+        for word in [
+            "cast",
+            "globalThis.require",
+            "compilerOptions.paths",
+            "#name",
+            "entry file",
+            "?worker",
+            "?url",
+        ] {
+            assert!(TYPESCRIPT_IMPORTS_RC5.contains(word), "{word}");
+        }
+    }
+
+    #[test]
+    fn crossing_the_version_that_fails_an_unexported_subpath_of_another_part_says_so_where_a_part_has_such_a_package()
+     {
+        let said = |declaration: &str, from: &str, running: &str| -> Vec<String> {
+            let declared = fields(declaration).unwrap();
+            moves(&Fake::default(), &declared, from, running)
+                .into_iter()
+                .filter(|said| said.starts_with("packages of a part: "))
+                .collect()
+        };
+        let part = |root: &str, stack: &str| {
+            format!("\n[[part]]\nroot = \"{root}\"\nstack = \"{stack}\"\n")
+        };
+        let unit = "\n[[part.unit]]\nname = \"kit\"\npath = \"admin/kit\"\nroot = \"admin/kit\"\n";
+        let both = |first: &str, second: &str| {
+            format!(
+                "areas = []\n{}{}{unit}",
+                part("web", first),
+                part("admin", second)
+            )
+        };
+        let typescript = both("typescript", "typescript");
+        assert_eq!(
+            said(&typescript, STRICTER_RC4, STRICTER_RC5),
+            [format!("packages of a part: {UNEXPORTED_OF_A_PART}")]
+        );
+        assert!(said(&typescript, STRICTER, STRICTER_RC4).is_empty());
+        assert!(said(&typescript, STRICTER_RC5, "2.0.0").is_empty());
+        // Parts of two stacks, one part alone and parts with no unit have no such package
+        for declaration in [
+            both("python", "typescript"),
+            both("python", "python"),
+            format!("areas = []\n{}{unit}", part("admin", "typescript")),
+            format!(
+                "areas = []\n{}{}",
+                part("web", "typescript"),
+                part("admin", "typescript")
+            ),
+        ] {
+            assert!(
+                said(&declaration, STRICTER_RC4, STRICTER_RC5).is_empty(),
+                "{declaration}"
+            );
+        }
+    }
+
+    #[test]
+    fn crossing_the_version_that_fails_an_import_of_an_entry_file_says_so_to_python_alone_in_a_line_of_its_own()
+     {
+        let said = |declaration: &str, from: &str, running: &str| -> Vec<String> {
+            let declared = fields(declaration).unwrap();
+            moves(&Fake::default(), &declared, from, running)
+                .into_iter()
+                .filter(|said| said.starts_with("entry file: "))
+                .collect()
+        };
+        let python = "stack = \"python\"\nareas = []\n";
+        assert_eq!(
+            said(python, STRICTER_RC4, STRICTER_RC5),
+            [format!("entry file: {PYTHON_ENTRY_IMPORTED}")]
+        );
+        assert!(said(python, STRICTER_RC5, "2.0.0").is_empty());
+        assert!(said(python, STRICTER, STRICTER_RC4).is_empty());
+        for other in ["typescript", "rust", "none"] {
+            let declaration = format!("stack = \"{other}\"\nareas = []\n");
+            assert!(
+                said(&declaration, STRICTER_RC4, STRICTER_RC5).is_empty(),
+                "{other}"
+            );
+        }
+        // One Python part among parts of other stacks is told all the same
+        let mixed = "areas = []\n\n[[part]]\nroot = \"ui\"\nstack = \"typescript\"\n\n\
+                     [[part]]\nroot = \"api\"\nstack = \"python\"\n";
+        assert_eq!(
+            said(mixed, STRICTER_RC4, STRICTER_RC5),
+            [format!("entry file: {PYTHON_ENTRY_IMPORTED}")]
+        );
+        for word in ["__main__.py", "entry of a unit", "import __main__"] {
+            assert!(PYTHON_ENTRY_IMPORTED.contains(word), "{word}");
         }
     }
 

@@ -152,6 +152,8 @@ pub struct MovingFile {
     /// the I/O of the inner layers would too, innermost first, as a finding names a place; none when empty. `None`:
     /// every one there is, as nothing it imports, does, or is imported by says against any
     pub candidates: Option<Vec<String>>,
+    /// Why none passes, when one of its imports fails wherever it goes
+    pub barred: Option<String>,
 }
 
 /// What `rotproof check` says of the code in the paths the declaration lists in `moving`, which no check judges: how

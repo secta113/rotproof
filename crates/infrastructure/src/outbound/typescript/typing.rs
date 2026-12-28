@@ -17,7 +17,7 @@ use oxc_ast::ast::{
 use oxc_ast_visit::{Visit, walk};
 use oxc_semantic::{ScopeFlags, Scoping, SymbolId};
 
-use domain::code::{Missing, TypeName, Typing, Unannotated};
+use domain::code::{Missing, TypeName, Typing, Unannotated, typescript_name};
 use domain::text::line_of;
 
 /// What the file whose syntax tree is `program` and whose scopes are `scoping` says of types; `typescript` is whether
@@ -122,7 +122,8 @@ impl Reader<'_> {
         let reference = self.scoping.get_reference(root.reference_id.get()?);
         let bound = self.imports.get(&reference.symbol_id()?)?;
         keys.reverse();
-        Some(dotted(&bound.module, bound.path.iter().chain(&keys)))
+        let path: Vec<String> = bound.path.iter().cloned().chain(keys).collect();
+        Some(typescript_name(Some(&bound.module), &path))
     }
 
     /// The parameters of `function` that have no annotation and no default.
@@ -149,11 +150,6 @@ impl Reader<'_> {
             missing: Missing::Parameter(name),
         });
     }
-}
-
-/// The name an import gives: the module and the path below it, joined with dots.
-fn dotted<'p>(module: &str, path: impl Iterator<Item = &'p String>) -> String {
-    path.fold(module.to_string(), |name, part| format!("{name}.{part}"))
 }
 
 /// The name a parameter binds, or `{...}` or `[...]` for a destructured one.
@@ -210,7 +206,7 @@ impl<'a> Visit<'a> for Reader<'_> {
             keys.reverse();
             self.found.names.push(TypeName {
                 line: line_of(self.source, it.span.start as usize),
-                name: dotted(&it.source.value, keys.iter()),
+                name: typescript_name(Some(&it.source.value), &keys),
                 subscripted: it.type_arguments.is_some(),
             });
         }
@@ -328,15 +324,15 @@ export type H = import('@prisma/client').Prisma.JsonObject;
         assert_eq!(
             names(source, "src/protocol/a.ts"),
             [
-                "7:type-fest.JsonValue",
-                "8:type-fest.JsonObject",
-                "9:type-fest.JsonArray",
-                "10:@prisma/client.Prisma.JsonValue",
-                "11:@prisma/client.Prisma.Sub.Deep",
-                "12:./default.default",
-                "12:node:fs.Stats",
-                "13:type-fest.Primitive",
-                "14:@prisma/client.Prisma.JsonObject",
+                "7:\"type-fest\".JsonValue",
+                "8:\"type-fest\".JsonObject",
+                "9:\"type-fest\".JsonArray",
+                "10:\"@prisma/client\".Prisma.JsonValue",
+                "11:\"@prisma/client\".Prisma.Sub.Deep",
+                "12:\"./default\".default",
+                "12:\"node:fs\".Stats",
+                "13:\"type-fest\".Primitive",
+                "14:\"@prisma/client\".Prisma.JsonObject",
             ]
         );
     }
@@ -354,7 +350,10 @@ export class K<JsonObject> { x: JsonObject; y: this; }
 declare namespace N { type Inner = number }
 export type E = N.Inner;
 ";
-        assert_eq!(names(source, "src/protocol/a.ts"), ["6:type-fest.Other"]);
+        assert_eq!(
+            names(source, "src/protocol/a.ts"),
+            ["6:\"type-fest\".Other"]
+        );
     }
 
     #[test]
@@ -370,7 +369,7 @@ class C { m(): void { let a: JsonValue; } static { let b: JsonValue; } k: JsonVa
 ";
         assert_eq!(
             names(source, "src/protocol/a.ts"),
-            ["2:type-fest.JsonValue", "7:type-fest.JsonValue"]
+            ["2:\"type-fest\".JsonValue", "7:\"type-fest\".JsonValue"]
         );
         // JavaScript writes no type
         assert!(

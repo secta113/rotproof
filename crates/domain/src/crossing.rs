@@ -378,6 +378,25 @@ pub const IMPORT_PART_ROOT: &str = "an import that starts with / is read from th
                                     written from the root of the part by the layer it lands in. Write it from the \
                                     root of the part, or from the file (./ or ../)";
 
+/// What crossing [`STRICTER_RC5`] asks of a TypeScript project: the imports that passed unread and are judged now.
+pub const TYPESCRIPT_IMPORTS_RC5: &str = "imports that passed are judged now: behind a cast or parentheses, or by \
+                                          globalThis.require; matched by two entries of compilerOptions.paths, by the \
+                                          one tsc takes; of a #name of a package, in the raw types and the environment \
+                                          too; and of an entry file (src/main.tsx, or an entry of a unit), which no \
+                                          code imports, but composition, infrastructure and ui by ?worker, \
+                                          ?sharedworker or ?url: `rotproof check` names each that fails";
+
+/// What crossing [`STRICTER_RC5`] asks of a TypeScript project with a part that has another beside it with units, of
+/// what that one's packages do not export.
+pub const UNEXPORTED_OF_A_PART: &str = "an import of a subpath that the package of another part does not export passed, \
+                                        and fails now as the import of that part that it is: `rotproof check` names \
+                                        each";
+
+/// What crossing [`STRICTER_RC5`] asks of a Python project, of its entry files.
+pub const PYTHON_ENTRY_IMPORTED: &str = "no code imports an entry file (__main__.py, or an entry of a unit) now, by \
+                                         `import __main__` either: `rotproof check` names each import and says what \
+                                         to do";
+
 /// What crossing [`STRICTER_RC5`] asks of a Python project, of the types its ports take.
 pub const VALIDATED_TYPES_FAIL: &str = "a port of protocol.inbound (a class with Protocol among its bases and a \
                                         method) takes only types that check their fields when they are made now: \
