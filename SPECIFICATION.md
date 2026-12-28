@@ -852,8 +852,9 @@ fails it: a list in `absent`, `unchecked` or `moving` that is not empty, `ui_des
 
 What is declared absent is imported by no layer of the project (of the unit, once units are declared), though the
 table allows it: the row of a layer is read without it, in the direction check, in the finding, which says that the
-place is absent, and in the documentation `rotproof create` writes into each layer. Between units the row holds as
-it is, since an app reads the layers of a shared unit that it lacks itself (see "What a unit may import").
+place is declared absent (see "Imports of what is declared absent"), and in the documentation `rotproof create` writes
+into each layer. Between units the row holds as it is, since an app reads the layers of a shared unit that it lacks
+itself (see "What a unit may import").
 
 A level is declared absent by its dotted name (`absent = ["ui.templates"]`). A layer holds only its levels, so one
 whose every level is in `absent` is not there either, and is declared absent as a layer: `absent = ["infrastructure"]`,
@@ -2724,8 +2725,9 @@ entry can be told, is one.
   importing file, the nearest first, which takes in the unit's own `path` and `root`. The directory of another unit
   is not looked in: a program that starts there is no program of this unit, so a name only that directory holds
   (`celery` for a `shop/celery.py` that `billing` imports as the package of that name) is found nowhere, and is a
-  package to the dependencies check, as is a bare layer name the unit lacks, though another unit has it. So a bare
-  layer name the root lacks lands in the unit's own layer, and `from src.billing.infrastructure.outbound
+  package to the dependencies check. A bare layer name the unit declares absent, though another unit has it, is not the
+  other's (see "Imports of what is declared absent"). So a bare layer name the root lacks lands in the unit's own
+  layer, and `from src.billing.infrastructure.outbound
   import db` in `packages/billing/src/billing/domain/a.py`, with the unit's `root` at `packages/billing`, lands in
   `infrastructure.outbound` and fails, as a program started in `packages/billing` finds it there. A directory holds a
   module of a name when it holds a file `<name>.py`, or a directory `<name>` with a `.py` file in it or below (as the
@@ -2746,6 +2748,30 @@ entry can be told, is one.
   file directly at the root, the root package's own (`from .infrastructure.outbound import db` in `__main__.py`); one
   that climbs out above the root is not read (see "What the layers import of code no check reads"). It lands where the
   path does; it is named by its full dotted name in a finding and in an approval.
+
+#### Imports of what is declared absent
+
+- **An import of a layer or level declared absent fails as one, however it is written**, though no file of it is there
+  to be imported: in Python by a dotted name from the root, by a relative import or by the name of a unit; in
+  TypeScript by a path, by `paths` or through the package of a unit; in Rust by a dependency by path on the crate of
+  the layer, written in the manifest or in the workspace's. It is a forbidden import of the direction check, approved
+  as any is. Where the table forbids the import whatever is declared, the finding is the table's. Where only `absent`
+  forbids it, the finding says so after what the importer may import: `application/a.py:1: imports domain.x, in domain;
+  application may import `protocol` (domain is declared absent in .config/rotproof.toml)`. Where the table does not
+  tell it (a level the row of its own layer allows, a layer that another unit lacks), it ends `in protocol of unit kit,
+  which .config/rotproof.toml declares absent`.
+- **One import is one finding.** The dependencies check and the check of the inner layers' packages say nothing of a
+  package for such an import, and a dependency the manifest lists by the name of the unit is used by it (in Rust a
+  dependency on the crate of the layer is not said to be unused).
+- **A name the manifest of the file lists stays the package's**: in Python a name that no directory of the project
+  holds, and in TypeScript a specifier written as a package's, which `paths` take to where the place would be. A name
+  that Python finds nowhere and the manifest does not list is looked for above the importing file too, as one of a
+  layer that is there is found, so a bare `domain` in a unit that lacks it is that unit's.
+- **Not judged**: a test, which the direction check does not read, and with it a `[dev-dependencies]` of Rust (what it
+  imports is not there, which the test runner or cargo says); a path `unchecked` or `moving` lists; a module that a file
+  outside the place makes (`domain.py` beside a `domain` that is declared absent); in TypeScript a bare name that only a
+  `baseUrl` takes there, which is a package's where no file is; in Rust a `use` inside one crate of a level declared
+  absent; and a template.
 
 #### What the layers import of code no check reads
 

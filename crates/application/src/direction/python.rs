@@ -14,16 +14,19 @@ use super::moving::{Moving, python_files};
 use super::templates::templates;
 use super::vocabulary::Landings;
 use super::{At, Direction, layer_files, misread, test_dirs};
+use crate::dependencies::listing;
 use crate::tree::{Resolver, Seen, entry_files, is_dir, is_file, read_code};
 use domain::code::{Form, module_parts, python_module_files};
 use domain::declaration::{Beside, Declared};
+use domain::dependencies::python::distribution_of;
 use domain::direction::{
-    Landing, Way, entry_imported, judged_landing, landing_of, names_the_program,
+    Landing, Way, absent_at, entry_imported, judged_landing, landing_of, names_the_program,
 };
 use domain::file_imports::FileImport;
 use domain::layers::{Language, Layout, Place, Table, table};
 use domain::moving::Barred;
 use domain::outside::{Why, listed_in};
+use domain::owners::manifest_dir_of;
 use domain::paths::{join, parent, within};
 use domain::readers::read_of;
 use domain::units::Unit;
@@ -98,7 +101,7 @@ struct Walk<'a, 'r> {
     direction: Direction,
 }
 
-impl Walk<'_, '_> {
+impl<'a> Walk<'a, '_> {
     /// One file of a layer, an entry file or the package file of a unit: each of its imports.
     fn file(&mut self, path: &str, from: &Place) -> io::Result<()> {
         let problems = &mut self.direction.problems;
@@ -149,8 +152,16 @@ impl Walk<'_, '_> {
         }
         // What an inner layer reads of the code that no check reads, which the direction check lets through, and
         // what a file of any layer does, for the share of its layer that reads it
-        let to = landing_of(&target, places, &declared.units);
         let mut files = python_files(&target);
+        // Asked before the places that are there, which the one declared absent is not among
+        if listed_in(declared, &files).is_none()
+            && let Some(place) = self.absent_of(at.path, module, &target, by)?
+        {
+            self.direction
+                .of_an_absent(at, &what, place, &Way::default());
+            return Ok(());
+        }
+        let to = landing_of(&target, places, &declared.units);
         if to.is_none() {
             files.extend(listed_module(declared, module).unwrap_or_default());
         }
@@ -173,6 +184,30 @@ impl Walk<'_, '_> {
         self.direction.linked(at, to);
         self.direction.reads.extend(read_of(at.from, to, at.name));
         Ok(())
+    }
+
+    /// The place declared absent that the import by the file at `path`, of `module`, is of ([`absent_module`]).
+    fn absent_of(
+        &self,
+        path: &str,
+        module: &[String],
+        target: &str,
+        by: By,
+    ) -> io::Result<Option<&'a Place>> {
+        absent_module(self.tree, self.declared, path, module, target, by, |name| {
+            let Some(directory) = manifest_dir_of(&self.declared.units, path) else {
+                return Ok(false);
+            };
+            let manifest = join(directory, &self.layout.manifest);
+            let read = listing(
+                self.tree,
+                self.parsers,
+                Language::Python,
+                &manifest,
+                &mut Vec::new(),
+            )?;
+            Ok(read.is_some_and(|listing| listing.deps.iter().any(|dep| dep.name == name)))
+        })
     }
 
     /// The test that the module at `target` is, as a finding says so: `None` when it is none.
@@ -375,6 +410,38 @@ fn unseen_module(
         module = parent(module);
     }
     Ok(None)
+}
+
+/// The place declared absent that an import of `module` by the file at `file` is of, `target` and `by` being where and
+/// how [`Lookup`] found it: "Imports of what is declared absent" in SPECIFICATION.md. `listed` says whether the file's
+/// manifest lists a distribution.
+pub(crate) fn absent_module<'a>(
+    tree: &dyn Tree,
+    declared: &'a Declared,
+    file: &str,
+    module: &[String],
+    target: &str,
+    by: By,
+    listed: impl FnOnce(&str) -> io::Result<bool>,
+) -> io::Result<Option<&'a Place>> {
+    let mut targets = vec![target.to_string()];
+    if by == By::Nowhere {
+        let from_root = module.join("/");
+        let mut at = parent(file);
+        while at != declared.home && !at.is_empty() {
+            targets.push(join(at, &from_root));
+            at = parent(at);
+        }
+    }
+    // A module of the place's name that is a file is no layer
+    let found = targets.iter().find_map(|target| {
+        absent_at(target, declared).filter(|place| !is_file(tree, &format!("{}.py", place.path)))
+    });
+    let mapped = &declared.declaration.dependencies.imports;
+    if found.is_some() && by == By::Nowhere && listed(&distribution_of(module, mapped).0)? {
+        return Ok(None);
+    }
+    Ok(found)
 }
 
 /// The part beside this one that `module` is in, and the path it is at, when it is code of another part: where this

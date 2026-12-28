@@ -10,16 +10,17 @@ use super::{
     Ask, Collected, ManifestsRead, Needs, Use, by_manifest, counted_for, judge_manifest, listing,
     manifest_of, only_moving, read_listings, without_import,
 };
-use crate::code::{lands, stands_for};
+use crate::code::{lands, module_candidates, stands_for};
 use crate::direction::layer_files;
-use crate::direction::typescript::packages_beside;
-use crate::tree::{code_files, entry_files, read_code};
+use crate::direction::typescript::{absent_module, is_listed, packages_beside};
+use crate::tree::{code_files, entry_files, read_code, resolved};
 use domain::code::is_source;
 use domain::declaration::Declared;
 use domain::dependencies::typescript::{Specifier, specifier};
 use domain::dependencies::{Dep, Kind, Listing};
 use domain::landing::{Aliases, Package, Reach};
 use domain::layers::{Language, Layout, Place, table};
+use domain::outside::listed_in;
 use domain::owners::{owner, sharing};
 use domain::paths::{join, within};
 use domain::units::{Unit, package_roots};
@@ -29,6 +30,7 @@ use protocol::outbound::{Parsers, Tree};
 struct Imports<'a> {
     tree: &'a dyn Tree,
     parsers: &'a dyn Parsers,
+    declared: &'a Declared,
     units: &'a [Unit],
     /// The packages of this part's units, whose aliases also say where a path lands
     aliases: Aliases,
@@ -42,6 +44,7 @@ impl Imports<'_> {
     fn needs(&self, listing: &Listing, directory: Option<&str>, path: &str, from: &str) -> Needs {
         let Imports {
             tree,
+            declared,
             units,
             ref aliases,
             ref beside,
@@ -69,6 +72,23 @@ impl Imports<'_> {
         // A `#name` that the `imports` of a `package.json` map to a package is an import of that package, by its name
         let named = stands_for(tree, aliases, path, from);
         let from = named.as_deref().unwrap_or(from);
+        // What is declared absent, by a path or through the package of a unit
+        let lands_at = match &reach {
+            Reach::At(Some(target)) => Some(target),
+            Reach::Missing { path, .. } => Some(path),
+            _ => None,
+        };
+        if let Some(target) = lands_at.map(|target| resolved(tree, target))
+            && listed_in(declared, &module_candidates(&target)).is_none()
+            && absent_module(tree, declared, &target).is_some()
+            && !is_listed(aliases, listing, from)
+        {
+            let unit_package = aliases
+                .package_of(from)
+                .filter(|(package, _)| Some(package.root.as_str()) != directory)
+                .map(|(package, _)| package.name.clone());
+            return Needs::Absent(unit_package);
+        }
         match reach {
             // What lands in a unit's directory through its name is its package; a path, an alias and a `baseUrl` land
             // there too, and are no package
@@ -146,6 +166,7 @@ pub(super) fn typescript(
     let imports = Imports {
         tree,
         parsers,
+        declared,
         units,
         aliases,
         beside,

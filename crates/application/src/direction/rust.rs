@@ -14,7 +14,7 @@ use crate::tree::{Seen, code_files, entry_files, is_file, program_files, read_co
 use domain::code::{Dependency as ManifestDependency, Manifest, Origin};
 use domain::declaration::Declared;
 use domain::dependencies::rust::normalize;
-use domain::direction::{Landing, Way, judged_landing, landing_of};
+use domain::direction::{Landing, Way, absent_at, judged_landing, landing_of};
 use domain::file_imports::{Crate, CrateName, Site, Target};
 use domain::layers::{Layout, Place};
 use domain::members::workspace_dirs;
@@ -152,6 +152,15 @@ impl<'a> Walk<'a, '_> {
     ) -> io::Result<()> {
         let (declared, places) = (self.declared, self.places);
         let Some((target, through)) = self.resolve(at, manifest, dependency)? else {
+            // A crate that is not there lands nowhere, and is judged where the manifest writes it as absent
+            if let Some(target) = self
+                .manifests
+                .written(self.tree, at.path, manifest, dependency)?
+                && let Some(place) = absent_at(&target, declared)
+            {
+                let what = format!("depends on {} ({target})", at.name);
+                self.direction.of_an_absent(at, &what, place, &Way::Crate);
+            }
             return Ok(());
         };
         let what = format!("depends on {} ({target}{through})", at.name);
@@ -159,6 +168,10 @@ impl<'a> Walk<'a, '_> {
         // which leave out what a part checks, leave no dependency on a crate of another part out
         if let Some(other) = declared.elsewhere(&target) {
             self.direction.of_another_part(at, &what, other);
+            return Ok(());
+        }
+        if let Some(place) = absent_at(&target, declared) {
+            self.direction.of_an_absent(at, &what, place, &Way::Crate);
             return Ok(());
         }
         // What a layer reads of a crate that no check reads, which the direction check lets through
@@ -527,7 +540,7 @@ impl<'p> Manifests<'p> {
     }
 
     /// The manifest at `path`, from the root: `None`, with a finding, when it cannot be read as TOML or UTF-8.
-    fn read(
+    pub(crate) fn read(
         &mut self,
         tree: &dyn Tree,
         path: &str,
@@ -602,6 +615,27 @@ impl<'p> Manifests<'p> {
                     .landed(&workspace, rel)
                     .map(|target| (target, ", from the workspace")))
             }
+        }
+    }
+
+    /// The path the manifest at `path` writes for `dependency`, from the root, of its own or of the workspace: `None`
+    /// for one that writes none, as one of a registry. What cannot be told is [`Manifests::lands`]' to say.
+    pub(crate) fn written(
+        &mut self,
+        tree: &dyn Tree,
+        path: &str,
+        manifest: &Manifest,
+        dependency: &ManifestDependency,
+    ) -> io::Result<Option<String>> {
+        let dir = parent(path);
+        match &dependency.origin {
+            Origin::Path(rel) => Ok(normalized(&join(dir, rel))),
+            Origin::Workspace => Ok(self
+                .workspace(tree, dir, manifest, &mut Vec::new())?
+                .and_then(|(workspace, manifest)| {
+                    let rel = manifest.workspace_dependencies.get(&dependency.name)?;
+                    normalized(&join(&workspace, rel.as_ref()?))
+                })),
         }
     }
 

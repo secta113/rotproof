@@ -13,19 +13,24 @@ use crate::code::{
     globbed, is_test_module, lands, module_candidates, module_file, names_code, stands_for,
     unseen_module,
 };
+use crate::dependencies::listing;
 use crate::tree::{Seen, entry_files, read_code, resolved};
 use domain::code::{Import, Source, is_source, without_extension};
 use domain::declaration::Declared;
 use domain::definitions::Shape;
+use domain::dependencies::Listing;
+use domain::dependencies::typescript::{Specifier, specifier};
 use domain::direction::{
-    Landing, Way, entry_imported, judged_landing, landing_of, place_of, starts_entries,
+    Landing, Way, absent_at, entry_imported, judged_landing, landing_of, place_of, starts_entries,
     takes_no_module,
 };
 use domain::file_imports::FileImport;
 use domain::landing::{Aliases, Package, Reach, is_alias_spelling};
 use domain::layers::{Language, Layout, Place};
 use domain::moving::Barred;
-use domain::paths::{join, parent, relative};
+use domain::outside::listed_in;
+use domain::owners::manifest_dir_of;
+use domain::paths::{join, parent, relative, within};
 use domain::readers::read_of;
 use domain::text::line_of;
 use domain::units::package_roots;
@@ -191,6 +196,15 @@ impl Walk<'_, '_> {
                 return Ok(());
             }
         }
+        // Asked before the places that are there, which the one declared absent is not among
+        if listed_in(declared, &module_candidates(&target)).is_none()
+            && let Some(place) = absent_module(tree, declared, &target)
+            && !self.is_listed_package(at.path, at.name)?
+        {
+            let way = way_of(Landing::Place(place), &self.aliases, at.path);
+            self.direction.of_an_absent(at, &what, place, &way);
+            return Ok(());
+        }
         // What an inner layer reads of the code that no check reads, which the direction check lets through, and
         // what a file of any layer does, for the share of its layer that reads it
         let listed = self
@@ -308,6 +322,10 @@ impl Walk<'_, '_> {
             name: specifier,
             ..
         } = at;
+        // What is declared absent has no file to lead to: the finding of the import says so
+        if absent_module(self.tree, self.declared, leads).is_some() {
+            return Some(leads.to_string());
+        }
         // Only where it lands in a unit: a build's output that is not there yet (`./dist/`) is in none. The import goes
         // on to be judged, so that the wrong path hides no rule it breaks
         landing_of(leads, self.places, &self.declared.units)?;
@@ -365,6 +383,23 @@ impl Walk<'_, '_> {
                 .reads
                 .extend(read_of(from, to, &format!("{module}: {name}")));
         }
+    }
+
+    /// Whether `specifier`, written in the file at `path`, is the name of a package that the file's manifest lists,
+    /// which it is then, though `paths` take it to where a layer would be.
+    fn is_listed_package(&self, path: &str, specifier: &str) -> io::Result<bool> {
+        let Some(directory) = manifest_dir_of(&self.declared.units, path) else {
+            return Ok(false);
+        };
+        let manifest = join(directory, &self.layout.manifest);
+        let read = listing(
+            self.tree,
+            self.parsers,
+            Language::TypeScript,
+            &manifest,
+            &mut Vec::new(),
+        )?;
+        Ok(read.is_some_and(|read| is_listed(&self.aliases, &read, specifier)))
     }
 
     /// The test that the module at `target` is, as a finding says so: `None` when it is none.
@@ -432,6 +467,27 @@ impl Walk<'_, '_> {
         }
         Ok(())
     }
+}
+
+/// The place declared absent that the module at `target` is in: `None` too where a file outside the place makes the
+/// module, as `domain.ts` beside a `domain/` that is absent does.
+pub(crate) fn absent_module<'a>(
+    tree: &dyn Tree,
+    declared: &'a Declared,
+    target: &str,
+) -> Option<&'a Place> {
+    let place = absent_at(target, declared)?;
+    module_file(tree, target)
+        .is_none_or(|file| within(&file, &place.path))
+        .then_some(place)
+}
+
+/// Whether `name` is written as a package that `manifest` lists, and is no unit's.
+pub(crate) fn is_listed(aliases: &Aliases, manifest: &Listing, name: &str) -> bool {
+    let (Specifier::Bare(package) | Specifier::Package(package)) = specifier(name) else {
+        return false;
+    };
+    aliases.package_of(name).is_none() && manifest.deps.iter().any(|dep| dep.name == package)
 }
 
 /// The packages of the units of the TypeScript parts beside this one, which a specifier that names no package of this
