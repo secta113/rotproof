@@ -351,6 +351,16 @@ pub const RAW_HTML_CALLS: &str = "setAttribute(\"srcdoc\", x) and execCommand(\"
                                   check` names each. Build the elements instead, or, where the string must be written \
                                   so, ask the person whether the one file raw_html names writes it, cleaned first";
 
+/// What crossing [`STRICTER_RC5`] asks of a TypeScript project that declares a part below the root, of an import that
+/// starts with `/`, as [`GLOB_PART_ROOT`] asked of a glob.
+pub const IMPORT_PART_ROOT: &str = "an import that starts with / is read from the root of the part now, as Vite reads \
+                                    it from its root and as a pattern of import.meta.glob is read (in the part ui, \
+                                    /src/domain/song is ui/src/domain/song), where it was read from the root of the \
+                                    repository: `rotproof check` fails one written from the root of the repository \
+                                    (/ui/src/domain/song), which lands on no code of the part, and judges one \
+                                    written from the root of the part by the layer it lands in. Write it from the \
+                                    root of the part, or from the file (./ or ../)";
+
 /// What crossing [`STRICTER_RC5`] asks of a Python project, of the types its ports take.
 pub const VALIDATED_TYPES_FAIL: &str = "a port of protocol.inbound (a class with Protocol among its bases and a \
                                         method) takes only types that check their fields when they are made now: \

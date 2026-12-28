@@ -17757,6 +17757,60 @@ fn in_a_part_a_glob_of_vite_that_starts_with_a_slash_starts_from_the_root_of_the
 }
 
 #[test]
+fn in_a_part_an_import_that_starts_with_a_slash_is_read_from_the_root_of_the_part() {
+    let project = made("typescript", "none");
+    let repository = as_part(project.path(), &["src"], "ui", "typescript", "none");
+    let r = repository.path();
+    let db = "export const db = 1;\n";
+    plant(
+        r,
+        &[
+            ("ui/src/infrastructure/outbound/db.ts", db),
+            ("ui/src/domain/song.ts", "export const song = 1;\n"),
+            // A file of the same path from the root of the repository, which Vite's root in the part is not
+            ("src/infrastructure/outbound/db.ts", db),
+            (
+                "ui/src/domain/x.ts",
+                "import { song } from '/src/domain/song';\n\
+                 import { db as a } from '/src/infrastructure/outbound/db';\n\
+                 import { db as b } from '/ui/src/infrastructure/outbound/db';\n\
+                 import { db as c } from '/../src/infrastructure/outbound/db';\n\
+                 export const x = [song, a, b, c];\n",
+            ),
+        ],
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    // The layer it lands in is judged, and what it may import passes
+    assert!(
+        said.contains(
+            "  part ui: ui/src/domain/x.ts:2: imports /src/infrastructure/outbound/db \
+             (ui/src/infrastructure/outbound/db), in infrastructure.outbound; domain imports no other layer"
+        ),
+        "{said}"
+    );
+    assert!(!said.contains("ui/src/domain/x.ts:1:"), "{said}");
+    // Written from the root of the repository, or out of the part, it lands on code no check of the part reads
+    for (line, name, landing) in [(3, "/ui/src", "ui/ui/src"), (4, "/../src", "src")] {
+        let found = format!(
+            "  part ui: {landing}/infrastructure/outbound: ui/src/domain/x.ts:{line} imports \
+             {name}/infrastructure/outbound/db; no check reads the code there"
+        );
+        assert!(said.contains(&found), "{found}\n{said}");
+    }
+    // With the right ones alone the part passes
+    plant(
+        r,
+        &[(
+            "ui/src/domain/x.ts",
+            "import { song } from '/src/domain/song';\nexport const x = song;\n",
+        )],
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+}
+
+#[test]
 fn a_glob_of_vite_that_starts_with_a_hash_is_resolved_through_the_imports_of_package_json() {
     let project = made("typescript", "none");
     let r = project.path();

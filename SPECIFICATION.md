@@ -298,9 +298,10 @@ that has a declaration:
   port is there; and, to a project with code, that a function that is a copy of another fails, what is compared, and
   that one is kept and called, whether or not a copy is there; and, to a project that declares units, that a unit whose
   `path` is inside the `root` of another, deeper than its own, cannot be read, whether or not one sits so; and, to a
-  project whose tree holds a link, where the files are read, that on Windows a link behind a symbolic link to a
-  directory, whose target is not there, is judged where Windows would make it. Crossing 2.0.0-rc.4, to a project whose
-  tree holds a link, where the files are read, it says that a command that would write through a link out of the root
+  TypeScript project that declares a part below the root, that an import that starts with `/` is read from the root of
+  the part, whether or not one is written; and, to a project whose tree holds a link, where the files are read, that on
+  Windows a link behind a symbolic link to a directory, whose target is not there, is judged where Windows would make
+  it. Crossing 2.0.0-rc.4, to a project whose tree holds a link, where the files are read, it says that a command that would write through a link out of the root
   stops before it writes anything, where it wrote what the link leads to, and that `rotproof check` fails such a link; a
   project that has one on a place the upgrade writes is stopped by it before anything is said. A declaration that names the field
   `ui`, as one written before 2.0.0-rc.2 does, has it renamed `ui_design` first, on its line, with its value and
@@ -2261,7 +2262,8 @@ entry can be told, is one.
   the `.ts`, `.tsx`, `.js` and `.jsx` files (and `.mts`, `.cts`, `.mjs`, `.cjs`) of the layers, read with
   [oxc](https://oxc.rs/). `require` is the global one, for every check that reads imports: a call of a `require` the
   file binds (a parameter, a variable, a function, a name it imports) names no module. The place of an import is the path it lands on, whether or not a file is there: a relative
-  specifier from the file, one starting with `/` from the root (as Vite reads it), and any other through
+  specifier from the file, one starting with `/` from Vite's root (that of the part the file is in, and of the
+  repository where there is no part: see [Vite's `import.meta.glob`](#vites-importmetaglob)), and any other through
   `compilerOptions.paths` of the `tsconfig*.json` files at the root (and the local files they extend, where a field a
   config sets wins over those it extends, and a later one in `extends` over an earlier one), of whose patterns that take
   a specifier the one with the longest part before its `*` wins, as in TypeScript, then through their `baseUrl` when a
@@ -2344,7 +2346,8 @@ entry can be told, is one.
   the root of the repository where there is no part. Of a unit the Vite root is not known, and its own root is not taken
   for it: a file in a unit reads `/` from the root of its part or of the repository, and a unit whose Vite root is its
   own root writes the pattern with `./` or `../`. A pattern, or a `base`, that leads above the part's root is not read.
-  In a part this `/` is not the `/` of an import written by hand, which is read from the root of the repository (above).
+  An import written by hand reads its `/` from the same root (above), but one that leads above it (`/../src/db`) is
+  placed where it lands, as Vite reads the file there.
   The file's directory and the path an alias leads to are read as written, as Vite escapes them (`src/[id]/a.ts` matches
   its neighbours with `./*.ts`); `base` is read as a pattern, as Vite reads it, and an empty one is none. Any other
   starts with an alias, which Vite resolves through `resolve.alias` of its config: Rotproof does not read it, and
