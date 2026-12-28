@@ -1042,10 +1042,11 @@ is judged by the name", after TypeScript's (`std::env`, the clocks, the methods 
   `nntplib`, `telnetlib`, `asyncore`, `asynchat`, `smtpd`); storage and the file system (`sqlite3`, `dbm`, `shelve`,
   `mailbox`, `shutil`, `tempfile`, `filecmp`, `fileinput`, `glob`, `netrc`, `zipapp`, `py_compile`, `compileall`,
   `linecache`, `importlib.resources`, `importlib.metadata`, `logging.handlers`, `logging.config`); processes and what
-  the processes of a program share (`subprocess`, `multiprocessing.connection`, `multiprocessing.shared_memory`,
-  `asyncio.streams`, `asyncio.subprocess`, and the functions of `asyncio` that start a process or a connection when
-  taken by name: `asyncio.create_subprocess_exec`, `asyncio.create_subprocess_shell`, `asyncio.open_connection`,
-  `asyncio.start_server`, `asyncio.open_unix_connection`, `asyncio.start_unix_server`); the terminal, the console and the
+  the processes of a program share (`subprocess`, `multiprocessing`, `concurrent.futures.process`,
+  `concurrent.futures.ProcessPoolExecutor`, `asyncio.streams`, `asyncio.subprocess`, and the functions of `asyncio`
+  that start a process or a connection when taken by name: `asyncio.create_subprocess_exec`,
+  `asyncio.create_subprocess_shell`, `asyncio.open_connection`, `asyncio.start_server`,
+  `asyncio.open_unix_connection`, `asyncio.start_unix_server`); the terminal, the console and the
   system around the program (`pty`, `tty`, `termios`, `fcntl`, `curses`, `readline`, `msvcrt`, `winreg`, `winsound`,
   `syslog`, `getpass`, `webbrowser`, `tkinter`, `turtle`, `pwd`, `grp`, `resource`, `pdb`, `code`, `pydoc`, `mailcap`,
   `nis`, `spwd`, `ossaudiodev`, `msilib`, `antigravity`, `argparse`, `optparse`, `platform`, `locale`); and the private
@@ -1054,6 +1055,11 @@ is judged by the name", after TypeScript's (`std::env`, the clocks, the methods 
   `_gdbm`, `_locale`, `_msi`) and five private modules of the same kind that have no public name to be a twin of
   (`_overlapped`, the C half of asyncio's Windows event loop; `_bootsubprocess`; `_wmi`; `_scproxy`; `_pyrepl`). The
   names are those of `sys.stdlib_module_names` of Python 3.10 to 3.14, and a test keeps each entry among them.
+  `multiprocessing` is an entry whole, so what of it only uses threads (`multiprocessing.pool.ThreadPool`,
+  `multiprocessing.dummy`) and its exceptions fail with it: `concurrent.futures.ThreadPoolExecutor` is the way to
+  threads in an inner layer. An approval or a baseline entry of `multiprocessing.connection` or
+  `multiprocessing.shared_memory`, entries of their own before 2.0.0-rc.5, matches nothing now, and what says so names
+  `multiprocessing`.
 - **TypeScript:** Node's `fs` (and `fs/promises`), `net`, `dgram`, `dns` (and `dns/promises`), `tls`, `http`, `https`,
   `http2`, `child_process`, `cluster`, `readline` (and `readline/promises`), `repl`, `tty`, `wasi`, `process`, the
   internal aliases `_http_agent`, `_http_client`, `_http_common`, `_http_incoming`, `_http_outgoing`, `_http_server`,
@@ -1069,7 +1075,8 @@ is judged by the name", after TypeScript's (`std::env`, the clocks, the methods 
   `std::env` has no row: it is judged by an allowlist of the names that are pure, in "Rust: what is judged by the name".
 
 **What is out of the table, on purpose.** What is I/O only through some of its names or calls, which a later rule
-judges: Python's `io`, `logging` itself, `asyncio` as a whole (its tasks, queues and locks are pure), `os`, `os.path`,
+judges: Python's `io`, `logging` itself, `asyncio` as a whole (its tasks, queues and locks are pure),
+`concurrent.futures` (its threads, `Future`, `wait` and `as_completed`), `os`, `os.path`,
 `pathlib`, `sys`, `time` and `datetime`; TypeScript's `os`, `crypto`, `stream`, `path`, `url`, `util`, `events`,
 `buffer`, `zlib`, `worker_threads`, `timers`, `perf_hooks`, `console` and `test`; Rust's `std::process::exit`,
 `ExitCode`, `std::net::IpAddr` and the other plain values of `std::net`, `std::io::{Read, Write, BufRead, Cursor,

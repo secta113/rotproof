@@ -220,6 +220,14 @@ pub fn stale(entry: &Kept) -> String {
     if entry.import.starts_with(crate::raw_html::KEY) {
         return crate::raw_html::stale(APPROVALS, &entry.from, &entry.import);
     }
+    if let Some(now) = crate::inner_io::holding(&entry.import) {
+        return format!(
+            "{APPROVALS}: approved, but no such forbidden import: {} in {} (the entry of the I/O table is `{now}` \
+             now). Run `rotproof approve --prune`, and keep what the file still uses by approving `{now}`, which the \
+             user asks for",
+            entry.import, entry.from
+        );
+    }
     format!(
         "{APPROVALS}: approved, but no such forbidden import: {} in {} (it moved away, was fixed, or became allowed). \
          Run `rotproof approve --prune`",

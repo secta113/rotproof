@@ -3147,6 +3147,16 @@ fn the_inner_layers_do_no_io_in_python_and_each_form_planted_fails() {
                 5,
                 "`asyncio.open_connection`",
             ),
+            (
+                "import multiprocessing\n\nn = multiprocessing.cpu_count()\n",
+                3,
+                "`multiprocessing` (cpu_count)",
+            ),
+            (
+                "from concurrent import futures\n\npool = futures.ProcessPoolExecutor()\n",
+                3,
+                "`concurrent.futures.ProcessPoolExecutor`",
+            ),
             ("import argparse\nimport shutil\n", 1, "`argparse`"),
             ("from logging import handlers\n", 1, "`logging.handlers`"),
             (
@@ -3159,7 +3169,8 @@ fn the_inner_layers_do_no_io_in_python_and_each_form_planted_fails() {
             "import os\nimport os.path\nimport pathlib\nimport json\nimport io\nimport logging\nimport asyncio\n",
             "from urllib import parse\nimport urllib.error\nimport zipfile\nimport tarfile\nimport gzip\n",
             "import sys\nimport time\nimport datetime\nimport csv\nimport mmap\nimport ctypes\nimport bz2, lzma\n",
-            "import http\nfrom http import HTTPStatus\nimport multiprocessing\nimport importlib\n",
+            "import http\nfrom http import HTTPStatus\nimport importlib\nimport concurrent.futures\n",
+            "import threading\nimport queue\nfrom concurrent.futures import ThreadPoolExecutor, as_completed\n",
         ],
         "",
     );
@@ -18852,4 +18863,61 @@ fn the_order_the_units_are_declared_in_changes_nothing_but_the_order_of_what_is_
         whatever_order(&backward),
         "forward:\n{forward}\nbackward:\n{backward}"
     );
+}
+
+#[test]
+fn a_process_started_in_an_inner_layer_fails_as_io_is_approved_by_its_entry_and_an_old_entry_is_told_where_it_went()
+ {
+    let root = clean_repo();
+    let r = root.path();
+    put(
+        r,
+        "domain/model.py",
+        "from concurrent.futures import ThreadPoolExecutor\nfrom multiprocessing import Pool\n",
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains(
+            "  domain/model.py:2: move the I/O into infrastructure.outbound, behind a port in protocol.outbound \
+             that the use case is given: uses `multiprocessing` (Pool), which does I/O\n    from multiprocessing \
+             import Pool\n"
+        ),
+        "{said}"
+    );
+    assert!(!said.contains("ThreadPoolExecutor"), "{said}");
+    let named = Some("[user]\n\tname = Someone Else\n");
+    let approve = |entry: &str| {
+        approve_with_git(r, named, &["domain/model.py", entry, "--reason", "for now"])
+    };
+    assert_eq!(approve("multiprocessing").status.code(), Some(0));
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+    // An approval of an entry of an earlier version matches nothing, and says which entry to look under
+    let approvals = r.join(".config/rotproof-approved.toml");
+    let text = fs::read_to_string(&approvals).unwrap();
+    fs::write(
+        &approvals,
+        text.replace("\"multiprocessing\"", "\"multiprocessing.shared_memory\""),
+    )
+    .unwrap();
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains(
+            "approved, but no such forbidden import: multiprocessing.shared_memory in domain/model.py (the entry of \
+             the I/O table is `multiprocessing` now). Run `rotproof approve --prune`, and keep what the file still \
+             uses by approving `multiprocessing`, which the user asks for\n"
+        ),
+        "{said}"
+    );
+    // Doing what it says leaves one finding, and that one approval ends it
+    assert_eq!(
+        run(&["--root", &root_arg(r), "approve", "--prune"])
+            .status
+            .code(),
+        Some(0)
+    );
+    assert_eq!(approve("multiprocessing").status.code(), Some(0));
+    assert_eq!(checked(r).0, Some(0));
 }
