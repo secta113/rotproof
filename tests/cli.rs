@@ -18938,7 +18938,8 @@ fn a_port_that_takes_a_generic_that_is_no_container_fails_by_its_name_and_approv
          from pydantic import BaseModel\n\n\n\
          class Req(BaseModel):\n    text: str\n\n\n\
          class Port(Protocol):\n    def run(\n        self,\n        q: queue.Queue[Req],\n        \
-         many: AsyncIterator[Req],\n    ) -> None: ...\n",
+         many: AsyncIterator[Req],\n    ) -> None: ...\n\n    \
+         def __exit__(self, kind: type[BaseException], error: BaseException, at: Exception) -> None: ...\n",
     );
     let (code, said) = checked(r);
     assert_eq!(code, Some(1), "{said}");
@@ -18950,6 +18951,7 @@ fn a_port_that_takes_a_generic_that_is_no_container_fails_by_its_name_and_approv
         "{said}"
     );
     assert!(!said.contains("parameter many"), "{said}");
+    assert!(!said.contains("__exit__"), "{said}");
     let approved = approve_with_git(
         r,
         Some("[user]\n\tname = Someone Else\n"),

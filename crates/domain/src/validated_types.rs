@@ -92,6 +92,10 @@ pub const CONTAINERS: [&str; 41] = [
     "typing.Type",
 ];
 
+/// The methods Python calls with the exception that ended a `with` block: what they are given is the interpreter's, and
+/// no port chooses it.
+pub const EXITS: [&str; 2] = ["__exit__", "__aexit__"];
+
 /// The special forms of `typing` written with a subscript, which are no type of their own: what they hold is judged.
 pub const FORMS: [&str; 2] = ["typing.Literal", "typing.Unpack"];
 
@@ -255,6 +259,9 @@ pub fn findings(files: &[File], declared: &[String], targets: &Targets) -> Vec<F
     for file in files {
         for port in file.classes.iter().filter(|class| is_port(class)) {
             for method in &port.methods {
+                if EXITS.contains(&method.name.as_str()) {
+                    continue;
+                }
                 for parameter in &method.parameters {
                     let Some(annotation) = &parameter.annotation else {
                         continue;
@@ -882,6 +889,36 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn what_a_with_block_hands_its_exit_is_not_judged_and_every_other_dunder_is() {
+        let int = || name("int", &["builtins.int"]);
+        let methods = [
+            "__exit__",
+            "__aexit__",
+            "__enter__",
+            "__call__",
+            "__getitem__",
+            "__eq__",
+            "exit",
+        ]
+        .map(|called| method(called, vec![("a", int())]));
+        let found = keys(vec![port(methods.into())], vec![], &[]);
+        let judged: Vec<&str> = found
+            .iter()
+            .map(|found| found.split(':').next().unwrap())
+            .collect();
+        assert_eq!(
+            judged,
+            [
+                "parameter a of Port.__enter__",
+                "parameter a of Port.__call__",
+                "parameter a of Port.__getitem__",
+                "parameter a of Port.__eq__",
+                "parameter a of Port.exit",
+            ]
+        );
     }
 
     #[test]
