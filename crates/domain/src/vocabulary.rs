@@ -1177,6 +1177,7 @@ pub(crate) mod tests {
             "pub mod song;\npub mod rank;\ntype K = &'static song::Kind;\nimpl K { fn f() {} }\n",
             "pub mod song;\npub mod rank;\ntype J = song::Kind;\ntype K = J;\nimpl K { fn f() {} }\n",
             "pub mod song;\npub mod rank;\nimpl &song::Kind { fn f() {} }\n",
+            "pub mod song;\npub mod rank;\ntype r#K = r#song::r#Kind;\nimpl K { fn f() {} }\n",
         ] {
             let found = has_methods(source).unwrap_or_else(|| panic!("passes: {source}"));
             assert!(found.contains("has methods"), "{source}: {found}");

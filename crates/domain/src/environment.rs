@@ -7,7 +7,8 @@
 
 use crate::code::{How, Use, split_typescript_name};
 use crate::layers::{Language, Place};
-use crate::rust::{Item, code, items, without_tests};
+use crate::modules::file_module;
+use crate::rust::{Item, code, items, without_own_modules, without_tests};
 pub use crate::text::finding;
 use crate::text::line_of;
 
@@ -193,11 +194,12 @@ fn counted_in_typescript(name: &str) -> Option<String> {
     }
 }
 
-/// Every read or write of the environment in a Rust source, its `#[cfg(test)]` items left out ([`without_tests`]): the
-/// line, and the path it names (`std::env::var`), or the glob of `std::env`, or of `std`, that brings in names the
-/// scanner cannot tell.
-pub fn in_rust(source: &str) -> Vec<(usize, String)> {
-    items(&without_tests(&code(source)), &["std", "env"])
+/// Every read or write of the environment in the Rust source of the file at `path`, its `#[cfg(test)]` items left out
+/// ([`without_tests`]): the line, and the path it names (`std::env::var`), or the glob of `std::env`, or of `std`, that
+/// brings in names the scanner cannot tell.
+pub fn in_rust(path: &str, source: &str) -> Vec<(usize, String)> {
+    let code = without_own_modules(&without_tests(&code(source)), &file_module(path));
+    items(&code, &["std", "env"])
         .into_iter()
         .filter_map(|(at, item)| {
             let what = match item {
@@ -216,7 +218,7 @@ mod tests {
     use crate::layers::UnitTag;
 
     fn names(source: &str) -> Vec<(usize, String)> {
-        in_rust(source)
+        in_rust("crates/domain/src/a.rs", source)
     }
 
     #[test]
@@ -292,6 +294,33 @@ use std::env::vars;
                 (9, "std::env::vars".into()),
             ]
         );
+    }
+
+    #[test]
+    fn a_rust_read_through_the_modules_of_its_own_file_is_found_and_so_is_a_raw_name() {
+        for source in [
+            "use std::env;\nfn a() { self::env::var(\"A\"); }\n",
+            "use std::env;\nmod m { fn a() { super::env::var(\"A\"); } }\n",
+            "use std::env;\nfn a() { crate::a::env::var(\"A\"); }\n",
+            "mod m { pub use std::env; }\nfn a() { m::env::var(\"A\"); }\n",
+            "use std as s;\nfn a() { self::s::env::var(\"A\"); }\n",
+            "use std;\nfn a() { self::std::env::var(\"A\"); }\n",
+            "use std::env as e; use self::e as f;\nfn a() { f::var(\"A\"); }\n",
+            "\nfn a() { std::r#env::var(\"A\"); }\n",
+        ] {
+            assert_eq!(
+                names(source),
+                [(2, "std::env::var".to_string())],
+                "{source}"
+            );
+        }
+        // Another module of the name, in the file or beside it
+        for source in [
+            "mod m { use std::env; }\nmod env { pub fn var() {} }\nfn a() { self::env::var(); }\n",
+            "mod m { use std::env; }\nmod env;\nfn a() { self::env::var(); }\n",
+        ] {
+            assert_eq!(names(source), [], "{source}");
+        }
     }
 
     #[test]

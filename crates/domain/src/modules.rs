@@ -9,10 +9,11 @@ use crate::forbidden::Forbidden;
 use crate::layers::Place;
 use crate::rust::{
     Token, attributes, code, in_modules, inline_modules, join, paths, renames, tokens,
+    without_own_modules,
 };
 use crate::text::line_of;
 use crate::vocabulary::{Crate, applies};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// What the reading of one crate with levels found: what sits beside the levels or cannot be judged, and every path
 /// the table forbids.
@@ -93,10 +94,11 @@ pub fn judged_crate(
             continue;
         };
         let bodies = inline_modules(&code);
-        let aliases = aliases(&code, &module, &bodies, dependencies);
+        let reached = without_own_modules(&code, &module);
+        let aliases = aliases([&code, &reached], &module, &bodies, dependencies);
         let mut starts = roots.clone();
         starts.extend(aliases.keys().map(String::as_str));
-        for (at, written_from) in paths(&code, &starts) {
+        for (at, written_from) in paths_of([&code, &reached], &starts) {
             for (segments, through) in followed(&aliases, dependencies, written_from) {
                 let mut vocabularies = None;
                 let to = match dependencies.iter().find(|d| d.name == segments[0]) {
@@ -144,6 +146,19 @@ pub fn judged_crate(
     found
 }
 
+/// The paths from the words `starts` in the code of a file as it is written, and as it is read without the modules of
+/// the file ([`without_own_modules`]), in the order they stand in: each once, as most are the same in both.
+fn paths_of([written, reached]: [&str; 2], starts: &[&str]) -> Vec<(usize, Vec<String>)> {
+    let mut found = paths(written, starts);
+    if written != reached {
+        let known: BTreeSet<(usize, Vec<String>)> = found.iter().cloned().collect();
+        let more = paths(reached, starts).into_iter();
+        found.extend(more.filter(|path| !known.contains(path)));
+        found.sort_by_key(|(at, _)| *at);
+    }
+    found
+}
+
 /// The module a path written at offset `at` is in: the file's, then each module with a body around it.
 fn base_at(module: &[String], bodies: &[(String, usize, usize)], at: usize) -> Vec<String> {
     join(module, &in_modules(bodies, at))
@@ -171,14 +186,15 @@ impl Stands {
 /// The names a file binds with `as` to a path that starts in the crate or in a dependency on another layer, each with
 /// the full paths it can stand for, written from `crate` or from the name of the dependency (`use p::outbound as o;`
 /// makes `o` stand for `protocol::outbound`). The file is read as one scope, which is the safe side: a name bound
-/// like a dependency (`use crate as domain;`) stands for both ([`followed`]).
+/// like a dependency (`use crate as domain;`) stands for both ([`followed`]). `codes` is the code as [`paths_of`] takes
+/// it.
 fn aliases(
-    code: &str,
+    codes: [&str; 2],
     module: &[String],
     bodies: &[(String, usize, usize)],
     dependencies: &[Dependency],
 ) -> BTreeMap<String, Vec<Stands>> {
-    let bindings = renames(code);
+    let bindings: Vec<_> = codes.into_iter().flat_map(renames).collect();
     let mut aliases: BTreeMap<String, Vec<Stands>> = BTreeMap::new();
     // A chain of renames (`use p::o as q;`) is followed one link a round
     for _ in 0..=bindings.len() {
@@ -278,6 +294,21 @@ pub fn crate_module(rel: &str) -> Vec<String> {
     match rel {
         "lib.rs" | "main.rs" => Vec::new(),
         _ => module_of(rel),
+    }
+}
+
+/// The module the file at `path` (from the root of the project) is, from the root of the crate whose `src/` holds it:
+/// as [`crate_module`] has it, and from the root of its own for a program of `src/bin/`.
+pub fn file_module(path: &str) -> Vec<String> {
+    let rel = match path.rsplit_once("/src/") {
+        Some((_, rel)) => rel,
+        None => path.strip_prefix("src/").unwrap_or(path),
+    };
+    match rel.strip_prefix("bin/") {
+        Some(program) => program
+            .split_once('/')
+            .map_or_else(Vec::new, |(_, rel)| crate_module(rel)),
+        None => crate_module(rel),
     }
 }
 
@@ -665,6 +696,89 @@ mod tests {
     }
 
     #[test]
+    fn a_path_through_the_modules_of_its_own_file_is_judged_from_the_name_it_reaches() {
+        let inbound = |source: &str| details(&found(&[("src/inbound/cli.rs", source)]));
+        for (source, name) in [
+            (
+                "use protocol as p;\nfn f(_: self::p::outbound::Port) {}\n",
+                "p",
+            ),
+            ("use protocol as p;\nuse self::p::outbound::Port;\n", "p"),
+            (
+                "use protocol as p;\nuse self::{p::outbound::Port, own::X};\n",
+                "p",
+            ),
+            (
+                "use protocol as p;\nfn f(_: crate::inbound::cli::p::outbound::Port) {}\n",
+                "p",
+            ),
+            (
+                "use protocol as p;\nmod m { fn f(_: super::p::outbound::Port) {} }\n",
+                "p",
+            ),
+            (
+                "mod m { pub use protocol as p; }\nfn f(_: m::p::outbound::Port) {}\n",
+                "p",
+            ),
+            (
+                "use protocol as p; use self::p as q;\nfn f(_: q::outbound::Port) {}\n",
+                "q",
+            ),
+            (
+                "use crate as c;\nfn f(_: self::c::outbound::Port) {}\n",
+                "c",
+            ),
+            (
+                "use protocol;\nfn f(_: self::protocol::outbound::Port) {}\n",
+                "",
+            ),
+            (
+                "extern crate protocol;\nfn f(_: self::protocol::outbound::Port) {}\n",
+                "",
+            ),
+            ("fn a() {}\nfn f(_: r#protocol::r#outbound::Port) {}\n", ""),
+        ] {
+            let said = inbound(source);
+            let through = match name {
+                "" => String::new(),
+                _ => format!(" through `{name}`"),
+            };
+            let whole = if name == "c" { "crate" } else { "protocol" };
+            let start = format!(
+                "crates/infrastructure/src/inbound/cli.rs:2: uses {whole}::outbound::Port{through}, in "
+            );
+            assert!(
+                said.iter().any(|s| s.starts_with(&start)),
+                "{source}: {said:#?}"
+            );
+            assert_eq!(said.len(), 1, "{source}: {said:#?}");
+        }
+        for source in [
+            // What the level may import, and a module of its own named like the crate, in the file or beside it
+            "use protocol as p;\nfn f(_: self::p::inbound::Commands) {}\n",
+            "mod protocol { pub mod outbound { pub struct Own; } }\nfn f(_: self::protocol::outbound::Own) {}\n",
+            "mod protocol;\nfn f(_: self::protocol::outbound::Own) {}\n",
+            "mod protocol;\npub use self::protocol::protocol;\nfn f(_: self::protocol::outbound::Own) {}\n",
+        ] {
+            assert_eq!(inbound(source), Vec::<String>::new(), "{source}");
+        }
+        // An item of a group beside such a name is judged as it is written, by the module it starts from: it is no
+        // path of a crate it is named like
+        let group = "use ::protocol as p;\nmod protocol {}\nuse self::{p::inbound::A, protocol::outbound::Own};\n";
+        assert_eq!(inbound(group), Vec::<String>::new());
+        let said = inbound(
+            "use protocol as p;\nmod m { use super::{p::inbound::A, super::super::outbound::Db}; }\n",
+        );
+        assert!(
+            said.iter().any(|s| s.starts_with(
+                "crates/infrastructure/src/inbound/cli.rs:2: uses super::super::super::outbound::Db, in "
+            )),
+            "{said:#?}"
+        );
+        assert_eq!(said.len(), 1, "{said:#?}");
+    }
+
+    #[test]
     fn the_root_holds_only_the_modules_of_the_levels_and_every_file_sits_in_one() {
         let found = found(&[
             (
@@ -868,6 +982,17 @@ mod tests {
             ("song/kind.rs", "song::kind"),
         ] {
             assert_eq!(crate_module(file).join("::"), module, "{file}");
+        }
+        for (path, module) in [
+            ("crates/domain/src/song/kind.rs", "song::kind"),
+            ("src/main.rs", ""),
+            ("shop/src/a/mod.rs", "a"),
+            // A program of its own is the root of its crate
+            ("src/bin/w.rs", ""),
+            ("src/bin/w/main.rs", ""),
+            ("src/bin/w/a.rs", "a"),
+        ] {
+            assert_eq!(file_module(path).join("::"), module, "{path}");
         }
         // The levels' files keep the names they had: `lib.rs` is none of them
         assert_eq!(module_of("lib.rs"), ["lib"]);

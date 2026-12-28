@@ -2493,14 +2493,19 @@ entry can be told, is one.
   2018 on. A name bound with `as` is the path it renames (`use protocol as p;`, `extern crate protocol as p;` or `use
   crate as c;`, then `p::outbound::Port` from `src/inbound/` fails as `protocol::outbound::Port` does; `extern crate
   self as me;` binds `me` to the crate, as `use crate as me;` does, and not to the module it is written in), and so is a
-  name bound to such a name. The file is read as one scope, so a name bound twice stands for both, and a name bound like
-  a crate of another layer (`extern crate self as domain;`) stands for what it is bound to and for that crate, as it is
-  the first in the module that binds it alone. A name bound to a path from itself (`use p::inbound as p;` in a function)
-  is read from what else it stands for, and no longer chain of names comes back to one it went through. The finding of a
-  path through such a name says the name. The binding itself is judged as the path it renames: `use protocol::outbound as
-  o;` is an import of `protocol.outbound`, and `use protocol as p;` of nothing (written `use protocol::{self as p};` it is
-  an import of `protocol`). Not seen: a path a macro builds from pieces, and a name bound in one file and used through
-  another.
+  name bound to such a name. A path that goes through the modules of its own file to a name one of them binds is the
+  path from that name: beside `use protocol as p;`, `self::p::outbound::Port`, `super::p::outbound::Port` in a `mod m {
+  }` of the file and `crate::inbound::p::outbound::Port` are `p::outbound::Port`, and so is `m::p::outbound::Port` where
+  `m` binds the `p`. Where a module `p` is declared in the same place, the path goes to that module. The `r#` of a raw
+  identifier is no part of the name (`r#protocol::outbound::Port`). The file is read as one scope, so a name bound twice
+  stands for both, and a name bound like a crate of another layer (`extern crate self as domain;`) stands for what it is
+  bound to and for that crate, as it is the first in the module that binds it alone. A name bound to a path from itself
+  (`use p::inbound as p;` in a function) is read from what else it stands for, and no longer chain of names comes back
+  to one it went through. The finding of a path through such a name says the name. The binding itself is judged as the
+  path it renames: `use protocol::outbound as o;` is an import of `protocol.outbound`, and `use protocol as p;` of
+  nothing (written `use protocol::{self as p};` it is an import of `protocol`). Not seen: a path a macro builds from
+  pieces, a name bound in one file and used through another, and a name a glob brings into a module of the file and a
+  path then takes from that module (`use super::*;`, then `self::p::outbound::Port`).
 
 #### The vocabularies a port imports
 
@@ -2909,18 +2914,18 @@ entry can be told, is one.
   `home_dir` and `temp_dir` in Rust. Each is found through an alias the file binds too (`import os as o`,
   `from os import getenv as g`, `import os.path as p` then `p.expanduser`, `from pathlib import Path` then
   `Path.home()`, `import { env } from "node:process"`, `const { env } = process`, `use std::env;` then `env::var`,
-  `use std::env as e;` then `e::var`, `use std as s;` then `s::env::var`, `::std::env::var`), and in Python and
-  TypeScript at the import (`from os import getenv`, `import { env } from "node:process"`) and at each line that then
-  uses the name. A star import of a module whose names
-  count fails too, as the names it brings in cannot be read, so name them: in Python `from os import *`,
-  `from os.path import *` (also `posixpath`, `ntpath`, `genericpath`) and `from pathlib import *`, in Rust a glob of
-  `std::env` or of `std` (`use std::env::*;`, `use std::*;`, then `use std::env::var;`). In Rust a file is read as one
-  scope, so a name bound twice stands for both. Python's names are read as Python's scopes read them (module, function
-  and lambda, class body, comprehension; a name is the one of the scope it is bound in at all, by assignment, parameter,
-  `def`, `class`, `import`, `for`, `with`, `except ... as`, `match`, `:=`, `del`, `global` and `nonlocal`): a parameter
-  or a variable that is called `os` is not the module, and `os.getenv` through it passes, unless the same scope binds
-  the name by an `import` too, as an `import os` in one function does not bind `os` in another; an import under `if
-  TYPE_CHECKING:` is an import as any. TypeScript's names are read as the language's scopes read them (a parameter, a
+  `use std::env as e;` then `e::var`, `use std as s;` then `s::env::var`, `::std::env::var`, and through the
+  modules of its own file, as "The levels of a Rust crate" says, `self::env::var`), and in Python and TypeScript at the
+  import (`from os import getenv`, `import { env } from "node:process"`) and at each line that then uses the name. A
+  star import of a module whose names count fails too, as the names it brings in cannot be read, so name them: in Python
+  `from os import *`, `from os.path import *` (also `posixpath`, `ntpath`, `genericpath`) and `from pathlib import *`,
+  in Rust a glob of `std::env` or of `std` (`use std::env::*;`, `use std::*;`, then `use std::env::var;`). In Rust a
+  file is read as one scope, so a name bound twice stands for both. Python's names are read as Python's scopes read them
+  (module, function and lambda, class body, comprehension; a name is the one of the scope it is bound in at all, by
+  assignment, parameter, `def`, `class`, `import`, `for`, `with`, `except ... as`, `match`, `:=`, `del`, `global` and
+  `nonlocal`): a parameter or a variable that is called `os` is not the module, and `os.getenv` through it passes,
+  unless the same scope binds the name by an `import` too, as an `import os` in one function does not bind `os` in
+  another; an import under `if TYPE_CHECKING:` is an import as any. TypeScript's names are read as the language's scopes read them (a parameter, a
   `var` hoisted to its function, a `let` or `const` of its block, a `catch` binding, a function or class name, an
   import, and a name the file `declare`s): a `process` that a function, a block or the module binds is not the global,
   and `process.env` through it passes, while the `process.env` outside that scope is read. What the global object holds
@@ -2949,11 +2954,11 @@ entry can be told, is one.
   that is an assignment (`({ env } = process)`) or a parameter's default (`function f({ env } = process)`), and `export
   { env } from "node:process"` or `export * from` it; a method of an object (`Path("~").expanduser()`, which needs the
   type of what it is called on), a name a star import of another module brings in and a name in a string annotation, in
-  Rust a name bound in one file and used through another (`pub use std::env;` in one module, `reexport::env::var` in the
-  next) and a path a macro builds from pieces, and the code outside the layers (`tests/` in Python) and the tests (in
-  TypeScript, the files named `*.test.*` or `*.spec.*`, or in `__tests__/`; in Rust, the items under `#[cfg(test)]`, the
-  file of a `#[cfg(test)] mod x;` and what is outside a crate's `src/`, as the check of the I/O reads them: see
-  "Tests").
+  Rust a name bound in one file and used through another (`pub use std::env;` in one file, `reexport::env::var` in the
+  next), a name a glob brings into a module and a path takes from it (`use super::*;`, then `self::env::var`) and a path
+  a macro builds from pieces, and the code outside the layers (`tests/` in Python) and the tests (in TypeScript, the
+  files named `*.test.*` or `*.spec.*`, or in `__tests__/`; in Rust, the items under `#[cfg(test)]`, the file of a
+  `#[cfg(test)] mod x;` and what is outside a crate's `src/`, as the check of the I/O reads them: see "Tests").
 
 #### The I/O of the inner layers
 

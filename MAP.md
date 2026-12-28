@@ -172,6 +172,7 @@ on a longer row.
 | `bodies.rs` | The body of each function of a Rust file outside its tests, from the scanner's tokens, with the names a string takes (`"{name}"`) as names |
 | `macros.rs` | The macros and the attributes of a Rust file: the `derives` of its enums, `invocations`, the macros whose calls or bodies hold a word (`calls_holding`, `macros_holding`), and `attributes` |
 | `outline.rs` | The outline of a Rust file from the scanner's tokens: every definition with its variants and `impl` items, the shape of each (vocabulary, trait, `impl`), `nested_impls` and `functions` |
+| `own_modules.rs` | The code of a Rust file without the modules of the file itself in each path that goes through them to a name one of them binds (`self::p::X` beside `use protocol as p;` is `p::X`), which the readers of the names of other crates look for |
 | `resolve.rs` | The names of a Rust crate (`Names`): its modules, what each defines and binds, and `resolve`, what a path stands for: an item, a module, an outside crate, or what cannot be told |
 | `scan.rs` | The scanner of a Rust file: its comments, the code alone with literals blanked (`code`), its tokens (`tokens`), and where an item ends among them (`item_end`) |
 | `test_code.rs` | What of a Rust file is a test: where what `#[cfg(test)]` is written on ends (`item_end` for an item), `without_tests`, `test_spans` and `test_modules` |

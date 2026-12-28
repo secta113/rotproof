@@ -4,6 +4,8 @@
 //!
 //! The rule: "Markers in comments" in SPECIFICATION.md.
 
+use super::is_keyword;
+
 /// Every comment of a source: its byte offset, and its text with its delimiters.
 pub fn comments(source: &str) -> Vec<(usize, String)> {
     spans(source)
@@ -14,13 +16,31 @@ pub fn comments(source: &str) -> Vec<(usize, String)> {
 }
 
 /// The source with every comment and every string or character literal blanked with spaces, its line breaks kept: the
-/// code alone, at the same byte offsets and on the same lines.
+/// code alone, at the same byte offsets and on the same lines. So is the `r#` of a raw identifier that is no keyword
+/// (`r#env`), which is the same name without it; `r#type` keeps it, as `type` alone starts an item.
 pub fn code(source: &str) -> String {
     let ranges: Vec<(usize, usize)> = spans(source)
         .into_iter()
         .map(|(_, start, end)| (start, end))
         .collect();
-    blanked(source, &ranges)
+    let code = blanked(source, &ranges);
+    let raw = raw_prefixes(&code);
+    if raw.is_empty() {
+        return code;
+    }
+    blanked(&code, &raw)
+}
+
+/// Where the `r#` of each raw identifier that is no keyword stands in `code`, its literals blanked.
+fn raw_prefixes(code: &str) -> Vec<(usize, usize)> {
+    let b = code.as_bytes();
+    code.match_indices("r#")
+        .map(|(at, prefix)| (at, at + prefix.len()))
+        .filter(|&(at, name)| {
+            let end = name + b[name..].iter().take_while(|&&c| is_identifier(c)).count();
+            !(at > 0 && is_identifier(b[at - 1])) && end > name && !is_keyword(&code[name..end])
+        })
+        .collect()
 }
 
 /// One token of the code alone, as [`code`] leaves it: an identifier or a keyword, `::`, or any other byte that is not
@@ -383,6 +403,15 @@ let k = '/'; let l = 'é'; let m = '\u{2F}'; // four
     fn a_lifetime_or_a_label_is_not_a_character() {
         let source = "fn f<'a>(x: &'a str) -> &'static str { 'outer: loop {} } // one\nstruct S<'b>; // two\n";
         assert_eq!(texts(source), ["// one", "// two"]);
+    }
+
+    #[test]
+    fn a_raw_identifier_that_is_no_keyword_is_the_name_without_its_prefix() {
+        let source = "use r#std::r#env; fn r#match(r#a: r#u8) { br#x; r#\"r#b\"#; r#dyn }";
+        assert_eq!(
+            code(source),
+            "use   std::  env; fn r#match(  a:   u8) { br#x;         ; r#dyn }"
+        );
     }
 
     #[test]

@@ -54,7 +54,7 @@ pub fn problems(
             Language::TypeScript => {
                 in_typescript(&parsers.typescript(&source, &path).typing, extra)
             }
-            Language::Rust => in_rust(&source, extra),
+            Language::Rust => in_rust(&path, &source, extra),
         };
         found.forbidden.extend(findings(&path, &source, &raw));
     }
@@ -148,13 +148,20 @@ mod tests {
         let source = "use std::any::Any;\npub fn f(x: &dyn Any) {}\n#[cfg(test)]\nmod tests { use std::any::Any; }\n";
         let files = [
             ("crates/protocol/src/lib.rs", source),
+            (
+                "crates/protocol/src/outbound/tree.rs",
+                "use std::any;\npub fn f(x: &dyn crate::outbound::tree::any::Any) {}\n",
+            ),
             ("crates/protocol/tests/t.rs", source),
             ("crates/domain/src/lib.rs", source),
             ("crates/application/src/lib.rs", source),
         ];
         assert_eq!(
             checked("rust", "", &files),
-            ["crates/protocol/src/lib.rs:std::any::Any"]
+            [
+                "crates/protocol/src/lib.rs:std::any::Any",
+                "crates/protocol/src/outbound/tree.rs:std::any::Any"
+            ]
         );
     }
 
