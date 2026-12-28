@@ -2282,13 +2282,17 @@ entry can be told, is one.
   every check that reads imports, by its name or on the global object (`globalThis.require(...)`): a call of a
   `require` the file binds (a parameter, a variable, a function, a name it imports) names no module. A `resolve`
   taken out of `import.meta` before it is called is not seen (`const { resolve } = import.meta`, then
-  `resolve("./x")`). The place of an import is the path it lands on, whether or not a file is there: a relative
-  specifier from the file, one starting with `/` from Vite's root (that of the part the file is in, and of the
-  repository where there is no part: see [Vite's `import.meta.glob`](#vites-importmetaglob)), and any other through
-  `compilerOptions.paths` of the `tsconfig*.json` files at the root (and the local files they extend, where a field a
-  config sets wins over those it extends, and a later one in `extends` over an earlier one), of whose patterns that take
-  a specifier one without a `*` wins, then the one with the longest part before its `*`, and of two as long the one
-  written first, as in TypeScript, then through their `baseUrl` when a module is there, those at the `root` of the unit that holds the file (the innermost, when units nest) before those at
+  `resolve("./x")`). A URL made from the file is not read as an import (`new URL("./x.ts", import.meta.url)`), so
+  `new Worker(new URL(...))` can start a module of a layer its file may not import: the same form names a file or a
+  directory without importing it (`new URL("./data/", import.meta.url)`), and nothing in it says which is meant. In the
+  inner layers `Worker` itself fails as I/O. The place of an import is the path it lands on, whether or not a file is
+  there: a relative specifier from the file, one starting with `/` from Vite's root (that of the part the file is in,
+  and of the repository where there is no part: see [Vite's `import.meta.glob`](#vites-importmetaglob)), and any other
+  through `compilerOptions.paths` of the `tsconfig*.json` files at the root (and the local files they extend, where a
+  field a config sets wins over those it extends, and a later one in `extends` over an earlier one), of whose patterns
+  that take a specifier one without a `*` wins, then the one with the longest part before its `*`, and of two as long the
+  one written first, as in TypeScript, then through their `baseUrl` when a module is there, those at the `root` of the
+  unit that holds the file (the innermost, when units nest) before those at
   the project's root, then through the package of a unit when it starts with the `name` of the `package.json` at a
   unit's `root` (see below; the longest name, when the names of two do); otherwise it names a package, which is not
   judged. A query (`./logo.svg?url`) is no part of the path. A specifier written `@/...` or `~/...`, as an alias of the
