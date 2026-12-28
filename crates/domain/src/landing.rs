@@ -360,20 +360,14 @@ impl Aliases {
     }
 
     /// The pattern from the root an entry of `paths` maps the pattern of `import.meta.glob` `pattern` to for the file
-    /// at `file`, one of its unit's before one of the root's, the entry with the longest prefix as for an import
-    /// ([`Alias::mapped_pattern`]). The pattern is taken as written: a query is not cut from it, as `?` is a wildcard
+    /// at `file`, one of its unit's before one of the root's, the entry chosen as for an import ([`chosen`],
+    /// [`Alias::mapped_pattern`]). The pattern is taken as written: a query is not cut from it, as `?` is a wildcard
     /// there. `None` when no entry maps it, and `Some(None)` for a pattern above the root.
     pub fn through_paths(&self, file: &str, pattern: &str) -> Option<Option<String>> {
-        let longest = |paths: &[Alias]| {
-            paths
-                .iter()
-                .filter_map(|alias| Some((alias.prefix.len(), alias.mapped_pattern(pattern)?)))
-                .max_by_key(|(length, _)| *length)
-                .map(|(_, target)| target)
-        };
+        let through = |paths: &[Alias]| chosen(paths, |alias| alias.mapped_pattern(pattern));
         self.unit_of(file)
-            .and_then(|unit| longest(&unit.paths))
-            .or_else(|| longest(&self.paths))
+            .and_then(|unit| through(&unit.paths))
+            .or_else(|| through(&self.paths))
             .map(|target| normalize(&target))
     }
 
@@ -514,12 +508,21 @@ fn folded_target(target: &str) -> Option<Vec<String>> {
     Some(folded)
 }
 
-/// The target of the alias among `paths` that maps `specifier`: the one with the longest prefix, as in TypeScript.
+/// The target of the alias among `paths` that maps `specifier` ([`chosen`]).
 fn mapped(paths: &[Alias], specifier: &str) -> Option<String> {
+    chosen(paths, |alias| alias.mapped(specifier))
+}
+
+/// What `target` gives for the alias among `paths` that TypeScript takes, of those it gives something for: one without
+/// a `*`, which matches the whole text, before any pattern; then the longest prefix; and of two as long, the one
+/// written first.
+fn chosen(paths: &[Alias], target: impl Fn(&Alias) -> Option<String>) -> Option<String> {
     paths
         .iter()
-        .filter_map(|alias| Some((alias.prefix.len(), alias.mapped(specifier)?)))
-        .max_by_key(|(length, _)| *length)
+        // `max_by_key` gives the last of those that are equal
+        .rev()
+        .filter_map(|alias| Some((alias, target(alias)?)))
+        .max_by_key(|(alias, _)| (alias.suffix.is_none(), alias.prefix.len()))
         .map(|(_, target)| target)
 }
 
@@ -805,6 +808,41 @@ mod tests {
         ] {
             assert!(!is_alias_spelling(other), "{other}");
         }
+    }
+
+    /// What TypeScript takes, measured with tsc 5.9 and 7.1 in both orders of the keys.
+    #[test]
+    fn of_two_entries_of_paths_an_exact_one_wins_then_the_longer_prefix_then_the_first_written() {
+        let lands = |entries: [(&str, &str); 2], specifier: &str| {
+            let alias = |(pattern, target): (&str, &str)| {
+                Alias::from_entry(pattern, target, "", "tsconfig.json").unwrap()
+            };
+            let aliases = Aliases {
+                paths: entries.into_iter().map(alias).collect(),
+                ..Aliases::default()
+            };
+            // An import and a pattern of `import.meta.glob` go through the same entry
+            let globbed = aliases.through_paths("src/a.ts", specifier).flatten();
+            match aliases.resolve("src/a.ts", specifier) {
+                SpecifierLanding::At(path) if path == globbed => path.unwrap(),
+                other => panic!("{other:?}, and as a pattern {globbed:?}"),
+            }
+        };
+        let exact = [("@app", "one.ts"), ("@app*", "two.ts")];
+        let longer = [("@a/b/*", "one.ts"), ("@a/*", "two.ts")];
+        for ([one, two], specifier) in [(exact, "@app"), (longer, "@a/b/m")] {
+            assert_eq!(lands([one, two], specifier), "one.ts", "{specifier}");
+            assert_eq!(
+                lands([two, one], specifier),
+                "one.ts",
+                "{specifier}, the other way round"
+            );
+        }
+        assert_eq!(lands(exact, "@apple"), "two.ts");
+        let as_long = [("@a/*", "one.ts"), ("@a/*.x", "two.ts")];
+        assert_eq!(lands(as_long, "@a/m.x"), "one.ts");
+        let [one, two] = as_long;
+        assert_eq!(lands([two, one], "@a/m.x"), "two.ts");
     }
 
     #[test]

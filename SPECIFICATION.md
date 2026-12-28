@@ -2281,8 +2281,8 @@ entry can be told, is one.
   repository where there is no part: see [Vite's `import.meta.glob`](#vites-importmetaglob)), and any other through
   `compilerOptions.paths` of the `tsconfig*.json` files at the root (and the local files they extend, where a field a
   config sets wins over those it extends, and a later one in `extends` over an earlier one), of whose patterns that take
-  a specifier the one with the longest part before its `*` wins, as in TypeScript, then through their `baseUrl` when a
-  module is there, those at the `root` of the unit that holds the file (the innermost, when units nest) before those at
+  a specifier one without a `*` wins, then the one with the longest part before its `*`, and of two as long the one
+  written first, as in TypeScript, then through their `baseUrl` when a module is there, those at the `root` of the unit that holds the file (the innermost, when units nest) before those at
   the project's root, then through the package of a unit when it starts with the `name` of the `package.json` at a
   unit's `root` (see below; the longest name, when the names of two do); otherwise it names a package, which is not
   judged. A query (`./logo.svg?url`) is no part of the path. A specifier written `@/...` or `~/...`, as an alias of the
