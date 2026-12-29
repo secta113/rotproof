@@ -9,7 +9,7 @@ use std::sync::LazyLock;
 use chrono::NaiveDate;
 use regex::Regex;
 
-use crate::markdown::{heading, visible};
+use crate::markdown::{heading, holds_comment, visible};
 use crate::schema::{Time, calendar_day, is_written_as_day};
 
 // `owner/repo#n`, as the guide writes the issue of a task
@@ -117,8 +117,8 @@ pub struct Entry<'a> {
     pub lessons: &'a [String],
 }
 
-/// `text` as the one line a field of an entry is, its parts trimmed. `Err` when nothing is left, or when it holds
-/// what opens an HTML comment; `what` names the field in the message.
+/// `text` as the one line a field of an entry is, its parts trimmed. `Err` when nothing is left; `what` names the
+/// field in the message.
 pub fn one_line(what: &str, text: &str) -> Result<String, String> {
     let line = text
         .split(['\n', '\r'])
@@ -131,17 +131,29 @@ pub fn one_line(what: &str, text: &str) -> Result<String, String> {
             "{what} is empty: say what it is, or None when there was nothing to say"
         ));
     }
-    if line.contains("<!--") {
+    Ok(line)
+}
+
+/// Put `line`, which holds a value of the field `what`, at the end of the entry `lines`. `Err` when the value opens an
+/// HTML comment there, read as the log is read: the same `<!--` is text after a label and a comment where it starts a
+/// list item.
+fn push(lines: &mut Vec<String>, what: &str, line: String) -> Result<(), String> {
+    lines.push(line);
+    if holds_comment(&lines.join("\n")) {
         return Err(format!(
-            "{what} holds `<!--`, which opens an HTML comment and hides the rest of the log from every reader"
+            "{what} holds `<!--` where it opens an HTML comment, which no reader of the log sees, and which hides the \
+             rest of the log when nothing closes it: write it, and any HTML before it, in backticks, so that it is read \
+             as code"
         ));
     }
-    Ok(line)
+    Ok(())
 }
 
 /// The lines of `entry` as the log holds it, or why a field of it cannot be written.
 pub fn entry(entry: &Entry) -> Result<Vec<String>, String> {
-    let mut lines = vec![format!("* **{}**", one_line("--title", entry.title)?)];
+    let mut lines = Vec::new();
+    let title = format!("* **{}**", one_line("--title", entry.title)?);
+    push(&mut lines, "--title", title)?;
     if let Some(issue) = entry.issue {
         let issue = issue.trim();
         if !ISSUE.is_match(issue) {
@@ -167,10 +179,12 @@ pub fn entry(entry: &Entry) -> Result<Vec<String>, String> {
                      out is told from one with nothing in it"
                 ));
             }
-            [only] => lines.push(format!("  * **{label}**: {only}")),
+            [only] => push(&mut lines, flag, format!("  * **{label}**: {only}"))?,
             many => {
                 lines.push(format!("  * **{label}**:"));
-                lines.extend(many.iter().map(|value| format!("    * {value}")));
+                for value in many {
+                    push(&mut lines, flag, format!("    * {value}"))?;
+                }
             }
         }
     }
@@ -208,8 +222,9 @@ pub fn inserted(text: &str, day: NaiveDate, entry: &[String]) -> Result<String, 
     let shown = visible(text).lines().filter_map(day_of).count();
     if shown != days.len() {
         return Err(
-            "a date heading of the log sits in an HTML comment or a code block, so where the entry goes cannot be \
-             told: take it out of there, or write the entry by hand"
+            "a date heading of the log sits in an HTML comment or a code block (a comment left open in a list item, a \
+             quote or a <div> runs on past it: look above for its <!--), so where the entry goes cannot be told: take it \
+             out of there, or write the entry by hand"
                 .into(),
         );
     }
@@ -441,7 +456,37 @@ mod tests {
             (None, vec!["P"], vec![], "--lesson is needed"),
             (None, vec![""], vec!["L"], "--problem is empty"),
             (None, vec!["P"], vec!["  \n "], "--lesson is empty"),
-            (None, vec!["a <!-- b"], vec!["L"], "--problem holds `<!--`"),
+            (
+                None,
+                vec!["a <!-- b --> c"],
+                vec!["L"],
+                "--problem holds `<!--`",
+            ),
+            (
+                None,
+                vec!["<!---> c <!-- d -->"],
+                vec!["L"],
+                "--problem holds `<!--`",
+            ),
+            // A value of several starts a list item, where `<!--` opens a comment with nothing to close it
+            (
+                None,
+                vec!["P", "<!-- x"],
+                vec!["L"],
+                "--problem holds `<!--`",
+            ),
+            (
+                None,
+                vec!["P"],
+                vec!["<pre><!-- x", "L"],
+                "--lesson holds `<!--`",
+            ),
+            (
+                None,
+                vec!["P"],
+                vec!["<div><!-- x", "L"],
+                "--lesson holds `<!--`",
+            ),
             (Some("12"), vec!["P"], vec!["L"], "--issue"),
             (Some("#12"), vec!["P"], vec!["L"], "--issue"),
             (Some("a/b#x"), vec!["P"], vec!["L"], "--issue"),
@@ -464,6 +509,51 @@ mod tests {
         })
         .unwrap_err();
         assert!(why.contains("--title is empty"), "{why}");
+    }
+
+    #[test]
+    fn a_comment_in_a_title_is_refused_with_its_flag() {
+        let why = entry(&Entry {
+            title: "a <!-- b --> c",
+            issue: None,
+            problems: &strings(&["P"]),
+            lessons: &strings(&["L"]),
+        })
+        .unwrap_err();
+        assert!(why.starts_with("--title holds `<!--`"), "{why}");
+    }
+
+    #[test]
+    fn what_opens_no_comment_where_it_stands_is_written_and_hides_nothing() {
+        for (problems, lessons) in [
+            // Text after a label, where nothing closes it in the paragraph
+            (vec!["a <!-- b"], vec!["<!-- x"]),
+            (vec!["`<!--` hid the log"], vec!["`<!-- x -->`"]),
+            // Code where a value starts a list item, as the message says to write it
+            (
+                vec!["P", "`<!-- x`"],
+                vec!["a `<!-- b -->` c", "`<div><!-- x`"],
+            ),
+            (
+                vec!["P", "<a title=\"<!--\">x</a>"],
+                vec!["a <!-- b", "&lt;!-- x"],
+            ),
+            // What closes nothing, after what would open
+            (vec!["a <!-- b", "c --> d"], vec!["L"]),
+        ] {
+            let lines = of(None, &problems, &lessons).unwrap();
+            let written = inserted(LOG, day("2026-11-16"), &lines).unwrap();
+            assert_eq!(log_problems(&written), Vec::<String>::new(), "{written}");
+            assert_eq!(visible(&written), written, "{written}");
+        }
+        // The title is in bold, so `<!--` does not start its item
+        let entry = entry(&Entry {
+            title: "<!-- x",
+            issue: None,
+            problems: &strings(&["P"]),
+            lessons: &strings(&["L"]),
+        });
+        assert!(entry.is_ok(), "{entry:?}");
     }
 
     #[test]
@@ -570,6 +660,17 @@ mod tests {
         ] {
             let why = inserted(hidden, day("2026-11-16"), &lines("New")).unwrap_err();
             assert!(why.contains("cannot be told"), "{hidden:?}: {why}");
+        }
+        // A comment that a list item, a quote or a `<div>` leaves open is named, as it is what runs over the heading
+        for open in ["* <!-- x", "> <!-- x", "<div>\n<!-- x\n</div>"] {
+            let text = format!("# Log\n\n{open}\n\n## 2026-11-16\n");
+            let why = inserted(&text, day("2026-11-16"), &lines("New")).unwrap_err();
+            assert!(
+                why.contains(
+                    "a comment left open in a list item, a quote or a <div> runs on past it: look above for its <!--"
+                ),
+                "{open:?}: {why}"
+            );
         }
         // An unclosed comment above the place hides the entry
         let why = inserted("# Log\n\n<!-- open\n", day("2026-11-16"), &lines("New")).unwrap_err();

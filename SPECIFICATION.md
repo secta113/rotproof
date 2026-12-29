@@ -2198,8 +2198,10 @@ rotproof log --title <task> [--issue <owner/repo#n>] --problem <text>... --lesso
 `--title` is the task. `--issue` is `owner/repo#n`. `--problem` and `--lesson` are each needed at least once, so that
 a field forgotten is told from one with nothing in it: `--problem None` says that nothing went wrong. A field given
 more than once is a list under its label, and given once it stays on the label's line. A line break in a value
-becomes a space, so a value never opens a line of its own, and a value that is empty or opens an HTML comment (which
-would hide the rest of the log) is refused. The log keeps its line endings and its byte order mark, and the rest of
+becomes a space, so a value never opens a line of its own. A value that is empty is refused, and so is one whose `<!--`
+would open a comment where the entry holds it (see "Comments in the records"): a value given once stands after its
+label, where an unclosed `<!--` is text, and one of several starts a list item, where `<!-- x` is a comment. In
+backticks it is code. The log keeps its line endings and its byte order mark, and the rest of
 its text is as it was. It exits 2, writing nothing, when a value is not as above, `docs/log.md` is not there, or the
 entry would break a rule the log kept: a heading of a day inside a comment or a code block, where no place for the
 entry can be told, is one.
@@ -3521,16 +3523,34 @@ The frontmatter is the YAML between a first line of `---` and the next line that
 `--- x` closes nothing). It is read as YAML 1.2: quoting a date or a datetime never changes whether it passes. It holds
 no comment: a `#` after a space or at the start of a line starts one, which YAML reads as nothing, so an unquoted
 `title: PR #1` would be the title `PR`; quote a value that holds one. Its closing `---` may end the file. The body is
-read as GitHub renders it: an HTML comment or a fenced code block (``` or ~~~, indented by up to 3 spaces, running to
-the end when it is not closed) is not text, so a heading, a link or the only text of a section inside one counts for
-nothing. A fence opens with a line of three or more backticks or tildes; a line of backticks with another backtick
-further on is inline code instead. It is closed by a line of the same character and nothing else, at least as long,
-indented by up to 3 spaces, and what looks like a comment inside it is code, as a fence inside a comment is none. A
-comment ends at the next `-->`, over as many lines as it takes, and the text before and after it on those lines stays. A
-heading is 1 to 6 `#`, then a space or a tab before its text; it may be indented by up to 3 spaces, and a closing run of
-`#` after a space (`## Notes ##`) is not part of it. One with no text has no anchor, and ends a section as any heading
-does. The sections the format names (`# Resolution`, `# When`, `# Do`) are what stands under a heading of the first
-level, up to the next one, and one written twice holds the text of both.
+read as GitHub renders it: an HTML comment (see "Comments in the records") or a fenced code block (``` or ~~~, indented
+by up to 3 spaces, running to the end when it is not closed) is not text, so a heading, a link or the only text of a
+section inside one counts for nothing. A fence opens with a line of three or more backticks or tildes; a line of
+backticks with another backtick further on is inline code instead. It is closed by a line of the same character and
+nothing else, at least as long, indented by up to 3 spaces, and what looks like a comment inside it is code, as a fence
+inside a comment is none. A heading is 1 to 6 `#`, then a space or a tab before its text; it may be indented by up to 3
+spaces, and a closing run of `#` after a space (`## Notes ##`) is not part of it. One with no text has no anchor, and
+ends a section as any heading does. The sections the format names (`# Resolution`, `# When`, `# Do`) are what stands
+under a heading of the first level, up to the next one, and one written twice holds the text of both.
+
+#### Comments in the records
+
+- **A comment opens and closes only in what Markdown reads as raw HTML,** as on GitHub: in an HTML block (which a
+  line that starts with a tag or `<!--`, up to 3 spaces in, opens), or in a tag or a comment inside a paragraph, which
+  holds a comment only when it is closed there. What lies between `<!--` and `-->`, or the `--!>` that a browser takes
+  for it, is hidden, text and headings too, over as many lines as it takes, and the text before and after it on those
+  lines stays.
+- So a `<!--` in inline code, in a code block, in a link or its title, in an attribute, or in a paragraph that does not
+  close it, opens nothing, and what follows it is read. A `-->` in ordinary text, which the page shows as text, closes
+  nothing: a comment that a list item, a quote or a `<div>` leaves open hides all that follows, up to the next `-->` in
+  raw HTML or to the end. `<!-->` and `<!--->` are whole comments, as the dashes of `<!--` may begin a `-->`; they
+  begin no `--!>`, so `<!---!>` is left open. In `<pre>` or `<script>`, a comment opens as anywhere in raw HTML; CDATA,
+  a processing instruction and a declaration open none.
+- Not read as GitHub reads it: a line of raw HTML that looks like a heading (inside a `<div>`, after the end of a
+  comment on its line, or below a comment that starts its line and only a `--!>` ends, as Markdown reads raw HTML on to
+  the next `-->`) is taken for a heading; a table is read as a paragraph, so a comment that starts in one cell and ends
+  in another is taken for one, where GitHub shows both cells; and a tag that GitHub writes out as text (`<script>`,
+  `<style>`, `<textarea>`, `<title>` and the like) is read as a tag, so a `<!--` in its attribute opens nothing here.
 
 #### The code a document follows
 

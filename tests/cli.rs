@@ -12513,6 +12513,50 @@ fn log_adds_to_the_heading_of_today_when_the_log_has_one() {
 }
 
 #[test]
+fn log_takes_an_opener_of_a_comment_where_it_is_text_and_refuses_it_where_it_is_one() {
+    let root = repo();
+    let arg = root_arg(root.path());
+    assert!(run(&["--root", &arg, "create"]).status.success());
+    let log = |lessons: &[&str]| {
+        let mut all = vec![
+            "--root",
+            arg.as_str(),
+            "log",
+            "--title",
+            "T",
+            "--problem",
+            "`<!--` in code, <!-- in text",
+        ];
+        for lesson in lessons {
+            all.extend(["--lesson", lesson]);
+        }
+        run(&all)
+    };
+    // One of several values starts a list item, where an opener that nothing closes hides the rest of the log
+    let out = log(&["L", "<!-- x"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(
+        error_of(&out).contains(
+            "--lesson holds `<!--` where it opens an HTML comment, which no reader of the log sees, and which hides \
+             the rest of the log when nothing closes it: write it, and any HTML before it, in backticks, so that it is \
+             read as code"
+        ),
+        "{}",
+        error_of(&out)
+    );
+    // As the message says to write it
+    for lessons in [["L", "`<!-- x`"], ["L", "`<div><!-- x`"]] {
+        let out = log(&lessons);
+        assert!(out.status.success(), "{lessons:?}: {}", error_of(&out));
+    }
+    // And given alone, it stands after its label, where it is text
+    let out = log(&["<!-- x"]);
+    assert!(out.status.success(), "{}", error_of(&out));
+    let out = run(&["--root", &arg, "check"]);
+    assert!(out.status.success(), "{}", stdout(&out));
+}
+
+#[test]
 fn log_refuses_what_the_log_does_not_have_and_writes_nothing() {
     let root = repo();
     let arg = root_arg(root.path());
@@ -12558,7 +12602,7 @@ fn log_refuses_what_the_log_does_not_have_and_writes_nothing() {
                 "--problem",
                 "None",
                 "--lesson",
-                "a <!-- b",
+                "a <!-- b --> c",
             ],
             "--lesson holds `<!--`",
         ),
@@ -12606,11 +12650,12 @@ fn log_refuses_what_the_log_does_not_have_and_writes_nothing() {
         "L",
     ]);
     assert_eq!(out.status.code(), Some(2));
-    assert!(
-        error_of(&out).contains("cannot be told"),
-        "{}",
-        error_of(&out)
-    );
+    for says in [
+        "cannot be told",
+        "a comment left open in a list item, a quote or a <div> runs on past it",
+    ] {
+        assert!(error_of(&out).contains(says), "{}", error_of(&out));
+    }
 }
 
 #[test]

@@ -144,7 +144,7 @@ on a longer row.
 | `glob.rs` | Patterns of paths matched against the paths of a project (`Globs`, `Dialect`, `Expansion`), with globset: the core of `import.meta.glob` and of the members of a workspace |
 | `workspace.rs` | The packages of a workspace, as `package.json`, `pnpm-workspace.yaml` or uv's table in `pyproject.toml` lists them (`Members`): the patterns read, and the directories of the project they match |
 | `frontmatter.rs` | Splitting a document into frontmatter and the sections of its body |
-| `markdown.rs` | What GitHub renders as text, headings and their anchors as GitHub computes them, and links |
+| `markdown.rs` | What GitHub renders as text (where a comment starts and ends), headings and their anchors as GitHub computes them, and links |
 | `sentence.rs` | The first sentence of a paragraph, as the index shows it: the paragraph read as markdown reads it, in any language, with no sentence ending inside parentheses or inline code |
 | `rust.rs` | Reading Rust source with a scanner of Rotproof's own: paths, what `use` and `as` bind, the items of a module and the modules of a file; `rust/` holds the scanner, the tests of a file, macros and attributes, outline, names and bodies |
 | `paths.rs` | Paths from the root with `/`: the parent, the name, a join, the path from one directory to another, whether one sits in another, and paths in messages |

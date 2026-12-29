@@ -368,7 +368,8 @@ enum Command {
     /// may be left out when the task has none, is its issue as `owner/repo#n`. --problem and --lesson are each needed
     /// at least once, so that a field forgotten is told from one with nothing to say: write `--problem None` when
     /// nothing went wrong. Repeat either to give a list. A line break in a value becomes a space, so a value never
-    /// opens a line of its own; a value that is empty or opens an HTML comment is refused. The log keeps its line
+    /// opens a line of its own; a value that is empty is refused, and so is one whose <!-- opens an HTML comment where
+    /// the entry holds it (write that in backticks, as code). The log keeps its line
     /// endings and its byte order mark, and the rest of it is as it was. Exits 2, writing nothing, when a value is not
     /// as above or --problem or --lesson is not given, docs/log.md is not there, or the entry would break a rule the
     /// log kept (`rotproof check` finds the same).
