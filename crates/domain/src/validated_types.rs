@@ -9,6 +9,7 @@ use crate::code::{Annotation, Class, Named};
 use crate::declaration::DECLARATION;
 use crate::forbidden::{Forbidden, Rule};
 use crate::layers::{Language, Place};
+use crate::raw_types;
 use crate::text::line_text;
 
 /// The level judged.
@@ -44,6 +45,59 @@ pub const UNIONS: [&str; 4] = [
     "typing_extensions.Optional",
     "typing_extensions.Union",
 ];
+
+/// The containers beside those of [`raw_types::CONTAINERS`], whose bare name is no raw type: a subscript of a
+/// container of either list is judged by its arguments alone.
+pub const CONTAINERS: [&str; 41] = [
+    "typing.AbstractSet",
+    "collections.abc.Set",
+    "typing.Container",
+    "collections.abc.Container",
+    "typing.MappingView",
+    "collections.abc.MappingView",
+    "typing.MutableSet",
+    "collections.abc.MutableSet",
+    "typing.Reversible",
+    "collections.abc.Reversible",
+    "typing.KeysView",
+    "collections.abc.KeysView",
+    "typing.ItemsView",
+    "collections.abc.ItemsView",
+    "typing.ValuesView",
+    "collections.abc.ValuesView",
+    "typing.Generator",
+    "collections.abc.Generator",
+    "typing.AsyncIterable",
+    "collections.abc.AsyncIterable",
+    "typing.AsyncIterator",
+    "collections.abc.AsyncIterator",
+    "typing.AsyncGenerator",
+    "collections.abc.AsyncGenerator",
+    "typing.Awaitable",
+    "collections.abc.Awaitable",
+    "typing.Coroutine",
+    "collections.abc.Coroutine",
+    "typing.Deque",
+    "collections.deque",
+    "typing.DefaultDict",
+    "collections.defaultdict",
+    "typing.OrderedDict",
+    "collections.OrderedDict",
+    "typing.Counter",
+    "collections.Counter",
+    "typing.ChainMap",
+    "collections.ChainMap",
+    "types.MappingProxyType",
+    "builtins.type",
+    "typing.Type",
+];
+
+/// The methods Python calls with the exception that ended a `with` block: what they are given is the interpreter's, and
+/// no port chooses it.
+pub const EXITS: [&str; 2] = ["__exit__", "__aexit__"];
+
+/// The special forms of `typing` written with a subscript, which are no type of their own: what they hold is judged.
+pub const FORMS: [&str; 2] = ["typing.Literal", "typing.Unpack"];
 
 /// The kinds of the standard library that check nothing when a value is made, which a declaration may not name.
 pub const UNCHECKED: [&str; 6] = [
@@ -205,6 +259,9 @@ pub fn findings(files: &[File], declared: &[String], targets: &Targets) -> Vec<F
     for file in files {
         for port in file.classes.iter().filter(|class| is_port(class)) {
             for method in &port.methods {
+                if EXITS.contains(&method.name.as_str()) {
+                    continue;
+                }
                 for parameter in &method.parameters {
                     let Some(annotation) = &parameter.annotation else {
                         continue;
@@ -241,6 +298,20 @@ pub fn findings(files: &[File], declared: &[String], targets: &Targets) -> Vec<F
 /// Whether `class` is a port: `Protocol` among its bases, and a method in its body.
 pub fn is_port(class: &Class) -> bool {
     !class.methods.is_empty() && class.bases.iter().any(|base| resolves_to(base, &PROTOCOLS))
+}
+
+/// Whether a subscript of `named` is judged by its arguments alone: a container, or a special form. A name of
+/// `typing_extensions` is the one of `typing`.
+fn judged_by_its_arguments(named: &Named) -> bool {
+    named.resolved.iter().any(|name| {
+        let typing = name
+            .strip_prefix("typing_extensions.")
+            .map(|rest| format!("typing.{rest}"));
+        let name = typing.as_deref().unwrap_or(name);
+        [&raw_types::CONTAINERS[..], &CONTAINERS, &FORMS]
+            .iter()
+            .any(|list| list.contains(&name))
+    })
 }
 
 fn resolves_to(named: &Named, names: &[&str]) -> bool {
@@ -319,12 +390,7 @@ impl Judge<'_> {
                     }
                     return;
                 }
-                if !resolves_to(named, &UNIONS)
-                    && matches!(
-                        self.target(file, named),
-                        Target::Class { .. } | Target::Shared
-                    )
-                {
+                if !resolves_to(named, &UNIONS) && !judged_by_its_arguments(named) {
                     self.leaf(file, named, taken);
                 }
                 for argument in arguments {
@@ -365,6 +431,7 @@ impl Judge<'_> {
 mod tests {
     use super::*;
     use crate::code::{ClassMethod, Parameter};
+    use std::collections::BTreeSet;
 
     fn named(written: &str, resolved: &[&str]) -> Named {
         Named {
@@ -651,6 +718,205 @@ mod tests {
                  no kind validated_types names",
                 "parameter g of Port.run: protocol/inbound/ports.py:8: parameter g of Port.run takes Page, which is of \
                  no kind validated_types names",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_generic_that_is_no_container_is_judged_itself_beside_its_arguments() {
+        let req = || Annotation::Name(named("Req", &["requests.Req"]));
+        let int = || Annotation::Name(named("int", &["builtins.int"]));
+        let of = |written: &str, resolved: &str, argument: Annotation| {
+            Some(Annotation::Subscript(
+                named(written, &[resolved]),
+                vec![argument],
+            ))
+        };
+        let ports = vec![port(vec![method(
+            "run",
+            vec![
+                ("a", of("Queue", "queue.Queue", req())),
+                ("b", of("Queue", "queue.Queue", int())),
+                (
+                    "c",
+                    of(
+                        "list",
+                        "builtins.list",
+                        of("Queue", "queue.Queue", req()).unwrap(),
+                    ),
+                ),
+                ("d", of("RootModel", "pydantic.RootModel", req())),
+                (
+                    "e",
+                    of(
+                        "Literal",
+                        "typing.Literal",
+                        Annotation::Other("\"a\"".to_string()),
+                    ),
+                ),
+                (
+                    "f",
+                    of(
+                        "Unpack",
+                        "typing_extensions.Unpack",
+                        name("Options", &["shared.Options"]).unwrap(),
+                    ),
+                ),
+            ],
+        )])];
+        let requests = vec![class(
+            "Req",
+            vec![named("BaseModel", &["pydantic.BaseModel"])],
+            vec![],
+            vec![],
+        )];
+        let found = keys(
+            ports,
+            requests,
+            &["pydantic.BaseModel", "pydantic.RootModel"],
+        );
+        let taken: Vec<&str> = found
+            .iter()
+            .map(|found| found.split(" takes ").nth(1).unwrap())
+            .collect();
+        assert_eq!(
+            taken,
+            [
+                "Queue, which is of no kind validated_types names",
+                "Queue, int, which is of no kind validated_types names",
+                "Queue, which is of no kind validated_types names",
+                "\"a\", which is of no kind validated_types names",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_container_its_views_and_a_mapping_proxy_are_judged_by_what_they_hold() {
+        for container in [
+            "typing.Container",
+            "collections.abc.Container",
+            "typing.MappingView",
+            "collections.abc.MappingView",
+            "types.MappingProxyType",
+        ] {
+            let ports = vec![port(vec![method(
+                "run",
+                vec![(
+                    "a",
+                    Some(Annotation::Subscript(
+                        named("C", &[container]),
+                        vec![Annotation::Name(named("int", &["builtins.int"]))],
+                    )),
+                )],
+            )])];
+            let found = keys(ports, vec![], &[]);
+            let taken: Vec<&str> = found
+                .iter()
+                .map(|found| found.split(" takes ").nth(1).unwrap())
+                .collect();
+            assert_eq!(
+                taken,
+                ["int, which is of no kind validated_types names"],
+                "{container}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_containers_are_those_the_specification_lists() {
+        let text = include_str!("../../../SPECIFICATION.md")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        let before = "**A container is a name of this list, never one by its shape**: ";
+        let (_, rest) = text.split_once(before).expect(before);
+        let (list, _) = rest
+            .split_once(". A name of `typing_extensions`")
+            .expect("the sentence after the list");
+        // Each group is the modules its names are of, and what ends it
+        let groups: [(&[&str], &str); 5] = [
+            (&["builtins."], "; of `typing` "),
+            (&["typing."], "; of `collections` "),
+            (&["collections."], "; of `typing` and `collections.abc` "),
+            (&["typing.", "collections.abc."], ", with "),
+            (&[""], ""),
+        ];
+        let mut specified = BTreeSet::new();
+        let mut rest = list;
+        for (modules, end) in groups {
+            let (group, after) = match end {
+                "" => (rest, ""),
+                end => rest.split_once(end).expect(end),
+            };
+            for name in group.split('`').skip(1).step_by(2) {
+                specified.extend(modules.iter().map(|module| format!("{module}{name}")));
+            }
+            rest = after;
+        }
+        let held: BTreeSet<String> = raw_types::CONTAINERS
+            .iter()
+            .chain(&CONTAINERS)
+            .map(|name| name.to_string())
+            .collect();
+        assert_eq!(specified, held);
+    }
+
+    #[test]
+    fn every_container_is_its_arguments_alone() {
+        for container in raw_types::CONTAINERS.iter().chain(&CONTAINERS) {
+            let extensions = container.replace("typing.", "typing_extensions.");
+            for spelled in [container.to_string(), extensions] {
+                let ports = vec![port(vec![method(
+                    "run",
+                    vec![(
+                        "a",
+                        Some(Annotation::Subscript(
+                            named("C", &[&spelled]),
+                            vec![Annotation::Name(named("Req", &["requests.Req"]))],
+                        )),
+                    )],
+                )])];
+                let requests = vec![class(
+                    "Req",
+                    vec![named("BaseModel", &["pydantic.BaseModel"])],
+                    vec![],
+                    vec![],
+                )];
+                assert_eq!(
+                    keys(ports, requests, &["pydantic.BaseModel"]),
+                    Vec::<String>::new(),
+                    "{spelled}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn what_a_with_block_hands_its_exit_is_not_judged_and_every_other_dunder_is() {
+        let int = || name("int", &["builtins.int"]);
+        let methods = [
+            "__exit__",
+            "__aexit__",
+            "__enter__",
+            "__call__",
+            "__getitem__",
+            "__eq__",
+            "exit",
+        ]
+        .map(|called| method(called, vec![("a", int())]));
+        let found = keys(vec![port(methods.into())], vec![], &[]);
+        let judged: Vec<&str> = found
+            .iter()
+            .map(|found| found.split(':').next().unwrap())
+            .collect();
+        assert_eq!(
+            judged,
+            [
+                "parameter a of Port.__enter__",
+                "parameter a of Port.__call__",
+                "parameter a of Port.__getitem__",
+                "parameter a of Port.__eq__",
+                "parameter a of Port.exit",
             ]
         );
     }

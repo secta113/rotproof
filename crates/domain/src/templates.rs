@@ -122,16 +122,32 @@ fn target_of(tag: &str, rest: &str) -> Option<String> {
     follows.then(|| name.to_string())
 }
 
-/// The path of a reference from the loader's directory: `None` when it names no template of the project. `.` and empty
+/// The path from the loader's directory of the file that `language` reads the name `target` of the tag `tag` as,
+/// written by a template in the directory `dir` of it: `None` when it names no template of the project. `.` and empty
 /// parts are dropped.
-pub fn path_of(target: &str) -> Option<String> {
-    if target.starts_with('/') || target.contains('\\') || target.split('/').any(|p| p == "..") {
+pub fn path_of(language: &TemplateLanguage, tag: &str, target: &str, dir: &str) -> Option<String> {
+    let target = match target.split_once('#') {
+        Some((name, _)) if language.parts_in.iter().any(|t| t == tag) => name,
+        _ => target,
+    };
+    if target.starts_with('/') || target.contains('\\') {
         return None;
     }
-    let parts: Vec<&str> = target
-        .split('/')
-        .filter(|part| !matches!(*part, "" | "."))
-        .collect();
+    let from_here =
+        language.resolves_dots && (target.starts_with("./") || target.starts_with("../"));
+    let start = if from_here { dir } else { "" };
+    let mut parts: Vec<&str> = start.split('/').filter(|part| !part.is_empty()).collect();
+    for part in target.split('/') {
+        match part {
+            "" | "." => {}
+            // A name that climbs above the loader's directory names nothing
+            ".." if language.resolves_dots => {
+                parts.pop()?;
+            }
+            ".." => return None,
+            _ => parts.push(part),
+        }
+    }
     (!parts.is_empty()).then(|| parts.join("/"))
 }
 
@@ -347,19 +363,47 @@ mod tests {
     }
 
     #[test]
-    fn a_reference_is_a_path_from_the_loaders_directory() {
-        assert_eq!(path_of("atoms/a.html").as_deref(), Some("atoms/a.html"));
-        assert_eq!(path_of("./atoms//a.html").as_deref(), Some("atoms/a.html"));
-        for name in [
-            "../a.html",
-            "atoms/../../a.html",
-            "/a.html",
-            "a\\b.html",
-            "",
-            ".",
-        ] {
-            assert_eq!(path_of(name), None, "{name}");
+    fn a_name_is_read_as_each_language_reads_it() {
+        let templates = languages();
+        let [jinja, django] = &templates.languages[..] else {
+            panic!("two languages")
+        };
+        // The name, what Jinja reads and what Django reads, written by a template in `atoms/forms`
+        let names = [
+            ("atoms/a.html", Some("atoms/a.html"), Some("atoms/a.html")),
+            (
+                "atoms//./a.html",
+                Some("atoms/a.html"),
+                Some("atoms/a.html"),
+            ),
+            ("./a.html", Some("a.html"), Some("atoms/forms/a.html")),
+            ("../a.html", None, Some("atoms/a.html")),
+            ("./../../a.html", None, Some("a.html")),
+            ("../../../a.html", None, None),
+            ("atoms/../pages/a.html", None, Some("pages/a.html")),
+            ("atoms/../../a.html", None, None),
+            (".../a.html", Some(".../a.html"), Some(".../a.html")),
+            ("a.html#part", Some("a.html#part"), Some("a.html")),
+            ("../a.html#part", None, Some("atoms/a.html")),
+            ("#part", Some("#part"), None),
+            ("/a.html", None, None),
+            ("a\\b.html", None, None),
+            ("", None, None),
+            (".", None, None),
+        ];
+        for (name, by_jinja, by_django) in names {
+            let read = |language| path_of(language, "include", name, "atoms/forms");
+            assert_eq!(
+                (read(jinja).as_deref(), read(django).as_deref()),
+                (by_jinja, by_django),
+                "{name}"
+            );
         }
+        // Only an `include` takes a part of a template
+        assert_eq!(
+            path_of(django, "extends", "a.html#part", "").as_deref(),
+            Some("a.html#part")
+        );
     }
 
     fn languages() -> Templates {

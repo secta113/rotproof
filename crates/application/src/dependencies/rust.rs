@@ -9,8 +9,9 @@ use super::{ManifestsRead, listing, without_import};
 use crate::direction::rust::{Manifests, crates};
 use crate::tree::{code_files, read_code};
 use domain::declaration::Declared;
-use domain::dependencies::rust::names;
+use domain::dependencies::rust::{names, normalize};
 use domain::dependencies::{Kind, Use, judge};
+use domain::direction::absent_at;
 use domain::layers::{Language, Layout, Place};
 use domain::paths::{join, parent};
 use domain::rust::{code, is_source};
@@ -53,6 +54,17 @@ pub(super) fn rust(
             .collect();
         read.runtime
             .extend(runtime.iter().map(|name| name.to_string()));
+        // A dependency on a crate declared absent is the direction check's to say, once: the code that names it is
+        // what that finding is about, or nothing names it and taking it out is what the finding asks already
+        let mut without = without.clone();
+        if let Some(manifest) = manifests.read(tree, &path, &mut ignored)? {
+            for dependency in &manifest.dependencies {
+                let written = manifests.written(tree, &path, &manifest, dependency)?;
+                if written.is_some_and(|target| absent_at(&target, declared).is_some()) {
+                    without.push(normalize(&dependency.name));
+                }
+            }
+        }
         let mut uses = Vec::new();
         for directory in CODE {
             let files = code_files(tree, &join(parent(&path), directory), is_source)?;

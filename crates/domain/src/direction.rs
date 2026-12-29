@@ -11,6 +11,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
+use crate::declaration::{DECLARATION, Declared};
 use crate::forbidden::{Forbidden, Rule};
 use crate::layers::{Place, importable, is_or_holds, of_unit};
 use crate::paths::within;
@@ -307,6 +308,44 @@ pub fn judged_landing<'a>(
     })
 }
 
+/// The place declared absent that `path`, from the root, sits in: what an import that lands there names is not there to
+/// be read, so no walk of the files of the places meets it.
+pub fn absent_at<'a>(path: &str, declared: &'a Declared) -> Option<&'a Place> {
+    let places: Vec<&Place> = declared.places.iter().collect();
+    match landing_of(path, &places, &declared.units)? {
+        Landing::Place(place) if declared.is_absent(place) => Some(place),
+        _ => None,
+    }
+}
+
+/// Where an import of `place`, declared absent, lands, and that it is declared so.
+fn in_absent(place: &Place) -> String {
+    format!(
+        "in {}, which {DECLARATION} declares absent",
+        of_unit(&place.name, &place.unit.name)
+    )
+}
+
+/// The finding for the import of `import` by `file`, on `line`, of `to`, a place declared absent: the one the rules
+/// give where they forbid it anyway, and else that it is declared absent.
+#[allow(clippy::too_many_arguments)]
+pub fn imports_absent(
+    file: &str,
+    line: usize,
+    import: &str,
+    what: &str,
+    from: &Place,
+    to: &Place,
+    way: &Way,
+) -> Forbidden {
+    judged_landing(file, line, import, what, from, to, way).unwrap_or_else(|| Forbidden {
+        file: file.to_string(),
+        import: import.to_string(),
+        detail: format!("{file}:{line}: {what}, {}", in_absent(to)),
+        rule: Rule::Direction,
+    })
+}
+
 /// The import of `import` by `file`, on `line`, as an edge between units, when both its sides are shared units and
 /// they are two.
 pub fn edge<'a>(
@@ -570,11 +609,11 @@ fn described(from: &Place, to: &Place) -> String {
     format!("in {}", to.name)
 }
 
-/// What a finding adds when the row of the table allows the import and only the unit's `absent` forbids it: that the
-/// unit lacks the place, which `absent` names itself or by its layer. Empty otherwise.
+/// What a finding adds when the row of the table allows the import and only `absent` forbids it: that the place is
+/// declared absent, by its own name or by its layer's. Empty otherwise.
 fn declared_absent(from: &Place, to: &Place) -> String {
     if allowed(from, to) && from.lacks.iter().any(|lacked| covers(lacked, to)) {
-        format!(" ({} is absent from the unit)", to.name)
+        format!(" ({} is declared absent in {DECLARATION})", to.name)
     } else {
         String::new()
     }
@@ -593,10 +632,50 @@ fn what_it_may_import(place: &Place) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::declaration::parse_declaration;
     use crate::layers::{layout, table};
 
     fn python_places() -> Vec<Place> {
         layout("python", "atomic").unwrap().places(&table())
+    }
+
+    #[test]
+    fn an_import_of_a_place_declared_absent_says_so_and_no_more_where_the_table_forbids_it() {
+        let text = "stack = \"python\"\nareas = []\nui_design = \"none\"\nfiles = \"2.0.0\"\n\
+                    absent = [\"domain\", \"infrastructure.inbound\"]\n";
+        let declared = Declared::new(parse_declaration(text).unwrap()).unwrap();
+        let place = |name: &str| declared.places.iter().find(|p| p.name == name).unwrap();
+        let said = |from: &str, path: &str| {
+            let to = absent_at(path, &declared).unwrap();
+            imports_absent(
+                "a.py",
+                3,
+                "x",
+                "imports x",
+                place(from),
+                to,
+                &Way::default(),
+            )
+            .detail
+        };
+        // The row allows it, and only `absent` does not
+        assert_eq!(
+            said("application", "domain/x"),
+            "a.py:3: imports x, in domain; application may import `protocol` (domain is declared absent in \
+             .config/rotproof.toml)"
+        );
+        // A level the row of the layer above it allows all the same
+        assert_eq!(
+            said("composition", "infrastructure/inbound/x"),
+            "a.py:3: imports x, in infrastructure.inbound, which .config/rotproof.toml declares absent"
+        );
+        // Forbidden whether it is there or not
+        assert_eq!(
+            said("protocol.outbound", "infrastructure/inbound/x"),
+            "a.py:3: imports x, in infrastructure.inbound; protocol.outbound imports no other layer"
+        );
+        assert!(absent_at("application/x", &declared).is_none());
+        assert!(absent_at("domainx", &declared).is_none());
     }
 
     #[test]
@@ -962,7 +1041,8 @@ mod tests {
             assert!(allowed(&organisms, &display));
             assert_eq!(
                 reason(&organisms, &display),
-                "ui.organisms may import the levels below it (presentation.display is absent from the unit)"
+                "ui.organisms may import the levels below it (presentation.display is declared absent in \
+                 .config/rotproof.toml)"
             );
             assert_eq!(
                 reason(&organisms, &place(absent, "application")),
@@ -982,7 +1062,7 @@ mod tests {
         assert_eq!(
             reason(&pages, &place(&["ui.templates"], "ui.templates")),
             "ui.pages may import the levels below it, and `presentation.models`, `presentation.display` and \
-             `protocol.inbound` (ui.templates is absent from the unit)"
+             `protocol.inbound` (ui.templates is declared absent in .config/rotproof.toml)"
         );
         let organisms_there = place(&["ui.templates"], "ui.organisms");
         assert!(

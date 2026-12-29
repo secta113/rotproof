@@ -305,8 +305,8 @@ pub const PYTHON_LOOKUP: &str = "the direction check and the dependencies check 
 /// What crossing [`STRICTER_RC4`] asks of a Python project that declares units: a bare module name is no longer looked
 /// up in the directory of another unit, which a program of this unit does not start in.
 pub const PYTHON_OTHER_UNITS: &str = "a bare module name is no longer looked up in the directories of the other units: \
-                                      one that only another unit's directory holds (celery for a shop/celery.py, or \
-                                      domain for a layer the unit lacks) is the package of that name to this unit, \
+                                      one that only another unit's directory holds (celery for a shop/celery.py) is \
+                                      the package of that name to this unit, \
                                       so a package of that name must be listed in the manifest; `rotproof check` \
                                       names each import that fails";
 
@@ -409,6 +409,23 @@ pub const VALIDATED_TYPES_FAIL: &str = "a port of protocol.inbound (a class with
                                         check; once one is named, `rotproof create` allows its package for \
                                         protocol.inbound in allowed. What cannot be fixed now is approved with a \
                                         reason or frozen by `rotproof baseline`";
+
+/// What crossing [`STRICTER_RC5`] asks of a Python project, of the processes it starts.
+pub const PROCESSES_FAIL: &str = "the processes of multiprocessing and concurrent.futures (Pool, Process, \
+                                  ProcessPoolExecutor) are I/O now, and fail in the inner layers: `rotproof check` \
+                                  names each import. An approval or a baseline entry of multiprocessing.connection \
+                                  or multiprocessing.shared_memory is under multiprocessing now";
+
+/// What crossing [`STRICTER_RC5`] asks of a Python project with screens, of the references between its templates.
+pub const TEMPLATE_NAMES: &str = "a reference between templates is judged as Django reads it too: a name that starts \
+                                  ./ or ../ from the directory of the template that writes it, `..` in a name \
+                                  resolved, and `include \"a.html#part\"` as a.html: `rotproof check` names each \
+                                  that fails";
+
+/// What crossing [`STRICTER_RC5`] asks of a project of any stack that declares something absent.
+pub const ABSENT_IMPORTED: &str = "where a layer or an entry file imports a layer or level that absent names, it fails \
+                                   now however it is written (a relative path, an alias, the name of a unit, the path \
+                                   of a crate), though no file of it is there: `rotproof check` names each import";
 
 /// What crossing [`STRICTER_RC5`] asks of a project that declares units: a unit whose `path` is inside the `root` of
 /// another unit, deeper than its own, cannot be read, where it was read with the manifest it declares.

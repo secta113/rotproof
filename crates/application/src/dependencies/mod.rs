@@ -75,13 +75,16 @@ enum Needs {
     /// list it, but when it lists the dependency of this name the import is a use of it, so that an import kept for a
     /// reason does not leave the dependency unused
     Beside(String),
+    /// What is declared absent, which the direction check says is not to be imported: no package is needed for it. A
+    /// dependency the manifest lists by the name of the unit it would be in is used by the import
+    Absent(Option<String>),
 }
 
 impl Needs {
     /// The use of a dependency the manifest may list that an import of code of another part is, as [`Needs::used`]
     /// makes one of what the manifest must list: only a dependency that is listed is used by it, and none is missing.
     fn credit(&self, file: &str, line: usize, shown: String, test: bool) -> Option<Use> {
-        let Needs::Beside(package) = self else {
+        let (Needs::Beside(package) | Needs::Absent(Some(package))) = self else {
             return None;
         };
         Some(Use {
@@ -104,7 +107,7 @@ impl Needs {
         test: bool,
     ) -> Option<(Use, Option<String>)> {
         let (package, unit, guess) = match self {
-            Needs::Nothing | Needs::Beside(_) => return None,
+            Needs::Nothing | Needs::Beside(_) | Needs::Absent(_) => return None,
             Needs::Unit(package, name) => (package, Some(name), None),
             Needs::Package(package, guess) => (package, None, guess),
         };

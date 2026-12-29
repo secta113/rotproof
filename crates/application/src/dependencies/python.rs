@@ -13,13 +13,13 @@ use super::{
 use crate::direction::layer_files;
 use crate::direction::lookup::{By, Lookup};
 use crate::direction::python::{
-    at_the_root, beside_module, listed_at, listed_module, package_files,
+    absent_module, at_the_root, beside_module, listed_at, listed_module, package_files,
 };
 use crate::tree::{Resolver, code_files, entry_files, read_code};
 use domain::code::module_parts;
 use domain::declaration::{DECLARATION, Declared};
 use domain::dependencies::python::{distribution_of, normalize};
-use domain::dependencies::{Problem, Use};
+use domain::dependencies::{Listing, Problem, Use};
 use domain::direction::{Landing, landing_of, names_the_program};
 use domain::layers::{Language, Layout, Place, table};
 use domain::owners::manifest_dir_of;
@@ -42,47 +42,78 @@ struct Imports<'a> {
     resolver: Resolver<'a>,
     /// Where a module is, as the direction check finds it
     lookup: Lookup<'a>,
+    tree: &'a dyn Tree,
+    /// The manifests that are read, by their paths, and the name of one
+    listings: &'a BTreeMap<String, Listing>,
+    manifest: &'a str,
 }
 
 impl Imports<'_> {
     /// What the code in the file at `file`, which counts for the manifest in the directory `package` (`None` for a file
     /// under no unit's manifest), needs of `module`.
-    fn needs(&self, file: &str, package: Option<&str>, module: &[String], relative: bool) -> Needs {
+    fn needs(
+        &self,
+        file: &str,
+        package: Option<&str>,
+        module: &[String],
+        relative: bool,
+    ) -> io::Result<Needs> {
         let Some(first) = module.first() else {
-            return Needs::Nothing;
+            return Ok(Needs::Nothing);
         };
         // `__main__` is the program that started, and no distribution gives it: the direction check says that no code
         // imports it
         if names_the_program(module, relative) {
-            return Needs::Nothing;
+            return Ok(Needs::Nothing);
         }
         let found = self.lookup.find(file, module, relative);
         // The package units share, by its name from a file of none of them, is the project's own code, of no unit: it
         // needs nothing, and leaves every layer open to a file that is moving
         if found.by == By::Shared {
-            return Needs::Nothing;
+            return Ok(Needs::Nothing);
         }
         let at = self.resolver.of(&found.path);
         // Code of another part is no package, so none is needed for it: the direction check says it is not imported,
         // once. A manifest that lists the distribution named for it (a path dependency on the part) is not left
         // unused by an import that is approved
         if beside_module(self.declared, &self.imported, module, &at).is_some() {
-            return Needs::Beside(distribution_of(module, self.mapped).0);
+            return Ok(Needs::Beside(distribution_of(module, self.mapped).0));
+        }
+        // The distribution of the unit `to`, unless it is of the manifest the file counts for: that is the file's own
+        // code, as units that share a root are one package
+        let other = |to: &str| {
+            let own = self
+                .units
+                .iter()
+                .any(|unit| unit.name == *to && Some(unit.manifest_dir()) == package);
+            self.distributions.get(to).filter(|_| !own).cloned()
+        };
+        if !listed_at(self.declared, &at)
+            && let Some(place) = absent_module(
+                self.tree,
+                self.declared,
+                file,
+                module,
+                &at,
+                found.by,
+                |name| {
+                    Ok(package
+                        .and_then(|dir| self.listings.get(&join(dir, self.manifest)))
+                        .is_some_and(|listing| listing.deps.iter().any(|dep| dep.name == name)))
+                },
+            )?
+        {
+            return Ok(Needs::Absent(other(&place.unit.name)));
         }
         if let Some(landing) = landing_of(&at, self.places, self.units) {
             let to = match landing {
                 Landing::Place(place) => &place.unit.name,
                 Landing::InUnit(unit) => &unit.name,
             };
-            // A unit of the manifest the file counts for is its own code: units that share a root are one package
-            let own = self
-                .units
-                .iter()
-                .any(|unit| unit.name == *to && Some(unit.manifest_dir()) == package);
-            return match self.distributions.get(to) {
-                Some(distribution) if !own => Needs::Unit(distribution.clone(), to.clone()),
-                _ => Needs::Nothing,
-            };
+            return Ok(match other(to) {
+                Some(distribution) => Needs::Unit(distribution, to.clone()),
+                None => Needs::Nothing,
+            });
         }
         // Code of the project that lands in no layer is none, and the unit's own code, by the name of its package, is
         // none too: the direction check says that it cannot be judged. Code the declaration lists, where it is found
@@ -92,10 +123,10 @@ impl Imports<'_> {
             || listed_at(self.declared, &at)
             || listed_module(self.declared, module).is_some()
         {
-            return Needs::Nothing;
+            return Ok(Needs::Nothing);
         }
         let (package, mapped) = distribution_of(module, self.mapped);
-        Needs::Package(package, (!mapped).then(|| first.clone()))
+        Ok(Needs::Package(package, (!mapped).then(|| first.clone())))
     }
 
     /// Each import of the file at `path`, which counts for the manifest in the directory `package`: its line, the
@@ -111,15 +142,14 @@ impl Imports<'_> {
             return Ok(Vec::new());
         };
         let read = parsers.python(&source, self.declared.in_project(path));
-        Ok(read
-            .imports
+        read.imports
             .into_iter()
             .zip(&read.forms)
             .map(|((line, module), form)| {
-                let needed = self.needs(path, package, &module, form.relative);
-                (line, module.join("."), needed)
+                let needed = self.needs(path, package, &module, form.relative)?;
+                Ok((line, module.join("."), needed))
             })
-            .collect())
+            .collect()
     }
 }
 
@@ -162,6 +192,9 @@ pub(super) fn python(
             .collect(),
         resolver: Resolver::new(tree),
         lookup: Lookup::read(tree, parsers, declared, layout)?,
+        tree,
+        listings: &listings,
+        manifest: &layout.manifest,
     };
     // The files that are moving, for the packages they import alone: no manifest is compared with them, as none is with
     // the code outside the layers

@@ -178,6 +178,13 @@ pub struct TemplateLanguage {
     pub versions: Vec<u64>,
     /// The tags of the language that refer to another template: each is one of [`crate::templates::TAGS`]
     pub tags: Vec<String>,
+    /// Whether the language's loader resolves `./` and `..` in a name ("Views that are templates" in SPECIFICATION.md)
+    #[serde(default)]
+    pub resolves_dots: bool,
+    /// The tags whose name may end with `#` and the part of the template that is meant, which the file's name leaves
+    /// out
+    #[serde(default)]
+    pub parts_in: Vec<String>,
 }
 
 /// The views of a UI that are template files, which the server renders: what a layout reads of them.

@@ -23,7 +23,7 @@ pub(crate) use findings::on_lines;
 pub use groups::{Excluded, Group};
 pub use python::excluded as python_excluded;
 pub use rust::{defined as rust_defined, excluded as rust_excluded};
-pub use table::listing;
+pub use table::{holding, listing};
 
 use std::collections::BTreeSet;
 
@@ -539,7 +539,11 @@ mod tests {
             "importlib.resources",
             "importlib.metadata",
             "logging.handlers",
+            "multiprocessing",
             "multiprocessing.shared_memory",
+            "multiprocessing.pool",
+            "multiprocessing.dummy",
+            "concurrent.futures.process",
             "asyncio.streams",
             "asyncio.subprocess",
             "tkinter",
@@ -571,13 +575,58 @@ mod tests {
             "json",
             "csv",
             "importlib",
-            "multiprocessing",
+            "concurrent",
+            "concurrent.futures",
+            "concurrent.futures.ThreadPoolExecutor",
+            "concurrent.futures.as_completed",
+            "threading",
+            "queue",
             "asyncio.tasks",
             "logging.config_x",
             "xmlrpc",
         ] {
             assert!(python(&[(1, module)]).is_empty(), "{module}");
         }
+    }
+
+    #[test]
+    fn the_processes_of_multiprocessing_and_concurrent_futures_are_io_and_its_threads_are_not() {
+        assert_eq!(
+            python(&[
+                (1, "multiprocessing.Pool"),
+                (2, "multiprocessing.cpu_count"),
+                (3, "multiprocessing.pool.ThreadPool"),
+                (4, "concurrent.futures.ProcessPoolExecutor"),
+                (5, "concurrent.futures.process.BrokenProcessPool"),
+                (6, "concurrent.futures.ThreadPoolExecutor"),
+                (7, "concurrent.futures.Future"),
+                (8, "concurrent.futures"),
+            ]),
+            [
+                entry(1, "multiprocessing", Some("Pool")),
+                entry(2, "multiprocessing", Some("cpu_count")),
+                entry(3, "multiprocessing", Some("pool")),
+                entry(4, "concurrent.futures.ProcessPoolExecutor", None),
+                entry(5, "concurrent.futures.process", Some("BrokenProcessPool")),
+            ]
+        );
+        // The attribute form, after `from concurrent import futures`, is read from the names the file uses
+        let found = in_python(
+            &[(1, vec!["concurrent".to_string(), "futures".to_string()])],
+            &[
+                called(2, "concurrent.futures.ProcessPoolExecutor"),
+                called(3, "concurrent.futures.ThreadPoolExecutor"),
+            ],
+            &[],
+            &Excluded::default(),
+        );
+        assert_eq!(
+            found
+                .iter()
+                .map(|f| (f.line, f.entry.as_str()))
+                .collect::<Vec<_>>(),
+            [(2, "concurrent.futures.ProcessPoolExecutor")]
+        );
     }
 
     #[test]

@@ -298,7 +298,12 @@ that has a declaration:
   types and the environment, and an import of an entry file), whether or not any is written; and, to a project where a
   TypeScript part has another beside it and one of them declares units, that a subpath the package of another part does
   not export fails; and, to a Python project, that an import of an entry file and `import __main__` fail, whether or not
-  either is written; and, to a Python project, that a port of `protocol.inbound` takes only types of a
+  either is written; and, to a Python project, that the processes of `multiprocessing` and `concurrent.futures` are
+  I/O and fail in the inner layers, whether or not one is started, and where an approval of an entry that is gone is
+  now; and, to a Python project with screens, that a reference between templates is judged as Django reads its name
+  too, whether or not a template writes such a name; and, to a project that declares something absent, its units too,
+  that an import of it fails however it is written, whether or not one is; and, to a Python project, that a port of
+  `protocol.inbound` takes only types of a
   kind `validated_types` names, so every other type of data a port takes fails, with the ways out, whether or not a
   port is there; and, to a project with code, that a function that is a copy of another fails, what is compared, and
   that one is kept and called, whether or not a copy is there; and, to a Rust project, that `#[cfg(test)]` and
@@ -852,8 +857,9 @@ fails it: a list in `absent`, `unchecked` or `moving` that is not empty, `ui_des
 
 What is declared absent is imported by no layer of the project (of the unit, once units are declared), though the
 table allows it: the row of a layer is read without it, in the direction check, in the finding, which says that the
-place is absent, and in the documentation `rotproof create` writes into each layer. Between units the row holds as
-it is, since an app reads the layers of a shared unit that it lacks itself (see "What a unit may import").
+place is declared absent (see "Imports of what is declared absent"), and in the documentation `rotproof create` writes
+into each layer. Between units the row holds as it is, since an app reads the layers of a shared unit that it lacks
+itself (see "What a unit may import").
 
 A level is declared absent by its dotted name (`absent = ["ui.templates"]`). A layer holds only its levels, so one
 whose every level is in `absent` is not there either, and is declared absent as a layer: `absent = ["infrastructure"]`,
@@ -1042,10 +1048,11 @@ is judged by the name", after TypeScript's (`std::env`, the clocks, the methods 
   `nntplib`, `telnetlib`, `asyncore`, `asynchat`, `smtpd`); storage and the file system (`sqlite3`, `dbm`, `shelve`,
   `mailbox`, `shutil`, `tempfile`, `filecmp`, `fileinput`, `glob`, `netrc`, `zipapp`, `py_compile`, `compileall`,
   `linecache`, `importlib.resources`, `importlib.metadata`, `logging.handlers`, `logging.config`); processes and what
-  the processes of a program share (`subprocess`, `multiprocessing.connection`, `multiprocessing.shared_memory`,
-  `asyncio.streams`, `asyncio.subprocess`, and the functions of `asyncio` that start a process or a connection when
-  taken by name: `asyncio.create_subprocess_exec`, `asyncio.create_subprocess_shell`, `asyncio.open_connection`,
-  `asyncio.start_server`, `asyncio.open_unix_connection`, `asyncio.start_unix_server`); the terminal, the console and the
+  the processes of a program share (`subprocess`, `multiprocessing`, `concurrent.futures.process`,
+  `concurrent.futures.ProcessPoolExecutor`, `asyncio.streams`, `asyncio.subprocess`, and the functions of `asyncio`
+  that start a process or a connection when taken by name: `asyncio.create_subprocess_exec`,
+  `asyncio.create_subprocess_shell`, `asyncio.open_connection`, `asyncio.start_server`,
+  `asyncio.open_unix_connection`, `asyncio.start_unix_server`); the terminal, the console and the
   system around the program (`pty`, `tty`, `termios`, `fcntl`, `curses`, `readline`, `msvcrt`, `winreg`, `winsound`,
   `syslog`, `getpass`, `webbrowser`, `tkinter`, `turtle`, `pwd`, `grp`, `resource`, `pdb`, `code`, `pydoc`, `mailcap`,
   `nis`, `spwd`, `ossaudiodev`, `msilib`, `antigravity`, `argparse`, `optparse`, `platform`, `locale`); and the private
@@ -1054,6 +1061,11 @@ is judged by the name", after TypeScript's (`std::env`, the clocks, the methods 
   `_gdbm`, `_locale`, `_msi`) and five private modules of the same kind that have no public name to be a twin of
   (`_overlapped`, the C half of asyncio's Windows event loop; `_bootsubprocess`; `_wmi`; `_scproxy`; `_pyrepl`). The
   names are those of `sys.stdlib_module_names` of Python 3.10 to 3.14, and a test keeps each entry among them.
+  `multiprocessing` is an entry whole, so what of it only uses threads (`multiprocessing.pool.ThreadPool`,
+  `multiprocessing.dummy`) and its exceptions fail with it: `concurrent.futures.ThreadPoolExecutor` is the way to
+  threads in an inner layer. An approval or a baseline entry of `multiprocessing.connection` or
+  `multiprocessing.shared_memory`, entries of their own before 2.0.0-rc.5, matches nothing now, and what says so names
+  `multiprocessing`.
 - **TypeScript:** Node's `fs` (and `fs/promises`), `net`, `dgram`, `dns` (and `dns/promises`), `tls`, `http`, `https`,
   `http2`, `child_process`, `cluster`, `readline` (and `readline/promises`), `repl`, `tty`, `wasi`, `process`, the
   internal aliases `_http_agent`, `_http_client`, `_http_common`, `_http_incoming`, `_http_outgoing`, `_http_server`,
@@ -1069,7 +1081,8 @@ is judged by the name", after TypeScript's (`std::env`, the clocks, the methods 
   `std::env` has no row: it is judged by an allowlist of the names that are pure, in "Rust: what is judged by the name".
 
 **What is out of the table, on purpose.** What is I/O only through some of its names or calls, which a later rule
-judges: Python's `io`, `logging` itself, `asyncio` as a whole (its tasks, queues and locks are pure), `os`, `os.path`,
+judges: Python's `io`, `logging` itself, `asyncio` as a whole (its tasks, queues and locks are pure),
+`concurrent.futures` (its threads, `Future`, `wait` and `as_completed`), `os`, `os.path`,
 `pathlib`, `sys`, `time` and `datetime`; TypeScript's `os`, `crypto`, `stream`, `path`, `url`, `util`, `events`,
 `buffer`, `zlib`, `worker_threads`, `timers`, `perf_hooks`, `console` and `test`; Rust's `std::process::exit`,
 `ExitCode`, `std::net::IpAddr` and the other plain values of `std::net`, `std::io::{Read, Write, BufRead, Cursor,
@@ -1395,14 +1408,17 @@ layout's (`layers/python.toml`). The table above is the same for it.
   `directory` of `Jinja2Templates`, Django's `DIRS`): `{% extends "templates/base.html" %}` names
   `ui/templates/base.html`. The reference lands in the level that holds that file, and a level may refer to what it
   may import: itself and the levels below it, so `atoms` refer to `atoms` alone, and no template refers to a level
-  above its own. The finding names the file and the line as an import's does (`ui/atoms/a.html:2: includes
-  pages/x.html, in ui.pages; ...`), and an approval keys it by the file and the name as written
-  (`rotproof approve ui/atoms/a.html pages/x.html --reason ...`). A reference whose name is not a literal (a variable,
-  a concatenation, a list, a condition), that climbs out of the directory (`..`), starts with `/` or holds a `\` (`.`
-  and empty parts of a name are dropped), or that names no file under `ui/` (a template of an installed package, as
-  `admin/base.html`, or a template of a directory the loader also looks in) is not seen: Rotproof does not know the
-  loader, so a name no file answers to is no finding. What is inside `{# #}`, `{% raw %}`, `{% verbatim %}` and `{%
-  comment %}` is no tag. Not read: a template whose delimiters were changed from `{% %}`, Jinja's line statements, a
+  above its own. **Django reads some names otherwise**: one that starts `./` or `../` is read from the directory of
+  the template that writes it, `..` in any name is resolved, and `{% include "a.html#part" %}` is of `a.html` (from
+  Django 6). Jinja reads every name from `ui/`, drops `.`, and finds nothing for `..`. A reference is of each file that
+  a language it is read as finds, and is one finding however many of them fail it. The finding names the file and the
+  line as an import's does (`ui/atoms/a.html:2: includes pages/x.html, in ui.pages; ...`), and an approval keys it by
+  the file and the name as written (`rotproof approve ui/atoms/a.html pages/x.html --reason ...`). A reference whose
+  name is not a literal (a variable, a concatenation, a list, a condition), that climbs above `ui/`, starts with `/` or
+  holds a `\` (empty parts of a name are dropped), or that names no file under `ui/` (a template of an installed
+  package, as `admin/base.html`, or a template of a directory the loader also looks in) is not seen: Rotproof does not
+  know the loader, so a name no file answers to is no finding. What is inside `{# #}`, `{% raw %}`, `{% verbatim %}` and
+  `{% comment %}` is no tag. Not read: a template whose delimiters were changed from `{% %}`, Jinja's line statements, a
   reference by a template's other name, the `{% load %}` of Django and what a template imports in Python.
 - **The syntax is the languages' own, so `rotproof check` says which it assumed, on every run that reads a
   template.** The layout names the template languages and the major versions the references are read as (now Jinja2
@@ -2511,7 +2527,8 @@ entry can be told, is one.
 
 - **The templates refer only to what the table allows** (Python, `ui_design = "atomic"`): every `{% extends %}`,
   `{% include %}`, `{% import %}` and `{% from %}` of the tags the template languages read have, with a literal name,
-  in the templates of the levels of `ui`, judged by the level of the file it names under `ui/` as an import is. Which
+  in the templates of the levels of `ui`, judged by the level of each file it names under `ui/`, as each language read
+  reads the name, as an import is. Which
   languages and versions the tags are read as is printed on every run, and a unit whose `pyproject.toml` asks for
   another version of a language is not read as it, or not judged at all, which is printed too (see "Views that are
   templates", which also says what is not seen). A forbidden reference is approved as a forbidden import is.
@@ -2717,8 +2734,9 @@ entry can be told, is one.
   importing file, the nearest first, which takes in the unit's own `path` and `root`. The directory of another unit
   is not looked in: a program that starts there is no program of this unit, so a name only that directory holds
   (`celery` for a `shop/celery.py` that `billing` imports as the package of that name) is found nowhere, and is a
-  package to the dependencies check, as is a bare layer name the unit lacks, though another unit has it. So a bare
-  layer name the root lacks lands in the unit's own layer, and `from src.billing.infrastructure.outbound
+  package to the dependencies check. A bare layer name the unit declares absent, though another unit has it, is not the
+  other's (see "Imports of what is declared absent"). So a bare layer name the root lacks lands in the unit's own
+  layer, and `from src.billing.infrastructure.outbound
   import db` in `packages/billing/src/billing/domain/a.py`, with the unit's `root` at `packages/billing`, lands in
   `infrastructure.outbound` and fails, as a program started in `packages/billing` finds it there. A directory holds a
   module of a name when it holds a file `<name>.py`, or a directory `<name>` with a `.py` file in it or below (as the
@@ -2739,6 +2757,30 @@ entry can be told, is one.
   file directly at the root, the root package's own (`from .infrastructure.outbound import db` in `__main__.py`); one
   that climbs out above the root is not read (see "What the layers import of code no check reads"). It lands where the
   path does; it is named by its full dotted name in a finding and in an approval.
+
+#### Imports of what is declared absent
+
+- **An import of a layer or level declared absent fails as one, however it is written**, though no file of it is there
+  to be imported: in Python by a dotted name from the root, by a relative import or by the name of a unit; in
+  TypeScript by a path, by `paths` or through the package of a unit; in Rust by a dependency by path on the crate of
+  the layer, written in the manifest or in the workspace's. It is a forbidden import of the direction check, approved
+  as any is. Where the table forbids the import whatever is declared, the finding is the table's. Where only `absent`
+  forbids it, the finding says so after what the importer may import: `application/a.py:1: imports domain.x, in domain;
+  application may import `protocol` (domain is declared absent in .config/rotproof.toml)`. Where the table does not
+  tell it (a level the row of its own layer allows, a layer that another unit lacks), it ends `in protocol of unit kit,
+  which .config/rotproof.toml declares absent`.
+- **One import is one finding.** The dependencies check and the check of the inner layers' packages say nothing of a
+  package for such an import, and a dependency the manifest lists by the name of the unit is used by it (in Rust a
+  dependency on the crate of the layer is not said to be unused).
+- **A name the manifest of the file lists stays the package's**: in Python a name that no directory of the project
+  holds, and in TypeScript a specifier written as a package's, which `paths` take to where the place would be. A name
+  that Python finds nowhere and the manifest does not list is looked for above the importing file too, as one of a
+  layer that is there is found, so a bare `domain` in a unit that lacks it is that unit's.
+- **Not judged**: a test, which the direction check does not read, and with it a `[dev-dependencies]` of Rust (what it
+  imports is not there, which the test runner or cargo says); a path `unchecked` or `moving` lists; a module that a file
+  outside the place makes (`domain.py` beside a `domain` that is declared absent); in TypeScript a bare name that only a
+  `baseUrl` takes there, which is a package's where no file is; in Rust a `use` inside one crate of a level declared
+  absent; and a template.
 
 #### What the layers import of code no check reads
 
@@ -3233,26 +3275,37 @@ entry can be told, is one.
   no method is a type of data. A class of a kind is read at the same places; a base written with a subscript counts as
   what is subscripted (`Protocol[T]` is `Protocol`), and a decorator that is a call as what is called
   (`@dataclass(frozen=True)` is `dataclass`). Each parameter of each method of a port, but the first of one that is no
-  `@staticmethod`, is read to the types at its leaves: a union (`X | None`, `Optional`, `Union`) is each alternative and
-  `None` none; `Annotated[X, ...]` is `X`; a subscript of a container (`list[X]`, `dict[K, V]`, `tuple[X, ...]`) is its
-  arguments, and one of a class of the project (`Page[X]`) is that class and its arguments; a `Callable` (of `typing`,
-  `typing_extensions` or `collections.abc`) is no data, and passes with whatever it holds. A leaf passes when it is a
-  port; a class of `protocol.inbound` of a kind `validated_types` names, by a decorator or a base it lists, or by a base
-  that is such a class of `protocol.inbound` again, followed across its files; a definition of the `domain` of a shared
-  unit, which is not judged; or a name `validated_types` lists itself. A name a file imports is found as the direction
-  check finds the module it is taken from. Every other leaf fails: a builtin (`str`, `int`), a class of the standard
-  library (`Path`, `datetime`) or of a package, an `Enum` (a vocabulary of the unit's own `domain` too), a class of
-  `protocol.inbound` of no such kind, a type variable, and an annotation that is no name, as a string (`"Req"`), which
-  is not resolved. A parameter with no annotation is a raw type's finding, not this one, and what a method gives back is
-  not judged. Not judged either: another layer or level, the entry file, a test, and the code that is `unchecked` or
-  `moving`. A finding is one for each parameter, as `path:line: parameter x of Port.method takes <leaves>, which is of
-  no kind validated_types names` and the text of its line, under the heading `a port of protocol.inbound takes only
-  types that check their fields when they are made`. It is a forbidden import as a raw type is (see "Approving a
-  forbidden import"): its key is the parameter (`parameter limit of Search.run`), with no line, so `rotproof approve`
-  approves it with a reason (data a function checks rather than its type), an approval that matches nothing fails, and
-  `rotproof baseline` freezes it. The guide says that which kind checks is the user's to say, and that a name of
-  `validated_types` is never added, taken out or changed to pass the check. A kind of a package needs the package
-  allowed for `protocol.inbound`, which `rotproof create` writes (see "The layers", `allowed`).
+  `@staticmethod` and those of `__exit__` and `__aexit__` (what a `with` block hands them is the interpreter's, which no
+  port chooses; no other method is left out so), is read to the types at its leaves: a union (`X | None`, `Optional`,
+  `Union`) is each alternative and `None` none; `Annotated[X, ...]` is `X`; a subscript of a container (`list[X]`,
+  `dict[K, V]`, `tuple[X, ...]`) is its arguments, and so is one of `Literal` or `Unpack`, which is no type of its own;
+  any other subscript (`Page[X]`, `queue.Queue[X]`) is what is subscripted, a leaf as it would be without one, and its
+  arguments too; a `Callable` (of `typing`, `typing_extensions` or `collections.abc`) is no data, and passes with
+  whatever it holds. A leaf passes when it is a port; a class of `protocol.inbound` of a kind `validated_types` names,
+  by a decorator or a base it lists, or by a base that is such a class of `protocol.inbound` again, followed across its
+  files; a definition of the `domain` of a shared unit, which is not judged; or a name `validated_types` lists itself. A
+  name a file imports is found as the direction check finds the module it is taken from. Every other leaf fails: a
+  builtin (`str`, `int`), a class of the standard library (`Path`, `datetime`) or of a package, an `Enum` (a vocabulary
+  of the unit's own `domain` too), a class of `protocol.inbound` of no such kind, a type variable, and an annotation
+  that is no name, as a string (`"Req"`), which is not resolved. A parameter with no annotation is a raw type's finding,
+  not this one, and what a method gives back is not judged. Not judged either: another layer or level, the entry file, a
+  test, and the code that is `unchecked` or `moving`. A finding is one for each parameter, as `path:line: parameter x of
+  Port.method takes <leaves>, which is of no kind validated_types names` and the text of its line, under the heading `a
+  port of protocol.inbound takes only types that check their fields when they are made`. It is a forbidden import as a
+  raw type is (see "Approving a forbidden import"): its key is the parameter (`parameter limit of Search.run`), with no
+  line, so `rotproof approve` approves it with a reason (data a function checks rather than its type), an approval that
+  matches nothing fails, and `rotproof baseline` freezes it. The guide says that which kind checks is the user's to say,
+  and that a name of `validated_types` is never added, taken out or changed to pass the check. A kind of a package needs
+  the package allowed for `protocol.inbound`, which `rotproof create` writes (see "The layers", `allowed`).
+- **A container is a name of this list, never one by its shape**: `dict`, `list`, `tuple`, `set`, `frozenset` and
+  `type`; of `typing` `Dict`, `List`, `Tuple`, `Set`, `FrozenSet`, `Type`, `Deque`, `DefaultDict`, `OrderedDict`,
+  `Counter` and `ChainMap`; of `collections` `deque`, `defaultdict`, `OrderedDict`, `Counter` and `ChainMap`; of
+  `typing` and `collections.abc` `Mapping`, `MutableMapping`, `Sequence`, `MutableSequence`, `Iterable`, `Iterator`,
+  `Collection`, `Container`, `MappingView`, `MutableSet`, `Reversible`, `KeysView`, `ItemsView`, `ValuesView`,
+  `Generator`, `AsyncIterable`, `AsyncIterator`, `AsyncGenerator`, `Awaitable` and `Coroutine`, with
+  `typing.AbstractSet`, `collections.abc.Set` and `types.MappingProxyType`. A name of `typing_extensions` is the one of
+  `typing`. A name that a star import brings is not resolved, so a container taken so is judged as any name that is not
+  known is: import it by its name.
 
 #### Copies of a function
 

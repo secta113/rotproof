@@ -7,8 +7,8 @@ use crate::layers::Language;
 
 use super::backticked;
 
-/// Python's entries: a module, matched by its dotted name as a prefix of what an import names, or a function of
-/// `asyncio`, matched when imported by name.
+/// Python's entries: a module, matched by its dotted name as a prefix of what an import names, or a name of a module
+/// (a function of `asyncio`, `ProcessPoolExecutor`), matched when imported by name.
 pub const PYTHON: &[&str] = &[
     // The network
     "socket",
@@ -52,8 +52,9 @@ pub const PYTHON: &[&str] = &[
     "logging.config",
     // Processes, and what the processes of one program share
     "subprocess",
-    "multiprocessing.connection",
-    "multiprocessing.shared_memory",
+    "multiprocessing",
+    "concurrent.futures.process",
+    "concurrent.futures.ProcessPoolExecutor",
     "asyncio.streams",
     "asyncio.subprocess",
     "asyncio.create_subprocess_exec",
@@ -117,6 +118,16 @@ pub const PYTHON: &[&str] = &[
     "_scproxy",
     "_pyrepl",
 ];
+
+/// The entry that holds what `entry`, one of a version before, did: an approval or a baseline entry made for `entry`
+/// matches nothing now, and is told where it went.
+pub fn holding(entry: &str) -> Option<&'static str> {
+    matches!(
+        entry,
+        "multiprocessing.connection" | "multiprocessing.shared_memory"
+    )
+    .then_some("multiprocessing")
+}
 
 /// The modules of Node that do I/O wholly, with or without `node:`.
 pub const NODE: &[&str] = &[

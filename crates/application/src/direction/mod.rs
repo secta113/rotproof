@@ -17,7 +17,8 @@ use std::io;
 use crate::tree::{code_files, exactly, is_dir};
 use domain::declaration::{Beside, Declared};
 use domain::direction::{
-    Edge, Landing, cycles, edge, imports_entry, imports_part, imports_test, place_of,
+    Edge, Landing, Way, cycles, edge, imports_absent, imports_entry, imports_part, imports_test,
+    place_of,
 };
 use domain::file_imports::{Crate, FileImport};
 use domain::forbidden::Forbidden;
@@ -110,6 +111,13 @@ impl Direction {
     fn of_another_part(&mut self, at: At, what: &str, other: &Beside) {
         self.forbidden
             .push(imports_part(at.path, at.line, at.name, what, &other.said));
+    }
+
+    /// Forbid the import of what sits in `place`, which the declaration says is not there.
+    fn of_an_absent(&mut self, at: At, what: &str, place: &Place, way: &Way) {
+        self.forbidden.push(imports_absent(
+            at.path, at.line, at.name, what, at.from, place, way,
+        ));
     }
 
     /// Forbid the import of a test: `test` says what makes what it lands in one.

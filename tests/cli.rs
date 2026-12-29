@@ -3147,6 +3147,16 @@ fn the_inner_layers_do_no_io_in_python_and_each_form_planted_fails() {
                 5,
                 "`asyncio.open_connection`",
             ),
+            (
+                "import multiprocessing\n\nn = multiprocessing.cpu_count()\n",
+                3,
+                "`multiprocessing` (cpu_count)",
+            ),
+            (
+                "from concurrent import futures\n\npool = futures.ProcessPoolExecutor()\n",
+                3,
+                "`concurrent.futures.ProcessPoolExecutor`",
+            ),
             ("import argparse\nimport shutil\n", 1, "`argparse`"),
             ("from logging import handlers\n", 1, "`logging.handlers`"),
             (
@@ -3159,7 +3169,8 @@ fn the_inner_layers_do_no_io_in_python_and_each_form_planted_fails() {
             "import os\nimport os.path\nimport pathlib\nimport json\nimport io\nimport logging\nimport asyncio\n",
             "from urllib import parse\nimport urllib.error\nimport zipfile\nimport tarfile\nimport gzip\n",
             "import sys\nimport time\nimport datetime\nimport csv\nimport mmap\nimport ctypes\nimport bz2, lzma\n",
-            "import http\nfrom http import HTTPStatus\nimport multiprocessing\nimport importlib\n",
+            "import http\nfrom http import HTTPStatus\nimport importlib\nimport concurrent.futures\n",
+            "import threading\nimport queue\nfrom concurrent.futures import ThreadPoolExecutor, as_completed\n",
         ],
         "",
     );
@@ -17973,11 +17984,12 @@ fn a_python_module_is_not_looked_up_in_the_directory_of_another_unit() {
     assert_eq!(out.status.code(), Some(1), "{said}");
     assert!(
         said.contains(
-            "billing/infrastructure/inbound/tasks.py:2: imports domain.money, which needs the package domain, and \
-             billing/pyproject.toml does not list it"
+            "billing/infrastructure/inbound/tasks.py:2: imports domain.money, in domain; infrastructure.inbound may \
+             import `protocol.inbound`"
         ),
         "{said}"
     );
+    assert!(!said.contains("the package domain"), "{said}");
     assert!(!said.contains("imports celery"), "{said}");
 }
 
@@ -18851,5 +18863,519 @@ fn the_order_the_units_are_declared_in_changes_nothing_but_the_order_of_what_is_
         whatever_order(&forward),
         whatever_order(&backward),
         "forward:\n{forward}\nbackward:\n{backward}"
+    );
+}
+
+#[test]
+fn a_process_started_in_an_inner_layer_fails_as_io_is_approved_by_its_entry_and_an_old_entry_is_told_where_it_went()
+ {
+    let root = clean_repo();
+    let r = root.path();
+    put(
+        r,
+        "domain/model.py",
+        "from concurrent.futures import ThreadPoolExecutor\nfrom multiprocessing import Pool\n",
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains(
+            "  domain/model.py:2: move the I/O into infrastructure.outbound, behind a port in protocol.outbound \
+             that the use case is given: uses `multiprocessing` (Pool), which does I/O\n    from multiprocessing \
+             import Pool\n"
+        ),
+        "{said}"
+    );
+    assert!(!said.contains("ThreadPoolExecutor"), "{said}");
+    let named = Some("[user]\n\tname = Someone Else\n");
+    let approve = |entry: &str| {
+        approve_with_git(r, named, &["domain/model.py", entry, "--reason", "for now"])
+    };
+    assert_eq!(approve("multiprocessing").status.code(), Some(0));
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(0), "{said}");
+    // An approval of an entry of an earlier version matches nothing, and says which entry to look under
+    let approvals = r.join(".config/rotproof-approved.toml");
+    let text = fs::read_to_string(&approvals).unwrap();
+    fs::write(
+        &approvals,
+        text.replace("\"multiprocessing\"", "\"multiprocessing.shared_memory\""),
+    )
+    .unwrap();
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains(
+            "approved, but no such forbidden import: multiprocessing.shared_memory in domain/model.py (the entry of \
+             the I/O table is `multiprocessing` now). Run `rotproof approve --prune`, and keep what the file still \
+             uses by approving `multiprocessing`, which the user asks for\n"
+        ),
+        "{said}"
+    );
+    // Doing what it says leaves one finding, and that one approval ends it
+    assert_eq!(
+        run(&["--root", &root_arg(r), "approve", "--prune"])
+            .status
+            .code(),
+        Some(0)
+    );
+    assert_eq!(approve("multiprocessing").status.code(), Some(0));
+    assert_eq!(checked(r).0, Some(0));
+}
+
+#[test]
+fn a_port_that_takes_a_generic_that_is_no_container_fails_by_its_name_and_approve_takes_it() {
+    let root = clean_repo();
+    let r = root.path();
+    declare(
+        r,
+        "stack = \"python\"\nareas = [\"a\"]\nui_design = \"none\"\nvalidated_types = [\"pydantic.BaseModel\"]\n\
+         approved_max = 1\n",
+    );
+    put(
+        r,
+        "protocol/inbound/ports.py",
+        "import queue\nfrom collections.abc import AsyncIterator\nfrom typing import Protocol\n\n\
+         from pydantic import BaseModel\n\n\n\
+         class Req(BaseModel):\n    text: str\n\n\n\
+         class Port(Protocol):\n    def run(\n        self,\n        q: queue.Queue[Req],\n        \
+         many: AsyncIterator[Req],\n    ) -> None: ...\n\n    \
+         def __exit__(self, kind: type[BaseException], error: BaseException, at: Exception) -> None: ...\n",
+    );
+    let (code, said) = checked(r);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains(
+            "  protocol/inbound/ports.py:15: parameter q of Port.run takes queue.Queue, which is of no kind \
+             validated_types names\n    q: queue.Queue[Req],\n"
+        ),
+        "{said}"
+    );
+    assert!(!said.contains("parameter many"), "{said}");
+    assert!(!said.contains("__exit__"), "{said}");
+    let approved = approve_with_git(
+        r,
+        Some("[user]\n\tname = Someone Else\n"),
+        &[
+            "protocol/inbound/ports.py",
+            "parameter q of Port.run",
+            "--reason",
+            "the queue is made by the caller",
+        ],
+    );
+    assert_eq!(approved.status.code(), Some(0), "{}", stdout(&approved));
+    let (_, said) = checked(r);
+    assert!(!said.contains("takes queue.Queue"), "{said}");
+}
+
+/// A repository of `declaration` and `files`, and what `rotproof check` says of the imports in it: the lines that say
+/// `imports ` or `depends on `, and that no other check says a word of a package for them.
+fn imports_said(declaration: &str, files: &[(&str, &str)]) -> (tempfile::TempDir, Vec<String>) {
+    let dir = tempfile::tempdir().unwrap();
+    put(
+        dir.path(),
+        ".config/rotproof.toml",
+        &up_to_date(declaration),
+    );
+    for (path, text) in files {
+        put(dir.path(), path, text);
+    }
+    let said = imports_of(dir.path());
+    (dir, said)
+}
+
+fn imports_of(root: &Path) -> Vec<String> {
+    let (_, said) = checked(root);
+    said.lines()
+        .filter(|line| {
+            [
+                "imports ",
+                "depends on ",
+                "needs the package",
+                "lists the dependency",
+            ]
+            .iter()
+            .any(|words| line.contains(words))
+                && line.starts_with("  ")
+                && line.trim_start().contains(':')
+                && !line.starts_with("    ")
+        })
+        .map(|line| line.trim().to_string())
+        .collect()
+}
+
+#[test]
+fn a_python_import_of_a_layer_declared_absent_fails_as_one_and_approve_takes_it() {
+    let declaration = "stack = \"python\"\nareas = [\"a\"]\nui_design = \"none\"\nabsent = [\"domain\"]\n\
+                       approved_max = 2\n";
+    let (dir, said) = imports_said(
+        declaration,
+        &[
+            (
+                "application/a.py",
+                "from domain import x\nfrom ..domain import y\n",
+            ),
+            ("tests/test_a.py", "import domain.song\n"),
+        ],
+    );
+    let r = dir.path();
+    assert_eq!(
+        said,
+        [
+            "application/a.py:1: imports domain.x, in domain; application may import `protocol` (domain is declared \
+             absent in .config/rotproof.toml)",
+            "application/a.py:2: imports domain.y, in domain; application may import `protocol` (domain is declared \
+             absent in .config/rotproof.toml)",
+        ]
+    );
+    for import in ["domain.x", "domain.y"] {
+        let approved = approve_with_git(
+            r,
+            Some("[user]\n\tname = Someone Else\n"),
+            &["application/a.py", import, "--reason", "for now"],
+        );
+        assert_eq!(approved.status.code(), Some(0), "{}", stdout(&approved));
+    }
+    // Nothing is said of the test, which imports what is not there: its runner says so
+    assert_eq!(imports_of(r), Vec::<String>::new());
+}
+
+#[test]
+fn a_layer_that_a_shared_unit_declares_absent_fails_another_unit_that_imports_it_and_names_the_unit()
+ {
+    let (_dir, said) = imports_said(
+        "stack = \"python\"\nareas = [\"a\"]\nui_design = \"none\"\nfiles = \"2.0.0\"\n\n\
+         [[unit]]\nname = \"kit\"\npath = \"libs/kit\"\nroot = \"libs/kit\"\nshared = true\nabsent = [\"protocol\"]\n\n\
+         [[unit]]\nname = \"web\"\npath = \"apps/web\"\nroot = \"apps/web\"\n",
+        &[
+            (
+                "libs/kit/pyproject.toml",
+                "[project]\nname = \"kit\"\nversion = \"0\"\ndependencies = []\n",
+            ),
+            (
+                "apps/web/pyproject.toml",
+                "[project]\nname = \"web\"\nversion = \"0\"\ndependencies = [\"kit\"]\n",
+            ),
+            (
+                "apps/web/composition/a.py",
+                "from libs.kit.protocol import x\n",
+            ),
+        ],
+    );
+    assert_eq!(
+        said,
+        [
+            "apps/web/composition/a.py:1: imports libs.kit.protocol.x, in protocol of unit kit, which \
+             .config/rotproof.toml declares absent"
+        ]
+    );
+}
+
+#[test]
+fn a_typescript_app_that_imports_a_layer_a_shared_unit_declares_absent_needs_no_package_and_uses_a_listed_one()
+ {
+    let (_dir, said) = imports_said(
+        "stack = \"typescript\"\nareas = [\"a\"]\nui_design = \"none\"\nfiles = \"2.0.0\"\n\n\
+         [[unit]]\nname = \"kit\"\npath = \"libs/kit/src\"\nroot = \"libs/kit\"\nshared = true\nentry = []\n\
+         absent = [\"protocol\"]\n\n\
+         [[unit]]\nname = \"cli\"\npath = \"apps/cli/src\"\nroot = \"apps/cli\"\nshared = false\nentry = []\n\n\
+         [[unit]]\nname = \"web\"\npath = \"apps/web/src\"\nroot = \"apps/web\"\nshared = false\nentry = []\n",
+        &[
+            (
+                "package.json",
+                "{ \"private\": true, \"workspaces\": [\"apps/*\", \"libs/*\"] }\n",
+            ),
+            (
+                "libs/kit/package.json",
+                "{ \"name\": \"@x/kit\", \"exports\": { \"./*\": \"./src/*/index.ts\" } }\n",
+            ),
+            ("apps/cli/package.json", "{ \"name\": \"@x/cli\" }\n"),
+            (
+                "apps/web/package.json",
+                "{ \"name\": \"@x/web\", \"dependencies\": { \"@x/kit\": \"workspace:*\" } }\n",
+            ),
+            (
+                "apps/cli/src/composition/a.ts",
+                "import { x } from '@x/kit/protocol';\n",
+            ),
+            (
+                "apps/web/src/composition/a.ts",
+                "import { x } from '@x/kit/protocol';\n",
+            ),
+        ],
+    );
+    // One finding for each import: `cli`, which lists no `@x/kit`, is not asked to, and what `web` lists is used
+    let ends = "imports @x/kit/protocol (libs/kit/src/protocol/index.ts), in protocol of unit kit, which \
+                .config/rotproof.toml declares absent";
+    assert_eq!(
+        said,
+        [
+            format!("apps/cli/src/composition/a.ts:1: {ends}"),
+            format!("apps/web/src/composition/a.ts:1: {ends}"),
+        ]
+    );
+}
+
+#[test]
+fn a_module_that_git_ignores_and_unchecked_lists_is_one_though_a_layer_of_its_name_is_declared_absent()
+ {
+    let (_dir, said) = imports_said(
+        "stack = \"python\"\nareas = [\"a\"]\nui_design = \"none\"\nabsent = [\"domain\"]\n\
+         unchecked = [\"domain.py\"]\n",
+        &[
+            (".gitignore", "domain.py\n"),
+            ("application/a.py", "from domain import x\n"),
+        ],
+    );
+    assert_eq!(
+        said,
+        ["application/a.py:1 imports domain.x, in a path of unchecked"]
+    );
+    let (_dir, said) = imports_said(
+        "stack = \"typescript\"\nareas = [\"a\"]\nui_design = \"none\"\nabsent = [\"domain\"]\n\
+         unchecked = [\"src/domain.ts\"]\n",
+        &[
+            (".gitignore", "src/domain.ts\n"),
+            ("src/application/a.ts", "import { x } from '../domain';\n"),
+        ],
+    );
+    assert_eq!(
+        said,
+        ["src/application/a.ts:1 imports ../domain, in a path of unchecked"]
+    );
+}
+
+#[test]
+fn a_module_that_a_build_makes_in_another_unit_still_needs_the_package_of_that_unit() {
+    let (_dir, said) = imports_said(
+        "stack = \"typescript\"\nareas = [\"a\"]\nui_design = \"none\"\nfiles = \"2.0.0\"\n\
+         unchecked = [\"libs/kit/src/domain.ts\"]\n\n\
+         [[unit]]\nname = \"kit\"\npath = \"libs/kit/src\"\nroot = \"libs/kit\"\nshared = true\nentry = []\n\
+         absent = [\"domain\"]\n\n\
+         [[unit]]\nname = \"web\"\npath = \"apps/web/src\"\nroot = \"apps/web\"\nshared = false\nentry = []\n",
+        &[
+            (".gitignore", "libs/kit/src/domain.ts\n"),
+            (
+                "package.json",
+                "{ \"private\": true, \"workspaces\": [\"apps/*\", \"libs/*\"] }\n",
+            ),
+            (
+                "libs/kit/package.json",
+                "{ \"name\": \"@x/kit\", \"exports\": { \"./*\": \"./src/*\" } }\n",
+            ),
+            ("apps/web/package.json", "{ \"name\": \"@x/web\" }\n"),
+            (
+                "apps/web/src/application/a.ts",
+                "import { x } from '@x/kit/domain';\n",
+            ),
+        ],
+    );
+    assert_eq!(
+        said,
+        [
+            "apps/web/src/application/a.ts:1 imports @x/kit/domain, in a path of unchecked",
+            "apps/web/src/application/a.ts:1: imports @x/kit/domain (libs/kit/src/domain), in the unit kit outside its \
+             layers; import a layer through the package of the unit, such as @x/kit/protocol/inbound",
+            "apps/web/src/application/a.ts:1: imports @x/kit/domain, the unit kit, and apps/web/package.json does not \
+             list its package @x/kit: add it to dependencies",
+        ]
+    );
+    let (_dir, said) = imports_said(
+        "stack = \"python\"\nareas = [\"a\"]\nui_design = \"none\"\nfiles = \"2.0.0\"\n\
+         unchecked = [\"libs/kit/domain.py\"]\n\n\
+         [[unit]]\nname = \"kit\"\npath = \"libs/kit\"\nroot = \"libs/kit\"\nshared = true\nabsent = [\"domain\"]\n\n\
+         [[unit]]\nname = \"web\"\npath = \"apps/web\"\nroot = \"apps/web\"\n",
+        &[
+            (".gitignore", "libs/kit/domain.py\n"),
+            (
+                "libs/kit/pyproject.toml",
+                "[project]\nname = \"kit\"\nversion = \"0\"\ndependencies = []\n",
+            ),
+            (
+                "apps/web/pyproject.toml",
+                "[project]\nname = \"web\"\nversion = \"0\"\ndependencies = []\n",
+            ),
+            (
+                "apps/web/composition/a.py",
+                "from libs.kit.domain import x\n",
+            ),
+        ],
+    );
+    assert_eq!(
+        said,
+        [
+            "apps/web/composition/a.py:1: imports libs.kit.domain.x, in the unit kit outside its layers; import the \
+             module of a layer, such as kit.protocol.inbound",
+            "apps/web/composition/a.py:1: imports libs.kit.domain.x, the unit kit, and apps/web/pyproject.toml does \
+             not list its package kit: add it to dependencies in [project]",
+        ]
+    );
+}
+
+#[test]
+fn a_file_of_the_name_of_an_absent_layer_is_said_by_the_structure_check_alone() {
+    for (stack, module, from, import) in [
+        (
+            "python",
+            "domain.py",
+            "application/a.py",
+            "from domain import x\n",
+        ),
+        (
+            "typescript",
+            "src/domain.ts",
+            "src/application/a.ts",
+            "import { x } from '../domain';\n",
+        ),
+    ] {
+        let (dir, said) = imports_said(
+            &format!(
+                "stack = \"{stack}\"\nareas = [\"a\"]\nui_design = \"none\"\nabsent = [\"domain\"]\n"
+            ),
+            &[(module, "x = 1\n"), (from, import)],
+        );
+        assert_eq!(said, Vec::<String>::new(), "{stack}");
+        let (_, all) = checked(dir.path());
+        assert!(all.contains(module), "{stack}: {all}");
+    }
+}
+
+#[test]
+fn a_name_the_manifest_lists_stays_the_package_though_a_layer_of_it_is_declared_absent() {
+    let (_dir, said) = imports_said(
+        "stack = \"python\"\nareas = [\"a\"]\nui_design = \"none\"\nabsent = [\"domain\"]\n",
+        &[
+            ("application/a.py", "from domain import x\n"),
+            (
+                "pyproject.toml",
+                "[project]\nname = \"x\"\nversion = \"0\"\ndependencies = [\"domain\"]\n",
+            ),
+        ],
+    );
+    assert_eq!(said.len(), 1, "{said:#?}");
+    assert!(
+        said[0]
+            .ends_with("imports domain.x, of the package domain, which application may not import"),
+        "{said:#?}"
+    );
+}
+
+#[test]
+fn a_typescript_import_of_what_is_declared_absent_fails_as_one_by_a_path_by_paths_and_by_the_units_package()
+ {
+    let package = |name: &str, more: &str| format!("{{\n  \"name\": \"@x/{name}\"{more}\n}}\n");
+    let cli = package("cli", ",\n  \"exports\": { \"./*\": \"./src/*/index.ts\" }");
+    let (_dir, said) = imports_said(
+        "stack = \"typescript\"\nareas = [\"a\"]\nui_design = \"none\"\nfiles = \"2.0.0\"\n\n\
+         [[unit]]\nname = \"cli\"\npath = \"apps/cli/src\"\nroot = \"apps/cli\"\nshared = false\nentry = []\n\
+         absent = [\"domain\"]\n",
+        &[
+            (
+                "package.json",
+                "{ \"private\": true, \"workspaces\": [\"apps/*\"] }\n",
+            ),
+            ("apps/cli/package.json", &cli),
+            (
+                "tsconfig.json",
+                "{ \"compilerOptions\": { \"paths\": { \"@/*\": [\"./apps/cli/src/*\"] } } }\n",
+            ),
+            (
+                "apps/cli/src/application/a.ts",
+                "import { a } from '../domain/a';\nimport type { B } from '@/domain/b';\n\
+                 import { c } from '@x/cli/domain';\n",
+            ),
+            (
+                "apps/cli/src/application/a.test.ts",
+                "import { a } from '../domain/a';\n",
+            ),
+        ],
+    );
+    let ends = "in domain; application may import `protocol` (domain is declared absent in .config/rotproof.toml)";
+    assert_eq!(
+        said,
+        [
+            format!(
+                "apps/cli/src/application/a.ts:1: imports ../domain/a (apps/cli/src/domain/a), {ends}"
+            ),
+            format!(
+                "apps/cli/src/application/a.ts:2: imports @/domain/b (apps/cli/src/domain/b), {ends}"
+            ),
+            format!(
+                "apps/cli/src/application/a.ts:3: imports @x/cli/domain (apps/cli/src/domain/index.ts), {ends}"
+            ),
+        ]
+    );
+}
+
+#[test]
+fn a_crate_dependency_on_what_is_declared_absent_fails_once_from_the_crate_and_from_the_workspace()
+{
+    let manifest = |name: &str, more: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\n\n[dependencies]\n{more}")
+    };
+    let (by_path, by_workspace) = (
+        manifest("application", "domain = { path = \"../domain\" }\n"),
+        manifest("protocol", "domain.workspace = true\n"),
+    );
+    let (_dir, said) = imports_said(
+        "stack = \"rust\"\nareas = [\"a\"]\nui_design = \"none\"\nabsent = [\"domain\"]\n",
+        &[
+            (
+                "Cargo.toml",
+                "[workspace]\nmembers = [\"crates/*\"]\n\n[workspace.dependencies]\n\
+                 domain = { path = \"crates/domain\" }\n",
+            ),
+            ("crates/application/Cargo.toml", &by_path),
+            ("crates/application/src/lib.rs", ""),
+            ("crates/protocol/Cargo.toml", &by_workspace),
+            ("crates/protocol/src/lib.rs", ""),
+        ],
+    );
+    assert_eq!(
+        said,
+        [
+            "crates/application/Cargo.toml:6: depends on domain (crates/domain), in domain; application may import \
+             `protocol` (domain is declared absent in .config/rotproof.toml)",
+            "crates/protocol/Cargo.toml:6: depends on domain (crates/domain), in domain; protocol imports no other \
+             layer (domain is declared absent in .config/rotproof.toml)",
+        ]
+    );
+}
+
+#[test]
+fn a_typescript_package_that_the_manifest_lists_is_one_though_paths_take_its_name_to_what_is_absent()
+ {
+    let declaration =
+        "stack = \"typescript\"\nareas = [\"a\"]\nui_design = \"none\"\nabsent = [\"domain\"]\n";
+    let project = |dependencies: &str| {
+        let manifest = format!("{{ \"name\": \"x\", \"dependencies\": {{ {dependencies} }} }}\n");
+        let (_dir, said) = imports_said(
+            declaration,
+            &[
+                ("package.json", &manifest),
+                (
+                    "tsconfig.json",
+                    "{ \"compilerOptions\": { \"paths\": { \"*\": [\"./src/*\"] } } }\n",
+                ),
+                (
+                    "src/application/a.ts",
+                    "import { x } from 'domain';\nexport const y = x;\n",
+                ),
+            ],
+        );
+        said
+    };
+    let listed = project("\"domain\": \"1\"");
+    assert!(
+        !listed.iter().any(|line| line.contains("absent")),
+        "{listed:#?}"
+    );
+    let unlisted = project("");
+    assert_eq!(
+        unlisted,
+        [
+            "src/application/a.ts:1: imports domain (src/domain), in domain; application may import `protocol` \
+             (domain is declared absent in .config/rotproof.toml)"
+        ]
     );
 }

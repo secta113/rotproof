@@ -159,6 +159,13 @@ pub fn stale(entry: &Entry) -> String {
             entry.import, entry.from
         );
     }
+    if let Some(now) = crate::inner_io::holding(&entry.import) {
+        return format!(
+            "{BASELINE}: baselined, but no such forbidden import: {} in {} (the entry of the I/O table is `{now}` now, \
+             and what the file uses of it is found under that). Run `rotproof baseline --prune`",
+            entry.import, entry.from
+        );
+    }
     format!(
         "{BASELINE}: baselined, but no such forbidden import: {} in {} (it was fixed, moved, allowed or approved). Run \
          `rotproof baseline --prune`",
@@ -266,6 +273,16 @@ mod tests {
             from: from.into(),
             import: import.into(),
         }
+    }
+
+    #[test]
+    fn an_entry_of_an_earlier_table_that_matches_nothing_says_which_entry_holds_it_now() {
+        let said = stale(&entry("domain/a.py", "multiprocessing.connection"));
+        assert!(
+            said.contains("(the entry of the I/O table is `multiprocessing` now"),
+            "{said}"
+        );
+        assert!(!stale(&entry("domain/a.py", "multiprocessing")).contains("table"));
     }
 
     #[test]
