@@ -272,6 +272,18 @@ mod tests {
     }
 
     #[test]
+    fn a_files_with_a_leading_zero_is_no_version() {
+        let found = problems(Some("02.0.0"), &[], "2.0.0");
+        assert_eq!(
+            found,
+            [format!(
+                "{DECLARATION}: files is \"02.0.0\", not a version such as \"0.2.0\""
+            )]
+        );
+        assert!(pending("02.0.0", "2.0.0", &[]).is_err());
+    }
+
+    #[test]
     fn every_update_names_a_version_and_a_distinct_name() {
         let mut names: Vec<&str> = UPDATES.iter().map(|u| u.name()).collect();
         assert!(UPDATES.iter().all(|u| version(u.version()).is_some()));

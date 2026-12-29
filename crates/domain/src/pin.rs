@@ -156,8 +156,9 @@ fn poetry(text: &str) -> Reading {
     python(version.trim(), shown)
 }
 
-/// The string of a dependency of npm's, which is exact when `semver` reads it as one version: `X` and `=X`, with `v`
-/// before the version, and the build metadata after it left out.
+/// The string of a dependency of npm's, which is exact when it names one version as SemVer writes it: `X` and `=X`,
+/// with `v` before the version, and the build metadata after it left out. A leading zero, which npm reads past, makes
+/// it none.
 fn npm(text: &str) -> Reading {
     let shown = format!("`\"{NAME}\": \"{}\"`", text.trim());
     let text = text.trim();
@@ -286,6 +287,7 @@ mod tests {
             pep508("==2.0.0.RC3"),
             pep508("==v2.0.0_rc_3"),
             pep508("==2.0.0.0rc3"),
+            pep508("==02.00.0rc3"),
             pep508("[extra]==2.0.0rc3"),
             pep508("(==2.0.0rc3)"),
             pep508("==2.0.0rc3 ; python_version >= \"3.10\""),
@@ -318,6 +320,9 @@ mod tests {
             pep508("!=2.0.0rc3"),
             pep508("[extra]"),
             pep508(" @ https://example.com/rotproof-2.0.0rc3.whl"),
+            // A leading zero is no version of SemVer's, though npm reads past it and installs. PEP 440 allows it
+            npm("=02.0.0-rc.3"),
+            release("02.0.0-rc.3"),
             pep508("<=2.0.0rc3"),
             poetry("^2.0.0rc3"),
             poetry("~2.0.0"),

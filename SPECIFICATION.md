@@ -3120,8 +3120,9 @@ entry can be told, is one.
 #### The version the files are up to
 
 - **The project's files are up to this version of Rotproof** (see "Upgrading Rotproof"): `files` in the declaration
-  (0.1.0 when it is missing) is a version as SemVer writes it, with no `v` before it and no build metadata (`+...`), a
-  pre-release such as `2.0.0-rc.1` included, neither older nor newer than the running Rotproof, and every name in
+  (0.1.0 when it is missing) is a version as SemVer writes it, with no `v` before it, no build metadata (`+...`) and no
+  number with a leading zero (`02.0.0`), a pre-release such as `2.0.0-rc.1` included, neither older nor newer than the
+  running Rotproof, and every name in
   `declined` is an update or `guide-pointer`. `files` older says to run `rotproof init`; `files` newer says that an
   older Rotproof than the project's files is running, and to run the one the project pins (`uv run rotproof`, `npx
   rotproof`, the one its CI installs), as an older one on the `PATH` may be what ran. The versions are compared as
@@ -3140,7 +3141,8 @@ entry can be told, is one.
     `==` or `===` (extras, parentheses and a marker may stand around it: `rotproof[extra]==2.0.0rc3 ; ...`); in a table
     of Poetry's, as poetry-core reads a constraint, a bare version (`"2.0.0rc3"`), `"=2.0.0rc3"` and `"==2.0.0rc3"`,
     the `version` of an inline table too; in `package.json` `"2.0.0-rc.3"` and `"=2.0.0-rc.3"`, with a `v` before the
-    version and build metadata (`+...`) that npm's `semver` leaves out of a comparison;
+    version and build metadata (`+...`) that npm's `semver` leaves out of a comparison. A number with a leading zero
+    (`"=02.0.0"`), which npm reads past, is no version here;
   - **`ROTPROOF_VERSION`** in `.github/workflows/ci.yml`, in every project that has the file, whatever its stack (the
     workflow is the project's, and a project of any stack may install Rotproof from the GitHub Release; `rotproof
     create` writes the key for `rust` and `none`, and for parts that choose the Release): the line that starts with the

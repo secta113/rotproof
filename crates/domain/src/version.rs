@@ -46,18 +46,14 @@ impl PartialOrd for Version {
     }
 }
 
-/// The version `text` names, or `None` when it is not one: no `v`, no space, no build metadata (`+...`).
+/// The version `text` names, or `None` when it is not one: no `v`, no space, no build metadata (`+...`), and no
+/// number with a leading zero.
 pub fn version(text: &str) -> Option<Version> {
     let (core, pre) = match text.split_once('-') {
         Some((core, pre)) => (core, Some(pre)),
         None => (text, None),
     };
-    let mut parts = core.split('.').map(|part| {
-        // A part is digits only: no sign, no space
-        (!part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
-            .then(|| part.parse::<u64>().ok())
-            .flatten()
-    });
+    let mut parts = core.split('.').map(number);
     let core = (parts.next()??, parts.next()??, parts.next()??);
     if parts.next().is_some() {
         return None;
@@ -75,12 +71,18 @@ fn identifier(text: &str) -> Option<Identifier> {
         return None;
     }
     if text.bytes().all(|b| b.is_ascii_digit()) {
-        if text.len() > 1 && text.starts_with('0') {
-            return None;
-        }
-        return text.parse().ok().map(Identifier::Number);
+        return number(text).map(Identifier::Number);
     }
     Some(Identifier::Text(text.to_string()))
+}
+
+/// A number of a version as SemVer writes one: digits only (no sign, no space), with no leading zero but `0` itself.
+fn number(text: &str) -> Option<u64> {
+    let digits = !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
+    let leading_zero = text.len() > 1 && text.starts_with('0');
+    (digits && !leading_zero)
+        .then(|| text.parse().ok())
+        .flatten()
 }
 
 /// What a PEP 440 version is to Rotproof's own versions.
@@ -224,6 +226,10 @@ mod tests {
             "1.0.0-rc.1",
             "1.0.0-alpha",
             "1.0.0-x-y.7.z",
+            // 0 is a number, and a leading zero of an identifier with a letter is a character
+            "0.0.0",
+            "1.0.0-0",
+            "1.0.0-0a",
         ] {
             assert!(version(good).is_some(), "{good}");
         }
@@ -238,6 +244,10 @@ mod tests {
             "1.0.0-",
             "1.0.0-rc..1",
             "1.0.0-rc.01",
+            "01.0.0",
+            "1.00.0",
+            "1.0.00",
+            "02.0.0-rc.4",
             "1.0.0-rc_1",
             "1.0.0+build",
             // The form PyPI shows: the declaration takes the version as Rotproof writes it, from Cargo
