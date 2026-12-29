@@ -315,7 +315,9 @@ that has a declaration:
   so; and, to a TypeScript project that declares a part below the root, that an import that starts with `/` is read from
   the root of the part, whether or not one is written; and, to a project whose tree holds a link, where the files are
   read, that on Windows a link behind a symbolic link to a directory, whose target is not there, is judged where Windows
-  would make it. Crossing 2.0.0-rc.4, to a project whose tree holds a link, where the files are read, it says that a
+  would make it; and, to a project that keeps records, that a comment in them is read as GitHub reads it (see "Comments
+  in the records"), so that what some hid is read and what others left shown is hidden, whether or not a record holds
+  one. Crossing 2.0.0-rc.4, to a project whose tree holds a link, where the files are read, it says that a
   command that would write through a link out of the root
   stops before it writes anything, where it wrote what the link leads to, and that `rotproof check` fails such a link; a
   project that has one on a place the upgrade writes is stopped by it before anything is said. A declaration that names the field
