@@ -9,11 +9,11 @@ use crate::create::ui_in_tree;
 use crate::declaration::declared;
 use crate::tree::exactly;
 use domain::crossing::{
-    ABSENT_IMPORTED, ALIASES_READ, COPIES_FAIL, DAYS_WRITTEN, ENCODED_HASH, ENTRY_COMMENTS_READ,
-    GLOB_IMPORTS, GLOB_PART_ROOT, IGNORE_AFTER_OPTION, IMPORT_PART_ROOT, INDEX_SPELLED,
-    KNOWLEDGE_RC4, LAYERS_PAGE_LEFT, LINKS_FOLLOWED, LINKS_ON_WINDOWS, LINKS_OUT, LOCKED,
-    LOCKED_MOVES, LOCKED_REQUIREMENTS, MACOS_DROPPED, NESTED_CRATES_READ, NESTING_FAILS, ONION,
-    OWN_NAME_JUDGED, PACKAGE_FILE_JUDGED, PIN_MATCHES, PORTS_MOVED, PRESENTATION,
+    ABSENT_IMPORTED, ALIASES_READ, COMMENTS_AS_GITHUB, COPIES_FAIL, DAYS_WRITTEN, ENCODED_HASH,
+    ENTRY_COMMENTS_READ, GLOB_IMPORTS, GLOB_PART_ROOT, IGNORE_AFTER_OPTION, IMPORT_PART_ROOT,
+    INDEX_SPELLED, KNOWLEDGE_RC4, LAYERS_PAGE_LEFT, LINKS_FOLLOWED, LINKS_ON_WINDOWS, LINKS_OUT,
+    LOCKED, LOCKED_MOVES, LOCKED_REQUIREMENTS, MACOS_DROPPED, NESTED_CRATES_READ, NESTING_FAILS,
+    ONION, OWN_NAME_JUDGED, PACKAGE_FILE_JUDGED, PIN_MATCHES, PORTS_MOVED, PRESENTATION,
     PRESENTATION_ADDED, PROCESSES_FAIL, PYTHON_ENTRY_IMPORTED, PYTHON_LOOKUP, PYTHON_OTHER_UNITS,
     RAW_HTML_CALLS, RAW_TYPES_FAIL, RESOLUTION_FIRST, ROOT_INNERMOST, RUST_RC4, RUST_RC5, STRICTER,
     STRICTER_RC4, STRICTER_RC5, SUBPATH_IMPORTS, TEMPLATE_NAMES, TEXTS_ON_ONE_LINE,
@@ -382,6 +382,10 @@ pub(super) fn moves(tree: &dyn Tree, declared: &Fields, from: &str, running: &st
     if crosses(STRICTER_RC4, from, running) && tree.found("docs") == Some(true) {
         moves.push(format!("docs/: {ENCODED_HASH}"));
     }
+    // Said to a project that keeps records, whether or not one holds a comment: no record is read here, as above
+    if crosses(STRICTER_RC5, from, running) && tree.found("docs") == Some(true) {
+        moves.push(format!("docs/: {COMMENTS_AS_GITHUB}"));
+    }
     moves
 }
 
@@ -748,11 +752,12 @@ mod tests {
             moves(&with_knowledge, &declared, STRICTER, "2.0.0"),
             [
                 format!("docs/knowledge/: {KNOWLEDGE_RC4}"),
-                format!("docs/: {ENCODED_HASH}")
+                format!("docs/: {ENCODED_HASH}"),
+                format!("docs/: {COMMENTS_AS_GITHUB}")
             ]
         );
-        // A release that follows the candidates crosses it too, and the next version that reads them more strictly
-        assert_eq!(moves(&with_knowledge, &declared, "1.0.0", "2.0.0").len(), 6);
+        // A release that follows the candidates crosses it too, and the next versions that read them otherwise
+        assert_eq!(moves(&with_knowledge, &declared, "1.0.0", "2.0.0").len(), 7);
     }
 
     #[test]
@@ -790,7 +795,10 @@ mod tests {
         );
         // No records, no link to read; and an upgrade that does not cross the version says nothing
         assert!(moves(&Fake::default(), &declared, STRICTER, STRICTER_RC4).is_empty());
-        assert!(moves(&with_log, &declared, STRICTER_RC4, "2.0.0").is_empty());
+        assert!(
+            !moves(&with_log, &declared, STRICTER_RC4, "2.0.0")
+                .contains(&format!("docs/: {ENCODED_HASH}"))
+        );
     }
 
     #[test]
@@ -1170,6 +1178,37 @@ mod tests {
         assert!(said(records, STRICTER_RC4, STRICTER_RC5).is_empty());
         for word in ["shared unit", "argument", "in other words", "baseline"] {
             assert!(COPIES_FAIL.contains(word), "{word}");
+        }
+    }
+
+    #[test]
+    fn crossing_the_version_that_reads_comments_as_github_does_says_so_to_a_project_that_keeps_records()
+     {
+        let line = format!("docs/: {COMMENTS_AS_GITHUB}");
+        let records = Fake::new(&[("docs/log.md", "")]);
+        let said = |tree: &Fake, stack: &str, from: &str, running: &str| -> bool {
+            let declared = fields(&format!("stack = \"{stack}\"\nareas = []\n")).unwrap();
+            moves(tree, &declared, from, running).contains(&line)
+        };
+        for stack in ["python", "typescript", "rust", "none"] {
+            // Once: by the upgrade that crosses the version, and not by one that starts at it or ends before it
+            assert!(said(&records, stack, STRICTER_RC4, STRICTER_RC5), "{stack}");
+            assert!(!said(&records, stack, STRICTER_RC5, "2.0.0"), "{stack}");
+            assert!(!said(&records, stack, STRICTER, STRICTER_RC4), "{stack}");
+            assert!(
+                !said(&Fake::default(), stack, STRICTER_RC4, STRICTER_RC5),
+                "{stack}"
+            );
+        }
+        for word in [
+            "inline code",
+            "list item",
+            "<div>",
+            "hides",
+            "close it",
+            "rotproof check",
+        ] {
+            assert!(COMMENTS_AS_GITHUB.contains(word), "{word}");
         }
     }
 

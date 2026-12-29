@@ -448,6 +448,12 @@ pub const COPIES_FAIL: &str = "a function that is a copy of another fails now, i
                                approve --apart`, when the person says so of that copy; and functions of two parts \
                                that stay two are said to change together by `rotproof approve --together`";
 
+/// What crossing [`STRICTER_RC5`] says to a project that keeps records, of what a comment is in them.
+pub const COMMENTS_AS_GITHUB: &str = "comments are read as GitHub reads them now: a <!-- in inline code, or in a \
+                                      paragraph that does not close it, hides nothing any more, and one left open in \
+                                      a list item, a quote or a <div> hides all that follows, so close it where it \
+                                      opens. Put right what `rotproof check` names";
+
 /// Whether an upgrade from `files` to `running` crosses the version `at`.
 pub fn crosses(at: &str, files: &str, running: &str) -> bool {
     let at = version(at);
